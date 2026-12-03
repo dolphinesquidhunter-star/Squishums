@@ -1,0 +1,28 @@
+=== Dawn of Demise Bot — Knowledge Report ===
+Generated: 2026-12-02T03:07:24.611474+00:00
+Character: Lyra (Mage) Lv 18
+
+=== Top 10 Wanted Upgrades ===
+  - (no upgrade candidates catalogued yet)
+
+=== Hardest Known Bosses & Readiness ===
+  - (no bosses or hard mobs recorded yet)
+
+=== Bottleneck Levels ===
+  - (no level XP curve data recorded yet)
+
+=== Strategy Experiments ===
+  - (no strategy experiments recorded yet)
+
+=== Top Process Lessons ===
+  - ankheg_hazard_gate [hazard/area:Hobgoblin Keep] conf=0.98 wins=0 reg=0 action={"action": "block_ankheg_room_and_forbid_random_flee", "min_level": 25, "hazard_mob": "Ankheg"}
+  - bp_zero_fatal_guard [survival/class:bp_users] conf=0.98 wins=0 reg=0 action={"action": "refill_bp_early_and_enforce_cost_plus_buffer", "fatal_at_zero": true}
+  - mortal_prompt_tokens [prompt/global] conf=0.95 wins=0 reg=0 action={"action": "enable_r_and_verify_live_echo", "prefer_tokens": ["%r", "%S", "%A", "%a", "%g", "%h", "%H", "%m", "%M", "%b", "%B", "%v", "%V", "%x", "%X", "%d", "%c"], "verify_r_live": true, "fallback_on_unresolved_r": true}
+  - alignment_bounds_and_zap_guard [alignment/global] conf=0.95 wins=0 reg=0 action={"action": "enforce_alignment_range_and_flag_zap_items", "range": [-1000, 1000], "mark_item_needs_review": true}
+  - starter_hilorex_chest_gurg_sequence [bootstrap/global] conf=0.95 wins=0 reg=0 action={"action": "run_starter_bootstrap", "steps": ["help start", "#1731 chest", "#1732 Gurg say I need a weapon", "recall 1 -- Hilorex"]}
+  - nestor_identify_and_recall_books [supplies/global] conf=0.9 wins=0 reg=0 action={"action": "prefer_verified_nestor_books_and_check_list_help", "books": ["identify", "recall"], "require_live_verification": true}
+
+=== Knowledge Claims & Provenance ===
+  Help Topics: 0/0 with body | Active Claims: 0 | Evidence Rows: 0
+  Status: unverified=0 ambiguous=0 corroborated=0 refuted=0 conflicts=0
+  Sources: help=0 player=0 | Unparsed/Ambiguous Segments: 0

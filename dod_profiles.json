@@ -1,0 +1,11 @@
+{
+  "active_character": "loriska",
+  "credentials_file": "dod_local_credentials.json",
+  "trusted_players": [],
+  "profiles": {
+    "loriska": {
+      "name": "Loriska",
+      "preferred_prompt_style": "bot"
+    }
+  }
+}

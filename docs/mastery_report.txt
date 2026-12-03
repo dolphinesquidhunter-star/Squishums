@@ -1,0 +1,14 @@
+=== Dawn of Demise Bot — Completionist Mastery Report ===
+Timestamp: 2026-12-02T03:07:33.041306+00:00
+Character: Unknown (Unknown)
+Level: 1 / 100 (1.0% max mortal) | Max Mortal Reached: False
+Glory Balance: 0
+Glory Rules (`help glory`): (not yet captured)
+
+Overall Mastery Coverage: 0.00%
+  areas_explored: 0.00% (0/0 known areas reached) | rooms_frontier_clear: 0.00% (0/0 rooms with 0 unverified safe frontiers; pending_safe_frontiers=0)
+  mobs_catalogued: 0.00% (0/0 full; consider=0, mob_level=0, look_eq=0, 3plus_kills=0)
+  items_catalogued: 0.00% (0/0 in item_stats; identify_queue_pending=0)
+  shops_catalogued: 0.00% (0/0 shops with live list prices)
+  quests_completed: 0.00% (0/0 solvable completed; needs_review_or_unsolvable=0)
+  helps_and_commands: 0.00% (0/0 verified; helps=0/0, commands=0/0)

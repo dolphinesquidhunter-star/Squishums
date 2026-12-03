@@ -1,0 +1,3311 @@
+"""Hardened Combat & Anti-XP-Penalty Engine for Dawn of Demise (Python 3.10+ stdlib only).
+
+Enforces all combat & survival rules:
+1. Every combat command goes strictly through CommandGate; failed commands
+   (not enough resource, wrong position, no target, unknown skill) are logged,
+   placed on cooldown, and replaced by a different action (never repeated blindly).
+2. Parses both normal and combat prompts, enemy condition lines, damage lines,
+   and mid-fight mob arrivals; tracks HP%, resource%, enemy count, and round timing.
+3. Flees ONLY on life-or-death thresholds (default HP < 35% or outnumbered >= 2),
+   reading `help wimpy` and `help flee` first.
+4. Refills `bp` early for Vampires/Demons using class-learned methods (e.g. `absorb`
+   from combat logs & help files) and never spends `bp` to/below safety buffer.
+5. Triggers 15-minute corpse recovery timer + shortest-path / supplication on death.
+6. Detects repeat-kill XP penalty against `mob_xp_baselines`, runs an alignment-safe
+   ~25-mob variety cycle, re-tests the main target, and logs XP recovery in `variety_cycles`.
+7. Delegates hunger and thirst exclusively to `SurvivalPlanner` (Prompt 4).
+8. Persists every fight to `combat_logs`.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+import time
+import uuid
+from dataclasses import dataclass, field
+from typing import Any, Awaitable, Callable, Optional
+
+from dod_bot_pkg.catalogue import CatalogueManager, is_coin_text, is_non_aggro_known_mob
+from dod_bot_pkg.command_gate import CommandGate, FailedActionError
+from dod_bot_pkg.db import BotDatabase, normalize_mob_identity
+from dod_bot_pkg.parser import ParsedEvent, StreamParser, classify_combat_event, strip_ansi
+from dod_bot_pkg.survival import SurvivalPlanner
+
+logger = logging.getLogger("dod_combat")
+
+_BUFF_WEAR_OFF_RE = re.compile(
+    r"^(?:the\s+|your\s+)?(.+?)\s+(?:spell\s+)?(?:wears\s+off|fades\s+away)\.?$|"
+    r"^you\s+(?:feel\s+less|no\s+longer\s+feel)\s+(.+?)\.?$",
+    re.IGNORECASE,
+)
+
+_DEBUFF_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    (
+        "poison",
+        re.compile(
+            r"(?:you\s+(?:are|feel)\s+(?:very\s+)?poison(?:ed)?|"
+            r"you\s+shiver\s+(?:and\s+suffer\s+)?from\s+poison|"
+            r"you\s+are\s+sickened\s+by\s+poison)",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "blind",
+        re.compile(
+            r"(?:you\s+(?:have\s+been\s+|are\s+)blinded|"
+            r"you\s+can't\s+see\s+a\s+thing|"
+            r"everything\s+goes\s+dark)",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "curse",
+        re.compile(
+            r"(?:you\s+feel\s+(?:very\s+)?unclean|"
+            r"you\s+feel\s+cursed|"
+            r"a\s+dark\s+curse\s+settles|"
+            r"you\s+are\s+cursed)",
+            re.IGNORECASE,
+        ),
+    ),
+)
+
+_DEBUFF_CURED_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    (
+        "poison",
+        re.compile(
+            r"(?:a\s+warm\s+feeling\s+runs\s+through\s+your\s+body|"
+            r"you\s+are\s+no\s+longer\s+poisoned|"
+            r"the\s+poison\s+(?:is\s+neutralized|fades))",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "blind",
+        re.compile(
+            r"(?:your\s+vision\s+returns|you\s+can\s+see\s+again|no\s+longer\s+blind)",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "curse",
+        re.compile(
+            r"(?:you\s+feel\s+much\s+better|"
+            r"the\s+curse\s+(?:is\s+lifted|has\s+been\s+removed)|"
+            r"no\s+longer\s+cursed)",
+            re.IGNORECASE,
+        ),
+    ),
+)
+
+_CURE_SPELL_MAP: dict[str, str] = {
+    "poison": "cure poison",
+    "blind": "cure blindness",
+    "curse": "remove curse",
+}
+
+
+_MOB_IMMUNITY_PATTERNS: tuple[tuple[str, re.Pattern[str], bool], ...] = (
+    (
+        "immune",
+        re.compile(
+            r"^(.+?)\s+is\s+(?:completely\s+)?immune\s+to\s+(?:your\s+)?([^.!]+?)[.!]?$",
+            re.IGNORECASE,
+        ),
+        False,
+    ),
+    (
+        "unaffected",
+        re.compile(
+            r"^(.+?)\s+(?:is|seems)\s+(?:completely\s+)?unaffected\s+by\s+(?:your\s+)?([^.!]+?)[.!]?$",
+            re.IGNORECASE,
+        ),
+        False,
+    ),
+    (
+        "resist",
+        re.compile(
+            r"^(.+?)\s+resists\s+(?:your\s+)?([^.!]+?)[.!]?$",
+            re.IGNORECASE,
+        ),
+        False,
+    ),
+    (
+        "unaffected",
+        re.compile(
+            r"^your\s+(.+?)\s+has\s+no\s+effect\s+on\s+([^.!]+?)[.!]?$",
+            re.IGNORECASE,
+        ),
+        True,  # group 1 = spell/what, group 2 = mob
+    ),
+)
+_MOB_GENERIC_UNAFFECTED_RE = re.compile(
+    r"^(.+?)\s+(?:is|seems)\s+(?:completely\s+)?unaffected[.!]?$",
+    re.IGNORECASE,
+)
+
+_PIERCE_WEAPON_TYPES = frozenset({"pierce", "dagger", "dirk", "stiletto", "knife"})
+_UTC_EPOCH_FLOOR: float = 1_000_000_000.0
+_FAKE_UTC_OFFSET: float = 1_700_000_000.0
+
+
+@dataclass(frozen=True)
+class CombatConfig:
+    flee_hp_pct: float = 0.35
+    outnumbered_threshold: int = 2
+    bp_early_refill_pct: float = 0.40
+    xp_penalty_ratio: float = 0.65
+    xp_baseline_min_samples: int = 2
+    variety_kill_target: int = 25
+
+
+@dataclass
+class CombatActionSpec:
+    command_template: str  # e.g. "cast 'fireball' {target}" or "kill {target}"
+    cooldown_key: str
+    resource_cost: int = 0
+    requires_bp_safe: bool = True
+    requires_in_combat: bool = False
+    requires_out_of_combat: bool = False
+    requires_pierce_weapon: bool = False
+    skill_name: Optional[str] = None
+
+    def format_cmd(self, target: str) -> str:
+        if "{target}" in self.command_template:
+            return self.command_template.format(target=target).strip()
+        return f"{self.command_template} {target}".strip() if target else self.command_template
+
+
+@dataclass
+class ActiveFightState:
+    mob_name: str
+    target_keyword: str
+    room_key: Optional[str]
+    room_vnum: Optional[int]
+    area: Optional[str]
+    start_ts: float
+    last_round_ts: float
+    enemies: set[str] = field(default_factory=set)
+    actions: list[str] = field(default_factory=list)
+    failed_actions: set[str] = field(default_factory=set)
+    rounds: int = 0
+    round_timings: list[float] = field(default_factory=list)
+    damage_dealt_events: int = 0
+    damage_taken: int = 0
+    resource_type: Optional[str] = None
+    resource_used: int = 0
+    resource_gained: int = 0
+    last_condition: Optional[str] = None
+    xp_gained: int = 0
+    last_action_cmd: Optional[str] = None
+    last_action_line: Optional[str] = None
+    round_damages: list[int] = field(default_factory=list)
+    max_burst: int = 0
+    special_attacks: list[str] = field(default_factory=list)
+    loot_items: list[str] = field(default_factory=list)
+    corpse_items: list[str] = field(default_factory=list)
+    observation_source: str = "live"
+    player_level_snapshot: Optional[int] = None
+    player_max_hp_snapshot: Optional[int] = None
+    gear_score_snapshot: Optional[float] = None
+    weapon_type_snapshot: Optional[str] = None
+    equipped_count_snapshot: Optional[int] = None
+    mob_level_snapshot: Optional[int] = None
+    consider_text_snapshot: Optional[str] = None
+    xp_observed: bool = False
+    hp_samples_observed: int = 0
+    duration_measurable: bool = True
+    identity_confirmed: bool = True
+    kill_seen: bool = False
+    # Phase 2C combat round observation & attribution state
+    encounter_uid: str = ""
+    current_round_num: int = 1
+    current_round_events: list[dict[str, Any]] = field(default_factory=list)
+    round_records: list[dict[str, Any]] = field(default_factory=list)
+    post_kill_events: list[dict[str, Any]] = field(default_factory=list)
+    all_fight_events: list[dict[str, Any]] = field(default_factory=list)
+    event_seq: int = 0
+    round_start_hp: Optional[int] = None
+    round_start_hp_max: Optional[int] = None
+    round_start_res: Optional[int] = None
+    round_start_res_type: Optional[str] = None
+    round_attackers: set[str] = field(default_factory=set)
+    clean_round_damages: list[int] = field(default_factory=list)
+    clean_damage_taken: int = 0
+    clean_max_burst: int = 0
+    clean_rounds_count: int = 0
+    confounded_rounds_count: int = 0
+    healing_observed: bool = False
+    regen_observed: bool = False
+    dot_observed: bool = False
+    multi_opponent_observed: bool = False
+    has_unflushed_incoming_before_kill: bool = False
+
+
+class CombatEngine:
+    """Autonomous, log-driven SMAUG combat engine backed by CommandGate + SQLite."""
+
+    def __init__(
+        self,
+        db: BotDatabase,
+        gate: CommandGate,
+        survival: SurvivalPlanner,
+        catalogue: Optional[CatalogueManager] = None,
+        config: Optional[CombatConfig] = None,
+        clock: Optional[Callable[[], float]] = None,
+        on_fight_finished: Optional[Callable[[dict[str, Any]], None]] = None,
+        bosses: Optional[Any] = None,
+        blood: Optional[Any] = None,
+        ladder: Optional[Any] = None,
+        knat_survey: Optional[Any] = None,
+        supplies: Optional[Any] = None,
+        run_analyzer: Optional[Any] = None,
+        trusted_players: Optional[Any] = None,
+        equipment: Optional[Any] = None,
+        wall_clock: Optional[Callable[[], float]] = None,
+        default_observation_source: str = "replay",
+    ) -> None:
+        self.db = db
+        self.gate = gate
+        self.survival = survival
+        self.catalogue = catalogue or CatalogueManager(
+            db=db, gate=gate, survival=survival, clock=clock
+        )
+        self.config = config or CombatConfig()
+        self._monotonic_clock = clock
+        self._clock = clock or time.monotonic
+        self._wall_clock = wall_clock
+        self.default_observation_source = (
+            str(default_observation_source or "replay").strip().lower() or "replay"
+        )
+        self._active_observation_source: Optional[str] = None
+        self.on_fight_finished = on_fight_finished
+        self.bosses = bosses
+        self.blood = blood
+        self.ladder = ladder
+        self.knat_survey = knat_survey
+        self.supplies = supplies
+        self.run_analyzer = run_analyzer
+        self.equipment = equipment
+        self.trusted_players: frozenset[str] = frozenset(
+            str(p).strip().lower() for p in (trusted_players or ()) if str(p).strip()
+        )
+        self.parser = StreamParser()
+
+        self.active_fight: Optional[ActiveFightState] = None
+        self.last_victory_info: Optional[dict[str, Any]] = None
+        self.hunger_pending: bool = False
+        self.thirst_pending: bool = False
+        self.last_hp_pct: float = 1.0
+        self.last_resource_pct: float = 1.0
+        self._death_analyzed_this_fight: bool = False
+        self._recent_fight_lines: list[str] = []
+        self._wait_state_until: float = 0.0
+        self._last_dispatched_cmd: Optional[str] = None
+        self._last_finalized_encounter: Optional[dict[str, Any]] = None
+
+    def _now_utc(self) -> float:
+        if self._wall_clock is not None:
+            return float(self._wall_clock())
+        if self._monotonic_clock is None or self._monotonic_clock is time.monotonic:
+            return float(time.time())
+        val = float(self._clock())
+        if val >= _UTC_EPOCH_FLOOR:
+            return val
+        return _FAKE_UTC_OFFSET + val
+
+    # ------------------------------------------------------------------
+    # Rule 2 & Item 3: Read `help wimpy` & `help flee` before fleeing/wimpy
+    # ------------------------------------------------------------------
+    async def ensure_flee_helps_read(self) -> dict[str, Optional[str]]:
+        helps: dict[str, Optional[str]] = {}
+        for topic in ("wimpy", "flee"):
+            body = self.db.get_help_topic_body(topic)
+            if body is None and not self.gate.is_on_cooldown(f"combat:help:{topic}"):
+                try:
+                    res = await self.gate.send(
+                        f"help {topic}", cooldown_key=f"combat:help:{topic}"
+                    )
+                    if res.outcome == "ok" and res.lines:
+                        raw = "\n".join(res.lines)
+                        body = "\n".join(strip_ansi(l) for l in res.lines)
+                        self.db.save_command_capture(f"help {topic}", raw, body)
+                        self.db.upsert_help_topic(
+                            primary_keyword=topic.upper(),
+                            min_level=0,
+                            aliases=[topic.upper()],
+                            keywords_raw=topic.upper(),
+                            body_raw_ansi=raw,
+                            body_plain=body,
+                        )
+                except FailedActionError:
+                    pass
+            helps[topic] = body
+        return helps
+
+    async def configure_wimpy(self, wimpy_hp: int) -> bool:
+        """Set MUD wimpy only after reading `help wimpy` and confirming `wimpy` command."""
+        helps = await self.ensure_flee_helps_read()
+        body = helps.get("wimpy") or ""
+        if "wimpy" not in body.lower():
+            return False
+        try:
+            res = await self.gate.send(
+                f"wimpy {int(wimpy_hp)}", cooldown_key="combat:set_wimpy"
+            )
+            return res.outcome == "ok"
+        except FailedActionError:
+            return False
+
+    def is_flee_direction_random(self, help_flee_body: Optional[str] = None) -> bool:
+        body = help_flee_body if help_flee_body is not None else self.db.get_help_topic_body("flee")
+        if not body:
+            return False
+        return "random" in body.lower()
+
+    def is_flee_unsafe_here(self, room_key: Optional[str] = None) -> tuple[bool, Optional[str]]:
+        if not self.is_flee_direction_random():
+            return False, None
+        st = self.db.get_character_state()
+        r_key = room_key or st.get("room_key")
+        if not r_key:
+            return False, None
+        if self.db.is_yigos_room(r_key):
+            return True, "flee_random_in_yigos_room_near_ankheg"
+        adj = self.db.is_room_adjacent_to_danger(r_key)
+        if adj is not None:
+            return True, f"flee_random_adjacent_to_danger:{adj.get('aggro_mob_name') or adj.get('danger_reason')}"
+        return False, None
+
+    # ------------------------------------------------------------------
+    # Live Vitals, Prompts, Condition Lines, Damage, Mid-fight Arrivals
+    # ------------------------------------------------------------------
+    def _ensure_fight(
+        self,
+        mob_name: str,
+        target_kw: Optional[str] = None,
+        *,
+        started_mid_fight: bool = False,
+        identity_confirmed: bool = True,
+    ) -> ActiveFightState:
+        clean_in = str(mob_name or "").strip()
+        if self.active_fight is not None:
+            if self.active_fight.kill_seen:
+                self._finalize_fight(
+                    "victory",
+                    notes=f"superseded_after_kill:{clean_in or 'next_mob'}",
+                )
+            else:
+                if (
+                    identity_confirmed
+                    and not self.active_fight.identity_confirmed
+                    and clean_in
+                    and clean_in.lower() not in ("unknown mob", "mob")
+                ):
+                    self.active_fight.mob_name = clean_in
+                    self.active_fight.target_keyword = target_kw or self._keyword_from_mob(clean_in)
+                    self.active_fight.identity_confirmed = True
+                return self.active_fight
+        self.last_victory_info = None
+        self._death_analyzed_this_fight = False
+        self._recent_fight_lines = []
+        st = self.db.get_character_state()
+        gm = self.db.get_gear_metrics()
+        bare = re.sub(r"^(?:a|an|the|some)\s+", "", clean_in, flags=re.IGNORECASE).strip()
+        mob_row = (
+            self.db.conn.execute(
+                "SELECT mob_level, consider_text FROM mobs WHERE LOWER(name) IN (LOWER(?), LOWER(?)) LIMIT 1",
+                (clean_in, bare),
+            ).fetchone()
+            if clean_in
+            else None
+        )
+        now = self._clock()
+        plvl_raw = st.get("level")
+        php_raw = st.get("hp_max")
+        hp_cur_raw = st.get("hp_cur")
+        res_cur_raw = st.get("resource_cur")
+        id_ok = bool(
+            identity_confirmed
+            and clean_in
+            and clean_in.lower() not in ("unknown mob", "mob", "unknown", "target")
+        )
+        enc_uid = f"enc_{int(self._now_utc() * 1000)}_{uuid.uuid4().hex[:8]}"
+        self.active_fight = ActiveFightState(
+            mob_name=clean_in or "unknown mob",
+            target_keyword=target_kw or self._keyword_from_mob(clean_in or "mob"),
+            room_key=st.get("room_key"),
+            room_vnum=st.get("room_vnum"),
+            area=st.get("room_area"),
+            start_ts=now,
+            last_round_ts=now,
+            enemies={clean_in} if clean_in else set(),
+            resource_type=st.get("resource_type"),
+            observation_source=self._active_observation_source or self.default_observation_source,
+            player_level_snapshot=(int(plvl_raw) if (plvl_raw is not None and int(plvl_raw) > 0) else None),
+            player_max_hp_snapshot=(int(php_raw) if (php_raw is not None and int(php_raw) > 0) else None),
+            gear_score_snapshot=gm.get("gear_score"),
+            weapon_type_snapshot=gm.get("weapon_type"),
+            equipped_count_snapshot=gm.get("equipped_count"),
+            mob_level_snapshot=(int(mob_row["mob_level"]) if (mob_row and mob_row["mob_level"] is not None) else None),
+            consider_text_snapshot=(mob_row["consider_text"] if mob_row else None),
+            duration_measurable=not started_mid_fight,
+            identity_confirmed=id_ok,
+            encounter_uid=enc_uid,
+            round_start_hp=(int(hp_cur_raw) if hp_cur_raw is not None else None),
+            round_start_hp_max=(int(php_raw) if (php_raw is not None and int(php_raw) > 0) else None),
+            round_start_res=(int(res_cur_raw) if res_cur_raw is not None else None),
+            round_start_res_type=str(st.get("resource_type")) if st.get("resource_type") else None,
+        )
+        return self.active_fight
+
+    @staticmethod
+    def _add_enemy(fight: ActiveFightState, name: str) -> None:
+        clean = name.strip()
+        if not clean:
+            return
+        low = clean.lower()
+        # Replace short keyword placeholder (e.g. 'eel') with full name (e.g. 'a big eel')
+        to_remove = [
+            e for e in fight.enemies
+            if e.lower() != low and (e.lower() in low.split() or (fight.target_keyword and e.lower() == fight.target_keyword.lower() and e.lower() in low))
+        ]
+        for old in to_remove:
+            fight.enemies.discard(old)
+            if fight.mob_name == old:
+                fight.mob_name = clean
+        # Don't add short keyword if full name already tracked
+        if any(low in e.lower().split() for e in fight.enemies if e.lower() != low):
+            return
+        fight.enemies.add(clean)
+
+    @staticmethod
+    def _keyword_from_mob(mob_name: str) -> str:
+        tokens = [
+            t.strip(".,!?:;'\"")
+            for t in mob_name.lower().split()
+            if t.strip(".,!?:;'\"") not in {"a", "an", "the", "some"}
+        ]
+        return tokens[-1] if tokens else "mob"
+
+    def current_hp_pct(self) -> float:
+        st = self.db.get_character_state()
+        hp_cur = st.get("hp_cur")
+        hp_max = st.get("hp_max")
+        if hp_cur is None or not hp_max or int(hp_max) <= 0:
+            return 1.0
+        return max(0.0, float(hp_cur) / float(hp_max))
+
+    def current_resource_pct(self) -> float:
+        st = self.db.get_character_state()
+        res_cur = st.get("resource_cur")
+        res_max = st.get("resource_max")
+        if res_cur is None or not res_max or int(res_max) <= 0:
+            return 1.0
+        return max(0.0, float(res_cur) / float(res_max))
+
+    def enemy_count(self) -> int:
+        if self.active_fight is None:
+            return 0
+        return max(1, len(self.active_fight.enemies))
+
+    def _resolve_tactical_thresholds(
+        self,
+        *,
+        mob_name: Optional[str] = None,
+        area: Optional[str] = None,
+    ) -> dict[str, Any]:
+        if self.bosses is not None and hasattr(self.bosses, "_resolve_tactical_thresholds"):
+            return self.bosses._resolve_tactical_thresholds(mob_name=mob_name, area=area)
+        if self.run_analyzer is not None:
+            return self.run_analyzer.get_tactical_thresholds(mob_name=mob_name, area=area)
+        st = self.db.get_character_state()
+        ad = self.db.get_merged_adaptive_params(
+            mob_name=mob_name, area=area, class_name=st.get("class_name")
+        )
+        heal_hp_pct = float(ad.get("heal_hp_pct") or 0.55)
+        flee_hp_pct = float(ad.get("flee_hp_pct") or 0.35)
+        ad_extra = ad.get("extra") or {}
+        pre_buff_required = bool(ad_extra.get("pre_buff_required", False))
+        keys = ["global"]
+        if area and str(area).strip():
+            keys.append(f"area:{str(area).strip()}")
+        if mob_name and str(mob_name).strip():
+            keys.append(f"mob:{str(mob_name).strip()}")
+        for sk in keys:
+            ov = self.db.get_tactical_override(sk)
+            if not ov:
+                continue
+            if ov.get("heal_hp_pct") is not None:
+                heal_hp_pct = max(heal_hp_pct, float(ov["heal_hp_pct"]))
+            if ov.get("flee_hp_pct") is not None:
+                flee_hp_pct = max(flee_hp_pct, float(ov["flee_hp_pct"]))
+            if ov.get("pre_buff_required"):
+                pre_buff_required = True
+        return {
+            "heal_hp_pct": round(heal_hp_pct, 4),
+            "flee_hp_pct": round(flee_hp_pct, 4),
+            "rest_hp_mult": float(ad.get("rest_hp_mult") or 1.4),
+            "preferred_style": ad.get("preferred_style"),
+            "pre_buff_required": pre_buff_required,
+            "require_full_hp_before_pull": False,
+            "matched_scopes": list(ad.get("matched_scopes") or []),
+        }
+
+    def should_flee(self) -> tuple[bool, Optional[str]]:
+        """Flee on dynamic burst-scaled life-or-death thresholds (flee costs XP)."""
+        st = self.db.get_character_state()
+        hp_cur = int(st.get("hp_cur") or 0)
+        raw_hp_max = st.get("hp_max")
+        hp_max: Optional[int] = (
+            int(raw_hp_max)
+            if (raw_hp_max is not None and int(raw_hp_max) > 0)
+            else None
+        )
+        hp_pct: Optional[float] = self.current_hp_pct() if hp_max is not None else None
+
+        mob_name = self.active_fight.mob_name if self.active_fight else None
+        area = (self.active_fight.area if self.active_fight else None) or st.get("room_area")
+        thresholds = self._resolve_tactical_thresholds(mob_name=mob_name, area=area)
+        tuned_flee = float(thresholds.get("flee_hp_pct") or 0.35)
+
+        flee_threshold = max(self.config.flee_hp_pct, tuned_flee)
+        if self.bosses is not None:
+            fight_burst = self.active_fight.max_burst if self.active_fight else 0
+            hist_burst = 0
+            if self.active_fight:
+                ds = self.db.get_mob_danger_stats(self.active_fight.mob_name)
+                if ds:
+                    hist_burst = int(ds.get("max_burst") or 0)
+            eff_burst = max(fight_burst, hist_burst)
+            flee_threshold = max(
+                self.bosses.compute_dynamic_flee_hp_pct(eff_burst, hp_max),
+                tuned_flee,
+            )
+
+            if self.active_fight and self.active_fight.rounds <= 2:
+                scout_flee, scout_reason = self.bosses.check_early_combat_scout(
+                    rounds=self.active_fight.rounds,
+                    round_damages=self.active_fight.round_damages,
+                    current_hp=hp_cur,
+                )
+                if scout_flee:
+                    return True, scout_reason
+
+        if hp_pct is not None and hp_pct < flee_threshold:
+            return True, f"low_hp:{hp_pct:.2%}<{flee_threshold:.0%}"
+
+        enemies = self.enemy_count()
+        if enemies >= self.config.outnumbered_threshold:
+            return True, f"outnumbered:{enemies}>={self.config.outnumbered_threshold}"
+
+        if self.blood is not None and self.blood.uses_blood():
+            fight_burst = self.active_fight.max_burst if self.active_fight else 0
+            if self.active_fight:
+                ds = self.db.get_mob_danger_stats(self.active_fight.mob_name)
+                if ds:
+                    fight_burst = max(fight_burst, int(ds.get("max_burst") or 0))
+            avail = self.blood.get_available_blood_skills()
+            c_skill = avail.get("combat")
+            kw = self.active_fight.target_keyword if self.active_fight else "mob"
+            has_refill = bool(c_skill and not self.gate.is_on_cooldown(f"blood:{c_skill}:{kw}"))
+            b_flee, b_reason = self.blood.should_flee_low_bp_with_burst(
+                fight_max_burst=fight_burst,
+                has_combat_skill=has_refill,
+            )
+            if b_flee:
+                return True, b_reason
+        elif self.survival.uses_blood_points() and self.survival.is_bp_critical():
+            return True, "critical_bp_buffer"
+
+        return False, None
+
+    def finalize_interrupted(self, reason: str = "interrupted") -> Optional[int]:
+        """Finalize any open encounter on disconnect or #botstop without fabricating completion."""
+        if self.active_fight is None:
+            return None
+        if self.active_fight.kill_seen:
+            return self._finalize_fight("victory", notes=f"kill_seen_before:{reason}")
+        return self._finalize_fight("interrupted", notes=reason)
+
+    def _detect_special_attack(self, plain_line: str, fight: ActiveFightState) -> Optional[str]:
+        if self.bosses is not None and hasattr(self.bosses, "detect_special_attack_line"):
+            return self.bosses.detect_special_attack_line(
+                plain_line,
+                mob_name=fight.mob_name,
+                mob_keyword=fight.target_keyword,
+            )
+        from dod_bot_pkg.bosses import BossEngine
+
+        return BossEngine.detect_special_attack_line(
+            plain_line,
+            mob_name=fight.mob_name,
+            mob_keyword=fight.target_keyword,
+        )
+
+    @staticmethod
+    def _resolve_enemy_match(fight: ActiveFightState, candidate: Optional[str]) -> Optional[str]:
+        if not candidate or str(candidate).strip().lower() in ("player", "you", "your"):
+            return None
+        cand_str = str(candidate).strip()
+        cand_norm, is_part, _ = normalize_mob_identity(cand_str)
+        if not is_part:
+            for e in fight.enemies:
+                e_norm, _, _ = normalize_mob_identity(e)
+                if e_norm == cand_norm:
+                    return e
+            return cand_str
+        return fight.mob_name if fight.identity_confirmed else cand_str
+
+    def _record_fight_event(
+        self,
+        fight: ActiveFightState,
+        evt: ParsedEvent,
+        *,
+        post_kill_override: Optional[bool] = None,
+        actor_override: Optional[str] = None,
+        extra_override: Optional[dict[str, Any]] = None,
+    ) -> dict[str, Any]:
+        info = classify_combat_event(evt, in_combat=True)
+        cat = str(info["category"])
+        actor = actor_override or info.get("actor")
+        target = info.get("target")
+        extra = dict(extra_override or {})
+        is_special = bool(extra.get("special_attack"))
+        is_post_kill = fight.kill_seen if post_kill_override is None else bool(post_kill_override)
+
+        attributed_mob: Optional[str] = None
+        attr_conf = "certain"
+
+        if cat == "player_damage_received" or is_special:
+            mob_cand = self._resolve_enemy_match(fight, actor)
+            if mob_cand is None and fight.identity_confirmed and len(fight.enemies) <= 1:
+                mob_cand = fight.mob_name
+                attr_conf = "probable"
+            elif mob_cand is None:
+                attr_conf = "ambiguous"
+            else:
+                attr_conf = "certain" if fight.identity_confirmed else "probable"
+            attributed_mob = mob_cand
+            if not is_post_kill:
+                if mob_cand:
+                    fight.round_attackers.add(mob_cand)
+                fight.has_unflushed_incoming_before_kill = True
+        elif cat in ("dodge", "parry", "block", "miss"):
+            if actor and str(actor).strip().lower() != "player":
+                mob_cand = self._resolve_enemy_match(fight, actor)
+            else:
+                mob_cand = self._resolve_enemy_match(fight, target)
+            if mob_cand is None and fight.identity_confirmed and len(fight.enemies) <= 1:
+                mob_cand = fight.mob_name
+                attr_conf = "probable"
+            elif mob_cand is None:
+                attr_conf = "ambiguous"
+            else:
+                attr_conf = "certain" if fight.identity_confirmed else "probable"
+            attributed_mob = mob_cand
+            if mob_cand and not is_post_kill and str(actor or "").strip().lower() != "player":
+                fight.round_attackers.add(mob_cand)
+        elif cat in ("player_damage_dealt", "save_or_resist", "spell_or_skill_failure"):
+            mob_cand = self._resolve_enemy_match(fight, target) or (
+                self._resolve_enemy_match(fight, actor) if str(actor or "").lower() != "player" else None
+            )
+            if mob_cand is None and fight.identity_confirmed and len(fight.enemies) <= 1:
+                mob_cand = fight.mob_name
+                attr_conf = "probable"
+            elif mob_cand is None:
+                attr_conf = "ambiguous"
+            else:
+                attr_conf = "certain" if fight.identity_confirmed else "probable"
+            attributed_mob = mob_cand
+        elif cat == "healing":
+            fight.healing_observed = True
+            attributed_mob = None
+            attr_conf = "certain"
+        elif cat == "regeneration":
+            fight.regen_observed = True
+            attributed_mob = None
+            attr_conf = "certain"
+        elif cat == "dot_damage":
+            fight.dot_observed = True
+            attributed_mob = None
+            attr_conf = "certain"
+            if not is_post_kill:
+                fight.has_unflushed_incoming_before_kill = True
+        elif cat in ("affect_applied", "affect_removed"):
+            attributed_mob = fight.mob_name if fight.identity_confirmed else None
+            attr_conf = "probable"
+        elif cat == "combat_termination":
+            mob_cand = self._resolve_enemy_match(fight, target) or (
+                fight.mob_name if fight.identity_confirmed else None
+            )
+            attributed_mob = mob_cand
+            attr_conf = "certain" if mob_cand else "ambiguous"
+        else:
+            attributed_mob = None
+            attr_conf = "ambiguous"
+
+        if len(fight.enemies) >= 2:
+            fight.multi_opponent_observed = True
+
+        fight.event_seq += 1
+        rec: dict[str, Any] = {
+            "encounter_uid": fight.encounter_uid,
+            "round_num": None if is_post_kill else fight.current_round_num,
+            "post_kill_window": is_post_kill,
+            "utc_epoch": self._now_utc(),
+            "seq_in_fight": fight.event_seq,
+            "category": cat,
+            "event_kind": info["event_kind"],
+            "actor": actor,
+            "target": target,
+            "attributed_mob": attributed_mob,
+            "attribution_confidence": attr_conf,
+            "attack": info.get("attack"),
+            "verb": info.get("verb"),
+            "severity_tier": info.get("severity_tier"),
+            "amount": info.get("amount"),
+            "amount_known": bool(info.get("amount_known")),
+            "affect_name": info.get("affect_name"),
+            "affect_polarity": info.get("affect_polarity"),
+            "raw_ansi": evt.raw_ansi,
+            "plain_text": evt.plain,
+            "observation_source": fight.observation_source,
+            "extra": extra,
+        }
+        fight.all_fight_events.append(rec)
+        if is_post_kill:
+            fight.post_kill_events.append(rec)
+        else:
+            fight.current_round_events.append(rec)
+        return rec
+
+    def _close_current_round(
+        self,
+        fight: ActiveFightState,
+        *,
+        prompt_data: dict[str, Any],
+        hp_before: Optional[int],
+        res_before: Optional[int],
+        new_res: Optional[int],
+        res_type: Optional[str],
+        round_duration: float,
+    ) -> dict[str, Any]:
+        round_num = fight.current_round_num
+        start_hp = hp_before if fight.round_start_hp is None else fight.round_start_hp
+        hp_after = int(prompt_data["hp_cur"])
+        hp_max_raw = prompt_data.get("hp_max")
+        hp_max_val: Optional[int] = (
+            int(hp_max_raw)
+            if (hp_max_raw is not None and int(hp_max_raw) > 0)
+            else fight.round_start_hp_max
+        )
+        hp_delta = (hp_after - int(start_hp)) if start_hp is not None else None
+        hp_loss = max(0, int(start_hp) - hp_after) if start_hp is not None else 0
+        hp_gain = max(0, hp_after - int(start_hp)) if start_hp is not None else 0
+
+        start_res = res_before if fight.round_start_res is None else fight.round_start_res
+        res_delta = (
+            (int(new_res) - int(start_res))
+            if (new_res is not None and start_res is not None)
+            else None
+        )
+
+        evts = list(fight.current_round_events)
+        incoming_evts = [
+            e
+            for e in evts
+            if e["category"] == "player_damage_received"
+            or bool((e.get("extra") or {}).get("special_attack"))
+        ]
+        outgoing_evts = [e for e in evts if e["category"] == "player_damage_dealt"]
+        heal_evts = [e for e in evts if e["category"] == "healing"]
+        regen_evts = [e for e in evts if e["category"] == "regeneration"]
+        dot_evts = [e for e in evts if e["category"] == "dot_damage"]
+
+        def _sum_explicit(items: list[dict[str, Any]]) -> Optional[int]:
+            vals = [int(x["amount"]) for x in items if x.get("amount_known") and x.get("amount") is not None]
+            return sum(vals) if vals else None
+
+        explicit_incoming_vals = [
+            int(x["amount"]) for x in incoming_evts if x.get("amount_known") and x.get("amount") is not None
+        ]
+        all_incoming_numeric = bool(incoming_evts) and len(explicit_incoming_vals) == len(incoming_evts)
+        explicit_incoming_dmg = _sum_explicit(incoming_evts)
+        explicit_outgoing_dmg = _sum_explicit(outgoing_evts)
+        explicit_healing = _sum_explicit(heal_evts)
+        explicit_regen = _sum_explicit(regen_evts)
+        explicit_dot_dmg = _sum_explicit(dot_evts)
+
+        opponents_by_norm: dict[str, str] = {}
+        for att in fight.round_attackers:
+            nm, partial, _ = normalize_mob_identity(att)
+            if not partial and nm not in opponents_by_norm:
+                opponents_by_norm[nm] = att
+        for e in evts:
+            if e["category"] in ("player_damage_received", "miss", "dodge", "parry", "block") or bool(
+                (e.get("extra") or {}).get("special_attack")
+            ):
+                cand = e.get("attributed_mob") or (
+                    e.get("actor") if str(e.get("actor") or "").lower() != "player" else e.get("target")
+                )
+                if cand:
+                    nm, partial, _ = normalize_mob_identity(str(cand))
+                    if not partial and nm not in opponents_by_norm:
+                        opponents_by_norm[nm] = str(cand)
+
+        active_enemy_norms = {
+            normalize_mob_identity(e)[0]
+            for e in fight.enemies
+            if not normalize_mob_identity(e)[1]
+        }
+        multi_opp = len(opponents_by_norm) >= 2 or (len(active_enemy_norms) >= 2 and not all_incoming_numeric)
+        if multi_opp:
+            fight.multi_opponent_observed = True
+
+        confound_reasons: list[str] = []
+        if not fight.identity_confirmed:
+            confound_reasons.append("ambiguous_mob_identity")
+        if multi_opp:
+            confound_reasons.append("multiple_opponents")
+        heal_overlap = bool(heal_evts) and (bool(incoming_evts) or bool(dot_evts) or hp_loss > 0)
+        if heal_overlap:
+            confound_reasons.append("heal_present")
+        regen_overlap = (bool(regen_evts) and (bool(incoming_evts) or bool(dot_evts) or hp_loss > 0)) or (
+            hp_gain > 0 and not heal_evts and (bool(incoming_evts) or bool(dot_evts))
+        )
+        if regen_overlap:
+            confound_reasons.append("regen_observed")
+        if bool(dot_evts) and bool(incoming_evts):
+            confound_reasons.append("dot_present")
+        unexplained_drop = hp_loss > 0 and not incoming_evts and not dot_evts
+        if unexplained_drop:
+            confound_reasons.append("unexplained_hp_drop")
+
+        # When every incoming hit in a 1-opponent round has explicit numeric text, heal/regen/DoT
+        # do not require inferring damage from net HP delta.
+        if (
+            all_incoming_numeric
+            and len(opponents_by_norm) <= 1
+            and fight.identity_confirmed
+            and not unexplained_drop
+        ):
+            confound_reasons = [
+                r for r in confound_reasons if r not in ("heal_present", "regen_observed", "dot_present")
+            ]
+
+        confounded = bool(confound_reasons)
+        clean_incoming_dmg: Optional[int] = None
+        if not confounded:
+            if all_incoming_numeric:
+                clean_incoming_dmg = sum(explicit_incoming_vals)
+                attr_conf = "certain"
+            elif not incoming_evts:
+                clean_incoming_dmg = 0
+                attr_conf = "certain" if fight.identity_confirmed else "probable"
+            elif start_hp is None:
+                confounded = True
+                confound_reasons.append("missing_hp_before")
+                attr_conf = "ambiguous"
+            else:
+                clean_incoming_dmg = hp_loss
+                attr_conf = "certain" if len(active_enemy_norms) <= 1 else "probable"
+        else:
+            attr_conf = "ambiguous"
+
+        if not confounded and clean_incoming_dmg is not None:
+            fight.clean_rounds_count += 1
+            fight.clean_round_damages.append(int(clean_incoming_dmg))
+            fight.clean_damage_taken += int(clean_incoming_dmg)
+            if int(clean_incoming_dmg) > fight.clean_max_burst:
+                fight.clean_max_burst = int(clean_incoming_dmg)
+        else:
+            fight.confounded_rounds_count += 1
+
+        event_counts: dict[str, int] = {}
+        for e in evts:
+            c = str(e["category"])
+            event_counts[c] = event_counts.get(c, 0) + 1
+
+        round_actor: Optional[str] = None
+        if len(opponents_by_norm) == 1:
+            round_actor = next(iter(opponents_by_norm.values()))
+        elif len(opponents_by_norm) > 1:
+            round_actor = None
+        elif incoming_evts or outgoing_evts:
+            round_actor = fight.mob_name if fight.identity_confirmed else None
+
+        rec = {
+            "encounter_uid": fight.encounter_uid,
+            "round_num": round_num,
+            "utc_epoch": self._now_utc(),
+            "mob_name": fight.mob_name,
+            "actor": round_actor,
+            "attribution_confidence": attr_conf,
+            "round_start_hp": int(start_hp) if start_hp is not None else None,
+            "round_end_hp": hp_after,
+            "hp_max": hp_max_val,
+            "hp_delta": hp_delta,
+            "round_start_res": int(start_res) if start_res is not None else None,
+            "round_end_res": int(new_res) if new_res is not None else None,
+            "res_type": res_type,
+            "res_delta": res_delta,
+            "explicit_incoming_dmg": explicit_incoming_dmg,
+            "explicit_outgoing_dmg": explicit_outgoing_dmg,
+            "explicit_healing": explicit_healing,
+            "explicit_regen": explicit_regen,
+            "explicit_dot_dmg": explicit_dot_dmg,
+            "clean_incoming_dmg": clean_incoming_dmg,
+            "confounded": confounded,
+            "confound_reasons": confound_reasons,
+            "event_counts": event_counts,
+            "opponents": list(opponents_by_norm.values()),
+            "duration_sec": round_duration,
+            "observation_source": fight.observation_source,
+        }
+        fight.round_records.append(rec)
+
+        fight.current_round_num += 1
+        fight.current_round_events = []
+        fight.round_attackers.clear()
+        fight.has_unflushed_incoming_before_kill = False
+        fight.round_start_hp = hp_after
+        fight.round_start_hp_max = hp_max_val
+        fight.round_start_res = int(new_res) if new_res is not None else start_res
+        if res_type:
+            fight.round_start_res_type = res_type
+        return rec
+
+    def _finalize_fight(self, result: str, notes: Optional[str] = None) -> Optional[int]:
+        fight = self.active_fight
+        if fight is None:
+            return None
+        elapsed = max(0.0, self._clock() - fight.start_ts)
+        dur_val = elapsed if (fight.duration_measurable and elapsed > 0.0) else None
+        dmg_observed = fight.hp_samples_observed > 0 and fight.rounds > 0
+        rds_val = fight.rounds if fight.rounds > 0 else None
+        dmg_val = fight.damage_taken if dmg_observed else None
+        burst_val = fight.max_burst if dmg_observed else None
+        dpr_val = (
+            round(float(fight.damage_taken) / float(fight.rounds), 3)
+            if (dmg_observed and fight.rounds > 0)
+            else None
+        )
+        rdmg_val = list(fight.round_damages) if dmg_observed else None
+        xp_val = fight.xp_gained if (result == "victory" and fight.xp_observed) else None
+
+        has_substantive_clean_round = any(
+            (not rr.get("confounded"))
+            and rr.get("clean_incoming_dmg") is not None
+            and (
+                int(rr.get("clean_incoming_dmg") or 0) > 0
+                or int((rr.get("event_counts") or {}).get("player_damage_received") or 0) > 0
+                or int((rr.get("event_counts") or {}).get("miss") or 0) > 0
+                or int((rr.get("event_counts") or {}).get("dodge") or 0) > 0
+                or int((rr.get("event_counts") or {}).get("parry") or 0) > 0
+                or int((rr.get("event_counts") or {}).get("block") or 0) > 0
+            )
+            for rr in fight.round_records
+        )
+
+        if fight.rounds <= 0 or (fight.clean_rounds_count == 0 and fight.confounded_rounds_count == 0):
+            meas_conf = "unmeasured"
+            clean_dmg_val: Optional[int] = None
+            clean_burst_val: Optional[int] = None
+            clean_dpr_val: Optional[float] = None
+            clean_rdmg_val: Optional[list[int]] = None
+        elif fight.clean_rounds_count > 0 and fight.confounded_rounds_count == 0:
+            meas_conf = "clean"
+            clean_dmg_val = fight.clean_damage_taken
+            clean_burst_val = fight.clean_max_burst
+            clean_dpr_val = round(float(fight.clean_damage_taken) / float(fight.clean_rounds_count), 3)
+            clean_rdmg_val = list(fight.clean_round_damages)
+        elif fight.clean_rounds_count > 0 and has_substantive_clean_round:
+            meas_conf = "partial"
+            clean_dmg_val = fight.clean_damage_taken
+            clean_burst_val = fight.clean_max_burst
+            clean_dpr_val = round(float(fight.clean_damage_taken) / float(fight.clean_rounds_count), 3)
+            clean_rdmg_val = list(fight.clean_round_damages)
+        else:
+            meas_conf = "confounded"
+            clean_dmg_val = None
+            clean_burst_val = None
+            clean_dpr_val = None
+            clean_rdmg_val = None
+
+        cat_counts: dict[str, int] = {}
+        confound_tally: dict[str, int] = {}
+        unknown_count = 0
+        for ev in fight.all_fight_events:
+            c = str(ev["category"])
+            cat_counts[c] = cat_counts.get(c, 0) + 1
+            if c == "unknown":
+                unknown_count += 1
+        for rr in fight.round_records:
+            for cr in rr.get("confound_reasons") or []:
+                confound_tally[cr] = confound_tally.get(cr, 0) + 1
+        attr_summary = {
+            "category_counts": cat_counts,
+            "confound_reasons": confound_tally,
+            "unknown_events": unknown_count,
+            "post_kill_events": len(fight.post_kill_events),
+        }
+
+        enc_id = self.db.record_mob_encounter(
+            mob_name=fight.mob_name,
+            outcome=result,
+            utc_epoch=self._now_utc(),
+            observation_source=fight.observation_source,
+            player_level=fight.player_level_snapshot,
+            player_max_hp=fight.player_max_hp_snapshot,
+            gear_score=fight.gear_score_snapshot,
+            weapon_type=fight.weapon_type_snapshot,
+            equipped_count=fight.equipped_count_snapshot,
+            duration_sec=dur_val,
+            rounds=rds_val,
+            xp_gained=xp_val,
+            damage_taken=dmg_val,
+            max_burst=burst_val,
+            avg_dpr=dpr_val,
+            round_damages=rdmg_val,
+            special_attacks=fight.special_attacks,
+            mob_level=fight.mob_level_snapshot,
+            consider_text=fight.consider_text_snapshot,
+            room_key=fight.room_key,
+            room_vnum=fight.room_vnum,
+            area=fight.area,
+            notes=notes,
+            is_partial_identity=(not fight.identity_confirmed),
+            encounter_uid=fight.encounter_uid,
+            clean_damage_taken=clean_dmg_val,
+            clean_max_burst=clean_burst_val,
+            clean_avg_dpr=clean_dpr_val,
+            clean_round_damages=clean_rdmg_val,
+            clean_rounds_count=fight.clean_rounds_count,
+            confounded_rounds_count=fight.confounded_rounds_count,
+            healing_observed=fight.healing_observed,
+            regen_observed=fight.regen_observed,
+            dot_damage_observed=fight.dot_observed,
+            multi_opponent_observed=fight.multi_opponent_observed,
+            measurement_confidence=meas_conf,
+            attribution_summary=attr_summary,
+            commit=False,
+        )
+
+        round_id_map: dict[int, int] = {}
+        for rr in fight.round_records:
+            rid = self.db.record_combat_round(
+                encounter_id=enc_id,
+                encounter_uid=fight.encounter_uid,
+                round_num=int(rr["round_num"]),
+                utc_epoch=rr["utc_epoch"],
+                mob_name=rr["mob_name"],
+                actor=rr["actor"],
+                attribution_confidence=rr["attribution_confidence"],
+                round_start_hp=rr["round_start_hp"],
+                round_end_hp=rr["round_end_hp"],
+                hp_max=rr["hp_max"],
+                hp_delta=rr["hp_delta"],
+                round_start_res=rr["round_start_res"],
+                round_end_res=rr["round_end_res"],
+                res_type=rr["res_type"],
+                res_delta=rr["res_delta"],
+                explicit_incoming_dmg=rr["explicit_incoming_dmg"],
+                explicit_outgoing_dmg=rr["explicit_outgoing_dmg"],
+                explicit_healing=rr["explicit_healing"],
+                explicit_regen=rr["explicit_regen"],
+                explicit_dot_dmg=rr["explicit_dot_dmg"],
+                clean_incoming_dmg=rr["clean_incoming_dmg"],
+                confounded=bool(rr["confounded"]),
+                confound_reasons=rr["confound_reasons"],
+                event_counts=rr["event_counts"],
+                opponents=rr["opponents"],
+                duration_sec=rr["duration_sec"],
+                observation_source=rr["observation_source"],
+                commit=False,
+            )
+            round_id_map[int(rr["round_num"])] = rid
+
+        for ev in fight.all_fight_events:
+            is_pk = bool(ev.get("post_kill_window"))
+            rnum = ev.get("round_num")
+            rid_link = round_id_map.get(int(rnum)) if (not is_pk and rnum is not None) else None
+            self.db.record_combat_round_event(
+                encounter_id=enc_id,
+                encounter_uid=fight.encounter_uid,
+                round_id=rid_link,
+                round_num=int(rnum) if (not is_pk and rnum is not None) else None,
+                post_kill_window=is_pk,
+                utc_epoch=ev["utc_epoch"],
+                seq_in_fight=int(ev["seq_in_fight"]),
+                category=ev["category"],
+                event_kind=ev["event_kind"],
+                actor=ev["actor"],
+                target=ev["target"],
+                attributed_mob=ev["attributed_mob"],
+                attribution_confidence=ev["attribution_confidence"],
+                attack=ev["attack"],
+                verb=ev["verb"],
+                severity_tier=ev["severity_tier"],
+                amount=ev["amount"],
+                amount_known=bool(ev["amount_known"]),
+                affect_name=ev["affect_name"],
+                affect_polarity=ev["affect_polarity"],
+                raw_ansi=ev["raw_ansi"],
+                plain_text=ev["plain_text"],
+                observation_source=ev["observation_source"],
+                extra=ev.get("extra"),
+                commit=False,
+            )
+
+        norm_m, _, _ = normalize_mob_identity(fight.mob_name)
+        self._last_finalized_encounter = {
+            "encounter_id": enc_id,
+            "encounter_uid": fight.encounter_uid,
+            "mob_name": fight.mob_name,
+            "norm_mob": norm_m,
+            "seq": fight.event_seq,
+            "source": fight.observation_source,
+        }
+
+        row_id = self.db.insert_combat_log(
+            mob_name=fight.mob_name,
+            room_key=fight.room_key,
+            room_vnum=fight.room_vnum,
+            area=fight.area,
+            actions=fight.actions,
+            damage_dealt_events=fight.damage_dealt_events,
+            damage_taken=fight.damage_taken,
+            resource_type=fight.resource_type,
+            resource_used=fight.resource_used,
+            resource_gained=fight.resource_gained,
+            time_to_kill_sec=elapsed,
+            rounds=fight.rounds,
+            xp_gained=fight.xp_gained,
+            result=result,
+            notes=notes,
+        )
+        if self.bosses is not None:
+            self.bosses.record_fight_outcome(
+                mob_name=fight.mob_name,
+                outcome=result,
+                room_key=fight.room_key,
+                room_vnum=fight.room_vnum,
+                area=fight.area,
+                round_damages=fight.round_damages,
+                special_attacks=fight.special_attacks,
+                rounds=fight.rounds,
+                loot=fight.loot_items,
+                notes=notes,
+            )
+        self.active_fight = None
+        if result == "victory":
+            combined_loot: list[dict[str, Any]] = []
+            seen_names: set[str] = set()
+            for n in fight.loot_items:
+                low_n = n.strip().lower()
+                if low_n and low_n not in seen_names:
+                    seen_names.add(low_n)
+                    combined_loot.append({"name": n, "in_inventory": True})
+            for n in fight.corpse_items:
+                low_n = n.strip().lower()
+                if low_n and low_n not in seen_names:
+                    seen_names.add(low_n)
+                    combined_loot.append({"name": n, "in_inventory": False})
+            self.last_victory_info = {
+                "mob_name": fight.mob_name,
+                "room_key": fight.room_key,
+                "loot_items": combined_loot,
+            }
+            self.db.record_perf_metric(
+                "kill",
+                elapsed,
+                area=fight.area,
+                target=fight.mob_name,
+                command=fight.last_action_cmd,
+                detail={"xp": xp_val, "rounds": rds_val},
+            )
+        if self.on_fight_finished is not None:
+            xp_penalized = False
+            if result == "victory" and xp_val is not None and xp_val > 0:
+                xp_penalized, _ = self.detect_xp_penalty(fight.mob_name, xp_val)
+            self.on_fight_finished(
+                {
+                    "mob_name": fight.mob_name,
+                    "actions": list(fight.actions),
+                    "damage_dealt_events": fight.damage_dealt_events,
+                    "damage_taken": fight.damage_taken,
+                    "resource_used": fight.resource_used,
+                    "time_to_kill_sec": elapsed,
+                    "xp_gained": fight.xp_gained,
+                    "result": result,
+                    "xp_penalty_detected": xp_penalized,
+                    "max_burst": fight.max_burst,
+                    "clean_max_burst": clean_burst_val,
+                    "measurement_confidence": meas_conf,
+                    "special_attacks": list(fight.special_attacks),
+                }
+            )
+        return row_id
+
+    def _remove_expired_buff(self, effect_hint: str) -> list[str]:
+        clean_hint = re.sub(r"^(?:a|an|the|your)\s+", "", effect_hint.strip().lower()).strip(" .!")
+        if not clean_hint:
+            return []
+        hint_tokens = {t for t in re.split(r"[^a-z0-9]+", clean_hint) if len(t) >= 3}
+        buffs = list(self.db.get_kv("active_buffs", []) or [])
+        if not buffs:
+            return []
+        kept: list[Any] = []
+        removed: list[str] = []
+        for b in buffs:
+            b_str = str(b)
+            b_low = b_str.strip().lower()
+            b_tokens = {t for t in re.split(r"[^a-z0-9]+", b_low) if len(t) >= 3}
+            if clean_hint in b_low or b_low in clean_hint or (hint_tokens and b_tokens and bool(hint_tokens & b_tokens)):
+                removed.append(b_str)
+            else:
+                kept.append(b)
+        if removed:
+            self.db.set_kv("active_buffs", kept)
+        return removed
+
+    def _record_debuff(self, debuff: str) -> None:
+        debuffs = list(self.db.get_kv("active_debuffs", []) or [])
+        if debuff not in debuffs:
+            debuffs.append(debuff)
+            self.db.set_kv("active_debuffs", debuffs)
+
+    def _clear_debuff(self, debuff: str) -> None:
+        debuffs = list(self.db.get_kv("active_debuffs", []) or [])
+        if debuff in debuffs:
+            debuffs = [d for d in debuffs if d != debuff]
+            self.db.set_kv("active_debuffs", debuffs)
+
+    def _inspect_buff_and_debuff_line(self, plain_line: str) -> Optional[dict[str, Any]]:
+        clean = plain_line.strip()
+        if not clean:
+            return None
+        m_wear = _BUFF_WEAR_OFF_RE.match(clean)
+        if m_wear:
+            hint = (m_wear.group(1) or m_wear.group(2) or "").strip()
+            removed = self._remove_expired_buff(hint)
+            return {"kind": "buff_expired", "hint": hint, "removed": removed}
+        for debuff_name, pat in _DEBUFF_CURED_PATTERNS:
+            if pat.search(clean):
+                self._clear_debuff(debuff_name)
+                return {"kind": "debuff_cured", "debuff": debuff_name}
+        for debuff_name, pat in _DEBUFF_PATTERNS:
+            if pat.search(clean):
+                self._record_debuff(debuff_name)
+                return {"kind": "debuff_applied", "debuff": debuff_name}
+        return None
+
+    @staticmethod
+    def _extract_action_name(cmd: Optional[str]) -> str:
+        c = (cmd or "").strip().lower()
+        m = re.match(r"cast\s+'([^']+)'", c)
+        if m:
+            return m.group(1).strip()
+        m2 = re.match(r"cast\s+(\S+)", c)
+        if m2:
+            return m2.group(1).strip()
+        return c.split()[0] if c else ""
+
+    def _inspect_durability_line(self, plain_line: str) -> Optional[dict[str, Any]]:
+        if self.equipment is not None and hasattr(self.equipment, "detect_durability_warning"):
+            hit = self.equipment.detect_durability_warning(plain_line, context="combat")
+            if hit:
+                return {"kind": "gear_durability", **hit}
+            return None
+        from dod_bot_pkg.equipment import is_gear_durability_warning
+
+        warn = is_gear_durability_warning(plain_line, context="combat")
+        if warn:
+            self.db.set_kv("repair_needed", True)
+            self.db.set_kv("last_durability_warning", plain_line.strip())
+            return {"kind": "gear_durability", "repair_needed": True, "warning": warn, "line": plain_line.strip()}
+        return None
+
+    def _inspect_mob_immunity_line(self, plain_line: str) -> Optional[dict[str, Any]]:
+        clean = plain_line.strip()
+        if not clean:
+            return None
+        mob_name: Optional[str] = None
+        what: Optional[str] = None
+        eff_type: str = "immune"
+
+        for eff, pat, reversed_groups in _MOB_IMMUNITY_PATTERNS:
+            m = pat.match(clean)
+            if m:
+                if reversed_groups:
+                    what = m.group(1).strip()
+                    mob_name = m.group(2).strip()
+                else:
+                    mob_name = m.group(1).strip()
+                    what = m.group(2).strip()
+                eff_type = eff
+                break
+
+        if mob_name is None:
+            m_gen = _MOB_GENERIC_UNAFFECTED_RE.match(clean)
+            if m_gen:
+                mob_name = m_gen.group(1).strip()
+                eff_type = "unaffected"
+                ref_cmd = self._last_dispatched_cmd or (
+                    self.active_fight.last_action_cmd if self.active_fight else None
+                )
+                if ref_cmd:
+                    what = self._extract_action_name(ref_cmd)
+
+        if not mob_name or not what:
+            return None
+        # Ignore self-referential status lines unless clearly naming a mob
+        if mob_name.lower() in ("you", "your"):
+            return None
+
+        what_clean = re.sub(r"\s+(?:spell|attack|damage)$", "", what.strip(), flags=re.IGNORECASE).strip(".'\"! ")
+        if not what_clean:
+            what_clean = what.strip(".'\"! ")
+
+        target_mob_key = mob_name
+        if self.active_fight and self.active_fight.mob_name:
+            if (
+                self.active_fight.mob_name.lower() in mob_name.lower()
+                or mob_name.lower() in self.active_fight.mob_name.lower()
+            ):
+                target_mob_key = self.active_fight.mob_name
+
+        self.db.record_mob_immunity(
+            target_mob_key,
+            what_clean,
+            effect_type=eff_type,
+            raw_line=clean,
+        )
+        if target_mob_key != mob_name:
+            self.db.record_mob_immunity(
+                mob_name,
+                what_clean,
+                effect_type=eff_type,
+                raw_line=clean,
+            )
+
+        ref_cmd_fail = self._last_dispatched_cmd or (
+            self.active_fight.last_action_cmd if self.active_fight else None
+        )
+        if self.active_fight is not None and ref_cmd_fail:
+            act_name = self._extract_action_name(ref_cmd_fail)
+            if act_name:
+                cd_key = "combat:action:" + re.sub(r"\s+", "_", act_name)
+                if self.db.is_mob_immune_to(
+                    target_mob_key,
+                    act_name,
+                    help_body=self.db.get_help_topic_body(act_name),
+                ):
+                    self.active_fight.failed_actions.add(cd_key)
+
+        return {
+            "kind": "mob_immunity",
+            "mob_name": target_mob_key,
+            "damage_or_spell": what_clean,
+            "effect_type": eff_type,
+        }
+
+    def _handle_death_side_effects(
+        self,
+        *,
+        notes: str,
+        st_snapshot: dict[str, Any],
+        fight_snapshot: Optional[ActiveFightState],
+    ) -> Optional[dict[str, Any]]:
+        self.db.set_kv("active_buffs", [])
+        self.db.set_kv("active_debuffs", [])
+        if self.run_analyzer is None or self._death_analyzed_this_fight:
+            return None
+        self._death_analyzed_this_fight = True
+        st_now = self.db.get_character_state()
+        uses_bp = self.survival.uses_blood_points()
+        bp_val = st_now.get("resource_cur") if uses_bp else None
+        if bp_val is None and uses_bp:
+            bp_val = st_snapshot.get("resource_cur")
+        return self.run_analyzer.analyze_death(
+            mob_name=fight_snapshot.mob_name if fight_snapshot else None,
+            room_key=(fight_snapshot.room_key if fight_snapshot else None) or st_snapshot.get("room_key"),
+            room_vnum=(fight_snapshot.room_vnum if fight_snapshot else None) or st_snapshot.get("room_vnum"),
+            area=(fight_snapshot.area if fight_snapshot else None) or st_snapshot.get("room_area"),
+            hp_before=st_snapshot.get("hp_cur"),
+            hp_max=st_snapshot.get("hp_max"),
+            observed_burst=fight_snapshot.max_burst if fight_snapshot else None,
+            bp_at_death=bp_val,
+            enemy_count=max(1, len(fight_snapshot.enemies)) if fight_snapshot else 1,
+            recent_lines=list(self._recent_fight_lines[-30:]),
+            rounds=fight_snapshot.rounds if fight_snapshot else None,
+            actions_taken=list(fight_snapshot.actions) if fight_snapshot else None,
+            notes=notes,
+        )
+
+    def feed_line(self, raw_ansi: str, is_prompt_hint: bool = False) -> list[dict[str, Any]]:
+        """Process one incoming line (replay or live) cleanly, returning event summaries."""
+        clean = strip_ansi(raw_ansi).strip()
+        if not clean:
+            return []
+
+        self._recent_fight_lines.append(clean)
+        if len(self._recent_fight_lines) > 50:
+            self._recent_fight_lines = self._recent_fight_lines[-50:]
+
+        self.gate.inspect_incoming_line(clean)
+        events = self.parser.feed_line(raw_ansi, is_prompt_hint=is_prompt_hint)
+        emitted: list[dict[str, Any]] = []
+        st_before = self.db.get_character_state()
+        prev_hp = st_before.get("hp_cur")
+        prev_res = st_before.get("resource_cur")
+        char_class = st_before.get("class_name")
+
+        for evt in events:
+            self.db.log_raw_line(raw_ansi, evt.plain, is_prompt_hint, evt.kind)
+
+            if evt.kind in ("prompt_standard", "prompt_combat"):
+                d = evt.data
+                updates: dict[str, Any] = {
+                    "hp_cur": d["hp_cur"],
+                    "in_combat": 1 if d["in_combat"] else 0,
+                    "last_prompt": evt.plain,
+                }
+                if "hp_max" in d:
+                    updates["hp_max"] = d["hp_max"]
+                new_res: Optional[int] = None
+                res_type = d.get("resource_type") or st_before.get("resource_type")
+                if "resource_type" in d:
+                    updates["resource_type"] = d["resource_type"]
+                    updates["resource_cur"] = d["resource_cur"]
+                    if "resource_max" in d:
+                        updates["resource_max"] = d["resource_max"]
+                    new_res = int(d["resource_cur"])
+                if "bp_cur" in d and self.survival.uses_blood_points():
+                    res_type = "bp"
+                    updates["resource_type"] = "bp"
+                    updates["resource_cur"] = d["bp_cur"]
+                    if "bp_max" in d:
+                        updates["resource_max"] = d["bp_max"]
+                    new_res = int(d["bp_cur"])
+
+                for k in (
+                    "mv_cur",
+                    "mv_max",
+                    "room_vnum",
+                    "alignment",
+                    "xp_cur",
+                    "xp_needed",
+                    "time_of_day",
+                    "opponent_condition",
+                    "combat_style",
+                    "stealth_flags",
+                ):
+                    if k in d:
+                        updates[k] = d[k]
+                if "room_vnum" in d:
+                    updates["prompt_has_vnum"] = 1
+
+                self.db.update_character_vitals(**updates)
+                if "xp_needed" in d and st_before.get("level") is not None:
+                    self.db.upsert_level_xp_curve(
+                        level=int(st_before["level"]),
+                        xp_needed=int(d["xp_needed"]),
+                        xp_cur_seen=d.get("xp_cur"),
+                    )
+                self.last_hp_pct = self.current_hp_pct()
+                self.last_resource_pct = self.current_resource_pct()
+
+                # Never allow vampire/demon bp to hit 0 silently — record delta & learn refill
+                res_delta = (new_res - int(prev_res)) if (new_res is not None and prev_res is not None) else 0
+                hp_loss = (int(prev_hp) - int(d["hp_cur"])) if (prev_hp is not None and int(d["hp_cur"]) < int(prev_hp)) else 0
+
+                is_post_kill_ooc_prompt = (
+                    evt.kind == "prompt_standard"
+                    and not d.get("in_combat")
+                    and self.active_fight is not None
+                    and self.active_fight.kill_seen
+                    and (hp_loss == 0 or not self.active_fight.has_unflushed_incoming_before_kill)
+                )
+                if self.active_fight is not None and not is_post_kill_ooc_prompt:
+                    now = self._clock()
+                    round_elapsed = max(0.0, now - self.active_fight.last_round_ts)
+                    self.active_fight.rounds += 1
+                    self.active_fight.round_timings.append(round_elapsed)
+                    self.active_fight.last_round_ts = now
+                    if prev_hp is not None and d.get("hp_cur") is not None:
+                        self.active_fight.hp_samples_observed += 1
+                    if res_type:
+                        self.active_fight.resource_type = res_type
+                    self._close_current_round(
+                        self.active_fight,
+                        prompt_data=d,
+                        hp_before=int(prev_hp) if prev_hp is not None else None,
+                        res_before=int(prev_res) if prev_res is not None else None,
+                        new_res=new_res,
+                        res_type=res_type,
+                        round_duration=round_elapsed,
+                    )
+                    if hp_loss > 0:
+                        self.active_fight.damage_taken += hp_loss
+                        self.active_fight.round_damages.append(hp_loss)
+                        if hp_loss > self.active_fight.max_burst:
+                            self.active_fight.max_burst = hp_loss
+                    else:
+                        self.active_fight.round_damages.append(0)
+                    if res_delta < 0:
+                        self.active_fight.resource_used += abs(res_delta)
+                    elif res_delta > 0:
+                        self.active_fight.resource_gained += res_delta
+                        if res_type == "bp" and self.active_fight.last_action_line:
+                            self.survival.learn_refill_from_combat_line(
+                                char_class,
+                                self.active_fight.last_action_line,
+                                bp_delta=res_delta,
+                                action_used=self.active_fight.last_action_cmd,
+                            )
+
+                if int(d["hp_cur"]) <= 0 and self.active_fight is not None:
+                    fight_snap = self.active_fight
+                    rk_death = st_before.get("room_key")
+                    self.survival.start_corpse_timer(
+                        room_vnum=st_before.get("room_vnum"),
+                        room_key=rk_death,
+                    )
+                    if rk_death and hasattr(self.survival, "is_corpse_unrecoverable"):
+                        unrec, unrec_why = self.survival.is_corpse_unrecoverable(rk_death)
+                        if unrec or "ankheg" in fight_snap.mob_name.lower():
+                            cr = self.db.get_kv("corpse_recovery") or {}
+                            if isinstance(cr, dict):
+                                cr["unrecoverable"] = True
+                                cr["supplicate_only"] = True
+                                cr["reason"] = unrec_why or f"death_near_{fight_snap.mob_name}"
+                                self.db.set_kv("corpse_recovery", cr)
+                    self._finalize_fight("death", notes="hp_cur reached 0")
+                    self._handle_death_side_effects(
+                        notes="hp_cur reached 0",
+                        st_snapshot=st_before,
+                        fight_snapshot=fight_snap,
+                    )
+                elif (
+                    self.active_fight is not None
+                    and evt.kind == "prompt_standard"
+                    and not d.get("in_combat")
+                ):
+                    if self.active_fight.kill_seen:
+                        self._finalize_fight(
+                            "victory",
+                            notes=f"prompt_out_of_combat_after_kill:{self.active_fight.mob_name}",
+                        )
+                    elif (
+                        d.get("format") != "starter_normal"
+                        and bool(st_before.get("in_combat"))
+                    ):
+                        self._finalize_fight(
+                            "unknown",
+                            notes="prompt_dropped_out_of_combat",
+                        )
+
+                entry_ctx = self.db.get_kv("last_room_entry")
+                if isinstance(entry_ctx, dict) and entry_ctx.get("round_open"):
+                    entry_ctx["round_open"] = False
+                    self.db.set_kv("last_room_entry", entry_ctx)
+
+                emitted.append({"kind": evt.kind, "hp_pct": self.last_hp_pct, "resource_pct": self.last_resource_pct})
+                continue
+
+            if evt.kind in ("level_up", "level_up_gains"):
+                d = evt.data
+                lvl_updates: dict[str, Any] = {}
+                if evt.kind == "level_up":
+                    if d.get("level") is not None:
+                        lvl_updates["level"] = int(d["level"])
+                    elif st_before.get("level") is not None:
+                        lvl_updates["level"] = int(st_before["level"]) + 1
+                for k in ("hp_max", "resource_type", "resource_max", "mv_max"):
+                    if k in d and d[k] is not None:
+                        lvl_updates[k] = d[k]
+                if d.get("practice_points") is not None:
+                    lvl_updates["practice_points"] = int(d["practice_points"])
+                elif d.get("practices_gain"):
+                    lvl_updates["practice_points"] = int(st_before.get("practice_points") or 0) + int(d["practices_gain"])
+                if d.get("train_points") is not None:
+                    lvl_updates["train_points"] = int(d["train_points"])
+                elif d.get("trains_gain"):
+                    lvl_updates["train_points"] = int(st_before.get("train_points") or 0) + int(d["trains_gain"])
+                if lvl_updates:
+                    self.db.update_character_vitals(**lvl_updates)
+                emitted.append({"kind": evt.kind, **lvl_updates})
+                continue
+
+            status_hit = self._inspect_buff_and_debuff_line(evt.plain)
+            if status_hit is not None:
+                if self.active_fight is not None and evt.kind in ("unknown", "spell_affect", "combat_dot"):
+                    self._record_fight_event(self.active_fight, evt)
+                emitted.append(status_hit)
+                if evt.kind in ("unknown", "spell_affect"):
+                    continue
+
+            if evt.kind in ("unknown", "combat_outgoing", "command_failure"):
+                dur_hit = self._inspect_durability_line(evt.plain)
+                if dur_hit is not None:
+                    if self.active_fight is not None:
+                        self._record_fight_event(self.active_fight, evt)
+                    emitted.append(dur_hit)
+                    continue
+
+            if evt.kind == "combat_outgoing":
+                entry_ctx = self.db.get_kv("last_room_entry")
+                if isinstance(entry_ctx, dict) and entry_ctx.get("round_open"):
+                    entry_ctx["round_open"] = False
+                    self.db.set_kv("last_room_entry", entry_ctx)
+                target = evt.data.get("target", "unknown mob")
+                fight = self._ensure_fight(target)
+                self._add_enemy(fight, target)
+                fight.damage_dealt_events += 1
+                fight.last_action_line = evt.plain
+                self._record_fight_event(fight, evt)
+                if evt.plain.lower().startswith("your absorb "):
+                    self.survival.learn_refill_from_combat_line(
+                        char_class, evt.plain, bp_delta=0, action_used="absorb"
+                    )
+                self.catalogue.process_game_lines([evt.plain])
+                emitted.append({"kind": evt.kind, "target": target})
+                continue
+
+            if evt.kind == "combat_incoming":
+                attacker = evt.data.get("attacker", "unknown mob")
+                bot_started = bool(self.active_fight and self.active_fight.damage_dealt_events > 0)
+                entry_ctx = self.db.get_kv("last_room_entry")
+                entry_open = bool(isinstance(entry_ctx, dict) and entry_ctx.get("round_open"))
+                if entry_open:
+                    entry_ctx["round_open"] = False
+                    self.db.set_kv("last_room_entry", entry_ctx)
+                    if not bot_started:
+                        self.catalogue.detect_entry_aggro(
+                            attacker,
+                            entry_ctx.get("room_key") or st_before.get("room_key"),
+                            entry_round_open=True,
+                            bot_initiated=False,
+                        )
+                if self.ladder is not None and not bot_started:
+                    self.ladder.record_mob_attack(
+                        attacker,
+                        bot_initiated=False,
+                        room_key=(entry_ctx.get("room_key") if isinstance(entry_ctx, dict) else None)
+                        or st_before.get("room_key"),
+                        area=st_before.get("room_area"),
+                        entry_round_open=entry_open,
+                    )
+                fight = self._ensure_fight(attacker)
+                self._add_enemy(fight, attacker)
+                self._record_fight_event(fight, evt)
+                self.catalogue.process_game_lines([evt.plain])
+                emitted.append({"kind": evt.kind, "attacker": attacker, "enemy_count": len(fight.enemies)})
+                continue
+
+            if evt.kind == "combat_miss":
+                actor_m = str(evt.data.get("actor") or "").strip()
+                target_m = str(evt.data.get("target") or "").strip()
+                mob_cand = actor_m if (actor_m and actor_m.lower() != "player") else target_m
+                if mob_cand and mob_cand.lower() != "player":
+                    fight = self._ensure_fight(mob_cand)
+                    self._add_enemy(fight, mob_cand)
+                    self._record_fight_event(fight, evt)
+                elif self.active_fight is not None:
+                    self._record_fight_event(self.active_fight, evt)
+                emitted.append({"kind": evt.kind, "actor": actor_m or None, "target": target_m or None})
+                continue
+
+            if evt.kind == "combat_avoidance":
+                actor_a = str(evt.data.get("actor") or evt.data.get("mob") or "").strip()
+                if actor_a and actor_a.lower() != "player":
+                    fight = self._ensure_fight(actor_a)
+                    self._add_enemy(fight, actor_a)
+                    self._record_fight_event(fight, evt)
+                elif self.active_fight is not None:
+                    self._record_fight_event(self.active_fight, evt)
+                emitted.append({"kind": evt.kind, "action": evt.data.get("action"), "mob": actor_a or None})
+                continue
+
+            if evt.kind == "combat_heal":
+                if self.active_fight is not None:
+                    self._record_fight_event(self.active_fight, evt)
+                emitted.append({"kind": evt.kind, "amount": evt.data.get("amount")})
+                continue
+
+            if evt.kind == "combat_regen":
+                if self.active_fight is not None:
+                    self._record_fight_event(self.active_fight, evt)
+                emitted.append({"kind": evt.kind, "amount": evt.data.get("amount")})
+                continue
+
+            if evt.kind == "combat_dot":
+                if self.active_fight is not None:
+                    self._record_fight_event(self.active_fight, evt)
+                emitted.append({"kind": evt.kind, "amount": evt.data.get("amount")})
+                continue
+
+            if evt.kind == "combat_resist":
+                imm_hit = self._inspect_mob_immunity_line(evt.plain)
+                if self.active_fight is not None:
+                    self._record_fight_event(self.active_fight, evt)
+                if imm_hit is not None:
+                    emitted.append(imm_hit)
+                else:
+                    emitted.append({"kind": evt.kind, **evt.data})
+                continue
+
+            if evt.kind == "combat_skill_fail":
+                if self.active_fight is not None:
+                    self._record_fight_event(self.active_fight, evt)
+                emitted.append({"kind": evt.kind, **evt.data})
+                continue
+
+            if evt.kind == "combat_death":
+                fight_snap = self.active_fight
+                if fight_snap is not None:
+                    self._record_fight_event(
+                        fight_snap,
+                        evt,
+                        post_kill_override=bool(fight_snap.kill_seen),
+                    )
+                st = self.db.get_character_state()
+                rk_death = st.get("room_key")
+                self.survival.start_corpse_timer(
+                    room_vnum=st.get("room_vnum"),
+                    room_key=rk_death,
+                )
+                if rk_death:
+                    self.db.flag_room_dangerous(rk_death, "character_death")
+                if rk_death and hasattr(self.survival, "is_corpse_unrecoverable"):
+                    unrec, unrec_why = self.survival.is_corpse_unrecoverable(rk_death)
+                    if unrec or (fight_snap and "ankheg" in fight_snap.mob_name.lower()):
+                        cr = self.db.get_kv("corpse_recovery") or {}
+                        if isinstance(cr, dict):
+                            cr["unrecoverable"] = True
+                            cr["supplicate_only"] = True
+                            cr["reason"] = unrec_why or "death_near_ankheg"
+                            self.db.set_kv("corpse_recovery", cr)
+                if self.active_fight is not None:
+                    self._finalize_fight("death", notes="You have been KILLED!!")
+                self._handle_death_side_effects(
+                    notes="You have been KILLED!!",
+                    st_snapshot=st_before,
+                    fight_snapshot=fight_snap,
+                )
+                emitted.append({"kind": "death"})
+                continue
+
+            if evt.kind == "spell_affect":
+                if self.active_fight is not None:
+                    self._record_fight_event(self.active_fight, evt)
+                emitted.append({"kind": evt.kind, **evt.data})
+                continue
+
+            if evt.kind == "combat_condition":
+                target = evt.data["target"]
+                cond = evt.data["condition"]
+                fight = self._ensure_fight(target)
+                self._add_enemy(fight, target)
+                fight.last_condition = cond
+                emitted.append({"kind": evt.kind, "target": target, "condition": cond})
+                continue
+
+            if evt.kind == "combat_arrival":
+                mob = evt.data["mob"]
+                st = self.db.get_character_state()
+                r_key = st.get("room_key") or "unknown::unknown::unknown"
+                roaming_hit = self.ladder is not None and self.ladder.is_roaming_aggro_mob(mob)
+                if self.ladder is not None:
+                    self.ladder.register_mob_appearance(mob, room_key=r_key)
+                if roaming_hit:
+                    self.ladder.flag_roaming_threat(
+                        mob,
+                        direction_from=str(evt.data.get("direction") or ""),
+                        room_key=r_key,
+                    )
+                elif self.active_fight is not None:
+                    self._add_enemy(self.active_fight, mob)
+                if "theodore dobbins" in mob.lower():
+                    self.db.upsert_knat_entity(
+                        entity_key="theodore_dobbins",
+                        name="Theodore Dobbins",
+                        role="theodore_dobbins",
+                        room_key=st.get("room_key"),
+                        room_vnum=st.get("room_vnum"),
+                        is_mobile=True,
+                    )
+                self.catalogue.record_mob_sighting(
+                    mob,
+                    r_key,
+                    st.get("room_vnum"),
+                    st.get("room_area") or "Unknown Area",
+                    aggro=True if roaming_hit else (False if is_non_aggro_known_mob(mob) else None),
+                )
+                emitted.append(
+                    {
+                        "kind": evt.kind,
+                        "mob": mob,
+                        "roaming_aggro": roaming_hit,
+                        "enemy_count": self.enemy_count(),
+                    }
+                )
+                continue
+
+            if evt.kind == "mob_presence":
+                mob = evt.data.get("mob", "").strip()
+                roaming_hit = False
+                if mob:
+                    st = self.db.get_character_state()
+                    r_key = st.get("room_key") or "unknown::unknown::unknown"
+                    if self.ladder is not None:
+                        self.ladder.register_mob_appearance(mob, room_key=r_key)
+                        roaming_hit = self.ladder.is_roaming_aggro_mob(mob)
+                        if roaming_hit:
+                            self.ladder.flag_roaming_threat(mob, room_key=r_key)
+                    if "theodore dobbins" in mob.lower():
+                        self.db.upsert_knat_entity(
+                            entity_key="theodore_dobbins",
+                            name="Theodore Dobbins",
+                            role="theodore_dobbins",
+                            room_key=st.get("room_key"),
+                            room_vnum=st.get("room_vnum"),
+                            is_mobile=True,
+                        )
+                    self.catalogue.record_mob_sighting(
+                        mob,
+                        r_key,
+                        st.get("room_vnum"),
+                        st.get("room_area") or "Unknown Area",
+                        aggro=True if roaming_hit else False,
+                    )
+                emitted.append({"kind": "mob_presence", "mob": mob, "roaming_aggro": roaming_hit})
+                continue
+
+            if evt.kind in ("mob_departure", "mob_greeting", "mob_tell", "room_ambient", "command_failure"):
+                if self.active_fight is not None and evt.kind == "command_failure":
+                    self._record_fight_event(self.active_fight, evt)
+                emitted.append({"kind": evt.kind, **evt.data})
+                continue
+
+            if evt.kind == "combat_kill":
+                mob_name = evt.data["target"].strip()
+                had_fight = self.active_fight is not None
+                fight = self._ensure_fight(
+                    mob_name,
+                    started_mid_fight=not had_fight,
+                    identity_confirmed=True,
+                )
+                if fight.mob_name.lower() in ("unknown mob", "mob", "") or not fight.identity_confirmed:
+                    fight.mob_name = mob_name
+                    fight.target_keyword = self._keyword_from_mob(mob_name)
+                    fight.identity_confirmed = True
+                fight.enemies.discard(mob_name)
+                for e in list(fight.enemies):
+                    if e.lower() == mob_name.lower() or mob_name.lower() in e.lower():
+                        fight.enemies.discard(e)
+                if len(fight.enemies) == 0:
+                    fight.kill_seen = True
+                self._record_fight_event(fight, evt, post_kill_override=bool(fight.kill_seen))
+                self.catalogue.process_game_lines([evt.plain])
+                self.db.set_kv("last_killed_mob", mob_name)
+                emitted.append({"kind": evt.kind, "target": mob_name})
+                continue
+
+            if evt.kind == "combat_xp":
+                xp = int(evt.data["xp"])
+                self.catalogue.process_game_lines([evt.plain])
+                if self.active_fight is not None:
+                    self._record_fight_event(self.active_fight, evt, post_kill_override=True)
+                    self.active_fight.xp_gained = xp
+                    self.active_fight.xp_observed = True
+                    self._finalize_fight("victory")
+                emitted.append({"kind": evt.kind, "xp": xp})
+                continue
+
+            if evt.kind in ("combat_loot_coin", "combat_loot_item", "combat_corpse_contents"):
+                self.catalogue.process_game_lines([evt.plain])
+                if self.active_fight is not None:
+                    self._record_fight_event(self.active_fight, evt, post_kill_override=True)
+                elif self._last_finalized_encounter is not None:
+                    corpse_of = str(evt.data.get("corpse_of") or "").strip()
+                    corpse_norm = normalize_mob_identity(corpse_of)[0] if corpse_of else ""
+                    if not corpse_norm or corpse_norm == self._last_finalized_encounter.get("norm_mob"):
+                        info_l = classify_combat_event(evt, in_combat=False)
+                        self._last_finalized_encounter["seq"] = int(self._last_finalized_encounter["seq"]) + 1
+                        self.db.record_combat_round_event(
+                            encounter_id=self._last_finalized_encounter["encounter_id"],
+                            encounter_uid=self._last_finalized_encounter["encounter_uid"],
+                            round_id=None,
+                            round_num=None,
+                            post_kill_window=True,
+                            utc_epoch=self._now_utc(),
+                            seq_in_fight=int(self._last_finalized_encounter["seq"]),
+                            category=info_l["category"],
+                            event_kind=info_l["event_kind"],
+                            actor=info_l.get("actor"),
+                            target=info_l.get("target"),
+                            attributed_mob=self._last_finalized_encounter.get("mob_name"),
+                            attribution_confidence="certain",
+                            raw_ansi=evt.raw_ansi,
+                            plain_text=evt.plain,
+                            observation_source=str(self._last_finalized_encounter.get("source") or "live"),
+                        )
+                if evt.kind == "combat_loot_item":
+                    it_name = str(evt.data.get("item_name") or "").strip()
+                    if it_name and not is_coin_text(it_name):
+                        if self.active_fight is not None:
+                            self.active_fight.loot_items.append(it_name)
+                        elif self.last_victory_info is not None:
+                            seen = {str(x["name"]).lower() for x in self.last_victory_info["loot_items"]}
+                            if it_name.lower() not in seen:
+                                self.last_victory_info["loot_items"].append(
+                                    {"name": it_name, "in_inventory": True}
+                                )
+                elif evt.kind == "combat_corpse_contents":
+                    raw_items = evt.data.get("items")
+                    if raw_items is None:
+                        raw_items = [p.strip() for p in str(evt.data.get("contents") or "").split(",") if p.strip()]
+                    for part in raw_items:
+                        clean_p = str(part).strip()
+                        if not clean_p or clean_p.lower().rstrip(".") == "nothing" or is_coin_text(clean_p):
+                            continue
+                        if self.active_fight is not None:
+                            self.active_fight.corpse_items.append(clean_p)
+                        elif self.last_victory_info is not None:
+                            seen = {str(x["name"]).lower() for x in self.last_victory_info["loot_items"]}
+                            if clean_p.lower() not in seen:
+                                self.last_victory_info["loot_items"].append(
+                                    {"name": clean_p, "in_inventory": False}
+                                )
+                emitted.append({"kind": evt.kind})
+                continue
+
+            if evt.kind == "combat_flee":
+                xp_lost = int(evt.data.get("xp_lost", 0))
+                if self.active_fight is not None:
+                    self._record_fight_event(
+                        self.active_fight,
+                        evt,
+                        post_kill_override=bool(self.active_fight.kill_seen),
+                    )
+                    self._finalize_fight("fled", notes=f"xp_lost={xp_lost}")
+                self.db.update_character_vitals(in_combat=0)
+                emitted.append({"kind": evt.kind, "xp_lost": xp_lost})
+                continue
+
+            if evt.kind == "hunger":
+                self.hunger_pending = True
+                emitted.append({"kind": "hunger", "severity": evt.data["severity"]})
+                continue
+
+            if evt.kind == "thirst":
+                self.thirst_pending = True
+                emitted.append({"kind": "thirst", "severity": evt.data["severity"]})
+                continue
+
+            imm_hit = self._inspect_mob_immunity_line(evt.plain)
+            if imm_hit is not None:
+                if self.active_fight is not None:
+                    self._record_fight_event(self.active_fight, evt)
+                emitted.append(imm_hit)
+                continue
+
+            if evt.kind == "unknown":
+                low = evt.plain.lower()
+                if "you have been killed" in low:
+                    fight_snap = self.active_fight
+                    if fight_snap is not None:
+                        self._record_fight_event(
+                            fight_snap,
+                            evt,
+                            post_kill_override=bool(fight_snap.kill_seen),
+                        )
+                    st = self.db.get_character_state()
+                    rk_death = st.get("room_key")
+                    self.survival.start_corpse_timer(
+                        room_vnum=st.get("room_vnum"),
+                        room_key=rk_death,
+                    )
+                    if rk_death:
+                        self.db.flag_room_dangerous(rk_death, "character_death")
+                    if rk_death and hasattr(self.survival, "is_corpse_unrecoverable"):
+                        unrec, unrec_why = self.survival.is_corpse_unrecoverable(rk_death)
+                        if unrec or (fight_snap and "ankheg" in fight_snap.mob_name.lower()):
+                            cr = self.db.get_kv("corpse_recovery") or {}
+                            if isinstance(cr, dict):
+                                cr["unrecoverable"] = True
+                                cr["supplicate_only"] = True
+                                cr["reason"] = unrec_why or "death_near_ankheg"
+                                self.db.set_kv("corpse_recovery", cr)
+                    if self.active_fight is not None:
+                        self._finalize_fight("death", notes="You have been KILLED!!")
+                    self._handle_death_side_effects(
+                        notes="You have been KILLED!!",
+                        st_snapshot=st_before,
+                        fight_snapshot=fight_snap,
+                    )
+                    emitted.append({"kind": "death"})
+                    continue
+
+                if any(
+                    tok in low
+                    for tok in (
+                        "you have completed the quest",
+                        "you have completed your quest",
+                        "quest completed",
+                        "thank you for slaying yigos",
+                    )
+                ):
+                    self.db.set_kv("last_quest_complete_line", evt.plain)
+                    emitted.append({"kind": "quest_complete", "plain": evt.plain})
+                    continue
+
+                if self.active_fight is not None and self.blood is not None:
+                    from dod_bot_pkg.blood import COMBAT_REFUSAL_RE
+
+                    last_cmd = (self.active_fight.last_action_cmd or "").lower()
+                    if "taedium" in last_cmd and COMBAT_REFUSAL_RE.search(evt.plain):
+                        self.blood._taedium_refused_in_combat = True
+                        self.gate.record_failure(self.active_fight.last_action_cmd or "taedium", evt.plain)
+
+                sp: Optional[str] = None
+                if self.active_fight is not None:
+                    sp = self._detect_special_attack(evt.plain, self.active_fight)
+                    if sp and sp not in self.active_fight.special_attacks:
+                        self.active_fight.special_attacks.append(sp)
+                    sp_actor: Optional[str] = None
+                    if sp:
+                        sp_low = sp.lower()
+                        for e_cand in self.active_fight.enemies:
+                            if e_cand.lower() in sp_low:
+                                sp_actor = e_cand
+                                break
+                        if sp_actor is None and self.active_fight.mob_name.lower() in sp_low:
+                            sp_actor = self.active_fight.mob_name
+                        elif sp_actor is None and self.active_fight.target_keyword.lower() in sp_low:
+                            sp_actor = self.active_fight.mob_name
+                    self._record_fight_event(
+                        self.active_fight,
+                        evt,
+                        actor_override=sp_actor,
+                        extra_override={"special_attack": True} if sp else None,
+                    )
+
+                self.db.log_unknown_line(
+                    raw_ansi=evt.raw_ansi,
+                    plain_text=evt.plain,
+                    context_mode="combat",
+                    room_vnum=st_before.get("room_vnum"),
+                    in_combat=bool(st_before.get("in_combat")),
+                )
+                emitted.append({"kind": "unknown", "plain": evt.plain})
+
+        return emitted
+
+    # ------------------------------------------------------------------
+    # Combat Action Selection & Execution (CommandGate + No Repeat Failure)
+    # ------------------------------------------------------------------
+    _FAR_STRONGER_CONSIDER_RE = re.compile(
+        r"\b(?:far stronger|kill you|would annihilate|annihilate you|suicide|"
+        r"no match|out of your league|death awaits|madness|much stronger than you|"
+        r"certain death)\b",
+        re.IGNORECASE,
+    )
+
+    def validate_target_safety(
+        self,
+        target_keyword: str,
+        *,
+        mob_name: Optional[str] = None,
+        room_key: Optional[str] = None,
+    ) -> tuple[bool, Optional[str]]:
+        """Validate target-level safety before engaging a mob."""
+        kw = strip_ansi(str(target_keyword or "")).strip()
+        clean_name = strip_ansi(str(mob_name or kw)).strip()
+        if not kw or not clean_name:
+            return False, "empty_target"
+
+        candidates = [clean_name]
+        if kw.lower() != clean_name.lower():
+            candidates.append(kw)
+
+        if self.knat_survey is not None and any(self.knat_survey.is_guard_mob(c) for c in candidates):
+            ok_g, why_g = self.knat_survey.can_attack_guard()
+            if not ok_g:
+                return False, why_g or "guard_hunting_disabled"
+
+        if self.ladder is not None and any(self.ladder.is_roaming_aggro_mob(c) for c in candidates):
+            return False, "never_engage_roaming_aggro"
+        if any(self.db.match_roaming_aggro(c) is not None for c in candidates):
+            return False, "never_engage_roaming_aggro"
+
+        st_now = self.db.get_character_state()
+        lvl = int(st_now.get("level") or 1)
+        bare = re.sub(r"^(?:a|an|the)\s+", "", clean_name, flags=re.IGNORECASE).strip()
+        mob_row = self.db.conn.execute(
+            "SELECT * FROM mobs WHERE LOWER(name) IN (LOWER(?), LOWER(?), LOWER(?)) LIMIT 1",
+            (clean_name, bare, kw),
+        ).fetchone()
+        if mob_row:
+            ctext = str(mob_row["consider_text"] or "")
+            if ctext and self._FAR_STRONGER_CONSIDER_RE.search(ctext):
+                return False, "consider_far_stronger"
+            mlvl = mob_row["mob_level"]
+            if mlvl is not None and int(mlvl) >= lvl + 4:
+                return False, f"mob_level_{mlvl}_too_high_for_{lvl}"
+            if mob_row["mob_alignment"] and not self.is_mob_alignment_safe(mob_row["mob_alignment"]):
+                return False, "alignment_unsafe"
+
+        if self.bosses is not None:
+            rk = room_key or st_now.get("room_key")
+            danger = self.bosses.compute_mob_danger(
+                bare or clean_name, area=st_now.get("room_area"), room_key=rk
+            )
+            if danger.far_stronger:
+                return False, "boss_engine_far_stronger"
+
+        return True, None
+
+    async def run_combat_step(
+        self,
+        target_keyword: str,
+        actions: list[CombatActionSpec],
+        *,
+        inventory_lines: Optional[list[str]] = None,
+        room_lines: Optional[list[str]] = None,
+        allow_flee: Optional[bool] = None,
+        trusted_players: Optional[Any] = None,
+        equipped_weapon_type: Optional[str] = None,
+        mob_name: Optional[str] = None,
+    ) -> dict[str, Any]:
+        """Execute one autonomous combat decision strictly via CommandGate."""
+        # 0. Hunger/thirst handled strictly via Prompt 4 planner
+        if self.hunger_pending and not self.db.get_character_state().get("in_combat"):
+            await self.survival.satisfy_hunger(
+                inventory_lines=inventory_lines, room_lines=room_lines
+            )
+            self.hunger_pending = False
+        if self.thirst_pending and not self.db.get_character_state().get("in_combat"):
+            await self.survival.satisfy_thirst(
+                room_lines=room_lines, inventory_lines=inventory_lines
+            )
+            self.thirst_pending = False
+
+        now_lag = self._clock()
+        if now_lag < self._wait_state_until:
+            return {
+                "action": None,
+                "outcome": "waiting_combat_lag",
+                "wait_remaining": round(self._wait_state_until - now_lag, 2),
+            }
+
+        # 0.5 Pre-engagement guard & roaming aggro blocks + safety + readiness gate
+        st_now = self.db.get_character_state()
+        eff_mob_name = strip_ansi(
+            str(
+                mob_name
+                or (self.active_fight.mob_name if self.active_fight else "")
+                or (self.db.get_kv("active_hunt_target") or "")
+                or target_keyword
+            )
+        ).strip()
+        if self.knat_survey is not None and (
+            self.knat_survey.is_guard_mob(target_keyword)
+            or (eff_mob_name and self.knat_survey.is_guard_mob(eff_mob_name))
+        ):
+            ok_g, why_g = self.knat_survey.can_attack_guard()
+            if not ok_g:
+                return {
+                    "action": "blocked",
+                    "outcome": "guard_hunting_disabled",
+                    "reason": why_g,
+                }
+        if (
+            self.ladder is not None
+            and (
+                self.ladder.is_roaming_aggro_mob(target_keyword)
+                or (eff_mob_name and self.ladder.is_roaming_aggro_mob(eff_mob_name))
+            )
+            and self.active_fight is None
+            and not st_now.get("in_combat")
+        ):
+            return {
+                "action": "retreat",
+                "outcome": "roaming_aggro_avoided",
+                "reason": "never_engage_roaming_aggro",
+            }
+        if self.active_fight is None and not st_now.get("in_combat"):
+            if self.bosses is not None:
+                scout = await self.bosses.scout_mob(
+                    target_keyword,
+                    eff_mob_name or target_keyword,
+                    target_room_key=st_now.get("room_key"),
+                )
+                if not scout.get("allow_engage", True):
+                    return {
+                        "action": "scout_abort",
+                        "outcome": "blocked_by_boss_readiness",
+                        "reason": scout.get("block_reason"),
+                    }
+            safe_ok, safe_why = self.validate_target_safety(
+                target_keyword,
+                mob_name=eff_mob_name or target_keyword,
+                room_key=st_now.get("room_key"),
+            )
+            if not safe_ok:
+                return {
+                    "action": "blocked",
+                    "outcome": "target_safety_blocked",
+                    "reason": safe_why,
+                }
+
+        # 1. Life-or-death heal-first-if-burst-allows vs flee check
+        if self.bosses is not None and self.active_fight is not None:
+            surv_dec = self.bosses.decide_survival_action(
+                mob_name=self.active_fight.mob_name,
+                fight_max_burst=self.active_fight.max_burst,
+                enemy_count=self.enemy_count(),
+                outnumbered_threshold=self.config.outnumbered_threshold,
+                allow_flee=allow_flee,
+            )
+            if surv_dec["action"] == "heal":
+                heal_opt = surv_dec["heal_option"]
+                h_cmd = heal_opt["command"]
+                cd_key = f"combat:heal:{heal_opt['name'].lower()}"
+                if not self.gate.is_on_cooldown(cd_key):
+                    try:
+                        hres = await self.gate.send(h_cmd, cooldown_key=cd_key)
+                        for line in hres.lines:
+                            self.feed_line(line)
+                        if hres.outcome == "ok":
+                            if self.run_analyzer is not None:
+                                self.run_analyzer.record_heal_cast()
+                                if heal_opt.get("kind") == "consumable":
+                                    self.run_analyzer.record_consumable_used()
+                            if heal_opt.get("kind") == "consumable" and heal_opt.get("item_key"):
+                                self.db.decrement_consumable(heal_opt["item_key"], 1)
+                            self.active_fight.actions.append(h_cmd)
+                            self.active_fight.last_action_cmd = h_cmd
+                            return {"action": h_cmd, "outcome": "healed", "reason": surv_dec["reason"]}
+                    except FailedActionError:
+                        pass
+
+        flee_needed, flee_reason = self.should_flee()
+        if flee_needed:
+            if allow_flee is False:
+                if self.bosses is not None:
+                    heal_opt = self.bosses._find_available_heal_option()
+                    if heal_opt is not None:
+                        h_cmd = heal_opt["command"]
+                        cd_key = f"combat:noflee_heal:{heal_opt['name'].lower()}"
+                        if not self.gate.is_on_cooldown(cd_key):
+                            try:
+                                hres = await self.gate.send(h_cmd, cooldown_key=cd_key)
+                                for line in hres.lines:
+                                    self.feed_line(line)
+                                if hres.outcome == "ok":
+                                    if self.run_analyzer is not None:
+                                        self.run_analyzer.record_heal_cast()
+                                        if heal_opt.get("kind") == "consumable":
+                                            self.run_analyzer.record_consumable_used()
+                                    if heal_opt.get("kind") == "consumable" and heal_opt.get("item_key"):
+                                        self.db.decrement_consumable(heal_opt["item_key"], 1)
+                                    if self.active_fight is not None:
+                                        self.active_fight.actions.append(h_cmd)
+                                        self.active_fight.last_action_cmd = h_cmd
+                                    return {"action": h_cmd, "outcome": "healed_instead_of_flee", "reason": flee_reason}
+                            except FailedActionError:
+                                pass
+                # Do not send `flee` or `recall` in strict no-flee mode; continue combat
+            else:
+                await self.ensure_flee_helps_read()
+                unsafe_flee, unsafe_reason = self.is_flee_unsafe_here(st_now.get("room_key"))
+                if unsafe_flee:
+                    # Never send random-direction `flee` when adjacent to Ankheg / danger room.
+                    if self.bosses is not None:
+                        heal_opt = self.bosses._find_available_heal_option()
+                        if heal_opt is not None:
+                            h_cmd = heal_opt["command"]
+                            cd_key = f"combat:safe_heal:{heal_opt['name'].lower()}"
+                            if not self.gate.is_on_cooldown(cd_key):
+                                try:
+                                    hres = await self.gate.send(h_cmd, cooldown_key=cd_key)
+                                    for line in hres.lines:
+                                        self.feed_line(line)
+                                    if hres.outcome == "ok":
+                                        if self.run_analyzer is not None:
+                                            self.run_analyzer.record_heal_cast()
+                                            if heal_opt.get("kind") == "consumable":
+                                                self.run_analyzer.record_consumable_used()
+                                        if heal_opt.get("kind") == "consumable" and heal_opt.get("item_key"):
+                                            self.db.decrement_consumable(heal_opt["item_key"], 1)
+                                        if self.active_fight is not None:
+                                            self.active_fight.actions.append(h_cmd)
+                                            self.active_fight.last_action_cmd = h_cmd
+                                        return {"action": h_cmd, "outcome": "healed_instead_of_flee", "reason": unsafe_reason}
+                                except FailedActionError:
+                                    pass
+                    if self.survival.supplies is None and self.supplies is not None:
+                        self.survival.supplies = self.supplies
+                    rec_res = await self.survival.attempt_recall_escape(cooldown_key="combat:safe_recall")
+                    if rec_res.get("recalled"):
+                        for line in rec_res.get("lines") or []:
+                            self.feed_line(line)
+                        cmd_used = str(rec_res.get("command") or "recall")
+                        if self.active_fight is not None:
+                            self.active_fight.actions.append(cmd_used)
+                            self._finalize_fight("recalled", notes=unsafe_reason)
+                        return {
+                            "action": cmd_used,
+                            "outcome": "recalled_instead_of_flee",
+                            "method": rec_res.get("method"),
+                            "reason": unsafe_reason,
+                        }
+                    # Fight on rather than risking random flee into Ankheg
+                else:
+                    try:
+                        fres = await self.gate.send("flee", cooldown_key="combat:flee")
+                        for line in fres.lines:
+                            self.feed_line(line)
+                        if fres.outcome == "ok":
+                            if self.active_fight is not None:
+                                self.active_fight.actions.append("flee")
+                                self._finalize_fight("fled", notes=flee_reason)
+                            return {"action": "flee", "outcome": "fled", "reason": flee_reason}
+                    except FailedActionError as exc:
+                        if self.survival.supplies is None and self.supplies is not None:
+                            self.survival.supplies = self.supplies
+                        rec_res = await self.survival.attempt_recall_escape(cooldown_key="combat:flee_recall")
+                        if rec_res.get("recalled"):
+                            for line in rec_res.get("lines") or []:
+                                self.feed_line(line)
+                            cmd_used = str(rec_res.get("command") or "recall")
+                            if self.active_fight is not None:
+                                self.active_fight.actions.append(cmd_used)
+                                self._finalize_fight("recalled", notes=flee_reason)
+                            return {
+                                "action": cmd_used,
+                                "outcome": "recalled_instead_of_flee",
+                                "method": rec_res.get("method"),
+                                "reason": flee_reason,
+                            }
+                        return {"action": "flee", "outcome": "blocked", "reason": str(exc)}
+                    if self.survival.supplies is None and self.supplies is not None:
+                        self.survival.supplies = self.supplies
+                    rec_res = await self.survival.attempt_recall_escape(cooldown_key="combat:flee_recall")
+                    if rec_res.get("recalled"):
+                        for line in rec_res.get("lines") or []:
+                            self.feed_line(line)
+                        cmd_used = str(rec_res.get("command") or "recall")
+                        if self.active_fight is not None:
+                            self.active_fight.actions.append(cmd_used)
+                            self._finalize_fight("recalled", notes=flee_reason)
+                        return {
+                            "action": cmd_used,
+                            "outcome": "recalled_instead_of_flee",
+                            "method": rec_res.get("method"),
+                            "reason": flee_reason,
+                        }
+
+        # 2. Early bp refill check for Vampire / Demon
+        in_combat_now = bool(self.db.get_character_state().get("in_combat")) or (self.active_fight is not None)
+        if self.blood is not None and self.blood.uses_blood() and (
+            self.blood.is_bp_below_buffer() or self.blood.is_low_bp()
+        ):
+            b_res = await self.blood.execute_blood_skill(
+                mob_name=target_keyword,
+                target_kw=target_keyword,
+                in_combat=in_combat_now,
+                prefer_initiate=not in_combat_now,
+            )
+            if b_res.get("ok"):
+                cmd_used = str(b_res.get("command") or "")
+                if self.active_fight is None:
+                    self._ensure_fight(target_keyword, target_keyword)
+                if self.active_fight is not None and cmd_used:
+                    self.active_fight.actions.append(cmd_used)
+                    self.active_fight.last_action_cmd = cmd_used
+                return {
+                    "action": cmd_used or "blood_skill",
+                    "outcome": "refilled_bp",
+                    "skill": b_res.get("skill"),
+                    "bp_gain": b_res.get("bp_gain", 0),
+                }
+        elif self.survival.needs_early_bp_refill(self.config.bp_early_refill_pct):
+            refill_res = await self.survival.refill_bp_early(target_mob=target_keyword)
+            if refill_res.satisfied:
+                if self.active_fight is not None and refill_res.commands_tried:
+                    cmd_used = refill_res.commands_tried[-1]
+                    self.active_fight.actions.append(cmd_used)
+                    self.active_fight.last_action_cmd = cmd_used
+                return {
+                    "action": refill_res.commands_tried[-1] if refill_res.commands_tried else "bp_refill",
+                    "outcome": "refilled_bp",
+                    "source": refill_res.source_used,
+                }
+
+        # 2.5 Cure harmful active debuffs if an unlocked cure spell is ready and safe
+        cure_res = await self.cure_debuffs_if_possible()
+        if cure_res.get("cured"):
+            cmd_used = str(cure_res["commands"][-1])
+            if self.active_fight is not None:
+                self.active_fight.actions.append(cmd_used)
+                self.active_fight.last_action_cmd = cmd_used
+            return {
+                "action": cmd_used,
+                "outcome": "cured_debuff",
+                "cured": cure_res["cured"],
+            }
+
+        # 2.75 Rescue trusted ally if following/grouped and ally is in combat need
+        in_combat_now = bool(self.db.get_character_state().get("in_combat")) or (self.active_fight is not None)
+        if in_combat_now:
+            rescue_res = await self.try_rescue_trusted_ally(
+                trusted_players=trusted_players,
+                recent_lines=self._recent_fight_lines,
+            )
+            if rescue_res.get("rescued"):
+                cmd_used = str(rescue_res.get("command") or "rescue")
+                if self.active_fight is not None:
+                    self.active_fight.actions.append(cmd_used)
+                    self.active_fight.last_action_cmd = cmd_used
+                return {
+                    "action": cmd_used,
+                    "outcome": "rescued_ally",
+                    "ally": rescue_res.get("ally"),
+                    "lines": rescue_res.get("lines") or [],
+                }
+
+        # 3. Choose first non-cooldown, non-failed, bp-safe action; on failure switch immediately
+        fight = self.active_fight
+        in_combat_now = bool(self.db.get_character_state().get("in_combat")) or (fight is not None)
+        low_bp_mode = bool(self.blood is not None and self.blood.is_low_bp())
+        eff_mob_name = (fight.mob_name if fight else None) or target_keyword
+        eff_weapon_type = (
+            equipped_weapon_type
+            or (self.db.get_kv("equipped_weapon_type") if hasattr(self.db, "get_kv") else None)
+            or ""
+        )
+        eff_weapon_low = str(eff_weapon_type).strip().lower()
+
+        for spec in actions:
+            cmd = spec.format_cmd(target_keyword)
+            cmd_low = cmd.strip().lower()
+            cd_key = f"combat:action:{spec.cooldown_key}"
+
+            # Rule: NEVER send Mudlet alias `tae`
+            if cmd_low.split()[:1] == ["tae"]:
+                continue
+            # Rule: `taedium` ONLY used to initiate combat, NEVER while already fighting
+            if in_combat_now and "taedium" in cmd_low:
+                continue
+
+            # Positional & weapon-type gates (backstab = OOC + pierce; circle = in-combat)
+            if getattr(spec, "requires_out_of_combat", False) and in_combat_now:
+                continue
+            if getattr(spec, "requires_in_combat", False) and not in_combat_now:
+                continue
+            if getattr(spec, "requires_pierce_weapon", False) and eff_weapon_low not in _PIERCE_WEAPON_TYPES:
+                continue
+
+            # Learned mob immunity / resistance gate
+            act_name = getattr(spec, "skill_name", None) or self._extract_action_name(cmd)
+            if act_name and self.db.is_mob_immune_to(
+                eff_mob_name,
+                act_name,
+                help_body=self.db.get_help_topic_body(act_name),
+            ):
+                continue
+
+            is_blood_gain = any(k in cmd_low for k in ("feed", "absorb", "taedium", "drain", "siphon"))
+            if low_bp_mode and spec.resource_cost > 0 and not is_blood_gain:
+                continue
+
+            if fight and cd_key in fight.failed_actions:
+                continue
+            if self.gate.is_on_cooldown(cd_key):
+                continue
+
+            if spec.requires_bp_safe and spec.resource_cost > 0 and not is_blood_gain:
+                if self.blood is not None:
+                    bp_ok, _ = self.blood.can_cast_bp_action(spec.resource_cost)
+                else:
+                    bp_ok, _ = self.survival.can_spend_bp(spec.resource_cost)
+                if not bp_ok:
+                    continue
+
+            try:
+                res = await self.gate.send(cmd, cooldown_key=cd_key)
+            except FailedActionError:
+                if fight:
+                    fight.failed_actions.add(cd_key)
+                continue
+
+            if res.outcome != "ok":
+                # Failed/refused combat command -> mark failed & replace with different action!
+                if fight:
+                    fight.failed_actions.add(cd_key)
+                    fight.actions.append(f"FAILED:{cmd}({res.failure_reason})")
+                if self.blood is not None and "taedium" in cmd_low:
+                    from dod_bot_pkg.blood import COMBAT_REFUSAL_RE
+
+                    joined = "\n".join(res.lines or []) + " " + (res.failure_reason or "")
+                    if COMBAT_REFUSAL_RE.search(joined):
+                        self.blood._taedium_refused_in_combat = True
+                        self.gate.record_failure(cmd, joined, cooldown_key=cd_key)
+                reason_low = (res.failure_reason or "").lower()
+                if any(p in reason_low for p in ("standing", "relaxed", "dreams", "stand up")):
+                    try:
+                        await self.gate.send("stand", cooldown_key="combat:stand")
+                    except FailedActionError:
+                        pass
+                continue
+
+            # Feed lines regardless so immunity/hit/kill/xp updates apply immediately
+            self._last_dispatched_cmd = cmd
+            if self.active_fight is not None:
+                self.active_fight.last_action_cmd = cmd
+            saw_terminal = False
+            saw_immunity = False
+            for line in res.lines:
+                evts = self.feed_line(line)
+                if any(e.get("kind") in ("combat_kill", "combat_xp", "combat_flee", "death") for e in evts):
+                    saw_terminal = True
+                if any(e.get("kind") == "mob_immunity" for e in evts):
+                    saw_immunity = True
+
+            # Concentration loss / combat lag pacing: do NOT mark action failed!
+            conc_lost = bool(getattr(res, "concentration_lost", False))
+            lag_hit = bool(getattr(res, "lag_detected", False))
+            if conc_lost or lag_hit:
+                if lag_hit:
+                    self._wait_state_until = self._clock() + 1.0
+                if self.active_fight is not None:
+                    self.active_fight.actions.append(cmd)
+                    self.active_fight.last_action_cmd = cmd
+                return {
+                    "action": cmd,
+                    "outcome": "concentration_lost" if conc_lost else "combat_lag",
+                    "concentration_lost": conc_lost,
+                    "lag_detected": lag_hit,
+                    "lines": res.lines,
+                }
+
+            if self.active_fight is None and not saw_terminal and self.last_victory_info is None:
+                self._ensure_fight(target_keyword, target_keyword)
+            fight = self.active_fight
+            if fight is not None:
+                fight.actions.append(cmd)
+                fight.last_action_cmd = cmd
+                if saw_immunity:
+                    fight.failed_actions.add(cd_key)
+            out_dict: dict[str, Any] = {"action": cmd, "outcome": "ok", "lines": res.lines}
+            if saw_immunity:
+                out_dict["immune_detected"] = True
+            return out_dict
+
+        return {"action": None, "outcome": "no_action_available"}
+
+    # ------------------------------------------------------------------
+    # Verified `help style` combat style optimization (%S)
+    # ------------------------------------------------------------------
+    def get_help_style_text(self) -> Optional[str]:
+        body = self.db.get_help_topic_body("style")
+        if body:
+            return body
+        cap = self.db.get_command_capture("help style")
+        if cap:
+            return cap["plain_text"]
+        return None
+
+    def parse_help_style_styles(self, help_text: Optional[str] = None) -> dict[str, dict[str, Any]]:
+        """Extract combat styles strictly documented in `help style` (never invented)."""
+        txt = help_text if help_text is not None else self.get_help_style_text()
+        if not txt:
+            return {}
+        plain = strip_ansi(txt)
+        styles: dict[str, dict[str, Any]] = {}
+
+        # 1. Check Syntax line, e.g., `Syntax: style <standard | defensive | aggressive | evasive | berserk>`
+        for m_syn in re.finditer(r"Syntax:\s*style\s+[<\[(]([^>\])]+)[>\])]", plain, re.IGNORECASE):
+            raw_opts = m_syn.group(1)
+            for tok in re.split(r"[|/, \t]+", raw_opts.strip()):
+                name = tok.strip(" .'\"").lower()
+                if name and name not in ("style", "none"):
+                    styles.setdefault(name, {"name": name, "source": "syntax"})
+
+        # 2. Check explicit style mentions in lines (e.g., `berserk style`, `aggressive:`, etc.)
+        for line in plain.splitlines():
+            s = line.strip()
+            if not s:
+                continue
+            for m_st in re.finditer(r"\b([a-z]{3,16})\s+style\b", s, re.IGNORECASE):
+                cand = m_st.group(1).lower()
+                if cand not in ("fighting", "combat", "this", "that", "your", "each", "which", "any", "current"):
+                    styles.setdefault(cand, {"name": cand, "source": "body"})
+            m_lbl = re.match(r"^([A-Za-z]{4,16})\s*[-:]\s+.+$", s)
+            if m_lbl:
+                cand = m_lbl.group(1).lower()
+                if cand not in ("syntax", "notes", "example", "see", "warning"):
+                    styles.setdefault(cand, {"name": cand, "source": "section"})
+
+        return styles
+
+    def get_verified_combat_styles(self) -> list[str]:
+        """Return combat styles documented in `help style` and unlocked for the character."""
+        parsed = self.parse_help_style_styles()
+        if not parsed:
+            return []
+        st = self.db.get_character_state()
+        cls = st.get("class_name")
+        lvl = int(st.get("level") or 1)
+        allowed: list[str] = []
+        for style_name in parsed:
+            skill_name = f"{style_name} style"
+            if cls:
+                # Check if class skills table explicitly defines `<style> style`
+                row = self.db.conn.execute(
+                    """
+                    SELECT level FROM skills
+                    WHERE LOWER(class) = LOWER(?) AND LOWER(name) = LOWER(?)
+                    LIMIT 1
+                    """,
+                    (cls, skill_name),
+                ).fetchone()
+                if row is not None and int(row["level"]) > lvl:
+                    continue
+                # If skill exists in class skills, check character_has_unlocked_skill too
+                if row is not None and not self.db.character_has_unlocked_skill(cls, skill_name, lvl):
+                    continue
+            allowed.append(style_name)
+        return allowed
+
+    def choose_recommended_combat_style(
+        self,
+        player_state: Optional[dict[str, Any]] = None,
+        *,
+        target_mob: Optional[str] = None,
+        is_boss: bool = False,
+        allow_flee: bool = True,
+        tactical_thresholds: Optional[dict[str, Any]] = None,
+    ) -> Optional[str]:
+        """Pick optimal verified style from `help style` + HP state + tactical overrides."""
+        available = self.get_verified_combat_styles()
+        if not available:
+            return None
+        if player_state is not None and player_state.get("hp_cur") is not None and player_state.get("hp_max") is not None:
+            hp_max_val = int(player_state["hp_max"])
+            hp_pct: Optional[float] = (int(player_state["hp_cur"]) / hp_max_val) if hp_max_val > 0 else None
+        else:
+            hp_pct = self.current_hp_pct()
+
+        th = tactical_thresholds
+        if th is None:
+            st = player_state or self.db.get_character_state()
+            th = self._resolve_tactical_thresholds(mob_name=target_mob, area=st.get("room_area"))
+        th = th or {}
+        heal_floor = float(th.get("heal_hp_pct") or 0.55)
+        high_caution = bool(th.get("require_full_hp_before_pull")) or float(th.get("flee_hp_pct") or 0.35) >= 0.45
+
+        avail_set = {s.lower() for s in available}
+        pref_ad = str(th.get("preferred_style") or "").strip().lower()
+        if (hp_pct is not None and hp_pct < max(0.50, heal_floor - 0.05)) or high_caution or not allow_flee:
+            if pref_ad in ("evasive", "defensive", "standard") and pref_ad in avail_set:
+                return pref_ad
+            for pref in ("evasive", "defensive", "standard"):
+                if pref in avail_set:
+                    return pref
+        elif pref_ad and pref_ad in avail_set:
+            return pref_ad
+        elif is_boss:
+            for pref in ("aggressive", "standard", "defensive"):
+                if pref in avail_set:
+                    return pref
+        else:
+            for pref in ("aggressive", "standard"):
+                if pref in avail_set:
+                    return pref
+        return available[0]
+
+    async def ensure_style_help_loaded(self) -> dict[str, dict[str, Any]]:
+        txt = self.get_help_style_text()
+        if not txt:
+            try:
+                res = await self.gate.send("help style", cooldown_key="combat:help_style")
+                if res.outcome == "ok" and res.lines:
+                    raw = "\n".join(res.lines)
+                    plain = "\n".join(strip_ansi(l) for l in res.lines)
+                    self.db.save_command_capture("help style", raw, plain)
+                    self.db.upsert_help_topic(
+                        primary_keyword="style",
+                        min_level=0,
+                        aliases=["style"],
+                        keywords_raw="style",
+                        body_raw_ansi=raw,
+                        body_plain=plain,
+                    )
+                    txt = plain
+            except FailedActionError:
+                return {}
+        return self.parse_help_style_styles(txt)
+
+    async def set_combat_style(
+        self, style_name: str, *, cooldown_seconds: float = 10.0
+    ) -> dict[str, Any]:
+        """Switch combat style ONLY if verified in `help style` and unlocked."""
+        desired = style_name.strip().lower()
+        await self.ensure_style_help_loaded()
+        verified = self.get_verified_combat_styles()
+        if desired not in {s.lower() for s in verified}:
+            return {
+                "changed": False,
+                "style": desired,
+                "reason": "style_not_verified_or_unlocked",
+            }
+        st = self.db.get_character_state()
+        cur_style = str(st.get("combat_style") or "").strip().lower()
+        if cur_style == desired:
+            return {"changed": False, "style": desired, "reason": "already_active"}
+        cd_key = "combat:style_switch"
+        if self.gate.is_on_cooldown(cd_key):
+            return {"changed": False, "style": desired, "reason": "style_cooldown"}
+        try:
+            res = await self.gate.send(f"style {desired}", cooldown_key=cd_key)
+        except FailedActionError as exc:
+            return {"changed": False, "style": desired, "reason": str(exc)}
+        for line in res.lines:
+            self.feed_line(line)
+        if res.outcome != "ok":
+            return {
+                "changed": False,
+                "style": desired,
+                "reason": res.failure_reason or res.outcome,
+            }
+        self.db.update_character_vitals(combat_style=desired)
+        return {"changed": True, "style": desired, "lines": res.lines}
+
+    async def cure_debuffs_if_possible(self) -> dict[str, Any]:
+        """Cast unlocked cure spells (cure poison, cure blindness, remove curse) strictly via CommandGate."""
+        debuffs = list(self.db.get_kv("active_debuffs", []) or [])
+        if not debuffs:
+            return {"cured": [], "commands": [], "remaining": []}
+        st = self.db.get_character_state()
+        cls = st.get("class_name")
+        lvl = int(st.get("level") or 1)
+        res_cur = st.get("resource_cur")
+        uses_bp = self.survival.uses_blood_points()
+        cured: list[str] = []
+        commands: list[str] = []
+        for debuff in list(debuffs):
+            spell = _CURE_SPELL_MAP.get(str(debuff).strip().lower())
+            if not spell:
+                continue
+            if not self.db.character_has_unlocked_skill(cls, spell, lvl):
+                continue
+            cd_key = f"combat:cure:{spell}"
+            if self.gate.is_on_cooldown(cd_key):
+                continue
+            if uses_bp:
+                ok_bp, _ = self.survival.can_spend_bp(15)
+                if not ok_bp:
+                    continue
+            elif res_cur is not None and int(res_cur) < 10:
+                continue
+            cmd = f"cast '{spell}'"
+            try:
+                res = await self.gate.send(cmd, cooldown_key=cd_key)
+            except FailedActionError:
+                continue
+            for line in res.lines:
+                self.feed_line(line)
+            if res.outcome == "ok":
+                self._clear_debuff(debuff)
+                cured.append(debuff)
+                commands.append(cmd)
+                break  # one spell cast per combat step
+        remaining = list(self.db.get_kv("active_debuffs", []) or [])
+        return {"cured": cured, "commands": commands, "remaining": remaining}
+
+    # ------------------------------------------------------------------
+    # Live `affects` Reconciliation, Ally Rescue & Safe Steal
+    # ------------------------------------------------------------------
+    def _classify_affect_name(self, name: str) -> tuple[Optional[str], str]:
+        """Classify affect into ('debuff'|'buff', canonical_name)."""
+        clean = re.sub(r"\s+", " ", name.strip(" '\".!:")).lower()
+        if not clean:
+            return None, ""
+        debuff_aliases = {
+            "poison": "poison",
+            "blind": "blind",
+            "blindness": "blind",
+            "curse": "curse",
+            "cursed": "curse",
+            "weaken": "weaken",
+            "faerie fire": "faerie fire",
+            "chill touch": "chill touch",
+            "plague": "plague",
+            "sleep": "sleep",
+            "charm person": "charm person",
+        }
+        for key, canon in debuff_aliases.items():
+            if key == clean or key in clean:
+                return "debuff", canon
+        return "buff", clean
+
+    def parse_affects_output(
+        self, lines: list[str], *, reconcile: bool = True
+    ) -> dict[str, Any]:
+        """Parse live `affects` output and reconcile active_buffs & active_debuffs."""
+        st = self.db.get_character_state()
+        buffs: list[str] = []
+        debuffs: list[str] = []
+        unknown_count = 0
+        saw_no_affects = False
+
+        for raw in lines:
+            clean = strip_ansi(raw).strip()
+            if not clean:
+                continue
+            low = clean.lower()
+
+            if any(
+                p in low
+                for p in (
+                    "no affects",
+                    "not affected by any spells",
+                    "not affected by anything",
+                    "you have no affects",
+                )
+            ):
+                saw_no_affects = True
+                continue
+
+            if (
+                low.startswith("---")
+                or low.startswith("===")
+                or low.startswith("you are affected by")
+                or low in ("affects:", "spells:", "skills:")
+            ):
+                continue
+
+            m_sp = re.match(
+                r"^(?:Spell|Skill|Affect)\s*:\s*['\"]?([^'\":]+?)['\"]?(?:\s+(?:modifies|for|lasting|permanently)\b.*|\s*$)",
+                clean,
+                re.IGNORECASE,
+            )
+            if m_sp:
+                kind, canon = self._classify_affect_name(m_sp.group(1))
+                if kind == "debuff" and canon not in debuffs:
+                    debuffs.append(canon)
+                elif kind == "buff" and canon not in buffs:
+                    buffs.append(canon)
+                continue
+
+            m_aff = re.match(r"^Affected(?:\s+by)?\s*:\s*(.+)$", clean, re.IGNORECASE)
+            if m_aff:
+                parts = re.split(r"[,;]+|\s{2,}", m_aff.group(1).strip())
+                for part in parts:
+                    p_clean = part.strip(" .")
+                    if not p_clean or p_clean.lower() == "none":
+                        continue
+                    kind, canon = self._classify_affect_name(p_clean)
+                    if kind == "debuff" and canon not in debuffs:
+                        debuffs.append(canon)
+                    elif kind == "buff" and canon not in buffs:
+                        buffs.append(canon)
+                continue
+
+            # Handle continuation modifier lines (e.g., "Modifies hit roll by +2 for 5 hours")
+            if re.match(r"^(?:modifies|duration|for\s+\d+)\b", low):
+                continue
+
+            unknown_count += 1
+            self.db.log_unknown_line(
+                raw_ansi=raw,
+                plain_text=clean,
+                context_mode="affects",
+                room_vnum=st.get("room_vnum"),
+                in_combat=bool(st.get("in_combat")),
+            )
+
+        if reconcile and (buffs or debuffs or saw_no_affects):
+            self.db.set_kv("active_buffs", buffs)
+            self.db.set_kv("active_debuffs", debuffs)
+
+        return {
+            "buffs": buffs,
+            "debuffs": debuffs,
+            "no_affects": saw_no_affects,
+            "unknown_count": unknown_count,
+        }
+
+    async def sync_affects(self, *, force: bool = False) -> dict[str, Any]:
+        """Run `affects` (or `affected` on DoD servers) via CommandGate and reconcile active_buffs / active_debuffs."""
+        cd_key = "combat:affects_sync"
+        if not force and self.gate.is_on_cooldown(cd_key):
+            return {"synced": False, "reason": "cooldown"}
+        has_affected_reg = self.db.conn.execute(
+            "SELECT 1 FROM command_registry WHERE LOWER(command_name) = 'affected' LIMIT 1"
+        ).fetchone() is not None
+        has_affects_reg = self.db.conn.execute(
+            "SELECT 1 FROM command_registry WHERE LOWER(command_name) = 'affects' LIMIT 1"
+        ).fetchone() is not None
+        cmd = "affected" if (has_affected_reg and not has_affects_reg) else "affects"
+        try:
+            res = await self.gate.send(
+                cmd,
+                cooldown_key=cd_key,
+                respect_cooldown=not force,
+            )
+            if cmd == "affects" and (
+                str(res.failure_reason or "").strip().lower() == "huh?"
+                or (
+                    res.outcome == "ok"
+                    and [strip_ansi(l).strip().lower() for l in (res.lines or []) if strip_ansi(l).strip()] == ["huh?"]
+                )
+            ):
+                res = await self.gate.send(
+                    "affected",
+                    cooldown_key=f"{cd_key}:affected",
+                    respect_cooldown=False,
+                )
+        except FailedActionError as exc:
+            return {"synced": False, "reason": str(exc)}
+        if res.outcome != "ok":
+            return {"synced": False, "reason": res.failure_reason or res.outcome}
+        has_content = any(strip_ansi(l).strip() for l in (res.lines or []))
+        parsed = self.parse_affects_output(res.lines or [], reconcile=has_content)
+        return {"synced": True, **parsed}
+
+    async def _ensure_skill_help_verified(self, skill_name: str) -> bool:
+        body = self.db.get_help_topic_body(skill_name)
+        if body is None:
+            cap = self.db.get_command_capture(f"help {skill_name}")
+            if cap:
+                body = cap.get("plain_text")
+        if body is None and not self.gate.is_on_cooldown(f"combat:help:{skill_name.lower()}"):
+            try:
+                res = await self.gate.send(
+                    f"help {skill_name}",
+                    cooldown_key=f"combat:help:{skill_name.lower()}",
+                )
+                if res.outcome == "ok" and res.lines:
+                    raw = "\n".join(res.lines)
+                    plain = "\n".join(strip_ansi(l) for l in res.lines)
+                    if plain.strip() and "no help on that word" not in plain.lower():
+                        self.db.save_command_capture(f"help {skill_name}", raw, plain)
+                        self.db.upsert_help_topic(
+                            primary_keyword=skill_name.upper(),
+                            min_level=0,
+                            aliases=[skill_name.upper()],
+                            keywords_raw=skill_name.upper(),
+                            body_raw_ansi=raw,
+                            body_plain=plain,
+                        )
+                        body = plain
+            except FailedActionError:
+                pass
+        return bool(body and body.strip() and "no help on that word" not in body.lower())
+
+    async def try_rescue_trusted_ally(
+        self,
+        *,
+        ally_name: Optional[str] = None,
+        trusted_players: Optional[Any] = None,
+        recent_lines: Optional[list[str]] = None,
+    ) -> dict[str, Any]:
+        """Rescue ONLY a trusted followed/grouped player; NEVER rescue mobs."""
+        st = self.db.get_character_state()
+        cls = st.get("class_name")
+        lvl = int(st.get("level") or 1)
+        if not cls or not self.db.character_has_unlocked_skill(cls, "rescue", lvl):
+            return {"attempted": False, "rescued": False, "reason": "rescue_not_unlocked"}
+
+        trusted_set = set(self.trusted_players)
+        if trusted_players is not None:
+            trusted_set |= {str(p).strip().lower() for p in trusted_players if str(p).strip()}
+        following = str(self.db.get_kv("following_player") or "").strip().lower()
+        if not trusted_set:
+            return {"attempted": False, "rescued": False, "reason": "no_trusted_players"}
+
+        candidate: Optional[str] = None
+        if ally_name and ally_name.strip():
+            cand_low = ally_name.strip().lower()
+            if cand_low not in trusted_set:
+                return {"attempted": False, "rescued": False, "reason": "untrusted_target"}
+            candidate = cand_low
+        else:
+            lines_to_scan = list(recent_lines or self._recent_fight_lines[-15:])
+            for raw in reversed(lines_to_scan):
+                low = strip_ansi(raw).lower()
+                for tp in sorted(trusted_set):
+                    if following and tp != following and tp not in low:
+                        continue
+                    if re.search(
+                        rf"\b{re.escape(tp)}\b.*(?:in\s+trouble|wishes\s+to\s+be\s+rescued|is\s+bleeding|screams|awful|pretty\s+hurt)"
+                        rf"|(?:hits|strikes|slashes|bites|claws|mauls|attacks)\s+{re.escape(tp)}\b",
+                        low,
+                    ):
+                        candidate = tp
+                        break
+                if candidate:
+                    break
+
+        if not candidate:
+            return {"attempted": False, "rescued": False, "reason": "no_trusted_ally_in_need"}
+
+        # Never rescue a mob matching active fight enemy
+        if self.active_fight and candidate in self.active_fight.mob_name.lower().split():
+            return {"attempted": False, "rescued": False, "reason": "target_is_mob"}
+
+        if not await self._ensure_skill_help_verified("rescue"):
+            return {"attempted": False, "rescued": False, "reason": "help_rescue_unverified"}
+
+        cd_key = f"combat:rescue:{candidate}"
+        if self.gate.is_on_cooldown(cd_key):
+            return {"attempted": False, "rescued": False, "reason": "cooldown"}
+
+        cmd = f"rescue {candidate}"
+        try:
+            res = await self.gate.send(cmd, cooldown_key=cd_key)
+        except FailedActionError as exc:
+            return {"attempted": True, "rescued": False, "command": cmd, "ally": candidate, "reason": str(exc)}
+        for line in res.lines:
+            self.feed_line(line)
+        return {
+            "attempted": True,
+            "rescued": res.outcome == "ok",
+            "command": cmd,
+            "ally": candidate,
+            "lines": res.lines,
+        }
+
+    async def try_steal_from_mob(
+        self,
+        target_keyword: str,
+        *,
+        mob_name: Optional[str] = None,
+        item_keyword: str = "coins",
+        is_player: bool = False,
+        mob_alignment: Optional[str] = None,
+    ) -> dict[str, Any]:
+        """Execute verified `steal <item/coins> <mob>` ONLY out of combat and on safe targets."""
+        st = self.db.get_character_state()
+        if bool(st.get("in_combat")) or self.active_fight is not None:
+            return {"attempted": False, "stolen": False, "reason": "in_combat"}
+        if is_player:
+            return {"attempted": False, "stolen": False, "reason": "never_steal_from_player"}
+        eff_name = (mob_name or target_keyword or "").strip()
+        if not eff_name:
+            return {"attempted": False, "stolen": False, "reason": "missing_target"}
+        if self.knat_survey is not None and self.knat_survey.is_guard_mob(eff_name):
+            if not self.knat_survey.can_attack_guard()[0]:
+                return {"attempted": False, "stolen": False, "reason": "guard_blocked"}
+        if self.ladder is not None and self.ladder.is_roaming_aggro_mob(eff_name):
+            return {"attempted": False, "stolen": False, "reason": "roaming_aggro_avoided"}
+        if not self.is_mob_alignment_safe(mob_alignment):
+            return {"attempted": False, "stolen": False, "reason": "alignment_unsafe"}
+
+        cls = st.get("class_name")
+        lvl = int(st.get("level") or 1)
+        if not cls or not self.db.character_has_unlocked_skill(cls, "steal", lvl):
+            return {"attempted": False, "stolen": False, "reason": "steal_not_unlocked"}
+        if not await self._ensure_skill_help_verified("steal"):
+            return {"attempted": False, "stolen": False, "reason": "help_steal_unverified"}
+
+        cmd = f"steal {item_keyword.strip()} {target_keyword.strip()}"
+        cd_key = f"combat:steal:{target_keyword.strip().lower()}"
+        if self.gate.is_on_cooldown(cd_key):
+            return {"attempted": False, "stolen": False, "reason": "cooldown"}
+        try:
+            res = await self.gate.send(cmd, cooldown_key=cd_key)
+        except FailedActionError as exc:
+            return {"attempted": True, "stolen": False, "command": cmd, "reason": str(exc)}
+        for line in res.lines:
+            self.feed_line(line)
+        return {
+            "attempted": True,
+            "stolen": res.outcome == "ok",
+            "command": cmd,
+            "lines": res.lines,
+            "failure_reason": res.failure_reason,
+        }
+
+    # ------------------------------------------------------------------
+    # Item 6: Repeat-Kill XP Penalty & Alignment-Safe Variety Cycle
+    # ------------------------------------------------------------------
+    def detect_xp_penalty(self, mob_name: str, xp_gained: int) -> tuple[bool, float]:
+        """Check if xp_gained dropped well below historical `mob_xp_baselines`."""
+        row = self.db.conn.execute(
+            "SELECT avg_xp, samples FROM mob_xp_baselines WHERE mob_name = ?",
+            (mob_name,),
+        ).fetchone()
+        if not row or int(row["samples"]) < self.config.xp_baseline_min_samples:
+            return False, float(xp_gained)
+        baseline = float(row["avg_xp"])
+        if baseline <= 0:
+            return False, baseline
+        penalized = float(xp_gained) < (baseline * self.config.xp_penalty_ratio)
+        return penalized, baseline
+
+    def is_mob_alignment_safe(self, mob_alignment: Optional[str]) -> bool:
+        """Rule 3: Avoid killing mobs that would push character alignment outside race/class bounds."""
+        ok_now, _ = self.survival.check_alignment_in_range()
+        if not ok_now:
+            return False
+        if not mob_alignment:
+            return True
+
+        st = self.db.get_character_state()
+        for scope_type, scope_name in (("class", st.get("class_name")), ("race", st.get("race"))):
+            if not scope_name:
+                continue
+            rule = self.db.conn.execute(
+                """
+                SELECT min_align, max_align FROM alignment_rules
+                WHERE scope_type = ? AND LOWER(scope_name) = LOWER(?)
+                """,
+                (scope_type, scope_name),
+            ).fetchone()
+            if not rule:
+                continue
+            lo, hi = rule["min_align"], rule["max_align"]
+            mob_low = mob_alignment.lower()
+            # Killing good mobs lowers alignment; killing evil mobs raises alignment
+            if lo is not None and int(lo) >= 0 and any(w in mob_low for w in ("good", "angelic", "saintly")):
+                return False
+            if hi is not None and int(hi) <= 0 and any(w in mob_low for w in ("evil", "satanic", "demonic", "wicked")):
+                return False
+        return True
+
+    def _effective_variety_kill_target(self) -> int:
+        learned = self.db.get_kv("variety_cycle_learned_kills")
+        if isinstance(learned, int) and learned >= 10:
+            return learned
+        return self.config.variety_kill_target
+
+    async def run_variety_cycle(
+        self,
+        *,
+        target_mob: str,
+        baseline_xp: float,
+        trigger_xp: int,
+        candidate_easy_mobs: list[dict[str, Any]],
+        retest_target_fn: Optional[Callable[[], Awaitable[int]]] = None,
+    ) -> dict[str, Any]:
+        """Hunt ~25 alignment-safe easy mobs to reset repeat-kill XP penalty, then re-test main target."""
+        kill_goal = self._effective_variety_kill_target()
+        safe_candidates = [
+            m for m in candidate_easy_mobs
+            if m.get("name", "").lower() != target_mob.lower()
+            and self.is_mob_alignment_safe(m.get("mob_alignment"))
+        ]
+        if not safe_candidates:
+            self.db.record_variety_cycle(
+                target_mob=target_mob,
+                baseline_xp=baseline_xp,
+                trigger_xp=trigger_xp,
+                mobs_killed_count=0,
+                easy_mobs=[],
+                post_test_xp=None,
+                xp_recovered=False,
+                notes="No alignment-safe easy mobs available.",
+            )
+            return {"ran": False, "killed": 0, "xp_recovered": False}
+
+        killed_names: list[str] = []
+        idx = 0
+        consecutive_failures = 0
+        max_attempts = max(kill_goal * 3, len(safe_candidates) * 4)
+        while len(killed_names) < kill_goal and idx < max_attempts:
+            mob = safe_candidates[idx % len(safe_candidates)]
+            idx += 1
+            kw = mob.get("keyword") or self._keyword_from_mob(mob["name"])
+            cd_key = f"variety:kill:{kw}:{idx}"
+            try:
+                res = await self.gate.send(f"kill {kw}", cooldown_key=cd_key)
+            except FailedActionError:
+                consecutive_failures += 1
+                if consecutive_failures >= len(safe_candidates):
+                    break
+                continue
+
+            if res.outcome != "ok":
+                consecutive_failures += 1
+                if consecutive_failures >= len(safe_candidates):
+                    break
+                continue
+
+            consecutive_failures = 0
+            for line in res.lines:
+                self.feed_line(line)
+            killed_names.append(mob["name"])
+
+        post_xp: Optional[int] = None
+        if retest_target_fn is not None:
+            post_xp = await retest_target_fn()
+        else:
+            kw = self._keyword_from_mob(target_mob)
+            try:
+                rres = await self.gate.send(f"kill {kw}", cooldown_key="variety:retest")
+                for line in rres.lines:
+                    for item in self.feed_line(line):
+                        if item.get("kind") == "combat_xp":
+                            post_xp = int(item["xp"])
+            except FailedActionError:
+                pass
+
+        recovered = bool(
+            post_xp is not None
+            and (
+                post_xp >= baseline_xp * self.config.xp_penalty_ratio
+                or post_xp > trigger_xp * 1.25
+            )
+        )
+        # Adapt target count from results: if 25 didn't recover, step up; if recovered cleanly, keep 25
+        if recovered:
+            self.db.set_kv("variety_cycle_learned_kills", len(killed_names))
+        else:
+            self.db.set_kv("variety_cycle_learned_kills", min(40, kill_goal + 5))
+
+        self.db.record_variety_cycle(
+            target_mob=target_mob,
+            baseline_xp=baseline_xp,
+            trigger_xp=trigger_xp,
+            mobs_killed_count=len(killed_names),
+            easy_mobs=list(dict.fromkeys(killed_names)),
+            post_test_xp=post_xp,
+            xp_recovered=recovered,
+            notes=f"Killed {len(killed_names)}/{kill_goal} safe mobs; post_xp={post_xp}",
+        )
+        return {
+            "ran": True,
+            "killed": len(killed_names),
+            "post_test_xp": post_xp,
+            "xp_recovered": recovered,
+        }
+
+    # ------------------------------------------------------------------
+    # Replay helper for full combat logs
+    # ------------------------------------------------------------------
+    def replay_lines(
+        self,
+        lines: list[str],
+        *,
+        observation_source: str = "replay",
+    ) -> list[dict[str, Any]]:
+        results: list[dict[str, Any]] = []
+        prev_src = self._active_observation_source
+        self._active_observation_source = (
+            str(observation_source or "replay").strip().lower() or "replay"
+        )
+        try:
+            for raw in lines:
+                results.extend(self.feed_line(raw))
+        finally:
+            self._active_observation_source = prev_src
+        return results

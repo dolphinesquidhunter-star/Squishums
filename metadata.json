@@ -1,0 +1,6 @@
+{
+  "name": "Dawn of Demise Bot Workbench",
+  "description": "Autonomous Mudlet 5.0.2 and Python asyncio bot deliverables, parser tester, SQLite crawler schema, and Windows install guide for Dawn of Demise.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

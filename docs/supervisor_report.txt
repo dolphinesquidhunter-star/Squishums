@@ -1,0 +1,23 @@
+DAWN OF DEMISE BOT — SUPERVISOR REPORT
+======================================================
+Trigger: L5_safe_fallback:test_block
+Current Mode: BLOCKED | Activity: blocked | Ladder: L5
+Active time: 0.0s (0.0% of non-recovering time)
+Recovering time: 0.0s | Blocked time: 0.0s | Total: 0.0s
+Stalls handled: 1
+Last lesson: hunting:ghost: no_action_available (avoid_after_3_fails, s=0/f=1)
+Last fix: none
+
+--- Changes / Course Corrections ---
+  * L5:recall_hub_and_report(test_block)
+
+MODE=BLOCKED | activity=blocked | ladder=L5 | stalled_count=1
+Needs: lack=[missing_weapon, low_armor, low_heals] ok=[vitals_ok]
+Last decision/lesson: hunting:ghost: no_action_available (avoid_after_3_fails, s=0/f=1) | Last fix: none
+Last 3 decisions:
+  1. [ACTIVE:hunting L5] test_block -> L5 | lesson=hunting:ghost: no_action_available (avoid_after_3_fails, s=0/f=1)
+  2. [ACTIVE:hunting L0] hunting:Hunting target 'a ghost mob' | lesson=hunting:ghost: no_action_available (avoid_after_3_fails, s=0/f=1)
+  3. [ACTIVE:travelling L0] travel:Sweeping lowest-coverage safe area 'Knat' (0 kills) | lesson=travel:Knat: ok (avoid_after_3_fails, s=0/f=1)
+Last 2 lessons:
+  1. hunting|knat|100::town square::knat|warrior|1-5 :: hunting:ghost -> no_action_available (ok=0, fail=1)
+  2. travel|knat|100::town square::knat|warrior|1-5 :: travel:Knat -> ok (ok=0, fail=1)

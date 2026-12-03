@@ -1,0 +1,672 @@
+"""CommandGate — the ONLY path to send commands to Dawn of Demise.
+
+Enforces Global Rule 1 & Part A.1:
+- State fingerprint = (room_vnum, hp, resource, inventory_count, last_prompt).
+- Same command may be sent at most 3 times in 30 seconds unless the fingerprint
+  changed; the 4th attempt is blocked and raises FailedActionError (`failed_action`).
+- Failure registry:
+  "You do not have that item", "You can't", "You don't see", "Huh?",
+  "Nothing happens", "You failed"
+- Spam warning "You have entered the same command more than 20 consecutive times"
+  triggers a CRITICAL log and a 5-minute (300s) global lockout.
+- Escalating failure cooldowns: 30s -> 2m (120s) -> 10m (600s).
+- Logs every command and outcome in SQLite `command_log`.
+- Refused moves mark that `(room_key, direction)` exit blocked and are never
+  retried blindly.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+import time
+from dataclasses import dataclass
+from typing import Any, Awaitable, Callable, Optional
+
+from dod_bot_pkg.db import BotDatabase, classify_exit_failure
+from dod_bot_pkg.parser import strip_ansi
+
+logger = logging.getLogger("dod_command_gate")
+
+_UTC_EPOCH_FLOOR = 1_000_000_000.0
+_FAKE_UTC_OFFSET = 1_700_000_000.0
+_EXITS_LINE_RE = re.compile(r"^\[?\s*Exits:\s*(.*?)\]?\s*$", re.IGNORECASE)
+_OPEN_CMD_RE = re.compile(r"^open\s+([a-z]+)$", re.IGNORECASE)
+_UNLOCK_CMD_RE = re.compile(r"^unlock\s+([a-z]+)$", re.IGNORECASE)
+_AMBIGUOUS_MOVE_REFUSAL_RE = re.compile(
+    r"\b(?:turns you back|bars your (?:way|path)|blocks your (?:way|path)|"
+    r"refuses? to let you|prevents? you from|cannot pass|can't pass|"
+    r"repels? you|pushes? you back)\b",
+    re.IGNORECASE,
+)
+
+TRANSIENT_MOVE_FAILURES: tuple[str, ...] = (
+    "You are too exhausted",
+    "You don't have enough movement",
+    "You must be standing",
+    "Nah... You feel too relaxed",
+    "better stand up",
+    "In your dreams",
+)
+
+STRUCTURAL_MOVE_FAILURE_PATTERNS: tuple[str, ...] = (
+    "cannot go that way",
+    "need a boat",
+    "must be flying",
+    "cannot swim",
+    "can't swim",
+    "is locked",
+    "it's locked",
+    "are not allowed",
+    "only members",
+)
+
+TRANSIENT_CONCENTRATION_OR_LAG_PATTERNS: tuple[str, ...] = (
+    "lost your concentration",
+    "wait state",
+    "wait a moment",
+    "still recovering",
+    "off balance",
+    "too dizzy",
+    "recover your balance",
+)
+MAX_TRANSIENT_POPS_IN_WINDOW = 8
+
+FAILURE_REGISTRY: tuple[str, ...] = (
+    "You do not have that item",
+    "You can't",
+    "You cannot wear",
+    "You cannot wield",
+    "You cannot hold",
+    "You cannot use",
+    "You don't see",
+    "You do not see",
+    "Alas, you cannot go that way",
+    "You cannot go that way",
+    "Huh?",
+    "Nothing happens",
+    "You failed",
+    # Combat-specific refusals/failures: resource, position, target, unknown skill
+    "You don't have enough mana",
+    "Not enough mana",
+    "You don't have enough blood",
+    "Not enough blood",
+    "not enough bp",
+    "not enough psi",
+    "You are too exhausted",
+    "You don't have enough movement",
+    "In your dreams",
+    "You must be standing",
+    "Nah... You feel too relaxed",
+    "better stand up",
+    "They aren't here",
+    "Nobody here by that name",
+    "You aren't fighting anyone",
+    "Do that to whom?",
+    "You don't know that skill",
+    "You don't know that spell",
+    "You haven't learned",
+)
+
+SPAM_WARNING_TEXT = "You have entered the same command more than 20 consecutive times"
+LOCKOUT_SECONDS = 300.0
+REPEAT_WINDOW_SECONDS = 30.0
+MAX_SAME_FINGERPRINT_IN_WINDOW = 3
+COOLDOWN_TIERS_SECONDS: tuple[float, ...] = (30.0, 120.0, 600.0)
+
+DIRECTION_COMMANDS = {
+    "n", "north", "s", "south", "e", "east", "w", "west",
+    "u", "up", "d", "down", "ne", "northeast", "nw", "northwest",
+    "se", "southeast", "sw", "southwest",
+}
+
+CANON_DIR = {
+    "n": "north", "north": "north",
+    "s": "south", "south": "south",
+    "e": "east", "east": "east",
+    "w": "west", "west": "west",
+    "u": "up", "up": "up",
+    "d": "down", "down": "down",
+    "ne": "northeast", "northeast": "northeast",
+    "nw": "northwest", "northwest": "northwest",
+    "se": "southeast", "southeast": "southeast",
+    "sw": "southwest", "southwest": "southwest",
+}
+
+
+class FailedActionError(RuntimeError):
+    """Raised when CommandGate blocks or fails an action (`failed_action`)."""
+
+    code = "failed_action"
+
+
+failed_action = FailedActionError
+
+
+class SpamLockoutError(FailedActionError):
+    """Raised when the 5-minute anti-spam lockout is active."""
+
+    code = "spam_lockout"
+
+
+@dataclass
+class GateResult:
+    command: str
+    outcome: str  # 'ok' | 'failed' | 'refused_move'
+    lines: list[str]
+    failure_reason: Optional[str] = None
+    cooldown_seconds: float = 0.0
+    concentration_lost: bool = False
+    lag_detected: bool = False
+    transient_reason: Optional[str] = None
+
+
+TransportSendFn = Callable[[str], Awaitable[list[str]]]
+ClockFn = Callable[[], float]
+IsStoppedFn = Callable[[], bool]
+
+
+class CommandGate:
+    """Single authorized gateway for every command sent to the MUD."""
+
+    def __init__(
+        self,
+        db: BotDatabase,
+        transport_send: TransportSendFn,
+        is_stopped: Optional[IsStoppedFn] = None,
+        clock: Optional[ClockFn] = None,
+        wall_clock: Optional[ClockFn] = None,
+    ) -> None:
+        self.db = db
+        self._transport_send = transport_send
+        self._is_stopped = is_stopped or (lambda: False)
+        self._clock = clock or time.monotonic
+        self._wall_clock = wall_clock
+
+        # command_norm -> list of (timestamp, fingerprint)
+        self._recent_sends: dict[str, list[tuple[float, tuple[Any, ...]]]] = {}
+        # command_norm -> timestamps of transient pops (concentration/lag) in 30s window
+        self._transient_pops: dict[str, list[float]] = {}
+        # cooldown_key -> (fail_count, cooldown_until_ts)
+        self._cooldowns: dict[str, tuple[int, float]] = {}
+        # Global 5-minute lockout on >20 consecutive command warning
+        self._lockout_until: float = 0.0
+
+    def _now_utc(self) -> float:
+        if self._wall_clock is not None:
+            return float(self._wall_clock())
+        if self._clock is not time.monotonic:
+            raw = float(self._clock())
+            return raw if raw >= _UTC_EPOCH_FLOOR else (_FAKE_UTC_OFFSET + raw)
+        return time.time()
+
+    def current_fingerprint(self) -> tuple[Any, ...]:
+        """State fingerprint = (room vnum, hp, resource, inventory count, last prompt)."""
+        st = self.db.get_character_state()
+        return (
+            st.get("room_vnum"),
+            st.get("hp_cur"),
+            st.get("resource_cur"),
+            st.get("inventory_count", 0),
+            st.get("last_prompt", ""),
+        )
+
+    def inspect_incoming_line(self, plain_line: str) -> None:
+        """Watch asynchronous MUD lines for spam lockout warnings."""
+        if SPAM_WARNING_TEXT.lower() in strip_ansi(plain_line).lower():
+            now = self._clock()
+            self._lockout_until = now + LOCKOUT_SECONDS
+            self.db.set_kv("command_gate_lockout_active", True)
+            logger.critical(
+                "SPAM WARNING RECEIVED (%s) — engaging 5-minute CommandGate lockout.",
+                SPAM_WARNING_TEXT,
+            )
+
+    def is_locked_out(self) -> bool:
+        return self._clock() < self._lockout_until
+
+    def is_on_cooldown(self, key: str) -> bool:
+        entry = self._cooldowns.get(key)
+        if not entry:
+            return False
+        return self._clock() < entry[1]
+
+    def get_cooldown_remaining(self, key: str) -> float:
+        entry = self._cooldowns.get(key)
+        if not entry:
+            return 0.0
+        return max(0.0, entry[1] - self._clock())
+
+    def clear_cooldown(self, key: str) -> None:
+        self._cooldowns.pop(key, None)
+
+    def _apply_failure_cooldown(self, key: str, now: float) -> float:
+        prev_fails, _ = self._cooldowns.get(key, (0, 0.0))
+        new_fails = prev_fails + 1
+        tier_idx = min(new_fails - 1, len(COOLDOWN_TIERS_SECONDS) - 1)
+        cd_sec = COOLDOWN_TIERS_SECONDS[tier_idx]
+        self._cooldowns[key] = (new_fails, now + cd_sec)
+        return cd_sec
+
+    def record_failure(
+        self,
+        command: str,
+        reason: str,
+        *,
+        cooldown_key: Optional[str] = None,
+    ) -> float:
+        """Record an external/semantic refusal (e.g. taedium in combat) as a CommandGate failure."""
+        key = (cooldown_key or command.strip()).lower()
+        now = self._clock()
+        cd_sec = self._apply_failure_cooldown(key, now)
+        fp = self.current_fingerprint()
+        self.db.log_command_outcome(
+            command,
+            fp,
+            "failed",
+            response_excerpt=str(reason)[:500],
+            cooldown_seconds=cd_sec,
+            error_detail=str(reason)[:200],
+        )
+        return cd_sec
+
+    def failure_count_for(self, key_or_command: str) -> int:
+        key = key_or_command.strip().lower()
+        entry = self._cooldowns.get(key)
+        return int(entry[0]) if entry else 0
+
+    @staticmethod
+    def match_failure_phrase(lines: list[str]) -> Optional[str]:
+        for raw in lines:
+            clean = strip_ansi(raw).strip()
+            low = clean.lower()
+            for phrase in FAILURE_REGISTRY:
+                if phrase.lower() in low:
+                    return phrase
+        return None
+
+    def _evaluate_exit_gate(
+        self, cmd_norm: str, *, respect_cooldown: bool = True
+    ) -> tuple[Optional[str], bool]:
+        if cmd_norm not in DIRECTION_COMMANDS:
+            return None, False
+        direction = CANON_DIR[cmd_norm]
+        st = self.db.get_character_state()
+        room_key = st.get("room_key")
+        if not room_key:
+            return None, False
+        ex = self.db.get_room_exit(room_key, direction)
+        if not ex:
+            return None, False
+
+        cat = str(ex.get("failure_category") or "").strip().lower()
+        has_block = bool(
+            ex.get("is_permanent")
+            or ex.get("blocked_reason")
+            or ex.get("is_locked")
+            or cat
+        )
+        if not has_block:
+            return None, False
+
+        # Legacy & Phase 2B contract: temporary failures with blocked_reason=None remain
+        # immediately retryable when caller explicitly sets respect_cooldown=False.
+        if cat == "temporary_failure" and not ex.get("blocked_reason"):
+            if not respect_cooldown:
+                return None, False
+            rep = self.db.evaluate_exit_reprobe(ex, now_utc=self._now_utc())
+            if not rep["should_reprobe"]:
+                return str(rep["reason"]), False
+            trig = str(rep.get("trigger") or "")
+            return None, (trig.startswith("state_change:") or trig == "cooldown_expired")
+
+        rep = self.db.evaluate_exit_reprobe(ex, now_utc=self._now_utc())
+        if not rep["should_reprobe"]:
+            return str(ex.get("blocked_reason") or rep["reason"]), False
+        trig = str(rep.get("trigger") or "")
+        return None, (trig.startswith("state_change:") or trig == "cooldown_expired")
+
+    def _check_blocked_exit(self, cmd_norm: str) -> Optional[str]:
+        reason, _ = self._evaluate_exit_gate(cmd_norm, respect_cooldown=True)
+        return reason
+
+    async def send(
+        self,
+        command: str,
+        *,
+        cooldown_key: Optional[str] = None,
+        respect_cooldown: bool = True,
+        allow_empty: bool = False,
+        log_as: Optional[str] = None,
+    ) -> GateResult:
+        cmd_clean = "" if (command == "" and allow_empty) else command.strip()
+        display_cmd = log_as if log_as is not None else (cmd_clean if cmd_clean != "" else "<ENTER>")
+        cmd_norm = (log_as or cmd_clean or "<empty_enter>").lower()
+        cd_key = (cooldown_key or cmd_norm).lower()
+        now = self._clock()
+        fp = self.current_fingerprint()
+
+        if self._is_stopped():
+            self.db.log_command_outcome(
+                display_cmd, fp, "blocked_killswitch", error_detail="Kill switch active"
+            )
+            raise FailedActionError("failed_action: kill switch active")
+
+        if self.is_locked_out():
+            rem = round(self._lockout_until - now, 1)
+            self.db.log_command_outcome(
+                display_cmd, fp, "blocked_lockout", error_detail=f"Spam lockout ({rem}s remaining)"
+            )
+            raise SpamLockoutError(f"failed_action: 5-minute spam lockout active ({rem}s left)")
+
+        blocked_reason, reprobe_unlocked = self._evaluate_exit_gate(
+            cmd_norm, respect_cooldown=respect_cooldown
+        )
+        if blocked_reason is not None:
+            self.db.log_command_outcome(
+                display_cmd, fp, "refused_move", error_detail=f"Exit blocked: {blocked_reason}"
+            )
+            raise FailedActionError(f"failed_action: refused move on blocked exit ({blocked_reason})")
+
+        if respect_cooldown and not reprobe_unlocked and self.is_on_cooldown(cd_key):
+            rem = round(self.get_cooldown_remaining(cd_key), 1)
+            self.db.log_command_outcome(
+                display_cmd, fp, "blocked_cooldown", error_detail=f"Cooldown active ({rem}s left)"
+            )
+            raise FailedActionError(f"failed_action: cooldown active for '{cd_key}' ({rem}s left)")
+
+        # Prune >30s history and enforce max 3 identical sends per 30s without fingerprint change
+        history = [
+            (ts, old_fp)
+            for ts, old_fp in self._recent_sends.get(cmd_norm, [])
+            if (now - ts) <= REPEAT_WINDOW_SECONDS
+        ]
+        # Only count consecutive recent sends that share the current fingerprint;
+        # if fingerprint changed since a prior send, earlier repeats are cleared.
+        same_fp_count = 0
+        for _, old_fp in reversed(history):
+            if old_fp == fp:
+                same_fp_count += 1
+            else:
+                break
+
+        if same_fp_count >= MAX_SAME_FINGERPRINT_IN_WINDOW:
+            cd_sec = self._apply_failure_cooldown(cd_key, now)
+            self.db.log_command_outcome(
+                display_cmd,
+                fp,
+                "blocked_repeat",
+                cooldown_seconds=cd_sec,
+                error_detail="Blocked 4th identical command in 30s without state change",
+            )
+            raise FailedActionError(
+                f"failed_action: '{display_cmd}' sent 3 times in 30s without state change"
+            )
+
+        history.append((now, fp))
+        self._recent_sends[cmd_norm] = history
+
+        # Dispatch through single authorized transport
+        lines = await self._transport_send(cmd_clean)
+        joined = "\n".join(strip_ansi(l) for l in lines)
+        excerpt = joined[:500]
+        is_dir_cmd = cmd_norm in DIRECTION_COMMANDS
+        has_exits_line = any(_EXITS_LINE_RE.match(strip_ansi(l).strip()) for l in lines)
+
+        for line in lines:
+            self.inspect_incoming_line(line)
+
+        if self.is_locked_out():
+            self.db.log_command_outcome(
+                display_cmd,
+                fp,
+                "blocked_lockout",
+                response_excerpt=excerpt,
+                cooldown_seconds=LOCKOUT_SECONDS,
+                error_detail=SPAM_WARNING_TEXT,
+            )
+            raise SpamLockoutError(f"failed_action: {SPAM_WARNING_TEXT}")
+
+        # Check failure registry
+        failure_phrase = self.match_failure_phrase(lines)
+        if failure_phrase is not None:
+            cd_sec = self._apply_failure_cooldown(cd_key, self._clock())
+            is_transient_move = failure_phrase.lower() in {
+                p.lower() for p in TRANSIENT_MOVE_FAILURES
+            }
+            if is_dir_cmd:
+                st = self.db.get_character_state()
+                room_key = st.get("room_key")
+                if is_transient_move:
+                    if room_key:
+                        self.db.record_exit_failure(
+                            room_key,
+                            CANON_DIR[cmd_norm],
+                            lines,
+                            fallback_outcome="temporary_failure",
+                            now_utc=self._now_utc(),
+                            keep_blocked_reason_null=True,
+                        )
+                    self.db.log_command_outcome(
+                        display_cmd,
+                        fp,
+                        "failed",
+                        response_excerpt=excerpt,
+                        cooldown_seconds=cd_sec,
+                        error_detail=failure_phrase,
+                    )
+                    return GateResult(
+                        command=display_cmd,
+                        outcome="failed",
+                        lines=lines,
+                        failure_reason=failure_phrase,
+                        cooldown_seconds=cd_sec,
+                    )
+
+                cls_info = classify_exit_failure(lines, fallback_outcome="unknown_failure")
+                if room_key:
+                    self.db.record_exit_failure(
+                        room_key,
+                        CANON_DIR[cmd_norm],
+                        lines,
+                        fallback_outcome="unknown_failure",
+                        now_utc=self._now_utc(),
+                    )
+                self.db.log_command_outcome(
+                    display_cmd,
+                    fp,
+                    "refused_move",
+                    response_excerpt=excerpt,
+                    cooldown_seconds=cd_sec,
+                    error_detail=str(cls_info["reason"]),
+                )
+                return GateResult(
+                    command=display_cmd,
+                    outcome="refused_move",
+                    lines=lines,
+                    failure_reason=failure_phrase,
+                    cooldown_seconds=cd_sec,
+                )
+
+            self.db.log_command_outcome(
+                display_cmd,
+                fp,
+                "failed",
+                response_excerpt=excerpt,
+                cooldown_seconds=cd_sec,
+                error_detail=failure_phrase,
+            )
+            return GateResult(
+                command=display_cmd,
+                outcome="failed",
+                lines=lines,
+                failure_reason=failure_phrase,
+                cooldown_seconds=cd_sec,
+            )
+
+        # Catch structured directional move refusals (permanent, closed/locked door, missing key/item,
+        # conditional restrictions, temporary, and explicit unknown movement refusals) when no room Exits
+        # block was returned.
+        if is_dir_cmd:
+            joined_low = joined.lower()
+            matched_struct = next(
+                (pat for pat in STRUCTURAL_MOVE_FAILURE_PATTERNS if pat in joined_low),
+                None,
+            )
+            cls_info: Optional[dict[str, Any]] = None
+            if matched_struct is not None and (not has_exits_line or matched_struct == "cannot go that way"):
+                cls_info = classify_exit_failure(lines, fallback_outcome=matched_struct.replace(" ", "_"))
+            elif not has_exits_line and joined.strip():
+                candidate = classify_exit_failure(lines, fallback_outcome="ok")
+                if candidate["category"] != "unknown_failure" or _AMBIGUOUS_MOVE_REFUSAL_RE.search(joined):
+                    cls_info = candidate
+
+            if cls_info is not None:
+                st = self.db.get_character_state()
+                room_key = st.get("room_key")
+                if cls_info["category"] == "temporary_failure":
+                    cd_sec = self._apply_failure_cooldown(cd_key, self._clock())
+                    if room_key:
+                        self.db.record_exit_failure(
+                            room_key,
+                            CANON_DIR[cmd_norm],
+                            lines,
+                            fallback_outcome="temporary_failure",
+                            now_utc=self._now_utc(),
+                            keep_blocked_reason_null=True,
+                        )
+                    self.db.log_command_outcome(
+                        display_cmd,
+                        fp,
+                        "failed",
+                        response_excerpt=excerpt,
+                        cooldown_seconds=cd_sec,
+                        error_detail=str(cls_info["reason"]),
+                    )
+                    return GateResult(
+                        command=display_cmd,
+                        outcome="failed",
+                        lines=lines,
+                        failure_reason=str(cls_info["evidence"] or cls_info["reason"]),
+                        cooldown_seconds=cd_sec,
+                    )
+
+                reason = str(cls_info["reason"])
+                if room_key:
+                    self.db.record_exit_failure(
+                        room_key,
+                        CANON_DIR[cmd_norm],
+                        lines,
+                        fallback_outcome="unknown_failure",
+                        now_utc=self._now_utc(),
+                    )
+                self.db.log_command_outcome(
+                    display_cmd,
+                    fp,
+                    "refused_move",
+                    response_excerpt=excerpt,
+                    error_detail=reason,
+                )
+                return GateResult(
+                    command=display_cmd,
+                    outcome="refused_move",
+                    lines=lines,
+                    failure_reason=(
+                        "Alas, you cannot go that way."
+                        if reason == "cannot_go_that_way"
+                        else str(cls_info["evidence"] or reason)
+                    ),
+                )
+
+        # Check transient concentration loss / combat wait-state / lag lines:
+        # Must NOT trigger 3-repeat lockout or failure cooldown escalation.
+        joined_low_trans = joined.lower()
+        matched_transient = next(
+            (pat for pat in TRANSIENT_CONCENTRATION_OR_LAG_PATTERNS if pat in joined_low_trans),
+            None,
+        )
+        if matched_transient is not None:
+            now_trans = self._clock()
+            pops = [
+                ts
+                for ts in self._transient_pops.get(cmd_norm, [])
+                if (now_trans - ts) <= REPEAT_WINDOW_SECONDS
+            ]
+            if len(pops) < MAX_TRANSIENT_POPS_IN_WINDOW:
+                if self._recent_sends.get(cmd_norm):
+                    self._recent_sends[cmd_norm].pop()
+                pops.append(now_trans)
+                self._transient_pops[cmd_norm] = pops
+            is_conc = "concentration" in matched_transient
+            is_lag = not is_conc
+            self.db.log_command_outcome(
+                display_cmd,
+                fp,
+                "ok",
+                response_excerpt=excerpt,
+                error_detail=f"transient:{matched_transient}",
+            )
+            return GateResult(
+                command=display_cmd,
+                outcome="ok",
+                lines=lines,
+                concentration_lost=is_conc,
+                lag_detected=is_lag,
+                transient_reason=matched_transient,
+            )
+
+        # Clear prior exit block/failure when directional traversal or direct `open <dir>`/`unlock <dir>` succeeds
+        if is_dir_cmd:
+            st_ok = self.db.get_character_state()
+            rk_ok = st_ok.get("room_key")
+            if rk_ok:
+                ex_prev = self.db.get_room_exit(rk_ok, CANON_DIR[cmd_norm])
+                if ex_prev and (
+                    ex_prev.get("failure_category")
+                    or ex_prev.get("blocked_reason")
+                    or ex_prev.get("is_locked")
+                    or ex_prev.get("is_closed")
+                ):
+                    self.db.clear_exit_failure(rk_ok, CANON_DIR[cmd_norm])
+        else:
+            m_open = _OPEN_CMD_RE.match(cmd_clean)
+            if m_open and m_open.group(1).lower() in CANON_DIR:
+                d_open = CANON_DIR[m_open.group(1).lower()]
+                low_j = joined.lower()
+                if (
+                    ("you open" in low_j or "already open" in low_j)
+                    and "locked" not in low_j
+                    and "cannot" not in low_j
+                    and "don't have" not in low_j
+                ):
+                    rk_ok = self.db.get_character_state().get("room_key")
+                    if rk_ok:
+                        self.db.clear_exit_failure(rk_ok, d_open)
+            else:
+                m_unlock = _UNLOCK_CMD_RE.match(cmd_clean)
+                if m_unlock and m_unlock.group(1).lower() in CANON_DIR:
+                    d_unl = CANON_DIR[m_unlock.group(1).lower()]
+                    low_j = joined.lower()
+                    if (
+                        ("click" in low_j or "unlock" in low_j)
+                        and "don't have" not in low_j
+                        and "doesn't fit" not in low_j
+                        and "no key" not in low_j
+                        and "lack the key" not in low_j
+                    ):
+                        rk_ok = self.db.get_character_state().get("room_key")
+                        if rk_ok:
+                            ex_prev = self.db.get_room_exit(rk_ok, d_unl)
+                            if ex_prev:
+                                self.db.upsert_room_exit(
+                                    from_room_key=rk_ok,
+                                    direction=d_unl,
+                                    is_closed=bool(ex_prev.get("is_closed")),
+                                    is_locked=False,
+                                    clear_failure=True,
+                                )
+
+        # Success resets cooldown tier for cd_key
+        self._cooldowns.pop(cd_key, None)
+        self.db.log_command_outcome(display_cmd, fp, "ok", response_excerpt=excerpt)
+        return GateResult(command=display_cmd, outcome="ok", lines=lines)

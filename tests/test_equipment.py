@@ -1,0 +1,347 @@
+import asyncio
+import tempfile
+import unittest
+from pathlib import Path
+
+from dod_bot_pkg.catalogue import CatalogueManager
+from dod_bot_pkg.command_gate import CommandGate
+from dod_bot_pkg.db import BotDatabase
+from dod_bot_pkg.equipment import EquipmentManager
+from dod_bot_pkg.survival import SurvivalPlanner
+
+
+class FakeClock:
+    def __init__(self, t: float = 3000.0) -> None:
+        self.t = t
+
+    def __call__(self) -> float:
+        return self.t
+
+    def advance(self, sec: float) -> None:
+        self.t += sec
+
+
+class TestEquipmentManager(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.db = BotDatabase(Path(self.tmp.name) / "equip.db")
+        self.clock = FakeClock()
+        self.room_key = self.db.upsert_room(1716, "Midgaard Armory", "Midgaard")
+        self.db.update_character_vitals(
+            char_name="Aldric",
+            race="Human",
+            class_name="Warrior",
+            level=20,
+            hp_cur=500,
+            hp_max=500,
+            resource_type="m",
+            resource_cur=150,
+            resource_max=150,
+            alignment=500,
+            room_vnum=1716,
+            room_title="Midgaard Armory",
+            room_area="Midgaard",
+            room_key=self.room_key,
+        )
+
+    def tearDown(self) -> None:
+        self.db.close()
+        self.tmp.cleanup()
+
+    def test_scores_two_items_picks_better_and_states_why(self) -> None:
+        gate = CommandGate(self.db, lambda c: asyncio.sleep(0, result=[]), clock=self.clock)
+        surv = SurvivalPlanner(self.db, gate, clock=self.clock)
+        eq = EquipmentManager(self.db, gate, surv)
+
+        iron_key = self.db.upsert_item(
+            name="an iron breastplate",
+            keywords="iron breastplate",
+            item_type="armor",
+            wear_location="body",
+            special_properties="magic",
+            weight=12,
+            value=200,
+            level=10,
+            stats=[
+                ("Armor class", "10"),
+                ("Affects hp", "10"),
+            ],
+        )
+        dragon_key = self.db.upsert_item(
+            name="a dragonscale breastplate",
+            keywords="dragonscale breastplate",
+            item_type="armor",
+            wear_location="body",
+            special_properties="glow magic",
+            weight=10,
+            value=3000,
+            level=18,
+            stats=[
+                ("Armor class", "25"),
+                ("Affects hitroll", "3"),
+                ("Affects damroll", "4"),
+                ("Affects strength", "2"),
+                ("Affects hp", "30"),
+            ],
+        )
+
+        cmp_res = eq.compare_items(iron_key, dragon_key)
+        self.assertIsNotNone(cmp_res["winner"])
+        self.assertEqual(cmp_res["winner"].name, "a dragonscale breastplate")
+        self.assertIn("a dragonscale breastplate", cmp_res["explanation"])
+        self.assertIn("damroll", cmp_res["explanation"])
+        self.assertIn("ac", cmp_res["explanation"])
+
+    def test_refuses_restricted_item_by_alignment_class_and_level(self) -> None:
+        gate = CommandGate(self.db, lambda c: asyncio.sleep(0, result=[]), clock=self.clock)
+        surv = SurvivalPlanner(self.db, gate, clock=self.clock)
+        eq = EquipmentManager(self.db, gate, surv)
+
+        # 1. anti-good on a good character (align = +500)
+        anti_good_key = self.db.upsert_item(
+            name="an unholy obsidian ring",
+            keywords="obsidian ring",
+            item_type="armor",
+            wear_location="finger",
+            special_properties="anti-good magic",
+            weight=1,
+            value=1500,
+            level=10,
+            stats=[("Affects damroll", "5"), ("Affects hitroll", "5")],
+        )
+        ev1 = eq.score_item(anti_good_key)
+        self.assertFalse(ev1.usable)
+        self.assertIn("anti-good", ev1.refusal_reason or "")
+        res1 = asyncio.run(eq.equip_if_upgrade("ring", anti_good_key))
+        self.assertFalse(res1["equipped"])
+
+        # 2. anti-warrior / mage-only class restriction
+        mage_staff_key = self.db.upsert_item(
+            name="a robe of high sorcery",
+            keywords="sorcery robe",
+            item_type="armor",
+            wear_location="body",
+            special_properties="anti-warrior mage-only",
+            weight=3,
+            value=2000,
+            level=15,
+            stats=[("Affects intelligence", "4")],
+        )
+        ev2 = eq.score_item(mage_staff_key)
+        self.assertFalse(ev2.usable)
+        self.assertIn("class_restricted", ev2.refusal_reason or "")
+
+        # 3. Item level above character level (25 > 20)
+        high_lvl_key = self.db.upsert_item(
+            name="a titan warhammer",
+            keywords="warhammer",
+            item_type="weapon",
+            wear_location="wield",
+            special_properties="glow",
+            weight=15,
+            value=5000,
+            level=25,
+            stats=[("Damage average", "35")],
+        )
+        ev3 = eq.score_item(high_lvl_key)
+        self.assertFalse(ev3.usable)
+        self.assertIn("level_restricted", ev3.refusal_reason or "")
+
+    def test_auto_equip_keeps_old_piece_until_new_confirmed_worn(self) -> None:
+        old_key = self.db.upsert_item(
+            name="a bronze longsword",
+            keywords="bronze longsword",
+            item_type="weapon",
+            wear_location="wield",
+            weight=8,
+            value=100,
+            level=5,
+            stats=[("Damage average", "8")],
+        )
+        new_key = self.db.upsert_item(
+            name="a runed steel greatsword",
+            keywords="greatsword",
+            item_type="weapon",
+            wear_location="wield",
+            weight=10,
+            value=900,
+            level=18,
+            stats=[("Damage average", "16"), ("Affects damroll", "3")],
+        )
+
+        self.db.upsert_equipped_gear(
+            slot="wield",
+            item_key=old_key,
+            item_name="a bronze longsword",
+            keyword="longsword",
+            score=28.0,
+        )
+
+        fail_new = True
+        sent: list[str] = []
+
+        async def transport(cmd: str) -> list[str]:
+            sent.append(cmd)
+            if cmd == "remove longsword":
+                return ["You stop using a bronze longsword."]
+            if cmd == "wield greatsword":
+                if fail_new:
+                    return ["You can't wield that right now."]
+                return ["You wield a runed steel greatsword."]
+            if cmd == "wield longsword":
+                return ["You wield a bronze longsword."]
+            return []
+
+        gate = CommandGate(self.db, transport, clock=self.clock)
+        surv = SurvivalPlanner(self.db, gate, clock=self.clock)
+        eq = EquipmentManager(self.db, gate, surv)
+
+        # Case 1: New item fails to equip -> old piece MUST be re-wielded and preserved in equipped_gear!
+        res_fail = asyncio.run(eq.equip_if_upgrade("greatsword", new_key))
+        self.assertFalse(res_fail["equipped"])
+        self.assertIn("wield longsword", sent)
+        cur = self.db.get_equipped_gear("wield")[0]
+        self.assertEqual(cur["item_name"], "a bronze longsword")
+
+        # Case 2: New item confirms worn -> equipped_gear updated
+        fail_new = False
+        gate.clear_cooldown("equipment:wear:wield:greatsword")
+        self.clock.advance(40.0)
+        res_ok = asyncio.run(eq.equip_if_upgrade("greatsword", new_key))
+        self.assertTrue(res_ok["equipped"])
+        cur2 = self.db.get_equipped_gear("wield")[0]
+        self.assertEqual(cur2["item_name"], "a runed steel greatsword")
+
+    def test_carry_limit_20_weight_limit_and_want_list(self) -> None:
+        # Seed shop with a backpack and a strong shield
+        shop_key = self.db.upsert_shop("Armorer", self.room_key, 1716, "Midgaard", "shop list")
+        self.db.upsert_shop_item(shop_key, "a sturdy leather backpack", 50, "gold", 1, "inf", "[1 50 gold] a sturdy leather backpack")
+        shield_key = self.db.upsert_item(
+            name="a radiant tower shield",
+            keywords="tower shield",
+            item_type="armor",
+            wear_location="shield",
+            weight=9,
+            value=1200,
+            level=18,
+            stats=[("Armor class", "20"), ("Affects hp", "25")],
+        )
+        self.db.upsert_shop_item(shop_key, "a radiant tower shield", 1200, "gold", 18, "1", "[18 1200 gold] a radiant tower shield")
+        self.db.record_mob_drop("elder dragon", "a dragonscale helm")
+        self.db.upsert_item(
+            name="a dragonscale helm",
+            keywords="dragonscale helm",
+            item_type="armor",
+            wear_location="head",
+            weight=5,
+            value=3000,
+            level=19,
+            stats=[("Armor class", "22"), ("Affects damroll", "5"), ("Affects hp", "40")],
+        )
+
+        # Spare gear in DB so manager puts spare gear into bag and sells junk
+        self.db.upsert_item(
+            name="an iron buckler",
+            keywords="buckler",
+            item_type="armor",
+            wear_location="shield",
+            weight=6,
+            value=120,
+            level=8,
+            stats=[("Armor class", "8")],
+        )
+
+        sent: list[str] = []
+
+        async def transport(cmd: str) -> list[str]:
+            sent.append(cmd)
+            if cmd == "buy backpack":
+                return ["You buy a sturdy leather backpack for 50 gold."]
+            if cmd.startswith("put "):
+                return ["You put it in a sturdy leather backpack."]
+            if cmd.startswith("sell "):
+                return ["You sell it for 15 gold."]
+            return []
+
+        gate = CommandGate(self.db, transport, clock=self.clock)
+        surv = SurvivalPlanner(self.db, gate, clock=self.clock)
+        eq = EquipmentManager(self.db, gate, surv)
+
+        inv_lines = [
+            "You are carrying(20/20) items, Weight: 195 (max 200)",
+            "a slice of wayfarer's bread",
+            "an iron buckler",
+            "a rusty tin cup",
+            "a torn goblin rag",
+            "a chipped wooden club",
+        ]
+        snap = eq.parse_inventory_output(inv_lines)
+        self.assertEqual(snap.carrying_count, 20)
+        self.assertEqual(snap.carrying_max, 20)
+        self.assertEqual(snap.weight_cur, 195)
+        self.assertEqual(snap.weight_max, 200)
+        self.assertFalse(eq.can_carry_more())
+
+        res = asyncio.run(eq.manage_carry_and_weight(inventory_lines=inv_lines))
+        self.assertTrue(res["action_taken"])
+        self.assertEqual(res["bought_bag"], "a sturdy leather backpack")
+        self.assertIn("an iron buckler", res["stowed"])
+        self.assertTrue(len(res["sold"]) >= 1)
+        self.assertLess(res["carrying_after"], 20)
+        self.assertEqual(self.db.get_character_state()["inventory_count"], res["carrying_after"])
+        self.assertTrue(eq.can_carry_more())
+
+        want_list = eq.refresh_want_list()
+        self.assertEqual(len(want_list), 2)
+        self.assertEqual(want_list[0]["item_name"], "a dragonscale helm")
+        self.assertEqual(want_list[0]["source_type"], "mob_drop")
+        self.assertEqual(want_list[1]["item_name"], "a radiant tower shield")
+        self.assertEqual(want_list[1]["source_type"], "shop")
+
+    def test_unidentified_items_flagged_not_guessed_and_respects_resources(self) -> None:
+        # Mage has `identify`, but mana is 10 < 20 reserve -> must NOT cast identify, must use fallback & flag!
+        self.db.update_character_vitals(
+            class_name="Mage",
+            resource_type="m",
+            resource_cur=10,
+            resource_max=300,
+        )
+        self.db.upsert_skill("Mage", "Spell", 10, "identify", 95)
+
+        sent: list[str] = []
+
+        async def transport(cmd: str) -> list[str]:
+            sent.append(cmd)
+            if cmd == "examine orb":
+                return ["It looks like a mysterious glowing orb."]
+            if cmd == "compare orb":
+                return ["You can't compare that right now."]
+            if cmd == "value orb":
+                return ["It looks valuable."]
+            return []
+
+        gate = CommandGate(self.db, transport, clock=self.clock)
+        surv = SurvivalPlanner(self.db, gate, clock=self.clock)
+        cat = CatalogueManager(self.db, gate, surv, clock=self.clock)
+        eq = EquipmentManager(self.db, gate, surv, catalogue=cat, identify_mana_reserve=20)
+
+        id_res = asyncio.run(eq.identify_item("orb", item_name_hint="a mysterious orb"))
+        self.assertEqual(id_res["method"], "fallback_inspect")
+        self.assertFalse(id_res["identified"])
+        self.assertTrue(id_res["flagged_unidentified"])
+        self.assertFalse(any(c.startswith("cast 'identify'") for c in sent))
+        self.assertIn("examine orb", sent)
+
+        # Scoring or trying to equip unidentified item MUST flag it and NOT guess stats!
+        ev = eq.score_item(id_res["item_key"])
+        self.assertFalse(ev.identified)
+        self.assertFalse(ev.usable)
+        self.assertEqual(ev.refusal_reason, "unidentified")
+        equip_res = asyncio.run(eq.equip_if_upgrade("orb", id_res["item_key"]))
+        self.assertFalse(equip_res["equipped"])
+        self.assertEqual(equip_res["reason"], "unidentified_flagged")
+        self.assertIn("a mysterious orb", self.db.get_kv("unidentified_items_flagged", []))
+
+
+if __name__ == "__main__":
+    unittest.main()

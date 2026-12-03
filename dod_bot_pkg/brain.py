@@ -1,0 +1,2080 @@
+"""Asyncio brain for Dawn of Demise (Python 3.10+ stdlib only).
+
+TCP JSON-line server on 127.0.0.1:4765 bridging Mudlet 5.0.2 to SQLite `dod_master.db`.
+Enforces all Global Rules (1-9):
+1. CommandGate is the ONLY path to send commands to the MUD.
+2. Never invents commands/options/routes (PromptManager reads `help config` first).
+3. Alignment monitoring via SurvivalPlanner.
+4. Blood Point (bp) fatal-0 safety guard for Vampires/Demons.
+5. 15-minute corpse recovery timer on death.
+6. One character at a time; credentials strictly from gitignored local config, never logged.
+7. Trusted-players-only follow, never attack players, never answer public chat.
+8. Idle keepalive before hallucination/kick.
+9. Resumable checkpoints in SQLite.
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import hmac
+import json
+import logging
+import logging.handlers
+import random
+import re
+import secrets
+import time
+from collections import deque
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Optional
+from urllib.parse import parse_qs, urlsplit
+
+from dod_bot_pkg.area_readiness import AreaReadinessManager
+from dod_bot_pkg.blood import BloodConfig, BloodManager
+from dod_bot_pkg.bootstrap import BootstrapManager
+from dod_bot_pkg.bosses import BossEngine
+from dod_bot_pkg.catalogue import CatalogueManager
+from dod_bot_pkg.combat import CombatEngine
+from dod_bot_pkg.command_gate import CommandGate, DIRECTION_COMMANDS
+from dod_bot_pkg.config import (
+    BotConfig,
+    is_placeholder_profile,
+    load_active_character_session,
+    redact_secrets,
+    resolve_bridge_config,
+    resolve_mud_connection_config,
+    scrub_log_text,
+)
+from dod_bot_pkg.crawler import MasterCrawler
+from dod_bot_pkg.db import BotDatabase
+from dod_bot_pkg.equipment import EquipmentManager
+from dod_bot_pkg.hunting import HuntingManager, record_npc_instruction_from_line
+from dod_bot_pkg.knowledge import KnowledgeManager, seed_player_knowledge
+from dod_bot_pkg.ladder import AreaLadderManager, KnatSurveyManager
+from dod_bot_pkg.learning import LearningEngine
+from dod_bot_pkg.login import (
+    FADING_WORLD_RE,
+    LoginManager,
+    LoginState,
+    NAME_PROMPT_RE,
+    PASSWORD_PROMPT_RE,
+    PRESS_ENTER_RE,
+    UNKNOWN_LOGIN_SCREEN_RE,
+    scrub_sensitive_incoming_line,
+)
+from dod_bot_pkg.mapper import CLERK_MOB_RE, WorldMapper
+from dod_bot_pkg.mastery import MasteryCoordinator
+from dod_bot_pkg.orchestrator import BotOrchestrator
+from dod_bot_pkg.parser import (
+    ParsedEvent,
+    StreamParser,
+    is_pager_prompt,
+    looks_like_prompt,
+    strip_ansi,
+)
+from dod_bot_pkg.planner import TaskPlanner
+from dod_bot_pkg.self_improver import SelfImprover
+from dod_bot_pkg.prompt_manager import PromptManager
+from dod_bot_pkg.quests import QuestManager
+from dod_bot_pkg.run_analyzer import RunAnalyzer
+from dod_bot_pkg.skills import SkillsManager
+from dod_bot_pkg.supervisor import ActivePlaySupervisor, LessonFixEngine
+from dod_bot_pkg.supplies import SuppliesManager
+from dod_bot_pkg.survival import SurvivalPlanner
+
+logger = logging.getLogger("dod_brain")
+
+PUBLIC_CHAT_CHANNELS = frozenset(
+    {
+        "chat",
+        "gossip",
+        "ooc",
+        "auction",
+        "shout",
+        "yell",
+        "music",
+        "newbie",
+        "quest",
+        "gratz",
+        "wartalk",
+        "clantalk",
+        "public",
+    }
+)
+
+
+@dataclass
+class _PendingCapture:
+    command: str = ""
+    lines: list[str] = field(default_factory=list)
+    done: asyncio.Event = field(default_factory=asyncio.Event)
+    activity: asyncio.Event = field(default_factory=asyncio.Event)
+    last_activity_ts: float = 0.0
+    send_ts: float = 0.0
+    first_reply_ts: Optional[float] = None
+    pager_advances: int = 0
+
+
+_PRIVATE_CHAT_RE = re.compile(
+    r"(?i)(?:\btells you\b|\bwhispers to you\b|\banswers your prayer\b|^\s*you tell\b|"
+    r"^\s*\[(?:wiznet|imm|imms?|tell)\]|^\s*wiznet:|^\s*\w+\s+replies\b)"
+)
+
+
+def _is_private_chat_line(plain: str) -> bool:
+    return bool(_PRIVATE_CHAT_RE.search(str(plain or "").strip()))
+
+
+_SCORE_LINE_TRIGGER_RE = re.compile(
+    r"\b(?:Name|Class|Race|Level|Align(?:ment)?|Strength|Dexterity|Constitution|"
+    r"Intelligence|Wisdom|Charisma|Luck|Armor(?:\s+Class)?|Practice(?:s|\s+sessions?)?|"
+    r"Train(?:s|\s+sessions?)?|Hitpoints|Hit\s*Points|Hp|Mana|Psi(?:onics)?|"
+    r"Blood(?:\s+Points?)?|BP|Move(?:ment)?|Exp(?:erience)?|"
+    r"Total\s+Copper|Platinum|Gold|Silver|Copper|Glory|Position)\s*:",
+    re.IGNORECASE,
+)
+
+
+def configure_live_logging(
+    log_path: str | Path = "dod_bot_live.log",
+    *,
+    max_bytes: int = 2 * 1024 * 1024,
+    backup_count: int = 3,
+    level: int = logging.INFO,
+    target_logger: Optional[logging.Logger] = None,
+) -> dict[str, Any]:
+    """Configure idempotent console + rolling UTF-8 file logging for live bot visibility."""
+    out_path = Path(log_path)
+    if out_path.parent and str(out_path.parent) not in ("", "."):
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+    lg = target_logger if target_logger is not None else logging.getLogger()
+    if lg.level == logging.NOTSET or lg.level > level:
+        lg.setLevel(level)
+
+    fmt = logging.Formatter("%(asctime)s [%(levelname)s] %(name)s: %(message)s")
+
+    has_stream = any(
+        isinstance(h, logging.StreamHandler) and not isinstance(h, logging.FileHandler)
+        for h in lg.handlers
+    )
+    if not has_stream:
+        sh = logging.StreamHandler()
+        sh.setLevel(level)
+        sh.setFormatter(fmt)
+        lg.addHandler(sh)
+
+    target_resolved = str(out_path.resolve())
+    has_rotating = any(
+        isinstance(h, logging.handlers.RotatingFileHandler)
+        and str(Path(getattr(h, "baseFilename", "")).resolve()) == target_resolved
+        for h in lg.handlers
+    )
+    if not has_rotating:
+        fh = logging.handlers.RotatingFileHandler(
+            str(out_path),
+            maxBytes=max(1024, int(max_bytes)),
+            backupCount=max(1, int(backup_count)),
+            encoding="utf-8",
+        )
+        fh.setLevel(level)
+        fh.setFormatter(fmt)
+        lg.addHandler(fh)
+
+    return {
+        "log_path": str(out_path),
+        "max_bytes": int(max_bytes),
+        "backup_count": int(backup_count),
+        "handlers": len(lg.handlers),
+    }
+
+
+class BotBrain:
+    HTTP_HEARTBEAT_TIMEOUT_SEC: float = 15.0
+
+    def __init__(
+        self,
+        config: Optional[BotConfig] = None,
+        *,
+        clock: Optional[Any] = None,
+        wall_clock: Optional[Any] = None,
+    ) -> None:
+        self.config = config or BotConfig()
+        self._clock = clock or time.monotonic
+        self._wall_clock = wall_clock
+        self.db = BotDatabase(self.config.db_path, wall_clock=self._wall_clock)
+        self.parser = StreamParser()
+
+        self.writer: Optional[asyncio.StreamWriter] = None
+        self._luasocket_last_seen: float = 0.0
+        self._conn_config = resolve_mud_connection_config(self.config)
+        self._bridge_config = resolve_bridge_config(self.config)
+        self._bridge_host: str = str(self._bridge_config["host"])
+        self._bridge_port: int = int(self._bridge_config["port"])
+        self._bridge_token: str = str(self._bridge_config["bridge_token"] or "")
+        self._http_session_id: Optional[str] = None
+        self._http_session_token: Optional[str] = None
+        self._http_session_active: bool = False
+        self._http_heartbeat_seen: bool = False
+        self._http_last_seen: float = 0.0
+        self._http_outbound_queue: list[dict[str, Any]] = []
+        self._http_outbound_event: asyncio.Event = asyncio.Event()
+        self.kill_switch_active: bool = True  # Requires #botstart from Mudlet
+        self._pending_capture: Optional[_PendingCapture] = None
+        self._cmd_lock = asyncio.Lock()
+        self._login_lock = asyncio.Lock()
+        self._login_queue: deque[str] = deque()
+        self._login_worker_task: Optional[asyncio.Task[None]] = None
+        self._last_activity_ts: float = self._clock()
+        self._last_non_combat_send_ts: Optional[float] = None
+        self._startup_task: Optional[asyncio.Task[None]] = None
+        self.capture_idle_timeout: float = 8.0
+        self.capture_post_line_idle_timeout: float = 1.5
+        self.capture_max_timeout: float = 180.0
+        self.last_raw_lines: deque[str] = deque(maxlen=10)
+        self.last_recognised_prompt: str = "none"
+        self.capture_timeout_count: int = 0
+        self.consecutive_capture_timeouts: int = 0
+        self.panel_alert: str = ""
+        self._seen_unrecognised_prompts: set[str] = set()
+        self.last_reconnect_sync_status: Optional[dict[str, Any]] = None
+
+        # Rule 6: Load active single character metadata (credentials redacted)
+        self.session = load_active_character_session(
+            self.config.profiles_path,
+            self.config.credentials_path,
+            env_path=self.config.env_file,
+        )
+        trusted = set(x.lower() for x in self.config.trusted_players)
+        if self.session:
+            trusted |= set(self.session.trusted_players)
+            existing_state = self.db.get_character_state()
+            existing_name = str(existing_state.get("char_name") or "").strip()
+            prof_name = str(self.session.profile.name or "").strip()
+            is_placeholder = is_placeholder_profile(self.session.profile)
+            has_different_live_char = bool(
+                existing_name
+                and existing_name.lower() != "examplechar"
+                and prof_name
+                and existing_name.lower() != prof_name.lower()
+            )
+            if not is_placeholder and not has_different_live_char:
+                seed_fields: dict[str, Any] = {}
+                if not existing_name or existing_name.lower() == "examplechar":
+                    seed_fields["char_name"] = prof_name
+                if not existing_state.get("race") and self.session.profile.race:
+                    seed_fields["race"] = self.session.profile.race
+                if not existing_state.get("class_name") and self.session.profile.class_name:
+                    seed_fields["class_name"] = self.session.profile.class_name
+                if seed_fields:
+                    self.db.update_character_vitals(**seed_fields)
+        self.trusted_players: frozenset[str] = frozenset(trusted)
+
+        # Rule 1: CommandGate is the ONLY command path
+        self.gate = CommandGate(
+            db=self.db,
+            transport_send=self._transport_send_and_capture,
+            is_stopped=lambda: self.kill_switch_active,
+            clock=self._clock,
+            wall_clock=self._wall_clock,
+        )
+        self.run_analyzer = RunAnalyzer(db=self.db, clock=self._clock)
+        self.survival = SurvivalPlanner(
+            db=self.db,
+            gate=self.gate,
+            clock=self._clock,
+            wall_clock=self._wall_clock,
+            bp_safety_buffer=self.config.bp_safety_buffer,
+            run_analyzer=self.run_analyzer,
+        )
+        self.prompt_manager = PromptManager(db=self.db, gate=self.gate)
+        self.crawler = MasterCrawler(
+            db=self.db,
+            gate=self.gate,
+            is_stopped=lambda: self.kill_switch_active,
+            quest_report_path=self.config.quest_report_path,
+            is_captures_failing=lambda: self.consecutive_capture_timeouts > 0,
+        )
+        self.catalogue = CatalogueManager(
+            db=self.db,
+            gate=self.gate,
+            survival=self.survival,
+            clock=self._clock,
+            config=self.config,
+        )
+        self.blood = BloodManager(
+            db=self.db,
+            gate=self.gate,
+            survival=self.survival,
+            config=BloodConfig(
+                low_bp_pct=self.config.blood_low_pct,
+                target_bp_pct=self.config.blood_target_pct,
+                safety_buffer=self.config.bp_safety_buffer,
+                report_path=self.config.blood_report_path,
+            ),
+            clock=self._clock,
+        )
+        self.skills = SkillsManager(
+            db=self.db,
+            gate=self.gate,
+            survival=self.survival,
+            blood=self.blood,
+            wall_clock=self._wall_clock,
+        )
+        self.equipment = EquipmentManager(
+            db=self.db,
+            gate=self.gate,
+            survival=self.survival,
+            catalogue=self.catalogue,
+            wall_clock=self._wall_clock,
+        )
+        self.supplies = SuppliesManager(
+            db=self.db,
+            gate=self.gate,
+            equipment=self.equipment,
+            report_path=self.config.supplies_report_path,
+            wall_clock=self._wall_clock,
+        )
+        self.bosses = BossEngine(
+            db=self.db,
+            gate=self.gate,
+            survival=self.survival,
+            skills=self.skills,
+            clock=self._clock,
+            wall_clock=self._wall_clock,
+            blood=self.blood,
+            supplies=self.supplies,
+            ankheg_min_level=self.config.ankheg_min_level,
+            ankheg_farm_min_level=self.config.ankheg_farm_min_level,
+            run_analyzer=self.run_analyzer,
+        )
+        self.supplies.bosses = self.bosses
+        self.catalogue.supplies = self.supplies
+        self.survival.supplies = self.supplies
+        self.area_readiness = AreaReadinessManager(
+            db=self.db,
+            equipment=self.equipment,
+            survival=self.survival,
+            bosses=self.bosses,
+            blood=self.blood,
+            supplies=self.supplies,
+            ankheg_min_level=self.config.ankheg_min_level,
+            wall_clock=self._wall_clock,
+        )
+        self.mapper = WorldMapper(
+            db=self.db,
+            gate=self.gate,
+            is_stopped=lambda: self.kill_switch_active,
+            emit_mudlet=self._write_json,
+            clock=self._clock,
+            wall_clock=self._wall_clock,
+            bosses=self.bosses,
+            ankheg_min_level=self.config.ankheg_min_level,
+            catalogue=self.catalogue,
+            area_readiness=self.area_readiness,
+        )
+        self.survival.mapper = self.mapper
+        self.ladder = AreaLadderManager(
+            db=self.db,
+            gate=self.gate,
+            config=self.config,
+            clock=self._clock,
+        )
+        self.knat_survey = KnatSurveyManager(
+            db=self.db,
+            gate=self.gate,
+            catalogue=self.catalogue,
+            equipment=self.equipment,
+            supplies=self.supplies,
+            survival=self.survival,
+            ladder=self.ladder,
+            config=self.config,
+            is_stopped=lambda: self.kill_switch_active,
+            clock=self._clock,
+            wall_clock=self._wall_clock,
+        )
+        self.combat = CombatEngine(
+            db=self.db,
+            gate=self.gate,
+            survival=self.survival,
+            catalogue=self.catalogue,
+            clock=self._clock,
+            wall_clock=self._wall_clock,
+            default_observation_source="live",
+            on_fight_finished=self._on_fight_finished,
+            bosses=self.bosses,
+            blood=self.blood,
+            ladder=self.ladder,
+            knat_survey=self.knat_survey,
+            supplies=self.supplies,
+            run_analyzer=self.run_analyzer,
+            trusted_players=self.trusted_players,
+            equipment=self.equipment,
+        )
+        self.learning = LearningEngine(
+            db=self.db,
+            knowledge_report_path=self.config.knowledge_report_path,
+            equipment=self.equipment,
+            bosses=self.bosses,
+            clock=self._clock,
+        )
+        self.knowledge = KnowledgeManager(self.db, clock=self._wall_clock)
+        self.knowledge_seed_summary = seed_player_knowledge(self.knowledge)
+        self.quests = QuestManager(
+            db=self.db,
+            gate=self.gate,
+            survival=self.survival,
+            learning=self.learning,
+            catalogue=self.catalogue,
+            combat=self.combat,
+            skills=self.skills,
+            bosses=self.bosses,
+            quest_priority_min_level=self.config.quest_priority_min_level,
+            quest_report_path=self.config.quest_report_path,
+            wall_clock=self._wall_clock,
+        )
+        self.self_improver = SelfImprover(
+            db=self.db,
+            equipment=self.equipment,
+            survival=self.survival,
+            combat=self.combat,
+            bosses=self.bosses,
+            quests=self.quests,
+            run_analyzer=self.run_analyzer,
+            catalogue=self.catalogue,
+            clock=self._clock,
+            wall_clock=self._wall_clock,
+        )
+        self.learning.self_improver = self.self_improver
+        self.login = LoginManager(
+            db=self.db,
+            gate=self.gate,
+            session_provider=lambda: self.session,
+            on_halt_and_report=self._on_login_halt,
+            initially_logged_in=True,
+        )
+        self.lesson_engine = LessonFixEngine(
+            self.db,
+            gate=self.gate,
+            config=self.config,
+            clock=self._clock,
+        )
+        self.equipment.lessons = self.lesson_engine
+        self.hunting = HuntingManager(
+            db=self.db,
+            gate=self.gate,
+            bosses=self.bosses,
+            combat=self.combat,
+            skills=self.skills,
+            ladder=self.ladder,
+            knat_survey=self.knat_survey,
+            lessons=self.lesson_engine,
+            area_readiness=self.area_readiness,
+            learning=self.learning,
+            catalogue=self.catalogue,
+            ankheg_min_level=self.config.ankheg_min_level,
+            wall_clock=self._wall_clock,
+        )
+        self.bootstrap = BootstrapManager(
+            db=self.db,
+            gate=self.gate,
+            mapper=self.mapper,
+            equipment=self.equipment,
+            skills=self.skills,
+            survival=self.survival,
+            login=self.login,
+            bosses=self.bosses,
+            config=self.config,
+            clock=self._clock,
+        )
+        self.supervisor = ActivePlaySupervisor(
+            db=self.db,
+            gate=self.gate,
+            survival=self.survival,
+            mapper=self.mapper,
+            hunting=self.hunting,
+            equipment=self.equipment,
+            skills=self.skills,
+            quests=self.quests,
+            learning=self.learning,
+            bootstrap=self.bootstrap,
+            combat=self.combat,
+            blood=self.blood,
+            lesson_engine=self.lesson_engine,
+            config=self.config,
+            clock=self._clock,
+            wall_clock=self._wall_clock,
+        )
+        self.mastery = MasteryCoordinator(
+            db=self.db,
+            config=self.config,
+            report_path=self.config.mastery_report_path,
+            max_mortal_level=self.config.max_mortal_level,
+            area_readiness=self.area_readiness,
+            catalogue=self.catalogue,
+            equipment=self.equipment,
+            quests=self.quests,
+            hunting=self.hunting,
+            bosses=self.bosses,
+            skills=self.skills,
+            combat=self.combat,
+            survival=self.survival,
+            mapper=self.mapper,
+            knat_survey=self.knat_survey,
+            supervisor=self.supervisor,
+            gate=self.gate,
+            clock=self._clock,
+        )
+        self.learning.mastery = self.mastery
+        self.planner = TaskPlanner(
+            db=self.db,
+            survival=self.survival,
+            combat=self.combat,
+            skills=self.skills,
+            equipment=self.equipment,
+            quests=self.quests,
+            learning=self.learning,
+            mapper=self.mapper,
+            bosses=self.bosses,
+            blood=self.blood,
+            supplies=self.supplies,
+            catalogue=self.catalogue,
+            ladder=self.ladder,
+            knat_survey=self.knat_survey,
+            hunting=self.hunting,
+            supervisor=self.supervisor,
+            area_readiness=self.area_readiness,
+            mastery=self.mastery,
+            bootstrap=self.bootstrap,
+            enforce_catalogue_phase=True,
+            quest_priority_min_level=self.config.quest_priority_min_level,
+        )
+        self.orchestrator = BotOrchestrator(
+            db=self.db,
+            gate=self.gate,
+            survival=self.survival,
+            combat=self.combat,
+            skills=self.skills,
+            equipment=self.equipment,
+            mapper=self.mapper,
+            catalogue=self.catalogue,
+            planner=self.planner,
+            quests=self.quests,
+            learning=self.learning,
+            login=self.login,
+            crawler=self.crawler,
+            bosses=self.bosses,
+            blood=self.blood,
+            supplies=self.supplies,
+            bootstrap=self.bootstrap,
+            ladder=self.ladder,
+            knat_survey=self.knat_survey,
+            hunting=self.hunting,
+            supervisor=self.supervisor,
+            run_analyzer=self.run_analyzer,
+            area_readiness=self.area_readiness,
+            self_improver=self.self_improver,
+            mastery=self.mastery,
+            emit_status=self._write_json,
+            is_stopped=lambda: self.kill_switch_active,
+            diagnostics_provider=self.get_diagnostics,
+            clock=self._clock,
+            wall_clock=self._wall_clock,
+        )
+
+    def _get_active_secrets(self) -> list[str]:
+        active: list[str] = []
+        if self.session and self.session.credentials:
+            pw = self.session.credentials.get_password_for_login()
+            if pw:
+                active.append(pw)
+        if self._bridge_token:
+            active.append(self._bridge_token)
+        if self._http_session_token:
+            active.append(self._http_session_token)
+        return active
+
+    def _is_http_bridge_active(self) -> bool:
+        if not self._http_session_active:
+            return False
+        last_seen = float(self._http_last_seen or 0.0)
+        if last_seen <= 0.0 and not self._http_heartbeat_seen:
+            return False
+        return (float(self._clock()) - last_seen) <= self.HTTP_HEARTBEAT_TIMEOUT_SEC
+
+    def active_transport_mode(self) -> str:
+        """Return the single active operational Mudlet transport ('luasocket'|'http'|'none')."""
+        if self.writer is not None and not self.writer.is_closing():
+            return "luasocket"
+        if self._is_http_bridge_active():
+            return "http"
+        return "none"
+
+    def get_diagnostics(self) -> dict[str, Any]:
+        mode = self.active_transport_mode()
+        return {
+            "alert": self.panel_alert,
+            "transport_mode": mode,
+            "connection_mode": "mudlet",
+            "auth_required": bool(self._bridge_token),
+            "last_recognised_prompt": self.last_recognised_prompt,
+            "capture_timeout_count": self.capture_timeout_count,
+            "consecutive_capture_timeouts": self.consecutive_capture_timeouts,
+            "last_raw_lines": list(self.last_raw_lines),
+        }
+
+    def _on_login_halt(self, reason: str) -> None:
+        if "max_reconnect_attempts" in reason:
+            self.learning.write_watchdog_report(
+                reason, "Watchdog stopped bot after repeated failed reconnect attempts."
+            )
+        self.engage_botstop(reason)
+
+    def _on_fight_finished(self, summary: dict[str, Any]) -> None:
+        self.skills.record_post_fight(
+            mob_name=summary["mob_name"],
+            actions=summary["actions"],
+            damage_dealt_events=summary["damage_dealt_events"],
+            damage_taken=summary["damage_taken"],
+            resource_used=summary["resource_used"],
+            time_to_kill_sec=summary["time_to_kill_sec"],
+            xp_gained=summary["xp_gained"],
+            result=summary["result"],
+            xp_penalty_detected=bool(summary.get("xp_penalty_detected", False)),
+        )
+        self.learning.feed_into_systems(skills=self.skills, combat=self.combat)
+
+    # ------------------------------------------------------------------
+    # Global Rule 7 & 8 behavioral guards
+    # ------------------------------------------------------------------
+    def can_follow_player(self, player_name: str) -> bool:
+        return player_name.strip().lower() in self.trusted_players
+
+    def can_attack_target(self, target_name: str, is_player: bool = False) -> bool:
+        if is_player:
+            return False
+        return bool(target_name.strip())
+
+    def should_answer_public_chat(self, channel: str, speaker: Optional[str] = None) -> bool:
+        ch = channel.strip().lower()
+        if ch in PUBLIC_CHAT_CHANNELS:
+            return False
+        if speaker and speaker.strip().lower() in self.trusted_players and ch in ("tell", "whisper"):
+            return True
+        return False
+
+    def is_transport_connected(self) -> bool:
+        return self.active_transport_mode() != "none"
+
+    def is_bridge_connected(self) -> bool:
+        return self.is_transport_connected()
+
+    def _drain_http_outbound(self) -> list[dict[str, Any]]:
+        if not self._http_outbound_queue:
+            self._http_outbound_event.clear()
+            return []
+        items = list(self._http_outbound_queue)
+        self._http_outbound_queue.clear()
+        self._http_outbound_event.clear()
+        return items
+
+    async def check_idle_keepalive(self) -> bool:
+        """Rule 8: Stay active so idle hallucinations / disconnect kick do not occur."""
+        if self.kill_switch_active or not self.is_bridge_connected():
+            return False
+        st = self.db.get_character_state()
+        if st.get("in_combat"):
+            return False
+        if (self._clock() - self._last_activity_ts) < self.config.idle_keepalive_seconds:
+            return False
+        try:
+            await self.gate.send("look", cooldown_key="brain:keepalive")
+            self._last_activity_ts = self._clock()
+            return True
+        except Exception:
+            return False
+
+    # ------------------------------------------------------------------
+    # Single Authorized Transport (ONLY callable by CommandGate)
+    # ------------------------------------------------------------------
+    async def _write_json(self, payload: dict[str, Any]) -> None:
+        if self.writer is not None and not self.writer.is_closing():
+            data = (json.dumps(payload) + "\n").encode("utf-8")
+            self.writer.write(data)
+            await self.writer.drain()
+            return
+        if self._is_http_bridge_active():
+            if len(self._http_outbound_queue) >= 500:
+                # Preserve cmd/halt packets; drop stale status snapshots if queue grows
+                self._http_outbound_queue = [
+                    p for p in self._http_outbound_queue if p.get("type") != "status"
+                ][-400:]
+            self._http_outbound_queue.append(payload)
+            self._http_outbound_event.set()
+
+    def should_poll_score(self, state: Optional[dict[str, Any]] = None) -> bool:
+        """Stop polling `score` when prompt data already supplies vitals & XP."""
+        st = state if state is not None else self.db.get_character_state()
+        has_vitals = (
+            st.get("hp_cur") is not None
+            and st.get("hp_max") is not None
+            and st.get("mv_cur") is not None
+        )
+        has_xp = st.get("xp_cur") is not None or st.get("xp_needed") is not None
+        return not (has_vitals and has_xp)
+
+    def should_poll_look(self, state: Optional[dict[str, Any]] = None) -> bool:
+        """Stop polling `look` when prompt room_vnum already matches a visited DB room."""
+        st = state if state is not None else self.db.get_character_state()
+        vnum = st.get("room_vnum")
+        r_key = st.get("room_key")
+        if vnum is None or not r_key:
+            return True
+        room = self.db.get_room(str(r_key))
+        return not (room is not None and bool(room.get("visited")) and int(room["vnum"]) == int(vnum))
+
+    async def _send_transport_command(self, command: str) -> None:
+        mode = self.active_transport_mode()
+        if mode in ("luasocket", "http"):
+            payload: dict[str, Any] = {"cmd": command}
+            if command == "":
+                payload["allow_empty"] = True
+            if command.strip().lower() == "quit":
+                payload["expect_quit"] = True
+            await self._write_json(payload)
+            return
+        raise ConnectionError("No active Mudlet bridge transport connected")
+
+    async def _send_pager_advance(self) -> None:
+        mode = self.active_transport_mode()
+        if mode in ("luasocket", "http"):
+            await self._write_json({"cmd": "", "allow_empty": True})
+
+    async def _transport_send_and_capture(self, command: str) -> list[str]:
+        """Private transport invoked exclusively by CommandGate."""
+        if self.kill_switch_active or not self.is_transport_connected():
+            return []
+
+        state = self.db.get_character_state()
+        in_combat = bool(state.get("in_combat")) or (self.combat.active_fight is not None)
+        if not in_combat and self._last_non_combat_send_ts is not None:
+            jitter = random.uniform(
+                self.config.non_combat_min_delay,
+                self.config.non_combat_max_delay,
+            )
+            elapsed_since = max(0.0, self._clock() - self._last_non_combat_send_ts)
+            remaining = max(0.0, jitter - elapsed_since)
+            if remaining > 0:
+                await asyncio.sleep(remaining)
+        if self.kill_switch_active or not self.is_transport_connected():
+            return []
+
+        async with self._cmd_lock:
+            now_send = self._clock()
+            cap = _PendingCapture(command=command.strip(), last_activity_ts=now_send, send_ts=now_send)
+            self._pending_capture = cap
+            await self._send_transport_command(command)
+            self._last_activity_ts = self._clock()
+            if not in_combat:
+                self._last_non_combat_send_ts = self._clock()
+            idle_sec = (
+                self.capture_idle_timeout
+                if self.login.is_logged_in
+                else min(self.capture_idle_timeout, 2.5)
+            )
+            max_sec = self.capture_max_timeout if self.login.is_logged_in else 15.0
+            start_ts = self._clock()
+            timed_out = False
+            try:
+                while not cap.done.is_set():
+                    if self.kill_switch_active or not self.is_bridge_connected():
+                        break
+                    elapsed_total = self._clock() - start_ts
+                    if elapsed_total >= max_sec:
+                        timed_out = True
+                        safe_cmd = (
+                            "***REDACTED***"
+                            if (
+                                self.session
+                                and self.session.credentials
+                                and command == self.session.credentials.get_password_for_login()
+                            )
+                            else command
+                        )
+                        logger.warning("Command capture timed out for: %s", safe_cmd)
+                        break
+                    has_lines = (cap.first_reply_ts is not None) or (len(cap.lines) > 0)
+                    current_idle_limit = (
+                        min(idle_sec, self.capture_post_line_idle_timeout)
+                        if has_lines
+                        else idle_sec
+                    )
+                    wait_budget = min(current_idle_limit, max(0.01, max_sec - elapsed_total))
+                    cap.activity.clear()
+                    if cap.done.is_set():
+                        break
+                    done_wait = asyncio.create_task(cap.done.wait())
+                    act_wait = asyncio.create_task(cap.activity.wait())
+                    try:
+                        finished, pending = await asyncio.wait(
+                            {done_wait, act_wait},
+                            timeout=wait_budget,
+                            return_when=asyncio.FIRST_COMPLETED,
+                        )
+                        for p in pending:
+                            p.cancel()
+                        if pending:
+                            await asyncio.gather(*pending, return_exceptions=True)
+                    except asyncio.CancelledError:
+                        done_wait.cancel()
+                        act_wait.cancel()
+                        raise
+                    if cap.done.is_set():
+                        break
+                    if not finished:
+                        has_lines_now = (cap.first_reply_ts is not None) or (len(cap.lines) > 0)
+                        if has_lines_now:
+                            # At least one line arrived and no new lines for post-line idle window: end capture cleanly
+                            cap.done.set()
+                            break
+                        timed_out = True
+                        safe_cmd = (
+                            "***REDACTED***"
+                            if (
+                                self.session
+                                and self.session.credentials
+                                and command == self.session.credentials.get_password_for_login()
+                            )
+                            else command
+                        )
+                        logger.warning("Command capture timed out for: %s", safe_cmd)
+                        break
+            finally:
+                if self._pending_capture is cap:
+                    self._pending_capture = None
+                reply_ts = cap.first_reply_ts if cap.first_reply_ts is not None else self._clock()
+                latency = max(0.0, reply_ts - cap.send_ts)
+                safe_cmd = (
+                    "***REDACTED***"
+                    if (
+                        self.session
+                        and self.session.credentials
+                        and command == self.session.credentials.get_password_for_login()
+                    )
+                    else command
+                )
+                try:
+                    self.db.record_perf_metric(
+                        "cmd_latency",
+                        latency,
+                        area=state.get("room_area"),
+                        command=safe_cmd,
+                        detail={"in_combat": in_combat, "lines": len(cap.lines)},
+                    )
+                except Exception:
+                    pass
+                if timed_out:
+                    self.capture_timeout_count += 1
+                    self.consecutive_capture_timeouts += 1
+                    self.run_analyzer.record_timeout()
+                    if self.consecutive_capture_timeouts >= 3:
+                        await self._pause_on_consecutive_timeouts()
+                elif cap.done.is_set():
+                    self.consecutive_capture_timeouts = 0
+            return cap.lines
+
+    async def _pause_on_consecutive_timeouts(self) -> None:
+        alert_msg = "NO GAME RESPONSES: check prompt or connection"
+        self.panel_alert = alert_msg
+        self.kill_switch_active = True
+        self.crawler.pause("no_game_responses")
+        self.orchestrator.stop("no_game_responses", kill_switch=True)
+        self.orchestrator.panel_alert = alert_msg
+        self.orchestrator.current_task = "PAUSED_NO_RESPONSE"
+        self.orchestrator.current_reason = alert_msg
+        self.db.set_kv("kill_switch_active", True)
+        current = asyncio.current_task()
+        if (
+            self._startup_task is not None
+            and not self._startup_task.done()
+            and self._startup_task is not current
+        ):
+            self._startup_task.cancel()
+        logger.warning("%s (after %d consecutive capture timeouts)", alert_msg, self.consecutive_capture_timeouts)
+        await self.orchestrator.push_status_now()
+
+    # ------------------------------------------------------------------
+    # Kill switch (#botstop) & startup control
+    # ------------------------------------------------------------------
+    def engage_botstop(self, reason: str) -> None:
+        self.kill_switch_active = True
+        self.orchestrator.stop(reason, kill_switch=True)
+        if getattr(self, "combat", None) is not None and self.combat.active_fight is not None:
+            self.combat.finalize_interrupted(f"botstop:{reason}")
+        if self._pending_capture is not None:
+            self._pending_capture.done.set()
+            self._pending_capture = None
+        if self._startup_task is not None and not self._startup_task.done():
+            self._startup_task.cancel()
+        self.db.set_kv("kill_switch_active", True)
+        logger.warning("KILL SWITCH ENGAGED (%s) — all bot sending halted.", reason)
+
+    async def _inspect_live_character_state(self) -> dict[str, Any]:
+        steps: dict[str, bool] = {
+            "score": False,
+            "equipment": False,
+            "inventory": False,
+            "mapper": False,
+        }
+        if self.kill_switch_active or not self.login.is_logged_in:
+            return {
+                "complete": False,
+                "steps": steps,
+                "failed_steps": ["not_ready"],
+            }
+        for cmd, handler, cd_key in (
+            ("score", self.supplies.parse_score_stats, "startup:score"),
+            ("equipment", self.equipment.parse_equipment_output, "startup:equipment"),
+            ("inventory", self.equipment.parse_inventory_output, "startup:inventory"),
+        ):
+            if (
+                self.kill_switch_active
+                or not self.login.is_logged_in
+                or self.consecutive_capture_timeouts > 0
+            ):
+                break
+            try:
+                res = await self.gate.send(cmd, cooldown_key=cd_key, respect_cooldown=False)
+                if self._login_worker_task is not None and not self._login_worker_task.done():
+                    await self._login_worker_task
+                if self.kill_switch_active or not self.login.is_logged_in:
+                    break
+                if res.outcome == "ok" and res.lines:
+                    handler(res.lines)
+                    steps[cmd] = True
+                else:
+                    logger.info("Startup %s inspection incomplete (%s)", cmd, res.outcome)
+            except Exception as exc:
+                logger.info("Skipping startup %s inspection (%s)", cmd, exc)
+        if (
+            self.login.is_logged_in
+            and not self.kill_switch_active
+            and self.consecutive_capture_timeouts == 0
+        ):
+            try:
+                room_res = await self.mapper.sync_current_room()
+                if self._login_worker_task is not None and not self._login_worker_task.done():
+                    await self._login_worker_task
+                if self.login.is_logged_in and not self.kill_switch_active:
+                    if isinstance(room_res, dict):
+                        steps["mapper"] = bool(room_res.get("synced", True))
+                    else:
+                        steps["mapper"] = bool(room_res)
+            except Exception as exc:
+                logger.info("Skipping startup room sync (%s)", exc)
+        failed_steps = [name for name, ok_step in steps.items() if not ok_step]
+        return {
+            "complete": len(failed_steps) == 0,
+            "steps": steps,
+            "failed_steps": failed_steps,
+        }
+
+    async def _startup_sequence(self) -> None:
+        try:
+            if not self.login.is_logged_in and not self.kill_switch_active:
+                await self.login.ensure_logged_in()
+            if self.login.is_logged_in and not self.kill_switch_active:
+                await self._inspect_live_character_state()
+                if not self.login.is_logged_in and not self.kill_switch_active:
+                    ok_relogin = await self.login.ensure_logged_in()
+                    if ok_relogin and not self.kill_switch_active:
+                        await self._inspect_live_character_state()
+                if self.login.is_logged_in and not self.kill_switch_active:
+                    try:
+                        await self.prompt_manager.apply_verified_bot_config()
+                    except Exception as exc:
+                        logger.info("Skipping pre-crawl config flags (%s)", exc)
+                    try:
+                        if int(self.db.get_character_state().get("prompt_verified") or 0) == 0:
+                            await self.prompt_manager.verify_and_enable_bot_prompts()
+                    except Exception as exc:
+                        logger.info("Skipping prompt auto-setup (%s)", exc)
+            if (
+                self.login.is_logged_in
+                and not self.kill_switch_active
+                and self.consecutive_capture_timeouts == 0
+            ):
+                await self.crawler.run_essential_crawl()
+            if (
+                self.login.is_logged_in
+                and not self.kill_switch_active
+                and self.consecutive_capture_timeouts == 0
+            ):
+                try:
+                    await self.combat.sync_affects(force=True)
+                except Exception as exc:
+                    logger.debug("Skipping startup affects sync (%s)", exc)
+            if (
+                self.login.is_logged_in
+                and not self.kill_switch_active
+                and self.consecutive_capture_timeouts == 0
+            ):
+                self.survival.learn_regen_rooms_from_help()
+                self.self_improver.recheck_blocked_goals()
+            if self.login.is_logged_in and not self.kill_switch_active:
+                self.orchestrator.start("#botstart")
+                self.orchestrator.start_background_tasks()
+        except asyncio.CancelledError:
+            pass
+
+    async def _reconnect_and_sync_affects(self) -> dict[str, Any]:
+        ok = await self.login.ensure_logged_in()
+        if not ok or self.kill_switch_active:
+            status: dict[str, Any] = {
+                "logged_in": bool(ok),
+                "complete": False,
+                "partial": False,
+                "steps": {
+                    "score": False,
+                    "equipment": False,
+                    "inventory": False,
+                    "mapper": False,
+                    "affects": False,
+                },
+                "failed_steps": ["login" if not ok else "kill_switch"],
+            }
+            self.last_reconnect_sync_status = status
+            self.db.set_kv("last_reconnect_sync", status)
+            return status
+
+        inspect_res = await self._inspect_live_character_state()
+        steps = dict(inspect_res["steps"])
+        affects_ok = False
+        if not self.kill_switch_active and self.consecutive_capture_timeouts == 0:
+            try:
+                aff_res = await self.combat.sync_affects(force=True)
+                if isinstance(aff_res, dict):
+                    affects_ok = bool(aff_res.get("synced", True))
+                else:
+                    affects_ok = bool(aff_res)
+            except Exception as exc:
+                logger.warning("Reconnect affects sync failed (%s)", exc)
+        steps["affects"] = affects_ok
+        failed_steps = [name for name, ok_step in steps.items() if not ok_step]
+        complete = len(failed_steps) == 0
+        partial = (not complete) and any(steps.values())
+        status = {
+            "logged_in": True,
+            "complete": complete,
+            "partial": partial,
+            "steps": steps,
+            "failed_steps": failed_steps,
+        }
+        self.last_reconnect_sync_status = status
+        self.db.set_kv("last_reconnect_sync", status)
+        if not complete:
+            logger.warning(
+                "Reconnect state reconciliation incomplete (failed=%s)",
+                ",".join(failed_steps),
+            )
+        return status
+
+    def start_autonomous_if_ready(self) -> None:
+        if self.kill_switch_active or not self.is_bridge_connected():
+            return
+        self.consecutive_capture_timeouts = 0
+        self.panel_alert = ""
+        self.crawler.resume()
+        self.orchestrator.kill_switch_active = False
+        self.orchestrator.paused_stuck = False
+        self.orchestrator.panel_alert = ""
+        if not self.orchestrator.running:
+            self.orchestrator.current_task = "starting"
+            self.orchestrator.current_reason = "Inspecting live character state"
+        if (
+            self.orchestrator._status_task is None
+            or self.orchestrator._status_task.done()
+        ):
+            self.orchestrator._status_task = asyncio.create_task(
+                self.orchestrator._status_broadcast_loop()
+            )
+        if self._startup_task is not None and not self._startup_task.done():
+            return
+        self._startup_task = asyncio.create_task(self._startup_sequence())
+
+    # ------------------------------------------------------------------
+    # Incoming line / event processing
+    # ------------------------------------------------------------------
+    def process_parsed_event(self, evt: ParsedEvent) -> None:
+        state = self.db.get_character_state()
+        room_vnum = state.get("room_vnum")
+        room_key = state.get("room_key")
+        in_combat = bool(state.get("in_combat"))
+        prev_hp = state.get("hp_cur")
+
+        if evt.kind in ("prompt_standard", "prompt_combat"):
+            self.combat.feed_line(evt.raw_ansi, is_prompt_hint=True)
+            d = evt.data
+            updates: dict[str, Any] = {
+                "hp_cur": d["hp_cur"],
+                "in_combat": 1 if d["in_combat"] else 0,
+                "last_prompt": evt.plain,
+            }
+            if "hp_max" in d:
+                updates["hp_max"] = d["hp_max"]
+            if "resource_type" in d:
+                updates["resource_type"] = d["resource_type"]
+                updates["resource_cur"] = d["resource_cur"]
+                if "resource_max" in d:
+                    updates["resource_max"] = d["resource_max"]
+            if "bp_cur" in d and self.survival.uses_blood_points():
+                updates["resource_type"] = "bp"
+                updates["resource_cur"] = d["bp_cur"]
+                if "bp_max" in d:
+                    updates["resource_max"] = d["bp_max"]
+            for k in (
+                "mv_cur",
+                "mv_max",
+                "room_vnum",
+                "alignment",
+                "xp_cur",
+                "xp_needed",
+                "time_of_day",
+                "opponent_condition",
+                "combat_style",
+                "stealth_flags",
+            ):
+                if k in d:
+                    updates[k] = d[k]
+            if "room_vnum" in d:
+                updates["prompt_has_vnum"] = 1
+            self.db.update_character_vitals(**updates)
+            if "xp_needed" in d and state.get("level") is not None:
+                self.db.upsert_level_xp_curve(
+                    level=int(state["level"]),
+                    xp_needed=int(d["xp_needed"]),
+                    xp_cur_seen=d.get("xp_cur"),
+                )
+
+            if prev_hp is not None and d["in_combat"]:
+                loss = int(prev_hp) - int(d["hp_cur"])
+                if loss > 0:
+                    self.catalogue.record_hp_damage_tick(loss)
+                hp_max_val = int(d.get("hp_max") or state.get("hp_max") or max(1, int(d["hp_cur"])))
+                self.mapper.record_combat_damage_check(
+                    room_key=room_key,
+                    hp_before=int(prev_hp),
+                    hp_after=int(d["hp_cur"]),
+                    hp_max=hp_max_val,
+                    died=(int(d["hp_cur"]) <= 0),
+                )
+            entry_ctx = self.db.get_kv("last_room_entry")
+            if isinstance(entry_ctx, dict) and entry_ctx.get("round_open"):
+                entry_ctx["round_open"] = False
+                self.db.set_kv("last_room_entry", entry_ctx)
+            return
+
+        if evt.kind in ("level_up", "level_up_gains"):
+            d = evt.data
+            lvl_updates: dict[str, Any] = {}
+            if evt.kind == "level_up":
+                if d.get("level") is not None:
+                    lvl_updates["level"] = int(d["level"])
+                elif state.get("level") is not None:
+                    lvl_updates["level"] = int(state["level"]) + 1
+                self.db.set_kv("last_level_up_ts", self._clock())
+            for k in ("hp_max", "resource_type", "resource_max", "mv_max"):
+                if k in d and d[k] is not None:
+                    lvl_updates[k] = d[k]
+            if d.get("practice_points") is not None:
+                lvl_updates["practice_points"] = int(d["practice_points"])
+            elif d.get("practices_gain"):
+                lvl_updates["practice_points"] = int(state.get("practice_points") or 0) + int(d["practices_gain"])
+            if d.get("train_points") is not None:
+                lvl_updates["train_points"] = int(d["train_points"])
+            elif d.get("trains_gain"):
+                lvl_updates["train_points"] = int(state.get("train_points") or 0) + int(d["trains_gain"])
+            if lvl_updates:
+                self.db.update_character_vitals(**lvl_updates)
+            return
+
+        if evt.kind == "hunger":
+            self.combat.hunger_pending = True
+            logger.info("Hunger severity %s: %s", evt.data["severity"], evt.plain)
+            return
+
+        if evt.kind == "thirst":
+            self.combat.thirst_pending = True
+            logger.info("Thirst severity %s: %s", evt.data["severity"], evt.plain)
+            return
+
+        if evt.kind in ("mob_tell", "mob_greeting"):
+            ctx_tag = "quest_clerk" if CLERK_MOB_RE.search(evt.plain) else "general"
+            record_npc_instruction_from_line(self.db, evt.plain, context=ctx_tag)
+
+        if evt.kind == "command_failure":
+            self.lesson_engine.apply_fix(
+                evt.plain,
+                context={"room_key": room_key},
+            )
+
+        if evt.kind in ("help_text", "command_output"):
+            return
+
+        if evt.kind in (
+            "mob_presence",
+            "mob_departure",
+            "mob_greeting",
+            "mob_tell",
+            "room_ambient",
+            "room_exits",
+            "room_look",
+            "spell_affect",
+            "command_failure",
+        ):
+            self.combat.feed_line(evt.raw_ansi)
+            return
+
+        if evt.kind.startswith("combat_"):
+            self.db.log_combat_event(
+                event_type=evt.kind.replace("combat_", ""),
+                message_plain=evt.plain,
+                actor=evt.data.get("attacker") or evt.data.get("mob"),
+                target=evt.data.get("target") or evt.data.get("corpse_of"),
+                verb=evt.data.get("verb") or evt.data.get("action"),
+                room_vnum=room_vnum,
+            )
+            self.combat.feed_line(evt.raw_ansi)
+            return
+
+        if evt.kind == "unknown":
+            low = evt.plain.lower()
+            if "you have been killed" in low:
+                self.combat.feed_line(evt.raw_ansi)
+                return
+            if _is_private_chat_line(evt.plain):
+                return
+            secrets = self._get_active_secrets()
+            safe_plain = scrub_log_text(evt.plain, extra_secrets=secrets)
+            safe_raw = scrub_log_text(evt.raw_ansi, extra_secrets=secrets)
+            if self.combat.active_fight is not None:
+                self.combat.feed_line(safe_raw)
+                return
+            if self.combat._inspect_buff_and_debuff_line(evt.plain) is not None:
+                return
+            before_unknown = self.db.get_unknown_lines_distinct_count(unresolved_only=True)
+            self.db.log_unknown_line(
+                raw_ansi=safe_raw,
+                plain_text=safe_plain,
+                context_mode=self.parser.mode,
+                room_vnum=room_vnum,
+                in_combat=in_combat,
+            )
+            after_unknown = self.db.get_unknown_lines_distinct_count(unresolved_only=True)
+            if after_unknown > before_unknown and safe_plain.strip():
+                logger.info(
+                    "[LEARN] new unknown_format (distinct=%d): %s",
+                    after_unknown,
+                    safe_plain.strip()[:140],
+                )
+
+    def on_incoming_line(self, raw_ansi: str, plain: str, is_prompt_hint: bool = False) -> None:
+        self._last_activity_ts = self._clock()
+        secrets = self._get_active_secrets()
+        safe_raw_in = redact_secrets(raw_ansi, secrets) if secrets else raw_ansi
+        safe_plain_in = redact_secrets(plain or raw_ansi, secrets) if secrets else (plain or raw_ansi)
+        _, scrubbed_raw = scrub_sensitive_incoming_line(safe_raw_in)
+        _, scrubbed_plain = scrub_sensitive_incoming_line(safe_plain_in)
+        clean_plain = strip_ansi(scrubbed_plain)
+        if clean_plain.strip():
+            self.last_raw_lines.append(clean_plain.strip())
+            cap_low_pre = (
+                self._pending_capture.command.lower()
+                if self._pending_capture is not None
+                else ""
+            )
+            low_clean = clean_plain.strip().lower()
+            if (not _is_private_chat_line(clean_plain)) and (
+                cap_low_pre == "score"
+                or low_clean.startswith("score for ")
+                or low_clean
+                in (
+                    "you are standing.",
+                    "you are resting.",
+                    "you are sleeping.",
+                    "you are sitting.",
+                )
+                or bool(_SCORE_LINE_TRIGGER_RE.search(clean_plain))
+            ):
+                self.supplies.parse_score_stats([clean_plain])
+        self.gate.inspect_incoming_line(clean_plain)
+
+        idle_info = self.orchestrator.handle_hallucination_or_idle_text(clean_plain)
+        if idle_info and idle_info.get("kind") == "idle_kick":
+            self.login.quit_requested = False
+            self.login.on_mud_disconnected("idle_kick")
+
+        pager_hit = is_pager_prompt(clean_plain)
+        is_explicit_login_line = bool(
+            NAME_PROMPT_RE.search(clean_plain)
+            or PASSWORD_PROMPT_RE.match(clean_plain.strip())
+            or PRESS_ENTER_RE.search(clean_plain)
+            or FADING_WORLD_RE.search(clean_plain)
+        )
+        prompt_evt = None if (pager_hit or is_explicit_login_line) else self.parser.try_parse_prompt(clean_plain, scrubbed_raw)
+        unrecognised_prompt = (not pager_hit) and (not is_explicit_login_line) and (prompt_evt is None) and looks_like_prompt(clean_plain)
+        is_prompt = (not pager_hit) and (not is_explicit_login_line) and (prompt_evt is not None or (is_prompt_hint and not unrecognised_prompt))
+
+        if prompt_evt is not None:
+            self.last_recognised_prompt = prompt_evt.plain
+            self.consecutive_capture_timeouts = 0
+            if self.panel_alert == "PROMPT FORMAT NOT RECOGNISED":
+                self.panel_alert = ""
+                self.orchestrator.panel_alert = ""
+
+        if unrecognised_prompt:
+            prompt_key = clean_plain.strip()
+            if _is_private_chat_line(prompt_key):
+                return
+            secrets = self._get_active_secrets()
+            safe_prompt = scrub_log_text(prompt_key, extra_secrets=secrets)
+            safe_prompt_raw = scrub_log_text(scrubbed_raw, extra_secrets=secrets)
+            st_cur = self.db.get_character_state()
+            if safe_prompt not in self._seen_unrecognised_prompts:
+                self._seen_unrecognised_prompts.add(safe_prompt)
+                before_unknown = self.db.get_unknown_lines_distinct_count(unresolved_only=True)
+                self.db.log_unknown_line(
+                    raw_ansi=safe_prompt_raw,
+                    plain_text=safe_prompt,
+                    context_mode="unrecognised_prompt",
+                    room_vnum=st_cur.get("room_vnum"),
+                    in_combat=bool(st_cur.get("in_combat")),
+                )
+                after_unknown = self.db.get_unknown_lines_distinct_count(unresolved_only=True)
+                if after_unknown > before_unknown and safe_prompt:
+                    logger.info(
+                        "[LEARN] new unknown_prompt (distinct=%d): %s",
+                        after_unknown,
+                        safe_prompt[:140],
+                    )
+            self.panel_alert = "PROMPT FORMAT NOT RECOGNISED"
+            self.orchestrator.panel_alert = self.panel_alert
+            self.lesson_engine.apply_fix(
+                "PROMPT FORMAT NOT RECOGNISED",
+                context={"prompt": prompt_key},
+            )
+            if self._pending_capture is not None:
+                self._pending_capture.done.set()
+            try:
+                loop = asyncio.get_running_loop()
+                loop.create_task(self.orchestrator.push_status_now())
+            except RuntimeError:
+                pass
+            return
+
+        if self._pending_capture is not None:
+            now_in = self._clock()
+            if self._pending_capture.first_reply_ts is None:
+                self._pending_capture.first_reply_ts = now_in
+            self._pending_capture.last_activity_ts = now_in
+            self._pending_capture.activity.set()
+            if pager_hit:
+                if (
+                    self.login.is_logged_in
+                    and not self.kill_switch_active
+                    and self._pending_capture.pager_advances < 200
+                ):
+                    self._pending_capture.pager_advances += 1
+                    try:
+                        loop = asyncio.get_running_loop()
+                        loop.create_task(self._send_pager_advance())
+                    except RuntimeError:
+                        pass
+            elif is_prompt:
+                self._pending_capture.done.set()
+            else:
+                self._pending_capture.lines.append(scrubbed_raw)
+
+        if pager_hit and self.login.is_logged_in:
+            return
+
+        # Handle existing-character login flow if active or login prompt observed
+        pre_prompt_unknown_login = (
+            not self.login._world_prompt_seen and bool(UNKNOWN_LOGIN_SCREEN_RE.search(clean_plain))
+        )
+        is_login_trigger = (
+            not self.login.is_logged_in
+            or bool(NAME_PROMPT_RE.search(clean_plain))
+            or bool(PASSWORD_PROMPT_RE.match(clean_plain.strip()))
+            or bool(PRESS_ENTER_RE.search(clean_plain))
+            or bool(FADING_WORLD_RE.search(clean_plain))
+            or pre_prompt_unknown_login
+        )
+        if is_login_trigger:
+            if self._pending_capture is not None and (
+                NAME_PROMPT_RE.search(clean_plain)
+                or PASSWORD_PROMPT_RE.match(clean_plain.strip())
+                or PRESS_ENTER_RE.search(clean_plain)
+                or FADING_WORLD_RE.search(clean_plain)
+                or UNKNOWN_LOGIN_SCREEN_RE.search(clean_plain)
+            ):
+                self._pending_capture.done.set()
+            self._enqueue_login_line(clean_plain)
+            if not is_prompt:
+                return
+
+        capture_cmd_low = (
+            self._pending_capture.command.strip().lower()
+            if self._pending_capture is not None
+            else ""
+        )
+        _structured_query_cmds = (
+            "score",
+            "who",
+            "areas",
+            "deities",
+            "quests",
+            "equipment",
+            "inventory",
+            "practice",
+            "where",
+            "list",
+            "lore",
+            "worth",
+            "commands",
+            "socials",
+            "compare",
+        )
+        is_help_capture = bool(
+            capture_cmd_low and (capture_cmd_low == "help" or capture_cmd_low.startswith("help "))
+        )
+        is_query_capture = bool(
+            capture_cmd_low
+            and (
+                capture_cmd_low in _structured_query_cmds
+                or capture_cmd_low.startswith(tuple(f"{c} " for c in _structured_query_cmds))
+            )
+        )
+        events = self.parser.feed_line(scrubbed_raw, is_prompt_hint=is_prompt)
+        for evt in events:
+            if is_help_capture and evt.kind not in (
+                "prompt_standard",
+                "prompt_combat",
+                "hunger",
+                "thirst",
+            ):
+                evt.kind = "help_text"
+            elif is_query_capture:
+                if evt.kind == "unknown":
+                    evt.kind = "command_output"
+                elif evt.kind.startswith("combat_"):
+                    st_q = self.db.get_character_state()
+                    if not (bool(st_q.get("in_combat")) or self.combat.active_fight is not None):
+                        evt.kind = "command_output"
+            elif evt.kind == "unknown" and capture_cmd_low:
+                if (
+                    capture_cmd_low in ("look", "l")
+                    or capture_cmd_low.startswith("look ")
+                    or capture_cmd_low in DIRECTION_COMMANDS
+                ):
+                    evt.kind = "room_look"
+                elif capture_cmd_low in ("affects", "affect") or capture_cmd_low.startswith(
+                    ("affects ", "affect ", "cast ", "c ")
+                ):
+                    evt.kind = "spell_affect"
+                elif capture_cmd_low.startswith("consider "):
+                    evt.kind = "command_output"
+            self.db.log_raw_line(scrubbed_raw, evt.plain, is_prompt, evt.kind)
+            self.process_parsed_event(evt)
+
+    async def _drain_login_queue(self) -> None:
+        async with self._login_lock:
+            while self._login_queue:
+                line = self._login_queue.popleft()
+                try:
+                    await self.login.process_line(line)
+                except Exception as exc:
+                    logger.warning("Serialized login line error: %s", exc)
+
+    def _enqueue_login_line(self, line: str) -> None:
+        self._login_queue.append(line)
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        if self._login_worker_task is None or self._login_worker_task.done():
+            self._login_worker_task = loop.create_task(self._drain_login_queue())
+
+    async def _handle_bridge_message(self, msg: dict[str, Any]) -> None:
+        msg_type = msg.get("type")
+        if msg_type == "hello":
+            enabled = bool(msg.get("enabled", False))
+            ks = bool(msg.get("kill_switch", False))
+            if isinstance(msg.get("existing_mudlet_rooms"), dict):
+                self.mapper.map_builder.register_existing_mudlet_rooms(
+                    msg["existing_mudlet_rooms"]
+                )
+            self.kill_switch_active = (not enabled) or ks
+            self.orchestrator.start_background_tasks()
+            await self.orchestrator.push_status_now()
+            asyncio.create_task(self.mapper.sync_full_map_to_mudlet())
+            if not self.kill_switch_active:
+                self.start_autonomous_if_ready()
+        elif msg_type == "map_sync":
+            if isinstance(msg.get("existing_mudlet_rooms"), dict):
+                self.mapper.map_builder.register_existing_mudlet_rooms(
+                    msg["existing_mudlet_rooms"]
+                )
+            asyncio.create_task(self.mapper.sync_full_map_to_mudlet())
+        elif msg_type == "control":
+            action = msg.get("action")
+            if action == "botstop":
+                self.engage_botstop(msg.get("reason", "#botstop"))
+                await self.orchestrator.push_status_now()
+            elif action == "botstart":
+                self.kill_switch_active = False
+                self.db.set_kv("kill_switch_active", False)
+                self.start_autonomous_if_ready()
+                await self.orchestrator.push_status_now()
+            elif action == "botstatus":
+                await self.orchestrator.push_status_now()
+            elif action == "botwhy":
+                await self._write_json(
+                    {
+                        "type": "why",
+                        "action": "botwhy",
+                        **self.supervisor.get_why_payload(10),
+                    }
+                )
+            elif action == "restore_prompt":
+                await self.prompt_manager.restore_prompts()
+            elif action == "mapsync":
+                asyncio.create_task(self.mapper.sync_full_map_to_mudlet())
+            elif action == "ping":
+                await self._write_json({"type": "control", "action": "pong", "ts": time.time()})
+        elif msg_type == "mud_event":
+            ev_name = msg.get("event")
+            if ev_name in ("disconnected", "unexpected_disconnect"):
+                if getattr(self, "combat", None) is not None and self.combat.active_fight is not None:
+                    self.combat.finalize_interrupted(f"mud_event:{ev_name}")
+                if ev_name == "unexpected_disconnect":
+                    self.login.quit_requested = False
+                self.login.on_mud_disconnected(ev_name)
+                await self.orchestrator.push_status_now()
+            elif ev_name == "reconnect_exhausted":
+                self.login.on_reconnect_exhausted(
+                    str(msg.get("reason") or "max_reconnect_attempts_exceeded")
+                )
+                self.learning.write_watchdog_report(
+                    "reconnect_exhausted",
+                    "Mudlet exhausted 5 reconnect attempts with increasing backoff.",
+                )
+                await self.orchestrator.push_status_now()
+            elif ev_name == "reconnected":
+                self.login.on_mud_reconnected()
+                if not self.kill_switch_active:
+                    asyncio.create_task(self._reconnect_and_sync_affects())
+                await self.orchestrator.push_status_now()
+        elif msg_type == "line":
+            self.on_incoming_line(
+                str(msg.get("raw_ansi", msg.get("plain", ""))),
+                str(msg.get("plain", "")),
+                bool(msg.get("is_prompt", False)),
+            )
+
+    def _is_bridge_token_valid(self, presented: Optional[str]) -> bool:
+        if not self._bridge_token:
+            return True
+        if not presented:
+            return False
+        return hmac.compare_digest(str(presented), self._bridge_token)
+
+    @staticmethod
+    def _extract_http_token(headers: dict[str, str], body_obj: Any = None) -> Optional[str]:
+        auth_hdr = str(headers.get("authorization") or "").strip()
+        if auth_hdr.lower().startswith("bearer "):
+            return auth_hdr[7:].strip()
+        x_tok = str(headers.get("x-bridge-token") or "").strip()
+        if x_tok:
+            return x_tok
+        if isinstance(body_obj, dict):
+            tok = body_obj.get("token")
+            if isinstance(tok, str) and tok:
+                return tok
+        return None
+
+    def _is_http_session_token_valid(self, headers: dict[str, str], body_obj: Any = None) -> bool:
+        if not self._http_session_token:
+            return False
+        hdr_tok = str(headers.get("x-session-token") or "").strip()
+        if hdr_tok and hmac.compare_digest(hdr_tok, self._http_session_token):
+            return True
+        if isinstance(body_obj, dict):
+            body_st = body_obj.get("session_token")
+            if isinstance(body_st, str) and body_st and hmac.compare_digest(body_st, self._http_session_token):
+                return True
+        return False
+
+    async def _close_superseded_luasocket_writer(self) -> None:
+        old = self.writer
+        if old is None:
+            return
+        self.writer = None
+        try:
+            old.close()
+            await old.wait_closed()
+        except Exception:
+            pass
+
+    @staticmethod
+    async def _write_http_json(
+        writer: asyncio.StreamWriter, status_code: int, payload: dict[str, Any]
+    ) -> None:
+        reasons = {
+            200: "OK",
+            400: "Bad Request",
+            401: "Unauthorized",
+            403: "Forbidden",
+            404: "Not Found",
+            409: "Conflict",
+        }
+        reason = reasons.get(status_code, "Error")
+        body = json.dumps(payload).encode("utf-8")
+        headers = (
+            f"HTTP/1.1 {status_code} {reason}\r\n"
+            f"Content-Type: application/json\r\n"
+            f"Content-Length: {len(body)}\r\n"
+            f"Connection: close\r\n"
+            f"\r\n"
+        ).encode("ascii")
+        writer.write(headers + body)
+        await writer.drain()
+
+    async def _handle_http_client(
+        self,
+        first_line: bytes,
+        reader: asyncio.StreamReader,
+        writer: asyncio.StreamWriter,
+    ) -> None:
+        try:
+            req_line = first_line.decode("utf-8", errors="replace").strip()
+            parts = req_line.split()
+            if len(parts) < 2:
+                await self._write_http_json(writer, 400, {"ok": False, "error": "malformed_request_line"})
+                return
+            method = parts[0].upper()
+            parsed = urlsplit(parts[1])
+            path = parsed.path
+            query = parse_qs(parsed.query)
+
+            headers: dict[str, str] = {}
+            while True:
+                hline = await reader.readline()
+                if not hline or hline in (b"\r\n", b"\n"):
+                    break
+                decoded = hline.decode("utf-8", errors="replace").strip()
+                if ":" in decoded:
+                    k, v = decoded.split(":", 1)
+                    headers[k.strip().lower()] = v.strip()
+
+            content_len = 0
+            if "content-length" in headers:
+                try:
+                    content_len = max(0, int(headers["content-length"]))
+                except ValueError:
+                    content_len = 0
+
+            raw_body = b""
+            if content_len > 0:
+                raw_body = await reader.readexactly(content_len)
+
+            if method == "GET" and path in ("/bridge/health", "/health"):
+                mode = self.active_transport_mode()
+                if mode == "none":
+                    mode = "disconnected"
+                health_payload: dict[str, Any] = {
+                    "ok": True,
+                    "service": "dod_brain",
+                    "port": self._bridge_port,
+                    "connected": self.is_transport_connected(),
+                    "transport_mode": mode,
+                    "connection_mode": "mudlet",
+                    "auth_required": bool(self._bridge_token),
+                    "kill_switch": self.kill_switch_active,
+                }
+                if (not self._bridge_token) or self._is_bridge_token_valid(self._extract_http_token(headers)):
+                    health_payload["session_id"] = self._http_session_id
+                await self._write_http_json(writer, 200, health_payload)
+                return
+
+            if method == "GET" and path == "/bridge/poll":
+                req_sid = query.get("session", [None])[0]
+                hdr_token = self._extract_http_token(headers)
+                has_valid_auth = (
+                    (not self._bridge_token)
+                    or self._is_bridge_token_valid(hdr_token)
+                    or self._is_http_session_token_valid(headers)
+                )
+                if not has_valid_auth:
+                    if (
+                        not self._http_session_active
+                        or self._http_session_id is None
+                        or req_sid != self._http_session_id
+                    ):
+                        await self._write_http_json(
+                            writer,
+                            401,
+                            {"ok": False, "error": "unauthorized", "outbound": [], "connected": False},
+                        )
+                        return
+
+                if self.writer is not None and not self.writer.is_closing():
+                    await self._write_http_json(
+                        writer,
+                        200,
+                        {"ok": True, "outbound": [], "connected": False, "stale_session": True},
+                    )
+                    return
+
+                if (
+                    req_sid is None
+                    or self._http_session_id is None
+                    or not self._http_session_active
+                    or req_sid != self._http_session_id
+                ):
+                    await self._write_http_json(
+                        writer,
+                        200,
+                        {"ok": True, "outbound": [], "connected": False, "stale_session": True},
+                    )
+                    return
+
+                wait_raw = query.get("wait", ["1.0"])[0]
+                try:
+                    wait_sec = min(2.0, max(0.0, float(wait_raw)))
+                except ValueError:
+                    wait_sec = 1.0
+                self._http_last_seen = self._clock()
+                self._http_heartbeat_seen = True
+                if not self._http_outbound_queue and wait_sec > 0 and self._is_http_bridge_active():
+                    try:
+                        await asyncio.wait_for(self._http_outbound_event.wait(), timeout=wait_sec)
+                    except asyncio.TimeoutError:
+                        pass
+                if (
+                    self._http_session_id is None
+                    or not self._http_session_active
+                    or req_sid != self._http_session_id
+                ):
+                    await self._write_http_json(
+                        writer,
+                        200,
+                        {"ok": True, "outbound": [], "connected": False, "stale_session": True},
+                    )
+                    return
+                outbound = self._drain_http_outbound()
+                await self._write_http_json(
+                    writer,
+                    200,
+                    {
+                        "ok": True,
+                        "outbound": outbound,
+                        "connected": self._is_http_bridge_active(),
+                    },
+                )
+                return
+
+            body_obj: Any = {}
+            if raw_body:
+                try:
+                    body_obj = json.loads(raw_body.decode("utf-8", errors="replace"))
+                except json.JSONDecodeError:
+                    await self._write_http_json(writer, 400, {"ok": False, "error": "invalid_json"})
+                    return
+
+            if method == "POST" and path == "/bridge/connect":
+                if not isinstance(body_obj, dict):
+                    body_obj = {}
+                presented_tok = self._extract_http_token(headers, body_obj)
+                if not self._is_bridge_token_valid(presented_tok):
+                    logger.warning("Rejected unauthorized Mudlet HTTP /bridge/connect attempt.")
+                    await self._write_http_json(writer, 401, {"ok": False, "error": "unauthorized"})
+                    return
+                await self._close_superseded_luasocket_writer()
+                if self._bridge_token:
+                    sid = f"mudlet-{secrets.token_urlsafe(18)}"
+                else:
+                    sid = str(body_obj.get("session_id") or f"http-{int(self._clock())}")
+                session_token = secrets.token_urlsafe(24)
+                self._http_session_id = sid
+                self._http_session_token = session_token
+                self._http_session_active = True
+                self._http_heartbeat_seen = True
+                self._http_last_seen = self._clock()
+                self._http_outbound_queue.clear()
+                self._http_outbound_event.clear()
+                logger.info("Mudlet connected via HTTP bridge (session=%s)", sid)
+                hello_pkt = dict(body_obj)
+                hello_pkt.pop("token", None)
+                if "type" not in hello_pkt:
+                    hello_pkt["type"] = "hello"
+                await self._handle_bridge_message(hello_pkt)
+                await asyncio.sleep(0)
+                outbound = self._drain_http_outbound()
+                await self._write_http_json(
+                    writer,
+                    200,
+                    {
+                        "ok": True,
+                        "transport": "http",
+                        "session_id": sid,
+                        "session_token": session_token,
+                        "outbound": outbound,
+                    },
+                )
+                return
+
+            if method == "POST" and path == "/bridge/push":
+                if not isinstance(body_obj, dict):
+                    await self._write_http_json(writer, 400, {"ok": False, "error": "invalid_payload"})
+                    return
+                presented_tok = self._extract_http_token(headers, body_obj)
+                if not (
+                    self._is_bridge_token_valid(presented_tok)
+                    or self._is_http_session_token_valid(headers, body_obj)
+                ):
+                    await self._write_http_json(writer, 401, {"ok": False, "error": "unauthorized"})
+                    return
+                sid = body_obj.get("session_id")
+                if (
+                    (self.writer is not None and not self.writer.is_closing())
+                    or not self._http_session_active
+                    or not self._http_session_id
+                    or not sid
+                    or str(sid) != self._http_session_id
+                ):
+                    await self._write_http_json(
+                        writer,
+                        409,
+                        {"ok": False, "stale_session": True, "error": "stale_or_inactive_session"},
+                    )
+                    return
+
+                packets: list[dict[str, Any]] = []
+                if isinstance(body_obj.get("packets"), list):
+                    packets = [p for p in body_obj["packets"] if isinstance(p, dict)]
+                else:
+                    packets = [body_obj]
+
+                self._http_last_seen = self._clock()
+                self._http_heartbeat_seen = True
+                for pkt in packets:
+                    await self._handle_bridge_message(pkt)
+                await asyncio.sleep(0)
+                outbound = self._drain_http_outbound()
+                await self._write_http_json(
+                    writer,
+                    200,
+                    {"ok": True, "outbound": outbound},
+                )
+                return
+
+            if method == "POST" and path == "/bridge/disconnect":
+                if not isinstance(body_obj, dict):
+                    body_obj = {}
+                presented_tok = self._extract_http_token(headers, body_obj)
+                if not (
+                    self._is_bridge_token_valid(presented_tok)
+                    or self._is_http_session_token_valid(headers, body_obj)
+                ):
+                    await self._write_http_json(writer, 401, {"ok": False, "error": "unauthorized"})
+                    return
+                sid = body_obj.get("session_id")
+                if (
+                    not self._http_session_active
+                    or not self._http_session_id
+                    or (sid is not None and str(sid) != self._http_session_id)
+                ):
+                    await self._write_http_json(writer, 200, {"ok": True, "stale_session": True})
+                    return
+                self._http_session_active = False
+                self._http_session_id = None
+                self._http_session_token = None
+                self._http_heartbeat_seen = False
+                self._http_last_seen = 0.0
+                self._http_outbound_queue.clear()
+                self._http_outbound_event.set()
+                self.engage_botstop("http_bridge_disconnected")
+                await self._write_http_json(writer, 200, {"ok": True})
+                return
+
+            await self._write_http_json(writer, 404, {"ok": False, "error": "not_found"})
+        except Exception as exc:
+            logger.debug("HTTP bridge error: %s", exc)
+        finally:
+            writer.close()
+            try:
+                await writer.wait_closed()
+            except Exception:
+                pass
+
+    async def handle_client(
+        self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
+    ) -> None:
+        addr = writer.get_extra_info("peername")
+        try:
+            first_bytes = await reader.readline()
+        except Exception:
+            writer.close()
+            return
+        if not first_bytes:
+            writer.close()
+            return
+
+        if first_bytes.lstrip().startswith((b"GET ", b"POST ", b"HEAD ", b"OPTIONS ")):
+            await self._handle_http_client(first_bytes, reader, writer)
+            return
+
+        first_line = first_bytes.decode("utf-8", errors="replace").strip()
+        try:
+            first_msg = json.loads(first_line)
+        except json.JSONDecodeError:
+            writer.close()
+            try:
+                await writer.wait_closed()
+            except Exception:
+                pass
+            return
+
+        if not isinstance(first_msg, dict):
+            writer.close()
+            try:
+                await writer.wait_closed()
+            except Exception:
+                pass
+            return
+
+        if not self._is_bridge_token_valid(first_msg.get("token")):
+            logger.warning("Rejected unauthorized Mudlet LuaSocket connection.")
+            try:
+                writer.write((json.dumps({"type": "error", "error": "unauthorized"}) + "\n").encode("utf-8"))
+                await writer.drain()
+            except Exception:
+                pass
+            writer.close()
+            try:
+                await writer.wait_closed()
+            except Exception:
+                pass
+            return
+
+        if first_msg.get("type") != "hello":
+            try:
+                writer.write((json.dumps({"type": "error", "error": "hello_required"}) + "\n").encode("utf-8"))
+                await writer.drain()
+            except Exception:
+                pass
+            writer.close()
+            try:
+                await writer.wait_closed()
+            except Exception:
+                pass
+            return
+
+        await self._close_superseded_luasocket_writer()
+        safe_addr = scrub_log_text(str(addr)) if addr is not None else "unknown"
+        logger.info("Mudlet connected from %s (LuaSocket TCP)", safe_addr)
+        self.writer = writer
+        self._luasocket_last_seen = self._clock()
+        self._http_session_active = False
+        self._http_session_id = None
+        self._http_session_token = None
+        self._http_heartbeat_seen = False
+        self._http_last_seen = 0.0
+        self._http_outbound_event.set()
+
+        try:
+            first_clean = dict(first_msg)
+            first_clean.pop("token", None)
+            await self._handle_bridge_message(first_clean)
+            while True:
+                raw_bytes = await reader.readline()
+                if not raw_bytes:
+                    break
+                line = raw_bytes.decode("utf-8", errors="replace").strip()
+                if not line:
+                    continue
+                try:
+                    msg = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if isinstance(msg, dict):
+                    self._luasocket_last_seen = self._clock()
+                    await self._handle_bridge_message(msg)
+        except (ConnectionError, EOFError, asyncio.IncompleteReadError):
+            pass
+        finally:
+            if self.writer is writer:
+                self.engage_botstop("socket_disconnected")
+                self.writer = None
+            writer.close()
+            try:
+                await writer.wait_closed()
+            except Exception:
+                pass
+
+    async def shutdown(self) -> None:
+        self.engage_botstop("shutdown")
+        await self._close_superseded_luasocket_writer()
+        self._http_session_active = False
+        self._http_session_id = None
+        self._http_session_token = None
+        if self.orchestrator._status_task is not None and not self.orchestrator._status_task.done():
+            self.orchestrator._status_task.cancel()
+            try:
+                await self.orchestrator._status_task
+            except asyncio.CancelledError:
+                pass
+        if self._login_worker_task is not None and not self._login_worker_task.done():
+            self._login_worker_task.cancel()
+            try:
+                await self._login_worker_task
+            except asyncio.CancelledError:
+                pass
+
+    async def run(self) -> None:
+        server = await asyncio.start_server(
+            self.handle_client, self._bridge_host, self._bridge_port
+        )
+        addrs = ", ".join(str(s.getsockname()) for s in server.sockets)
+        logger.info("DoD Python Brain listening on %s (DB: %s, mode: mudlet)", addrs, self.config.db_path)
+        async with server:
+            await server.serve_forever()
+
+
+async def _run_cli(args: argparse.Namespace) -> None:
+    cfg = BotConfig(
+        host=args.host or BotConfig.host,
+        port=int(args.port or BotConfig.port),
+        connection_mode="mudlet",
+    )
+    configure_live_logging(cfg.live_log_path)
+    brain = BotBrain(cfg)
+    if args.host:
+        brain._bridge_host = str(args.host)
+    if args.port:
+        brain._bridge_port = int(args.port)
+    try:
+        await brain.run()
+    finally:
+        await brain.shutdown()
+        brain.db.close()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Dawn of Demise Bot Brain (Mudlet Bridge)")
+    parser.add_argument("--host", default=None, help="Bridge listen host (default DOD_BRIDGE_HOST or 127.0.0.1)")
+    parser.add_argument("--port", type=int, default=None, help="Bridge listen port (default DOD_BRIDGE_PORT or 4765)")
+    _cli_args = parser.parse_args()
+    asyncio.run(_run_cli(_cli_args))

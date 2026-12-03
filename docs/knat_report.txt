@@ -1,0 +1,21 @@
+Dawn of Demise Knat Town Survey & Hub Report
+Allow Guard Hunting: False
+Guard Laws Status: not yet read (`help laws` / `help guard`)
+Current Heal Stock: 5 (min target: 5)
+Budget Spent: 180 gold (gold floor: 50)
+
+== Knat Shops (1) ==
+  Nestor @ 11::Nestor's Shop::Knat
+
+== Notable Shop Items & Prices (2) ==
+  [Nestor] a scroll of wehesl — 15 gold (Lv1, CHA=14)
+  [Nestor] a grand steel breastplate — 180 gold (Lv8, CHA=14)
+
+== Knat Guards Equipment (source='Knat guard', 0) ==
+  (none recorded)
+
+== Hub NPCs & Landmarks (1) ==
+  [bank] Knat Teller @ 13::Bank of Knat::Knat (mobile=False)
+
+== Budget Transactions & Refusals (1) ==
+  [purchased] loadout: a grand steel breastplate (180 gold) — ok
