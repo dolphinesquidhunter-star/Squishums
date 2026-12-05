@@ -311,7 +311,10 @@ class MasterCrawler:
             return True
         if self.db.get_help_topics_missing_body():
             return True
-        for name in list(KNOWN_RACES) + list(KNOWN_CLASSES):
+        own_cls_names = [
+            c for c in KNOWN_CLASSES if char_class and c.lower() == str(char_class).strip().lower()
+        ]
+        for name in list(KNOWN_RACES) + own_cls_names:
             cmd = _format_help_cmd(name)
             if not (self.db.has_command_capture(cmd) and self.db.has_help_topic_body(name.upper())):
                 return True
@@ -387,9 +390,12 @@ class MasterCrawler:
                     )
                     self.db.mark_command_help_verified(kw, verified=(not refused), help_keyword=kw)
 
-            # 4. Race & class helps
+            # 4. Race & own-class helps (never crawl other classes' helps)
             if not self.is_stopped() and advanced < max_items:
-                for name in list(KNOWN_RACES) + list(KNOWN_CLASSES):
+                own_cls_names = [
+                    c for c in KNOWN_CLASSES if char_class and c.lower() == str(char_class).strip().lower()
+                ]
+                for name in list(KNOWN_RACES) + own_cls_names:
                     if advanced >= max_items or self.is_stopped():
                         return {"advanced": advanced, "done": False}
                     cmd = _format_help_cmd(name)

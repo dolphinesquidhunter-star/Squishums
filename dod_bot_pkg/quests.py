@@ -31,8 +31,14 @@ from dod_bot_pkg.mapper import (
     extract_clerk_phrase,
     find_shortest_path,
 )
+from dod_bot_pkg.hunting import derive_mob_keywords
 from dod_bot_pkg.parser import strip_ansi
 from dod_bot_pkg.quest_catalog import QuestCatalogManager, RiddleSolver
+
+
+def _mob_kw(name: str) -> str:
+    kws = derive_mob_keywords(str(name or ""))
+    return kws[0] if kws else "mob"
 from dod_bot_pkg.survival import SurvivalPlanner
 
 logger = logging.getLogger("dod_quests")
@@ -2884,7 +2890,7 @@ class QuestManager:
         if target_item:
             candidate_cmds.append(f"get {target_item.split()[-1].lower()}")
         if target_mob:
-            candidate_cmds.append(f"kill {target_mob.split()[-1].lower()}")
+            candidate_cmds.append(f"kill {_mob_kw(target_mob)}")
 
         if candidate_cmds and all(not self._can_try_command(qname, c) for c in candidate_cmds):
             resolved = self.resolve_quest_targets(quest)
@@ -3289,7 +3295,7 @@ class QuestManager:
     ) -> dict[str, Any]:
         """Fight quest mob/boss using multi-round CombatEngine + SkillsManager + BossEngine when available."""
         qname = quest["name"]
-        mob_kw = str(target_mob).split()[-1].strip(".,!?;:").lower()
+        mob_kw = _mob_kw(target_mob)
         eff_combat = combat if combat is not None else self.combat
         eff_bosses = bosses if bosses is not None else (
             self.bosses if self.bosses is not None else getattr(eff_combat, "bosses", None)
@@ -3787,13 +3793,13 @@ class QuestManager:
             s_act = str(s_step.get("action") or "").lower()
             s_cmd: Optional[str] = None
             if s_act == "ask" and s_step.get("npc") and s_step.get("topic"):
-                npc_kw = str(s_step["npc"]).split()[-1].strip(".,!?;:").lower()
+                npc_kw = _mob_kw(str(s_step["npc"]))
                 s_cmd = f"ask {npc_kw} {str(s_step['topic']).strip()}"
             elif s_act == "say" and s_step.get("phrase"):
                 s_cmd = f"say {str(s_step['phrase']).strip()}"
             elif s_act == "give" and s_step.get("item") and s_step.get("npc"):
                 ikw = str(s_step["item"]).split()[-1].strip(".,!?;:").lower()
-                nkw = str(s_step["npc"]).split()[-1].strip(".,!?;:").lower()
+                nkw = _mob_kw(str(s_step["npc"]))
                 s_cmd = f"give {ikw} {nkw}"
             elif s_act == "lever" and s_step.get("verb") and s_step.get("object"):
                 obj_kw = str(s_step["object"]).split()[-1].strip(".,!?;:").lower()
@@ -3943,7 +3949,7 @@ class QuestManager:
                 self.db.mark_quest_needs_review(qname, "missing_deliver_entities")
                 return {"executed": False, "quest": qname, "needs_review": True, "reason": "missing_deliver_entities"}
             item_kw = str(target_item).split()[-1].strip(".,!?;:").lower()
-            npc_kw = str(target_npc).split()[-1].strip(".,!?;:").lower()
+            npc_kw = _mob_kw(str(target_npc))
             cmd_give = f"give {item_kw} {npc_kw}"
             ok_gv, gv_lines, err_gv = await self._send_quest_command(qname, cmd_give)
             if not ok_gv:
@@ -3970,7 +3976,7 @@ class QuestManager:
         # Handle fetch_item / collect_items (slay dropping mob via multi-round CombatEngine if needed, then get item up to target_count)
         if qtype in ("fetch_item", "collect_items") and target_item:
             kill_mob = target_mob or (resolved["drop_mobs"][0] if resolved["drop_mobs"] else None)
-            if kill_mob and self._can_try_command(qname, f"kill {kill_mob.split()[-1].lower()}"):
+            if kill_mob and self._can_try_command(qname, f"kill {_mob_kw(kill_mob)}"):
                 c_res = await self._execute_quest_combat(
                     quest,
                     kill_mob,

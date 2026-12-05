@@ -53,6 +53,7 @@ class TaskPlanner:
         area_readiness: Optional[Any] = None,
         mastery: Optional[Any] = None,
         bootstrap: Optional[Any] = None,
+        knowledge: Optional[Any] = None,
         enforce_catalogue_phase: bool = False,
         quest_priority_min_level: int = QUEST_PRIORITY_MIN_LEVEL,
     ) -> None:
@@ -75,6 +76,7 @@ class TaskPlanner:
         self.area_readiness = area_readiness
         self.mastery = mastery
         self.bootstrap = bootstrap
+        self.knowledge = knowledge
         self.enforce_catalogue_phase = bool(enforce_catalogue_phase)
         self.quest_priority_min_level = int(quest_priority_min_level)
 
@@ -255,6 +257,13 @@ class TaskPlanner:
         else:
             recommended_goal = "leveling"
 
+        knowledge_summary: dict[str, Any] = {}
+        if self.knowledge is not None and hasattr(self.knowledge, "get_coverage_summary"):
+            try:
+                knowledge_summary = self.knowledge.get_coverage_summary()
+            except Exception:
+                knowledge_summary = {}
+
         lack_txt = ", ".join(lacks) if lacks else "none"
         ok_txt = ", ".join(satisfied) if satisfied else "none"
         summary = f"lack=[{lack_txt}] ok=[{ok_txt}]"
@@ -275,6 +284,7 @@ class TaskPlanner:
                 "recall_available": recall_available,
                 "can_restock_affordable": restock_plan is not None,
             },
+            "knowledge_summary": knowledge_summary,
             "recommended_goal": recommended_goal,
         }
 
@@ -454,14 +464,19 @@ class TaskPlanner:
                 metadata=bp_meta,
             )
 
-        if getattr(self.combat, "hunger_pending", False):
+        gate = getattr(self.survival, "gate", None)
+        if getattr(self.combat, "hunger_pending", False) and not (
+            gate is not None and gate.is_on_cooldown("survival:hunger_backoff")
+        ):
             return PlannedTask(
                 task_type="hunger",
                 category="survival",
                 reason="Character is hungry",
             )
 
-        if getattr(self.combat, "thirst_pending", False):
+        if getattr(self.combat, "thirst_pending", False) and not (
+            gate is not None and gate.is_on_cooldown("survival:thirst_backoff")
+        ):
             return PlannedTask(
                 task_type="thirst",
                 category="survival",
@@ -498,6 +513,13 @@ class TaskPlanner:
             )
             if not res_chk.get("continue", True):
                 rec_act = res_chk.get("recommended_action", "rest")
+                if rec_act == "alert_prompt_max_hp":
+                    return PlannedTask(
+                        task_type="alert_prompt_max_hp",
+                        category="survival",
+                        reason="HP max unknown — configure prompt to show max HP",
+                        metadata=res_chk,
+                    )
                 if rec_act == "refill_bp":
                     return PlannedTask(
                         task_type="bp_refill",
@@ -1038,6 +1060,9 @@ class TaskPlanner:
                 safe_switch = True
                 if self.area_readiness is not None:
                     safe_switch = bool(self.area_readiness.evaluate_area_for_mapping(rec_area).safe)
+                unreach_key = f"planner:unreachable_zone:{rec_area.strip().lower()}"
+                if getattr(self.combat, "gate", None) is not None and self.combat.gate.is_on_cooldown(unreach_key):
+                    safe_switch = False
                 if safe_switch:
                     return PlannedTask(
                         task_type="travel",
@@ -1063,6 +1088,9 @@ class TaskPlanner:
                     safe_z = bool(
                         self.area_readiness.evaluate_area_for_mapping(z_choice.recommended_area).safe
                     )
+                unreach_z_key = f"planner:unreachable_zone:{str(z_choice.recommended_area).strip().lower()}"
+                if getattr(self.combat, "gate", None) is not None and self.combat.gate.is_on_cooldown(unreach_z_key):
+                    safe_z = False
                 if safe_z:
                     return PlannedTask(
                         task_type="travel",
@@ -1096,6 +1124,18 @@ class TaskPlanner:
             excl_h, _ = self.hunting.is_excluded_mob(str(hunt_target), player_state, room_key=player_state.get("room_key"))
             if excl_h:
                 hunt_target = None
+        if hunt_target and self.knowledge is not None:
+            try:
+                g_h = self.knowledge.get_effective_guidance(
+                    str(hunt_target),
+                    domain="combat_encounter",
+                    class_name=player_state.get("class_name"),
+                    level=level,
+                )
+                if g_h.get("avoid_mob"):
+                    hunt_target = None
+            except Exception:
+                pass
         if hunt_target:
             target_low = str(hunt_target).strip().lower()
             if self.bosses is not None and "ankheg" in target_low and hasattr(self.bosses, "can_farm_ankheg"):

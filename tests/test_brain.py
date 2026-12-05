@@ -42,7 +42,7 @@ class TestBotBrain(unittest.TestCase):
         self.assertTrue(self.brain.can_attack_target("a bog rat", is_player=False))
         self.assertFalse(self.brain.should_answer_public_chat("gossip", "AllyOne"))
         self.assertFalse(self.brain.should_answer_public_chat("chat", "RandomStranger"))
-        self.assertTrue(self.brain.should_answer_public_chat("tell", "AllyOne"))
+        self.assertFalse(self.brain.should_answer_public_chat("tell", "AllyOne"))
 
     def test_death_starts_15min_corpse_timer_and_flags_room_dangerous(self) -> None:
         self.brain.db.upsert_room(333, "Dark Pit", "Abyss")

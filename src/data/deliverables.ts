@@ -1,15 +1,15 @@
 import mudletLua from '../../mudlet/dod_bot_bridge.lua?raw';
-import configPy from '../../bot/python/config.py?raw';
-import dbPy from '../../bot/python/db.py?raw';
-import parserPy from '../../bot/python/parser.py?raw';
-import crawlerPy from '../../bot/python/crawler.py?raw';
-import mapperPy from '../../bot/python/mapper.py?raw';
-import brainPy from '../../bot/python/brain.py?raw';
-import testParserPy from '../../bot/python/tests/test_parser.py?raw';
-import testCrawlerPy from '../../bot/python/tests/test_crawler.py?raw';
-import testMapperPy from '../../bot/python/tests/test_mapper.py?raw';
-import windowsInstallMd from '../../bot/WINDOWS_INSTALL.md?raw';
-import testChecklistMd from '../../bot/TEST_CHECKLIST.md?raw';
+import configPy from '../../dod_bot_pkg/config.py?raw';
+import dbPy from '../../dod_bot_pkg/db.py?raw';
+import parserPy from '../../dod_bot_pkg/parser.py?raw';
+import crawlerPy from '../../dod_bot_pkg/crawler.py?raw';
+import mapperPy from '../../dod_bot_pkg/mapper.py?raw';
+import brainPy from '../../dod_bot_pkg/brain.py?raw';
+import testParserPy from '../../tests/test_parser.py?raw';
+import testCrawlerPy from '../../tests/test_crawler.py?raw';
+import testMapperPy from '../../tests/test_mapper.py?raw';
+import windowsInstallMd from '../../docs/WINDOWS_INSTALL.md?raw';
+import testChecklistMd from '../../docs/TEST_CHECKLIST.md?raw';
 
 export interface DeliverableFile {
   id: string;
@@ -33,7 +33,7 @@ export const DELIVERABLE_FILES: DeliverableFile[] = [
   },
   {
     id: 'py-mapper',
-    path: 'python/mapper.py',
+    path: 'dod_bot_pkg/mapper.py',
     name: 'mapper.py',
     category: 'Python Brain',
     language: 'python',
@@ -42,7 +42,7 @@ export const DELIVERABLE_FILES: DeliverableFile[] = [
   },
   {
     id: 'py-crawler',
-    path: 'python/crawler.py',
+    path: 'dod_bot_pkg/crawler.py',
     name: 'crawler.py',
     category: 'Python Brain',
     language: 'python',
@@ -51,16 +51,16 @@ export const DELIVERABLE_FILES: DeliverableFile[] = [
   },
   {
     id: 'py-brain',
-    path: 'python/brain.py',
+    path: 'dod_bot_pkg/brain.py',
     name: 'brain.py',
     category: 'Python Brain',
     language: 'python',
-    summary: 'Asyncio TCP server, #botstop queue drain, 0.8-2.5s jitter / 0s combat dispatch, bp survival guard, and startup crawl + map loop.',
+    summary: 'Asyncio TCP/HTTP bridge server, #botstop queue drain, 0.8-2.5s jitter / 0s combat dispatch, bp survival guard, and startup crawl + autonomous loop.',
     content: brainPy,
   },
   {
     id: 'py-parser',
-    path: 'python/parser.py',
+    path: 'dod_bot_pkg/parser.py',
     name: 'parser.py',
     category: 'Python Brain',
     language: 'python',
@@ -69,16 +69,16 @@ export const DELIVERABLE_FILES: DeliverableFile[] = [
   },
   {
     id: 'py-db',
-    path: 'python/db.py',
+    path: 'dod_bot_pkg/db.py',
     name: 'db.py',
     category: 'Python Brain',
     language: 'python',
-    summary: 'Resumable SQLite schema for dod_master.db including help_topics, skills, rooms(vnum+title+area), room_exits, secret_discoveries, and unknown_lines.',
+    summary: 'Resumable SQLite schema for dod_master.db including help_topics, skills, rooms(vnum+title+area), room_exits, secret_discoveries, knowledge_claims, and unknown_lines.',
     content: dbPy,
   },
   {
     id: 'py-config',
-    path: 'python/config.py',
+    path: 'dod_bot_pkg/config.py',
     name: 'config.py',
     category: 'Python Brain',
     language: 'python',
@@ -87,7 +87,7 @@ export const DELIVERABLE_FILES: DeliverableFile[] = [
   },
   {
     id: 'test-mapper',
-    path: 'python/tests/test_mapper.py',
+    path: 'tests/test_mapper.py',
     name: 'test_mapper.py',
     category: 'Tests',
     language: 'python',
@@ -96,7 +96,7 @@ export const DELIVERABLE_FILES: DeliverableFile[] = [
   },
   {
     id: 'test-parser',
-    path: 'python/tests/test_parser.py',
+    path: 'tests/test_parser.py',
     name: 'test_parser.py',
     category: 'Tests',
     language: 'python',
@@ -105,7 +105,7 @@ export const DELIVERABLE_FILES: DeliverableFile[] = [
   },
   {
     id: 'test-crawler',
-    path: 'python/tests/test_crawler.py',
+    path: 'tests/test_crawler.py',
     name: 'test_crawler.py',
     category: 'Tests',
     language: 'python',
@@ -114,16 +114,16 @@ export const DELIVERABLE_FILES: DeliverableFile[] = [
   },
   {
     id: 'doc-install',
-    path: 'WINDOWS_INSTALL.md',
+    path: 'docs/WINDOWS_INSTALL.md',
     name: 'WINDOWS_INSTALL.md',
     category: 'Documentation',
     language: 'markdown',
-    summary: 'Step-by-step Windows setup for Python 3.10+ and Mudlet 5.0.2 LuaSocket bridge.',
+    summary: 'Step-by-step Windows setup for Python 3.10+ and Mudlet 5.0.2 LuaSocket / HTTP bridge.',
     content: windowsInstallMd,
   },
   {
     id: 'doc-checklist',
-    path: 'TEST_CHECKLIST.md',
+    path: 'docs/TEST_CHECKLIST.md',
     name: 'TEST_CHECKLIST.md',
     category: 'Documentation',
     language: 'markdown',

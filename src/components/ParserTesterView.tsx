@@ -32,7 +32,7 @@ export function ParserTesterView() {
               Live Dawn of Demise Log &amp; ANSI Parser Tester
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Mirrors bot/python/parser.py line-for-line: strips ANSI for matching while preserving raw ANSI and routing unverified formats to unknown_lines.
+              Mirrors dod_bot_pkg/parser.py line-for-line: strips ANSI for matching while preserving raw ANSI and routing unverified formats to unknown_lines.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">

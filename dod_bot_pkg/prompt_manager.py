@@ -29,6 +29,14 @@ PROMPT_DISPLAY_RE = re.compile(
     r"^(?:Current\s+(?:f)?prompt(?:\s+is)?|Your\s+(?:fighting\s+)?(?:f)?prompt(?:\s+is)?(?:\s+currently)?|F?Prompt)\s*:\s*(.+)$",
     re.IGNORECASE,
 )
+PROMPT_MULTI_LINE_HEADER_RE = re.compile(
+    r"^(?:Your\s+(?:current\s+)?(?:fighting\s+)?(?:f)?prompt(?:\s+string)?|Current\s+(?:fighting\s+)?(?:f)?prompt(?:\s+string)?)\s*:\s*$",
+    re.IGNORECASE,
+)
+PROMPT_HELP_TIP_RE = re.compile(
+    r"^Type\s+['\"]?help\s+prompt['\"]?\s+for\s+information",
+    re.IGNORECASE,
+)
 
 
 @dataclass
@@ -169,24 +177,36 @@ class PromptManager:
     # Original prompt & fprompt preservation + restoration
     # ------------------------------------------------------------------
     @staticmethod
-    def _extract_prompt_value(lines: list[str]) -> Optional[str]:
-        for raw in lines:
-            clean = strip_ansi(raw).strip()
-            if not clean:
+    def _strip_prompt_quotes(val: str) -> str:
+        val = val.strip()
+        if (val.startswith("'") and val.endswith("'")) or (
+            val.startswith('"') and val.endswith('"')
+        ):
+            return val[1:-1]
+        return val
+
+    @classmethod
+    def _extract_prompt_value(cls, lines: list[str]) -> Optional[str]:
+        cleaned = [strip_ansi(raw).strip() for raw in lines if strip_ansi(raw).strip()]
+        for idx, clean in enumerate(cleaned):
+            if PROMPT_HELP_TIP_RE.match(clean):
                 continue
             m = PROMPT_DISPLAY_RE.match(clean)
             if m:
-                val = m.group(1).strip()
-                # Strip surrounding quotes if MUD wraps prompt display
-                if (val.startswith("'") and val.endswith("'")) or (
-                    val.startswith('"') and val.endswith('"')
-                ):
-                    val = val[1:-1]
-                return val
-        # Fallback: single non-empty non-error line returned by `prompt` / `fprompt`
-        non_empty = [strip_ansi(l).strip() for l in lines if strip_ansi(l).strip()]
+                return cls._strip_prompt_quotes(m.group(1))
+            if PROMPT_MULTI_LINE_HEADER_RE.match(clean):
+                for nxt in cleaned[idx + 1 :]:
+                    if PROMPT_HELP_TIP_RE.match(nxt):
+                        continue
+                    return cls._strip_prompt_quotes(nxt)
+        # Fallback: single non-empty non-tip line returned by `prompt` / `fprompt`
+        non_empty = [
+            c
+            for c in cleaned
+            if not PROMPT_HELP_TIP_RE.match(c) and not PROMPT_MULTI_LINE_HEADER_RE.match(c)
+        ]
         if len(non_empty) == 1:
-            return non_empty[0]
+            return cls._strip_prompt_quotes(non_empty[0])
         return None
 
     def save_original_prompts(
@@ -333,7 +353,7 @@ class PromptManager:
             if m_ok:
                 return int(m_ok.group(1))
         for line in candidates:
-            if re.search(r"\bRoom:\s*<#(?!\d+>)(?:%r)?\s*>", line, re.IGNORECASE):
+            if re.search(r"\bRoom:\s*(?:<#(?!\d+>)(?:%[rR])?\s*>|%[rR]\b)", line, re.IGNORECASE):
                 return "unresolved"
         return None
 
@@ -390,6 +410,37 @@ class PromptManager:
                 self.db.set_kv("bot_prompt_r_verified", True)
                 return True
             if r_status == "unresolved":
+                tokens = set(self.db.get_kv("verified_prompt_tokens", []) or [])
+                supports_upper_r = (
+                    "%R" in tokens
+                    or "%R" in str(orig_p or "")
+                    or "%R" in str(orig_fp or "")
+                )
+                if supports_upper_r and "%r" in prompt_fmt:
+                    r_p = re.sub(r"Room:<#%r>", "Room:%R", prompt_fmt)
+                    r_fp = re.sub(r"Room:<#%r>", "Room:%R", fprompt_fmt)
+                    res_rp = await self.gate.send(
+                        f"prompt {r_p}", cooldown_key="prompt_mgr:set_prompt_upper_r"
+                    )
+                    res_rfp = await self.gate.send(
+                        f"fprompt {r_fp}", cooldown_key="prompt_mgr:set_fprompt_upper_r"
+                    )
+                    if res_rp.outcome == "ok" and res_rfp.outcome == "ok":
+                        r_lines = list(res_rp.lines or []) + list(res_rfp.lines or [])
+                        st_r = self.db.get_character_state()
+                        r2_status = self._inspect_r_resolution(
+                            r_lines, str(st_r.get("last_prompt") or "")
+                        )
+                        if isinstance(r2_status, int):
+                            self.db.set_kv("active_bot_prompt_format", r_p)
+                            self.db.set_kv("active_bot_fprompt_format", r_fp)
+                            self.db.update_character_vitals(
+                                prompt_verified=1,
+                                prompt_has_vnum=1,
+                                room_vnum=r2_status,
+                            )
+                            self.db.set_kv("bot_prompt_r_verified", True)
+                            return True
                 fb_p = fallback_prompt_fmt or re.sub(r"\s*Room:<#%r>", "", prompt_fmt).strip()
                 fb_fp = fallback_fprompt_fmt or re.sub(r"\s*Room:<#%r>", "", fprompt_fmt).strip()
                 res_fb_p = await self.gate.send(
@@ -424,7 +475,8 @@ class PromptManager:
         restored_fp: Optional[str] = None
 
         if orig_p:
-            res_p = await self.gate.send(f"prompt {orig_p}", cooldown_key="prompt_mgr:restore_prompt")
+            p_arg = "default" if orig_p.strip().lower() == "(default prompt)" else orig_p
+            res_p = await self.gate.send(f"prompt {p_arg}", cooldown_key="prompt_mgr:restore_prompt")
             if res_p.outcome != "ok":
                 return PromptRestoreResult(
                     restored=False,
@@ -433,8 +485,9 @@ class PromptManager:
             restored_p = orig_p
 
         if orig_fp:
+            fp_arg = "default" if orig_fp.strip().lower() == "(default prompt)" else orig_fp
             res_fp = await self.gate.send(
-                f"fprompt {orig_fp}", cooldown_key="prompt_mgr:restore_fprompt"
+                f"fprompt {fp_arg}", cooldown_key="prompt_mgr:restore_fprompt"
             )
             if res_fp.outcome != "ok":
                 return PromptRestoreResult(

@@ -71,7 +71,7 @@ def utc_iso_from_epoch(epoch_ts: float) -> str:
     return datetime.fromtimestamp(float(epoch_ts), tz=timezone.utc).isoformat()
 
 
-def parse_utc_iso_epoch(raw: Any) -> Optional[float]:
+def parse_utc_iso_any(raw: Any) -> Optional[float]:
     if not isinstance(raw, str) or not raw.strip():
         return None
     try:
@@ -82,9 +82,14 @@ def parse_utc_iso_epoch(raw: Any) -> Optional[float]:
         if dt.tzinfo is None:
             dt = dt.replace(tzinfo=timezone.utc)
         ts = dt.timestamp()
-        return ts if (math.isfinite(ts) and ts >= _UTC_EPOCH_FLOOR) else None
+        return ts if math.isfinite(ts) else None
     except Exception:
         return None
+
+
+def parse_utc_iso_epoch(raw: Any) -> Optional[float]:
+    ts = parse_utc_iso_any(raw)
+    return ts if (ts is not None and ts >= _UTC_EPOCH_FLOOR) else None
 
 
 def valid_utc_epoch(val: Any) -> Optional[float]:
@@ -97,6 +102,16 @@ def valid_utc_epoch(val: Any) -> Optional[float]:
     if not math.isfinite(f) or f < _UTC_EPOCH_FLOOR:
         return None
     return f
+
+
+def clean_mob_presence_name(raw_name: Optional[str]) -> str:
+    """Strip ANSI, aura tags, and room presence suffixes while preserving articles."""
+    plain = _ANSI_STRIP_RE.sub("", str(raw_name or "")).strip()
+    if not plain:
+        return ""
+    plain = _MOB_LEADING_TAGS_RE.sub("", plain).strip()
+    plain = _MOB_PRESENCE_SUFFIX_RE.sub("", plain).strip(" .")
+    return plain
 
 
 def normalize_mob_identity(raw_name: Optional[str]) -> tuple[str, bool, list[str]]:
@@ -666,6 +681,9 @@ SEED_FOOD_ITEMS: tuple[tuple[str, str, str], ...] = (
     ("slice of wayfarer's bread", "bread", "seed"),
     ("apple", "apple", "seed"),
     ("pear", "pear", "seed"),
+    ("fig", "fig", "seed"),
+    ("delicious fig", "fig", "seed"),
+    ("honeycomb", "honeycomb", "seed"),
     ("magic mushroom", "mushroom", "seed"),
 )
 
@@ -2694,6 +2712,128 @@ class BotDatabase:
         self.conn.commit()
         self.invalidate_edges_cache()
 
+    @staticmethod
+    def _norm_avoid_mob_name(mob_name: str) -> str:
+        clean = _ANSI_STRIP_RE.sub("", str(mob_name or "")).strip().lower()
+        clean = re.sub(r"^(?:a|an|the|some)\s+", "", clean).strip(" .!")
+        return clean
+
+    def flag_room_no_combat(self, room_key: Optional[str], reason: str = "no_combat_room") -> None:
+        if not room_key:
+            return
+        cur = self.get_kv("no_combat_rooms")
+        mapping = dict(cur) if isinstance(cur, dict) else {}
+        mapping[str(room_key)] = str(reason or "no_combat_room")[:200]
+        self.set_kv("no_combat_rooms", mapping)
+
+    def is_room_no_combat(self, room_key: Optional[str]) -> bool:
+        if not room_key:
+            return False
+        cur = self.get_kv("no_combat_rooms")
+        return isinstance(cur, dict) and str(room_key) in cur
+
+    def remove_mob_from_room(
+        self,
+        room_key: Optional[str],
+        *,
+        mob_name: Optional[str] = None,
+        keyword: Optional[str] = None,
+    ) -> bool:
+        if not room_key:
+            return False
+        rm = self.get_room(str(room_key))
+        if not rm or not rm.get("mobs_seen_json"):
+            return False
+        try:
+            mobs = json.loads(rm["mobs_seen_json"])
+        except Exception:
+            return False
+        if not isinstance(mobs, list):
+            return False
+        norm_target = self._norm_avoid_mob_name(mob_name or "")
+        kw_low = str(keyword or "").strip().lower()
+        kw_re = re.compile(rf"\b{re.escape(kw_low)}\b", re.IGNORECASE) if kw_low else None
+        kept: list[Any] = []
+        removed = False
+        for entry in mobs:
+            s_entry = str(entry)
+            norm_e = self._norm_avoid_mob_name(s_entry)
+            hit = False
+            if norm_target and (norm_target == norm_e or norm_target in norm_e or norm_e in norm_target):
+                hit = True
+            elif kw_re and kw_re.search(s_entry):
+                hit = True
+            if hit:
+                removed = True
+            else:
+                kept.append(entry)
+        if not removed:
+            return False
+        self.conn.execute(
+            "UPDATE rooms SET mobs_seen_json = ? WHERE room_key = ?",
+            (json.dumps(kept), str(room_key)),
+        )
+        self.conn.commit()
+        return True
+
+    def record_mob_flee_avoid(self, mob_name: str, flee_level: Optional[int]) -> None:
+        key = self._norm_avoid_mob_name(mob_name)
+        if not key:
+            return
+        cur = self.get_kv("flee_avoid_mobs")
+        mapping = dict(cur) if isinstance(cur, dict) else {}
+        mapping[key] = int(flee_level if flee_level is not None else 1)
+        self.set_kv("flee_avoid_mobs", mapping)
+
+    def is_mob_flee_avoided(self, mob_name: str, current_level: Optional[int]) -> bool:
+        key = self._norm_avoid_mob_name(mob_name)
+        if not key:
+            return False
+        cur = self.get_kv("flee_avoid_mobs")
+        if not isinstance(cur, dict) or key not in cur:
+            return False
+        flee_lvl = int(cur[key])
+        if current_level is None:
+            return True
+        return int(current_level) <= flee_lvl
+
+    def record_mob_zero_xp(self, mob_name: str, player_level: Optional[int]) -> None:
+        key = self._norm_avoid_mob_name(mob_name)
+        if not key:
+            return
+        cur = self.get_kv("zero_xp_mobs")
+        mapping = dict(cur) if isinstance(cur, dict) else {}
+        mapping[key] = int(player_level if player_level is not None else 1)
+        self.set_kv("zero_xp_mobs", mapping)
+
+    def is_mob_zero_xp(self, mob_name: str, current_level: Optional[int]) -> bool:
+        key = self._norm_avoid_mob_name(mob_name)
+        if not key:
+            return False
+        cur = self.get_kv("zero_xp_mobs")
+        if not isinstance(cur, dict) or key not in cur:
+            return False
+        rec_lvl = int(cur[key])
+        if current_level is None:
+            return True
+        return int(current_level) >= rec_lvl
+
+    def record_mob_permanent_avoid(self, mob_name: str, reason: str = "refused") -> None:
+        key = self._norm_avoid_mob_name(mob_name)
+        if not key:
+            return
+        cur = self.get_kv("permanent_avoid_mobs")
+        mapping = dict(cur) if isinstance(cur, dict) else {}
+        mapping[key] = str(reason or "refused")[:160]
+        self.set_kv("permanent_avoid_mobs", mapping)
+
+    def is_mob_permanently_avoided(self, mob_name: str) -> bool:
+        key = self._norm_avoid_mob_name(mob_name)
+        if not key:
+            return False
+        cur = self.get_kv("permanent_avoid_mobs")
+        return isinstance(cur, dict) and key in cur
+
     def is_yigos_room(self, room_key: Optional[str]) -> bool:
         if not room_key:
             return False
@@ -4067,8 +4207,27 @@ class BotDatabase:
         self.conn.commit()
 
     def get_classes_to_crawl(
-        self, current_char_class: Optional[str], *, max_attempts: int = 2
+        self,
+        current_char_class: Optional[str],
+        *,
+        max_attempts: int = 2,
+        own_class_only: bool = False,
     ) -> list[dict[str, Any]]:
+        if own_class_only:
+            cls_clean = str(current_char_class or "").strip()
+            if not cls_clean:
+                return []
+            rows = self.conn.execute(
+                """
+                SELECT * FROM class_crawl_status
+                WHERE LOWER(class_name) = LOWER(?)
+                  AND status IN ('pending', 'refused_wrong_class', 'no_entries', 'error')
+                  AND COALESCE(attempts, 0) < ?
+                ORDER BY COALESCE(class_index, 999) ASC, class_name ASC
+                """,
+                (cls_clean, int(max_attempts)),
+            ).fetchall()
+            return [dict(r) for r in rows]
         rows = self.conn.execute(
             """
             SELECT * FROM class_crawl_status
@@ -4272,9 +4431,31 @@ class BotDatabase:
         )
         self.conn.commit()
 
+    @staticmethod
+    def _normalize_area_lookup(name: str) -> str:
+        s = str(name or "").strip()
+        s = re.sub(r"\s*\(By\s+[^)]+\)\s*[.:!\"']*$", "", s, flags=re.IGNORECASE).strip()
+        s = re.sub(r"^area\s+", "", s, flags=re.IGNORECASE).strip()
+        s = re.sub(r"\s*\(By\s+[^)]+\)\s*[.:!\"']*$", "", s, flags=re.IGNORECASE).strip()
+        return s.strip(" .:-\"'").lower()
+
     def get_area(self, name: str) -> Optional[dict[str, Any]]:
         row = self.conn.execute("SELECT * FROM areas WHERE name = ?", (name,)).fetchone()
-        return dict(row) if row else None
+        if row:
+            return dict(row)
+        norm = self._normalize_area_lookup(name)
+        if not norm:
+            return None
+        row_ci = self.conn.execute(
+            "SELECT * FROM areas WHERE LOWER(name) = ? LIMIT 1",
+            (norm,),
+        ).fetchone()
+        if row_ci:
+            return dict(row_ci)
+        for cand in self.conn.execute("SELECT * FROM areas").fetchall():
+            if self._normalize_area_lookup(str(cand["name"])) == norm:
+                return dict(cand)
+        return None
 
     def upsert_simple_entity(self, table: str, name: str, raw_line: str) -> None:
         if table not in ("deities", "quests", "clans"):
@@ -4510,6 +4691,9 @@ class BotDatabase:
         mob_level: Optional[int] = None,
         equipment_inspected: Optional[bool] = None,
     ) -> None:
+        clean_name = clean_mob_presence_name(name) or str(name or "").strip()
+        if not clean_name:
+            return
         now = utc_now_iso()
         aggro_val = 1 if aggro else 0
         eq_val = 1 if equipment_inspected else 0
@@ -4525,20 +4709,24 @@ class BotDatabase:
                 equipment_inspected = CASE WHEN ? IS NOT NULL THEN MAX(mobs.equipment_inspected, excluded.equipment_inspected) ELSE mobs.equipment_inspected END,
                 last_seen = excluded.last_seen
             """,
-            (name, aggro_val, consider_text, mob_alignment, mob_level, eq_val, now, now, aggro, equipment_inspected),
+            (clean_name, aggro_val, consider_text, mob_alignment, mob_level, eq_val, now, now, aggro, equipment_inspected),
         )
         self.conn.commit()
 
     def get_mob(self, name: str) -> Optional[dict[str, Any]]:
+        clean_name = clean_mob_presence_name(name) or name.strip()
         row = self.conn.execute(
             "SELECT * FROM mobs WHERE LOWER(name) = LOWER(?)",
-            (name.strip(),),
+            (clean_name,),
         ).fetchone()
         return dict(row) if row else None
 
     def record_mob_spawn(
         self, mob_name: str, room_key: str, room_vnum: Optional[int], area: str
     ) -> None:
+        clean_name = clean_mob_presence_name(mob_name) or str(mob_name or "").strip()
+        if not clean_name:
+            return
         now = utc_now_iso()
         self.conn.execute(
             """
@@ -4548,7 +4736,7 @@ class BotDatabase:
                 seen_count = mob_spawns.seen_count + 1,
                 last_seen = excluded.last_seen
             """,
-            (mob_name, room_key, room_vnum, area, now),
+            (clean_name, room_key, room_vnum, area, now),
         )
         self.conn.commit()
 
@@ -4563,6 +4751,7 @@ class BotDatabase:
         damage_taken: int = 0,
         mob_alignment: Optional[str] = None,
     ) -> None:
+        clean_name = clean_mob_presence_name(mob_name) or str(mob_name or "").strip()
         now = utc_now_iso()
         self.conn.execute(
             """
@@ -4570,24 +4759,24 @@ class BotDatabase:
                 ts, mob_name, room_key, room_vnum, area, xp_gained, time_to_kill_sec, damage_taken, mob_alignment
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
-            (now, mob_name, room_key, room_vnum, area, xp_gained, time_to_kill_sec, damage_taken, mob_alignment),
+            (now, clean_name, room_key, room_vnum, area, xp_gained, time_to_kill_sec, damage_taken, mob_alignment),
         )
         if xp_gained > 0:
             row = self.conn.execute(
                 "SELECT avg_xp, samples FROM mob_xp_baselines WHERE mob_name = ?",
-                (mob_name,),
+                (clean_name,),
             ).fetchone()
             if row:
                 samples = int(row["samples"]) + 1
                 avg = ((float(row["avg_xp"]) * int(row["samples"])) + xp_gained) / samples
                 self.conn.execute(
                     "UPDATE mob_xp_baselines SET avg_xp = ?, samples = ?, updated_at = ? WHERE mob_name = ?",
-                    (avg, samples, now, mob_name),
+                    (avg, samples, now, clean_name),
                 )
             else:
                 self.conn.execute(
                     "INSERT INTO mob_xp_baselines (mob_name, avg_xp, samples, updated_at) VALUES (?, ?, 1, ?)",
-                    (mob_name, float(xp_gained), now),
+                    (clean_name, float(xp_gained), now),
                 )
         self.conn.commit()
 
@@ -7639,6 +7828,14 @@ class BotDatabase:
                 "SELECT * FROM area_ladder WHERE LOWER(area) = LOWER(?)",
                 (area.strip(),),
             ).fetchall()
+            if not rows:
+                norm = self._normalize_area_lookup(area)
+                if norm:
+                    all_rows = self.conn.execute("SELECT * FROM area_ladder").fetchall()
+                    rows = [
+                        r for r in all_rows
+                        if self._normalize_area_lookup(str(r["area"])) == norm
+                    ]
         else:
             rows = self.conn.execute(
                 "SELECT * FROM area_ladder ORDER BY min_level ASC, max_level ASC, area ASC"

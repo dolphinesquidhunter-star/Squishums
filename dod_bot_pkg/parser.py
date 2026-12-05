@@ -29,8 +29,8 @@ BOT_FPROMPT_RE = re.compile(
     re.IGNORECASE,
 )
 PAGER_PROMPT_RE = re.compile(
-    r"(?:\[\s*(?:Press\s+(?:Enter|Return)|Hit\s+(?:Return|Enter))\s+to\s+continue\s*\]|"
-    r"\(\s*C\s*\)\s*ontinue.*\b\(\s*Q\s*\)\s*uit|"
+    r"(?:\[\s*(?:Press\s+(?:Enter|Return)|Hit\s+(?:Return|Enter))(?:\s+to\s+continue)?\s*\]|"
+    r"\(\s*C\s*\)\s*ontinue(?:.*\b\(\s*Q\s*\)\s*uit)?|"
     r"--\s*More\s*--|\[\s*More\s*\]|\[Continue\?\])",
     re.IGNORECASE,
 )
@@ -53,6 +53,16 @@ THIRST_LINES = {
     "Your mouth is parched.": 2,
     "You are really thirsty.": 2,
 }
+
+HUNGER_RE = re.compile(
+    r"\b(?:You are (?:\w+\s+)?hungry|You are STARVING|starving to death|famished|a mite peckish)\b",
+    re.IGNORECASE,
+)
+
+THIRST_RE = re.compile(
+    r"\b(?:You are (?:\w+\s+)?thirsty|DYING of THIRST|dying of thirst|parched)\b",
+    re.IGNORECASE,
+)
 
 _DMG_AMOUNT_TAIL = r"(?:\s+for\s+(\d+)\s+(?:points?\s+of\s+|hp\s+of\s+|hit\s*points?\s+of\s+)?damage)?(?:\s*\[(\d+)\])?"
 
@@ -338,12 +348,15 @@ def parse_exit_tokens(exits_inner: str) -> list[ParsedExitToken]:
     i = 0
     while i < len(tokens):
         tok = tokens[i]
-        is_closed = tok.startswith("(") and tok.endswith(")")
-        bare = tok.strip("()[]").lower()
+        raw_no_punct = tok.rstrip(".,;:")
+        is_closed = (tok.startswith("(") and tok.endswith(")")) or (
+            raw_no_punct.startswith("(") and raw_no_punct.endswith(")")
+        )
+        bare = re.sub(r"[^a-z]", "", tok.lower())
         canon = _EXIT_DIR_ALIASES.get(bare)
         if canon:
             next_closed = False
-            if i + 1 < len(tokens) and tokens[i + 1].lower() in ("[closed]", "(closed)"):
+            if i + 1 < len(tokens) and tokens[i + 1].rstrip(".,;:").lower() in ("[closed]", "(closed)"):
                 next_closed = True
                 i += 1
             out.append(ParsedExitToken(direction=canon, is_closed=is_closed or next_closed))
@@ -485,6 +498,8 @@ def looks_like_prompt(text: str) -> bool:
     """True if a line has prompt-like framing ([ or < ... hp ... mv ... > / ] >)."""
     clean = strip_ansi(text).strip()
     if not clean or is_pager_prompt(clean):
+        return False
+    if "%" in clean:
         return False
     if not (clean.startswith("[") or clean.startswith("<")):
         return False
@@ -1012,7 +1027,7 @@ class StreamParser:
                 "time_of_day": m.group(14),
             }
             if tail:
-                m_room = re.search(r"\bRoom:<#(\d+)>", tail, re.IGNORECASE)
+                m_room = re.search(r"\bRoom:\s*<#(\d+)>", tail, re.IGNORECASE)
                 if m_room:
                     data["room_vnum"] = int(m_room.group(1))
                 m_style = re.search(r"\bStyle:([^\s>\]]+)", tail, re.IGNORECASE)
@@ -1054,7 +1069,7 @@ class StreamParser:
                 "opponent_condition": opp_cond,
             }
             if tail:
-                m_room = re.search(r"\bRoom:<#(\d+)>", tail, re.IGNORECASE)
+                m_room = re.search(r"\bRoom:\s*<#(\d+)>", tail, re.IGNORECASE)
                 if m_room:
                     data_f["room_vnum"] = int(m_room.group(1))
                 m_style = re.search(r"\bStyle:([^\s>\]]+)", tail, re.IGNORECASE)
@@ -1254,23 +1269,25 @@ class StreamParser:
                 self.mode = "normal"
             return evts
 
-        if stripped in HUNGER_LINES:
+        if stripped in HUNGER_LINES or HUNGER_RE.search(stripped):
+            sev = HUNGER_LINES.get(stripped, 3 if "starv" in stripped.lower() else 2)
             return flushed + [
                 ParsedEvent(
                     kind="hunger",
                     plain=stripped,
                     raw_ansi=raw_ansi,
-                    data={"severity": HUNGER_LINES[stripped]},
+                    data={"severity": sev},
                 )
             ]
 
-        if stripped in THIRST_LINES:
+        if stripped in THIRST_LINES or THIRST_RE.search(stripped):
+            sev = THIRST_LINES.get(stripped, 3 if "dying" in stripped.lower() else 2)
             return flushed + [
                 ParsedEvent(
                     kind="thirst",
                     plain=stripped,
                     raw_ansi=raw_ansi,
-                    data={"severity": THIRST_LINES[stripped]},
+                    data={"severity": sev},
                 )
             ]
 

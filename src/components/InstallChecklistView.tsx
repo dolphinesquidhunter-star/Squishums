@@ -41,10 +41,8 @@ export function InstallChecklistView() {
           <div>
             <div className="font-semibold text-slate-900 mb-1">1. Start Python Brain</div>
             <p className="text-xs leading-relaxed">
-              Place <code className="bg-slate-100 px-1 rounded">bot/python/*</code> in{' '}
-              <code className="bg-slate-100 px-1 rounded">C:\DoD_Bot\python\</code>, run{' '}
-              <code className="bg-slate-100 px-1 rounded">python -m unittest discover -s tests -v</code>, then start{' '}
-              <code className="bg-slate-100 px-1 rounded">python brain.py</code>.
+              Run <code className="bg-slate-100 px-1 rounded">python -m unittest discover -s tests -v</code> from the repo root, then start{' '}
+              <code className="bg-slate-100 px-1 rounded">python -m dod_bot_pkg.brain</code>.
             </p>
           </div>
           <div>

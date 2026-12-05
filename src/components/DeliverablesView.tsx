@@ -40,16 +40,16 @@ export function DeliverablesView() {
 
   return (
     <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-      <div className="px-6 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
+      <div className="px-6 py-4 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+        <div className="min-w-0">
           <h2 className="text-base font-semibold text-slate-900">
             Separate Bot Deliverable Files ({DELIVERABLE_FILES.length} files)
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
-            Delivered on disk under bot/ and available here for individual inspection, copy, or download.
+            Delivered on disk under dod_bot_pkg/, mudlet/, tests/, and docs/ and available here for individual inspection, copy, or download.
           </p>
         </div>
-        <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-md overflow-x-auto">
+        <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-md shrink-0">
           {categories.map((cat) => (
             <button
               key={cat}

@@ -1,9 +1,10 @@
-"""Phase 3A: Provenance-aware knowledge claim extraction and player-supplied knowledge API.
+"""Provenance-aware knowledge extraction, empirical/experimental learning, and runtime guidance API.
 
 Python 3.10+ stdlib only.
-This module does NOT alter combat, survival, shopping, quest, or autonomous gameplay decisions.
-All help-extracted and player-supplied claims begin unverified (or ambiguous) and retain
+Help-extracted and player-supplied claims always start unverified (or ambiguous) and retain
 full provenance links back to source documents, speakers, timestamps, and evidence records.
+Empirical observations and replicated controlled experiments corroborate, refute, and override
+contradicted help/player claims for live decision-making.
 """
 
 from __future__ import annotations
@@ -21,6 +22,9 @@ from dod_bot_pkg.parser import strip_ansi
 HELP_EXTRACTOR_PARSER_VERSION = "phase3a_help_v1"
 PLAYER_CLAIM_PARSER_VERSION = "phase3a_player_v1"
 PLAYER_KNOWLEDGE_SEED_VERSION = "phase3b_player_seed_v1"
+EMPIRICAL_OBSERVATION_PARSER_VERSION = "phase4e_empirical_v1"
+EXPERIMENTAL_OBSERVATION_PARSER_VERSION = "phase4e_experimental_v1"
+HELP_EXTRACTION_CHECKPOINT_KV = "knowledge_help_extraction_checkpoints"
 
 ALLOWED_SOURCE_TYPES = frozenset({"help", "player", "empirical", "experimental"})
 ALLOWED_VERIFICATION_STATUSES = frozenset(
@@ -1373,7 +1377,49 @@ def extract_candidates_from_help_topic(
             )
             extracted_from_seg = True
 
-        # 6) Explicit effect / warning statement when mechanical action verb + clear assertion (conservatively flagged if ambiguous)
+        # 6) Explicit immunity / resistance / vulnerability / regen / repair / flee mechanic assertion
+        if not extracted_from_seg and re.search(
+            r"\b(?:immune|immunity|resist(?:s|ant|ance)?|vulnerable|vulnerability|regenerate|regeneration|repair(?:s|ed)?|wimpy|corpse|recall|sacrifices?)\b",
+            seg_low,
+        ):
+            m_imm = re.search(
+                r"\b(?:immune|immunity)\s+to\s+([a-z0-9' -]{2,40})",
+                seg_low,
+            )
+            m_res = re.search(
+                r"\bresist(?:s|ant|ance)?\s+(?:to\s+)?([a-z0-9' -]{2,40})",
+                seg_low,
+            )
+            eff_extra: dict[str, Any] = {"summary": seg}
+            pred_mech = "mechanic_assertion"
+            if m_imm:
+                eff_extra["immune_to"] = m_imm.group(1).strip(" .,;:")
+                pred_mech = "action_immunity"
+            elif m_res:
+                eff_extra["resistant_to"] = m_res.group(1).strip(" .,;:")
+                pred_mech = "action_immunity"
+            _add_claim(
+                _make_claim_dict(
+                    domain=domain,
+                    subject=subject,
+                    predicate=pred_mech,
+                    claim_summary=seg,
+                    source_type="help",
+                    source_table="help_topics",
+                    source_topic=primary_kw,
+                    source_entity=subject,
+                    source_text=seg,
+                    source_doc_hash=doc_hash,
+                    parser_version=parser_version,
+                    conditions=conds,
+                    effects=eff_extra,
+                    is_ambiguous=seg_amb,
+                    ambiguity_reason=seg_amb_reason,
+                )
+            )
+            extracted_from_seg = True
+
+        # 7) Explicit effect / warning statement when mechanical action verb + clear assertion (conservatively flagged if ambiguous)
         if not extracted_from_seg and re.search(
             r"\b(?:transports?|teleports?|heals?|cures?|restores?|deals?|inflicts?|improves?|increases?|reduces?|grants?|protects?|prevents?|removes?|fatal|kills?\s+you|cannot\s+be\s+used|flee(?:ing)?\s+causes?)\b",
             seg_low,
@@ -1580,15 +1626,35 @@ class KnowledgeManager:
             "unparsed_segments_saved": unparsed_saved,
         }
 
-    def extract_from_all_help_topics(self) -> dict[str, Any]:
-        """Conservatively extract claims from all stored help_topics rows with bodies."""
+    def extract_from_all_help_topics(
+        self,
+        *,
+        max_topics: Optional[int] = None,
+        force: bool = False,
+        incremental: bool = True,
+    ) -> dict[str, Any]:
+        """Conservatively and incrementally extract claims from stored help_topics rows with checkpoints.
+
+        Topics whose normalized body hash and parser_version match the persisted checkpoint
+        are skipped without re-parsing so restarts resume pending work without repeating completed work.
+        """
         topics = self.db.get_all_help_topics_with_body()
         total_row = self.db.conn.execute("SELECT COUNT(*) AS c FROM help_topics").fetchone()
         topics_total = int(total_row["c"]) if total_row else 0
 
-        summary = {
+        raw_cp = self.db.get_kv(HELP_EXTRACTION_CHECKPOINT_KV, {})
+        checkpoints: dict[str, dict[str, Any]] = (
+            dict(raw_cp) if isinstance(raw_cp, dict) else {}
+        )
+        cp_dirty = False
+        now_f = self._now_epoch()
+
+        summary: dict[str, Any] = {
             "help_topics_total": topics_total,
             "help_topics_with_body": len(topics),
+            "topics_processed": 0,
+            "topics_skipped_unchanged": 0,
+            "remaining_topics": 0,
             "claims_extracted": 0,
             "claims_created": 0,
             "claims_duplicate": 0,
@@ -1597,8 +1663,36 @@ class KnowledgeManager:
             "conflicts_linked": 0,
             "unparsed_segments_saved": 0,
         }
+
+        limit = max(1, int(max_topics)) if max_topics is not None else None
+        pending_after_limit = 0
+
         for topic in topics:
+            primary_kw = str(topic.get("primary_keyword") or "").strip()
+            body_raw = str(topic.get("body_plain") or topic.get("body_raw_ansi") or "")
+            body_plain = strip_ansi(body_raw).strip()
+            doc_hash = sha256_text(body_plain) if body_plain else ""
+            cp_entry = checkpoints.get(primary_kw.upper()) if primary_kw else None
+
+            if (
+                incremental
+                and not force
+                and primary_kw
+                and doc_hash
+                and isinstance(cp_entry, dict)
+                and cp_entry.get("doc_hash") == doc_hash
+                and cp_entry.get("parser_version") == self.parser_version
+            ):
+                summary["topics_skipped_unchanged"] += 1
+                summary["claims_unchanged"] += int(cp_entry.get("claim_count") or 0)
+                continue
+
+            if limit is not None and summary["topics_processed"] >= limit:
+                pending_after_limit += 1
+                continue
+
             r = self.extract_help_topic(topic)
+            summary["topics_processed"] += 1
             summary["claims_extracted"] += r["claims_extracted"]
             summary["claims_created"] += r["claims_created"]
             summary["claims_duplicate"] += r["claims_duplicate"]
@@ -1606,6 +1700,22 @@ class KnowledgeManager:
             summary["ambiguous_claims"] += r["ambiguous_claims"]
             summary["conflicts_linked"] += r["conflicts_linked"]
             summary["unparsed_segments_saved"] += r["unparsed_segments_saved"]
+
+            if primary_kw and r.get("source_doc_hash"):
+                checkpoints[primary_kw.upper()] = {
+                    "doc_hash": r["source_doc_hash"],
+                    "parser_version": self.parser_version,
+                    "claim_count": int(r["claims_extracted"]),
+                    "updated_at_utc": now_f,
+                }
+                cp_dirty = True
+                if summary["topics_processed"] % 25 == 0:
+                    self.db.set_kv(HELP_EXTRACTION_CHECKPOINT_KV, checkpoints)
+                    cp_dirty = False
+
+        if cp_dirty:
+            self.db.set_kv(HELP_EXTRACTION_CHECKPOINT_KV, checkpoints)
+        summary["remaining_topics"] = pending_after_limit
         return summary
 
     def submit_player_claim(
@@ -1899,6 +2009,753 @@ class KnowledgeManager:
             player_name=player_name,
             observed_at_utc=observed_at_utc,
         )
+
+    # ------------------------------------------------------------------
+    # Empirical & Experimental Feedback, Contradictions & Live Guidance
+    # ------------------------------------------------------------------
+    @staticmethod
+    def _clean_mob_subject(mob_name: str) -> str:
+        plain = strip_ansi(str(mob_name or "")).strip()
+        return normalize_subject(plain)
+
+    def _find_mutable_claim(
+        self,
+        *,
+        domain: str,
+        subject: str,
+        predicate: str,
+        source_type: str,
+        condition_key: Optional[str] = None,
+        condition_value: Optional[str] = None,
+    ) -> Optional[dict[str, Any]]:
+        rows = self.db.query_knowledge_claims(
+            subject=subject,
+            domain=domain,
+            predicate=predicate,
+            source_type=source_type,
+            include_inactive=False,
+            include_evidence=False,
+            limit=50,
+        )
+        if condition_key is None:
+            return rows[0] if rows else None
+        target_val = str(condition_value or "").strip().lower()
+        for r in rows:
+            cond = r.get("conditions") or {}
+            if str(cond.get(condition_key) or "").strip().lower() == target_val:
+                return r
+        return None
+
+    def record_empirical_observation(
+        self,
+        source_text: str,
+        *,
+        subject: str,
+        domain: str,
+        predicate: str,
+        effects: Optional[dict[str, Any]] = None,
+        conditions: Optional[dict[str, Any]] = None,
+        costs: Optional[dict[str, Any]] = None,
+        restrictions: Optional[dict[str, Any]] = None,
+        supports_claim: bool = True,
+        corroborate_on_create: bool = False,
+        source_entity: Optional[str] = None,
+        source_topic: Optional[str] = None,
+        details: Optional[dict[str, Any]] = None,
+        observed_at_utc: Optional[float] = None,
+        condition_match_key: Optional[str] = None,
+    ) -> dict[str, Any]:
+        """Store or update an empirical observation claim and corroborate/refute existing peers."""
+        clean_subj = str(subject or "").strip() or "unknown"
+        norm_subj = normalize_subject(clean_subj)
+        clean_dom = (domain or "general").strip().lower()
+        clean_pred = (predicate or "mechanic_assertion").strip().lower()
+        norm_cond, scalar = normalize_conditions(conditions)
+        now_f = self._now_epoch(observed_at_utc)
+
+        existing = self._find_mutable_claim(
+            domain=clean_dom,
+            subject=clean_subj,
+            predicate=clean_pred,
+            source_type="empirical",
+            condition_key=condition_match_key,
+            condition_value=(
+                str(norm_cond.get(condition_match_key) or "")
+                if condition_match_key
+                else None
+            ),
+        )
+        if existing is None:
+            ckey, slot, asig = build_claim_identity(
+                domain=clean_dom,
+                subject=clean_subj,
+                predicate=clean_pred,
+                claim_summary=source_text,
+                conditions=norm_cond,
+                costs=costs,
+                effects=effects,
+                restrictions=restrictions,
+                applicable_min_level=scalar["applicable_min_level"],
+                applicable_max_level=scalar["applicable_max_level"],
+            )
+            claim = self.db.upsert_knowledge_claim(
+                claim_key=ckey,
+                conflict_slot_key=slot,
+                assertion_sig=asig,
+                domain=clean_dom,
+                subject=clean_subj,
+                norm_subject=norm_subj,
+                predicate=clean_pred,
+                claim_summary=source_text,
+                source_type="empirical",
+                source_table="runtime_observations",
+                source_topic=source_topic or clean_subj,
+                source_entity=source_entity or clean_subj,
+                source_text=source_text,
+                source_text_hash=sha256_text(source_text),
+                parser_version=EMPIRICAL_OBSERVATION_PARSER_VERSION,
+                applicable_class=scalar["applicable_class"],
+                applicable_race=scalar["applicable_race"],
+                applicable_alignment=scalar["applicable_alignment"],
+                applicable_min_level=scalar["applicable_min_level"],
+                applicable_max_level=scalar["applicable_max_level"],
+                applicable_context=scalar["applicable_context"],
+                conditions=norm_cond,
+                costs=costs or {},
+                effects=effects or {},
+                restrictions=restrictions or {},
+                is_ambiguous=False,
+                observed_at_utc=now_f,
+                supersede_same_topic_revisions=False,
+            )
+            if corroborate_on_create and supports_claim:
+                claim = self.record_corroboration(
+                    int(claim["id"]),
+                    source_text=source_text,
+                    source_type="empirical",
+                    source_entity=source_entity or clean_subj,
+                    conditions=norm_cond,
+                    details=details,
+                    observed_at_utc=now_f,
+                )
+        else:
+            cid = int(existing["id"])
+            merged_effects = {**(existing.get("effects") or {}), **(effects or {})}
+            ckey, slot, asig = build_claim_identity(
+                domain=clean_dom,
+                subject=clean_subj,
+                predicate=clean_pred,
+                claim_summary=source_text,
+                conditions=norm_cond or (existing.get("conditions") or {}),
+                costs=costs or (existing.get("costs") or {}),
+                effects=merged_effects,
+                restrictions=restrictions or (existing.get("restrictions") or {}),
+                applicable_min_level=scalar["applicable_min_level"],
+                applicable_max_level=scalar["applicable_max_level"],
+            )
+            self.db.update_knowledge_claim(
+                cid,
+                source_text=source_text,
+                source_text_hash=sha256_text(source_text),
+                claim_summary=source_text,
+                claim_key=ckey,
+                conflict_slot_key=slot,
+                assertion_sig=asig,
+                parser_version=EMPIRICAL_OBSERVATION_PARSER_VERSION,
+                conditions=norm_cond or existing.get("conditions"),
+                costs=costs if costs is not None else existing.get("costs"),
+                effects=merged_effects,
+                restrictions=restrictions if restrictions is not None else existing.get("restrictions"),
+                update_reason="empirical_observation_update",
+                observed_at_utc=now_f,
+            )
+            if supports_claim:
+                claim = self.record_corroboration(
+                    cid,
+                    source_text=source_text,
+                    source_type="empirical",
+                    source_entity=source_entity or clean_subj,
+                    conditions=norm_cond,
+                    details=details,
+                    observed_at_utc=now_f,
+                )
+            else:
+                claim = self.record_refutation(
+                    cid,
+                    source_text=source_text,
+                    source_type="empirical",
+                    source_entity=source_entity or clean_subj,
+                    conditions=norm_cond,
+                    details=details,
+                    observed_at_utc=now_f,
+                )
+
+        # Link and reconcile conflicting claims on the same subject
+        self._link_conflicts_for_claim(claim, observed_at_utc=now_f)
+        for peer in self.db.query_knowledge_claims(
+            subject=norm_subj,
+            include_inactive=False,
+            include_evidence=False,
+            limit=100,
+        ):
+            pid = int(peer["id"])
+            if pid == int(claim["id"]) or peer.get("source_type") == "empirical":
+                continue
+            reason = detect_claim_conflict(claim, peer)
+            if reason is not None:
+                self.db.link_conflicting_knowledge_claims(
+                    int(claim["id"]), pid, reason=reason, observed_at_utc=now_f
+                )
+                self.record_refutation(
+                    pid,
+                    source_text=f"Empirical contradiction ({reason}): {source_text}",
+                    source_type="empirical",
+                    source_entity=source_entity or clean_subj,
+                    details=details,
+                    observed_at_utc=now_f,
+                )
+        refreshed = self.get_claim(int(claim["id"]), include_evidence=True)
+        return refreshed or claim
+
+    def record_mob_encounter_observation(
+        self,
+        mob_name: str,
+        outcome: str,
+        *,
+        max_burst: Optional[int] = None,
+        avg_dpr: Optional[float] = None,
+        xp_gained: Optional[int] = None,
+        consider_text: Optional[str] = None,
+        player_level: Optional[int] = None,
+        player_max_hp: Optional[int] = None,
+        gear_score: Optional[float] = None,
+        duration_sec: Optional[float] = None,
+        room_key: Optional[str] = None,
+        area: Optional[str] = None,
+        observed_at_utc: Optional[float] = None,
+    ) -> Optional[dict[str, Any]]:
+        """Persist empirical combat encounter telemetry into KnowledgeManager and flag contradictions."""
+        clean_mob = strip_ansi(str(mob_name or "")).strip()
+        if not clean_mob or clean_mob.lower() in ("unknown mob", "mob", "unknown"):
+            return None
+        norm_mob = normalize_subject(clean_mob)
+        res_low = str(outcome or "unknown").strip().lower()
+        now_f = self._now_epoch(observed_at_utc)
+
+        existing = self._find_mutable_claim(
+            domain="combat_encounter",
+            subject=clean_mob,
+            predicate="encounter_danger",
+            source_type="empirical",
+        )
+        prev_eff = dict((existing.get("effects") or {}) if existing else {})
+        samples = int(prev_eff.get("samples") or 0) + 1
+        victories = int(prev_eff.get("victories") or 0) + (1 if res_low == "victory" else 0)
+        flees = int(prev_eff.get("flees") or 0) + (1 if res_low in ("flee", "fled", "recalled") else 0)
+        deaths = int(prev_eff.get("deaths") or 0) + (1 if res_low == "death" else 0)
+
+        burst_pct = 0.0
+        if max_burst is not None and player_max_hp and int(player_max_hp) > 0:
+            burst_pct = float(max_burst) / float(player_max_hp)
+        max_burst_pct = max(float(prev_eff.get("max_burst_pct") or 0.0), round(burst_pct, 4))
+        max_burst_seen = max(int(prev_eff.get("max_burst") or 0), int(max_burst or 0))
+        prev_dpr = float(prev_eff.get("avg_dpr") or 0.0)
+        eff_dpr = (
+            round(((prev_dpr * (samples - 1)) + float(avg_dpr)) / float(samples), 3)
+            if avg_dpr is not None
+            else prev_dpr
+        )
+
+        # Empirical danger determination: death OR >=2 flees OR repeated high burst (>=45% max HP)
+        empirical_dangerous = bool(
+            deaths > 0
+            or flees >= 2
+            or (burst_pct >= 0.45 and res_low in ("flee", "fled", "recalled", "death"))
+            or (max_burst_pct >= 0.50 and samples >= 2 and victories < samples)
+        )
+        if victories > 0 and deaths == 0 and flees == 0 and max_burst_pct < 0.35:
+            empirical_dangerous = False
+
+        summary_txt = (
+            f"Empirical combat vs {clean_mob}: outcome={res_low}, "
+            f"samples={samples}, victories={victories}, flees={flees}, deaths={deaths}, "
+            f"max_burst={max_burst_seen} ({round(max_burst_pct * 100.0, 1)}% HP)"
+        )
+        effects_payload = {
+            "samples": samples,
+            "victories": victories,
+            "flees": flees,
+            "deaths": deaths,
+            "max_burst": max_burst_seen,
+            "max_burst_pct": max_burst_pct,
+            "avg_dpr": eff_dpr,
+            "last_xp_gained": xp_gained,
+            "last_player_level": player_level,
+            "last_gear_score": gear_score,
+            "last_duration_sec": duration_sec,
+            "last_room_key": room_key,
+            "last_area": area,
+            "recommended_avoid": empirical_dangerous,
+            "danger_tier": "dangerous" if empirical_dangerous else "safe",
+        }
+        if consider_text:
+            effects_payload["last_consider_text"] = str(consider_text).strip()
+
+        # Corroborate immediately when lethal/flee hazard is confirmed OR on 2nd+ sample
+        corroborate_now = empirical_dangerous or (samples >= 2)
+        claim = self.record_empirical_observation(
+            summary_txt,
+            subject=clean_mob,
+            domain="combat_encounter",
+            predicate="encounter_danger",
+            effects=effects_payload,
+            corroborate_on_create=(existing is None and empirical_dangerous),
+            source_entity=clean_mob,
+            details={"outcome": res_low, "burst_pct": burst_pct, "consider_text": consider_text},
+            observed_at_utc=now_f,
+        )
+        if existing is None and corroborate_now and int(claim.get("corroboration_count") or 0) == 0:
+            claim = self.record_corroboration(
+                int(claim["id"]),
+                source_text=summary_txt,
+                source_type="empirical",
+                source_entity=clean_mob,
+                details=effects_payload,
+                observed_at_utc=now_f,
+            )
+
+        # Detect optimistic consider/player/help claims contradicted by lethal or fleeing empirical reality
+        optimistic_tokens = (
+            "easy match",
+            "no match for you",
+            "fair match",
+            "perfect match",
+            "safe",
+            "harmless",
+            "trivial",
+            "worthless",
+        )
+        consider_low = str(consider_text or "").strip().lower()
+        if empirical_dangerous:
+            for peer in self.db.query_knowledge_claims(
+                subject=norm_mob,
+                include_inactive=False,
+                include_evidence=False,
+                limit=100,
+            ):
+                pid = int(peer["id"])
+                if pid == int(claim["id"]) or peer.get("source_type") == "empirical":
+                    continue
+                ptext = (
+                    f"{peer.get('claim_summary') or ''} {peer.get('source_text') or ''}"
+                ).lower()
+                peer_eff = peer.get("effects") or {}
+                claims_safe = bool(
+                    peer_eff.get("safe") is True
+                    or peer_eff.get("recommended_avoid") is False
+                    or any(tok in ptext for tok in optimistic_tokens)
+                )
+                if claims_safe:
+                    self.db.link_conflicting_knowledge_claims(
+                        int(claim["id"]),
+                        pid,
+                        reason="empirical_encounter_contradicts_safety_claim",
+                        observed_at_utc=now_f,
+                    )
+                    self.record_refutation(
+                        pid,
+                        source_text=summary_txt,
+                        source_type="empirical",
+                        source_entity=clean_mob,
+                        details=effects_payload,
+                        observed_at_utc=now_f,
+                    )
+
+            if consider_low and any(tok in consider_low for tok in optimistic_tokens):
+                # Record the misleading consider reading explicitly as refuted claim so contradiction history is preserved
+                c_key, c_slot, c_sig = build_claim_identity(
+                    domain="combat_encounter",
+                    subject=clean_mob,
+                    predicate="consider_assessment",
+                    claim_summary=f"Consider: {consider_text}",
+                    effects={"safe": True, "consider_text": consider_text},
+                )
+                misleading = self.db.upsert_knowledge_claim(
+                    claim_key=c_key,
+                    conflict_slot_key=c_slot,
+                    assertion_sig=c_sig,
+                    domain="combat_encounter",
+                    subject=clean_mob,
+                    norm_subject=norm_mob,
+                    predicate="consider_assessment",
+                    claim_summary=f"Consider assessment claimed {clean_mob} safe: {consider_text}",
+                    source_type="help",
+                    source_table="consider_output",
+                    source_topic=clean_mob,
+                    source_entity=clean_mob,
+                    source_text=str(consider_text).strip(),
+                    source_text_hash=sha256_text(str(consider_text).strip()),
+                    parser_version=EMPIRICAL_OBSERVATION_PARSER_VERSION,
+                    effects={"safe": True, "consider_text": consider_text},
+                    is_ambiguous=False,
+                    observed_at_utc=now_f,
+                    supersede_same_topic_revisions=False,
+                )
+                self.db.link_conflicting_knowledge_claims(
+                    int(claim["id"]),
+                    int(misleading["id"]),
+                    reason="consider_safety_contradicted_by_combat_outcome",
+                    observed_at_utc=now_f,
+                )
+                self.record_refutation(
+                    int(misleading["id"]),
+                    source_text=summary_txt,
+                    source_type="empirical",
+                    source_entity=clean_mob,
+                    details=effects_payload,
+                    observed_at_utc=now_f,
+                )
+
+        return self.get_claim(int(claim["id"]), include_evidence=True)
+
+    def record_spell_or_skill_observation(
+        self,
+        mob_name: str,
+        action_name: str,
+        effect_outcome: str,
+        *,
+        raw_line: str = "",
+        observed_at_utc: Optional[float] = None,
+    ) -> Optional[dict[str, Any]]:
+        """Record observed immunity, resistance, or effectiveness of a spell/skill against a mob."""
+        clean_mob = strip_ansi(str(mob_name or "")).strip()
+        act_low = re.sub(r"\s+", " ", strip_ansi(str(action_name or "")).strip().lower())
+        eff_low = str(effect_outcome or "").strip().lower()
+        if not clean_mob or not act_low:
+            return None
+
+        now_f = self._now_epoch(observed_at_utc)
+        norm_mob = normalize_subject(clean_mob)
+        is_immune = eff_low in ("immune", "unaffected", "no_effect")
+        is_resistant = eff_low in ("resistant", "resist", "partial")
+        status_label = "immune" if is_immune else ("resistant" if is_resistant else "effective")
+
+        summary_txt = f"{clean_mob} is {status_label} to {act_low}"
+        if raw_line:
+            summary_txt = f"{summary_txt} ({strip_ansi(raw_line).strip()})"
+
+        claim = self.record_empirical_observation(
+            summary_txt,
+            subject=clean_mob,
+            domain="combat_mechanic",
+            predicate="action_immunity",
+            conditions={"action": act_low},
+            effects={
+                "action": act_low,
+                "effect_outcome": eff_low,
+                "immune": is_immune,
+                "resistant": is_resistant,
+                "effective": (not is_immune and not is_resistant),
+            },
+            corroborate_on_create=is_immune,
+            source_entity=clean_mob,
+            details={"raw_line": raw_line, "action": act_low, "effect_outcome": eff_low},
+            observed_at_utc=now_f,
+            condition_match_key="action",
+        )
+
+        # Check contradicting help/player claims on the action itself (e.g., "always affects all targets")
+        if is_immune or is_resistant:
+            for peer in self.db.query_knowledge_claims(
+                subject=act_low,
+                include_inactive=False,
+                include_evidence=False,
+                limit=50,
+            ):
+                if peer.get("source_type") in ("help", "player"):
+                    ptxt = f"{peer.get('claim_summary') or ''} {peer.get('source_text') or ''}".lower()
+                    if any(w in ptxt for w in ("always hits", "all mobs", "never fails", "ignores immunity")):
+                        self.db.link_conflicting_knowledge_claims(
+                            int(claim["id"]),
+                            int(peer["id"]),
+                            reason=f"empirical_mob_{status_label}_contradicts_unconditional_claim",
+                            observed_at_utc=now_f,
+                        )
+                        self.record_refutation(
+                            int(peer["id"]),
+                            source_text=summary_txt,
+                            source_type="empirical",
+                            source_entity=clean_mob,
+                            observed_at_utc=now_f,
+                        )
+        return claim
+
+    def record_experiment_finding(
+        self,
+        *,
+        domain: str,
+        scope: str,
+        hypothesis: str,
+        param_key: str,
+        old_value: Any,
+        new_value: Any,
+        kept: bool,
+        baseline_metric: float,
+        trial_metric: float,
+        trial_samples: int,
+        replications: int,
+        min_replications: int = 2,
+        observed_at_utc: Optional[float] = None,
+    ) -> dict[str, Any]:
+        """Persist replicated controlled experiment conclusions into KnowledgeManager."""
+        now_f = self._now_epoch(observed_at_utc)
+        dom_clean = (domain or "experiment").strip().lower()
+        subj = f"{param_key}:{scope}".strip().lower()
+        pred = f"experiment:{hypothesis.strip().lower()}"
+        replicated = bool(kept and int(replications) >= max(1, int(min_replications)))
+        verdict = "established" if replicated else ("pending_replication" if kept else "reverted")
+        summary_txt = (
+            f"Experiment {hypothesis} ({dom_clean}/{scope}): {param_key}={new_value} vs {old_value} "
+            f"[{verdict}, reps={replications}/{min_replications}, "
+            f"metric={trial_metric:.2f} vs base={baseline_metric:.2f}, samples={trial_samples}]"
+        )
+        effects_payload = {
+            "domain": dom_clean,
+            "scope": scope,
+            "hypothesis": hypothesis,
+            "param_key": param_key,
+            "old_value": old_value,
+            "new_value": new_value,
+            "kept": bool(kept),
+            "replicated": replicated,
+            "replications": int(replications),
+            "min_replications": int(min_replications),
+            "baseline_metric": float(baseline_metric),
+            "trial_metric": float(trial_metric),
+            "trial_samples": int(trial_samples),
+        }
+
+        existing = self._find_mutable_claim(
+            domain=dom_clean,
+            subject=subj,
+            predicate=pred,
+            source_type="experimental",
+        )
+        if existing is None:
+            ckey, slot, asig = build_claim_identity(
+                domain=dom_clean,
+                subject=subj,
+                predicate=pred,
+                claim_summary=summary_txt,
+                effects=effects_payload,
+            )
+            claim = self.db.upsert_knowledge_claim(
+                claim_key=ckey,
+                conflict_slot_key=slot,
+                assertion_sig=asig,
+                domain=dom_clean,
+                subject=subj,
+                norm_subject=normalize_subject(subj),
+                predicate=pred,
+                claim_summary=summary_txt,
+                source_type="experimental",
+                source_table="strategy_experiments",
+                source_topic=hypothesis,
+                source_entity=scope,
+                source_text=summary_txt,
+                source_text_hash=sha256_text(summary_txt),
+                parser_version=EXPERIMENTAL_OBSERVATION_PARSER_VERSION,
+                effects=effects_payload,
+                is_ambiguous=not (replicated or (not kept)),
+                ambiguity_reason=None if (replicated or not kept) else "awaiting_replication_threshold",
+                observed_at_utc=now_f,
+                supersede_same_topic_revisions=False,
+            )
+        else:
+            cid = int(existing["id"])
+            ckey, slot, asig = build_claim_identity(
+                domain=dom_clean,
+                subject=subj,
+                predicate=pred,
+                claim_summary=summary_txt,
+                effects=effects_payload,
+            )
+            claim = self.db.update_knowledge_claim(
+                cid,
+                source_text=summary_txt,
+                source_text_hash=sha256_text(summary_txt),
+                claim_summary=summary_txt,
+                claim_key=ckey,
+                conflict_slot_key=slot,
+                assertion_sig=asig,
+                parser_version=EXPERIMENTAL_OBSERVATION_PARSER_VERSION,
+                effects=effects_payload,
+                is_ambiguous=not (replicated or (not kept)),
+                ambiguity_reason=None if (replicated or not kept) else "awaiting_replication_threshold",
+                update_reason=f"experiment_{verdict}",
+                observed_at_utc=now_f,
+            )
+
+        cid = int(claim["id"])
+        if kept and replicated:
+            # Corroborate established replicated experiment
+            claim = self.record_corroboration(
+                cid,
+                source_text=summary_txt,
+                source_type="experimental",
+                source_entity=scope,
+                details=effects_payload,
+                observed_at_utc=now_f,
+            )
+        elif not kept:
+            claim = self.record_refutation(
+                cid,
+                source_text=summary_txt,
+                source_type="experimental",
+                source_entity=scope,
+                details=effects_payload,
+                observed_at_utc=now_f,
+            )
+        return claim
+
+    def get_effective_guidance(
+        self,
+        subject: str,
+        *,
+        domain: Optional[str] = None,
+        predicate: Optional[str] = None,
+        class_name: Optional[str] = None,
+        level: Optional[int] = None,
+        min_empirical_samples: int = 2,
+    ) -> dict[str, Any]:
+        """Resolve actionable runtime guidance giving verified empirical/experimental evidence
+        precedence over contradicted help or player claims while keeping unverified leads advisory.
+        """
+        norm_subj = normalize_subject(subject)
+        raw_claims = self.db.query_knowledge_claims(
+            subject=norm_subj,
+            domain=domain,
+            predicate=predicate,
+            include_inactive=False,
+            include_evidence=False,
+            limit=200,
+        )
+        claims: list[dict[str, Any]] = []
+        cls_low = class_name.strip().lower() if class_name else None
+        for c in raw_claims:
+            cond = c.get("conditions") or {}
+            c_app = (c.get("applicable_class") or "").strip().lower()
+            c_list = [str(x).strip().lower() for x in (cond.get("classes") or [])]
+            if cls_low and (c_app or c_list):
+                if c_app != cls_low and cls_low not in c_list:
+                    continue
+            if level is not None:
+                min_l = c.get("applicable_min_level")
+                max_l = c.get("applicable_max_level")
+                if min_l is not None and int(level) < int(min_l):
+                    continue
+                if max_l is not None and int(level) > int(max_l):
+                    continue
+            claims.append(c)
+
+        # Rank claims by authority: corroborated empirical > corroborated experimental > corroborated help/player
+        def _rank_key(c: dict[str, Any]) -> tuple[int, float, int]:
+            src = str(c.get("source_type") or "")
+            st = str(c.get("verification_status") or "")
+            src_score = {"empirical": 4, "experimental": 3, "help": 2, "player": 1}.get(src, 0)
+            stat_score = {
+                "corroborated": 4,
+                "partially_supported": 2,
+                "unverified": 1,
+                "ambiguous": 0,
+                "refuted": -3,
+                "superseded": -4,
+            }.get(st, 0)
+            return (
+                src_score * 10 + stat_score,
+                float(c.get("confidence") or 0.0),
+                int(c.get("corroboration_count") or 0),
+            )
+
+        established: list[dict[str, Any]] = []
+        unestablished: list[dict[str, Any]] = []
+        refuted: list[dict[str, Any]] = []
+        immune_actions: set[str] = set()
+        resistant_actions: set[str] = set()
+        avoid_mob = False
+        avoid_reason: Optional[str] = None
+        contradictions_detected = False
+        max_samples = 0
+
+        for c in claims:
+            if c.get("has_conflict"):
+                contradictions_detected = True
+            st = str(c.get("verification_status") or "")
+            src = str(c.get("source_type") or "")
+            eff = c.get("effects") or {}
+            if st == "refuted":
+                refuted.append(c)
+                continue
+            if c.get("is_ambiguous") and st not in ("corroborated",):
+                unestablished.append(c)
+                continue
+
+            is_established = False
+            if st == "corroborated":
+                if src == "experimental":
+                    reps = int(eff.get("replications") or 1)
+                    min_reps = int(eff.get("min_replications") or 2)
+                    is_established = bool(eff.get("replicated", reps >= min_reps))
+                else:
+                    is_established = True
+            elif src == "empirical" and eff.get("recommended_avoid"):
+                # Immediate death or repeated flee empirical evidence protects character right away
+                samples = int(eff.get("samples") or 0)
+                if int(eff.get("deaths") or 0) > 0 or int(eff.get("flees") or 0) >= 2 or samples >= min_empirical_samples:
+                    is_established = True
+
+            if is_established:
+                established.append(c)
+                max_samples = max(max_samples, int(eff.get("samples") or c.get("corroboration_count") or 1))
+                if eff.get("recommended_avoid"):
+                    avoid_mob = True
+                    avoid_reason = (
+                        f"empirical_deaths={eff.get('deaths', 0)},flees={eff.get('flees', 0)},"
+                        f"burst_pct={eff.get('max_burst_pct', 0)}"
+                    )
+                if eff.get("immune") and eff.get("action"):
+                    immune_actions.add(str(eff["action"]).strip().lower())
+                if eff.get("immune_to"):
+                    immune_actions.add(str(eff["immune_to"]).strip().lower())
+                if eff.get("resistant") and eff.get("action"):
+                    resistant_actions.add(str(eff["action"]).strip().lower())
+                if eff.get("resistant_to"):
+                    resistant_actions.add(str(eff["resistant_to"]).strip().lower())
+            else:
+                unestablished.append(c)
+
+        established.sort(key=_rank_key, reverse=True)
+        best = established[0] if established else None
+        prefer_empirical = bool(
+            best is not None and best.get("source_type") in ("empirical", "experimental")
+            and (contradictions_detected or bool(refuted))
+        )
+
+        return {
+            "subject": norm_subj,
+            "avoid_mob": avoid_mob,
+            "avoid_reason": avoid_reason,
+            "immune_actions": sorted(immune_actions),
+            "resistant_actions": sorted(resistant_actions),
+            "prefer_empirical_override": prefer_empirical,
+            "contradictions_detected": contradictions_detected or bool(refuted),
+            "established_claims": established,
+            "unestablished_leads": unestablished,
+            "refuted_claims": refuted,
+            "best_claim": best,
+            "confidence": float(best["confidence"]) if best else 0.0,
+            "sample_size": max_samples,
+        }
 
 
 PHASE3B_PLAYER_CLAIM_SEEDS: tuple[dict[str, Any], ...] = (

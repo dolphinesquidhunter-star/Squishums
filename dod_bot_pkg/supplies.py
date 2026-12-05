@@ -24,11 +24,11 @@ TOO_COMPLEX_RE = re.compile(r"\btoo\s+complex\b", re.IGNORECASE)
 SCORE_FOR_RE = re.compile(r"\bScore\s+for\s+([A-Za-z][A-Za-z0-9'\-]*)", re.IGNORECASE)
 NAME_SCORE_RE = re.compile(r"\bName\s*:\s*([A-Za-z][A-Za-z0-9'\-]*)", re.IGNORECASE)
 CLASS_SCORE_RE = re.compile(
-    r"\bClass\s*:\s*([A-Za-z][A-Za-z0-9'\- ]*?)(?=\s{2,}|\s+[A-Za-z]+\s*:|$|\n)",
+    r"\bClass\s*:\s*([A-Za-z][A-Za-z0-9'\- ]*?)(?=\s{2,}|\s*\||\s+[A-Za-z]+\s*:|$|\n)",
     re.IGNORECASE,
 )
 RACE_SCORE_RE = re.compile(
-    r"\bRace\s*:\s*([A-Za-z][A-Za-z0-9'\- ]*?)(?=\s{2,}|\s+[A-Za-z]+\s*:|$|\n)",
+    r"\bRace\s*:\s*([A-Za-z][A-Za-z0-9'\- ]*?)(?=\s{2,}|\s*\||\s+[A-Za-z]+\s*:|$|\n)",
     re.IGNORECASE,
 )
 ALIGN_SCORE_RE = re.compile(

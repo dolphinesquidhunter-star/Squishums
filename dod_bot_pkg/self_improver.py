@@ -9,40 +9,18 @@ import time
 from datetime import datetime, timezone
 from typing import Any, Callable, Optional
 
-from dod_bot_pkg.db import BotDatabase, normalize_mob_identity, utc_now_iso
+from dod_bot_pkg.db import (
+    BotDatabase,
+    normalize_mob_identity,
+    parse_utc_iso_any as _parse_utc_iso,
+    utc_now_iso,
+    valid_utc_epoch as _valid_utc_epoch,
+)
 from dod_bot_pkg.equipment import CASTER_CLASSES, get_class_stat_weights
 from dod_bot_pkg.quest_catalog import QuestCatalogManager
 
 _UTC_EPOCH_FLOOR: float = 1_000_000_000.0
 _FAKE_UTC_OFFSET: float = 1_700_000_000.0
-
-
-def _parse_utc_iso(raw: Any) -> Optional[float]:
-    if not isinstance(raw, str) or not raw.strip():
-        return None
-    try:
-        txt = raw.strip()
-        if txt.endswith("Z"):
-            txt = txt[:-1] + "+00:00"
-        dt = datetime.fromisoformat(txt)
-        if dt.tzinfo is None:
-            dt = dt.replace(tzinfo=timezone.utc)
-        ts = dt.timestamp()
-        return ts if math.isfinite(ts) else None
-    except Exception:
-        return None
-
-
-def _valid_utc_epoch(val: Any) -> Optional[float]:
-    if val is None or isinstance(val, bool):
-        return None
-    try:
-        f = float(val)
-    except (TypeError, ValueError):
-        return None
-    if not math.isfinite(f) or f < _UTC_EPOCH_FLOOR:
-        return None
-    return f
 
 _OOC_HEAL_SPELLS: tuple[str, ...] = (
     "restoration",
@@ -78,9 +56,11 @@ class SelfImprover:
         quest_catalog: Optional[Any] = None,
         run_analyzer: Optional[Any] = None,
         catalogue: Optional[Any] = None,
+        knowledge: Optional[Any] = None,
         clock: Optional[Callable[[], float]] = None,
         cooldown_sec: float = 1800.0,
         default_target_samples: int = 5,
+        min_replications: int = 2,
         wall_clock: Optional[Callable[[], float]] = None,
     ) -> None:
         self.db = db
@@ -92,11 +72,13 @@ class SelfImprover:
         self.quest_catalog = quest_catalog
         self.run_analyzer = run_analyzer
         self.catalogue = catalogue
+        self.knowledge = knowledge
         self._monotonic_clock = clock
         self._clock = clock or time.monotonic
         self._wall_clock = wall_clock
         self.cooldown_sec = float(cooldown_sec)
         self.default_target_samples = max(1, int(default_target_samples))
+        self.min_replications = max(1, int(min_replications))
 
     def _now_utc(self) -> float:
         if self._wall_clock is not None:
@@ -740,6 +722,19 @@ class SelfImprover:
                 )
                 decision = "reverted"
 
+            rep_info = self._record_experiment_replication(
+                domain=domain,
+                scope=exp_scope,
+                hypothesis=hyp,
+                param_key=param_key,
+                old_value=old_val,
+                new_value=new_val,
+                kept=(decision == "kept"),
+                baseline_metric=baseline_metric,
+                trial_metric=trial_score,
+                trial_samples=trial_n,
+            )
+
             # Clean up cursor entry for completed experiment
             if ad_row and str(exp_id) in cursors:
                 new_cursors = {k: v for k, v in cursors.items() if k != str(exp_id)}
@@ -758,9 +753,114 @@ class SelfImprover:
                     "trial_metric": trial_score,
                     "trial_samples": trial_n,
                     "trial_deaths": trial_deaths,
+                    "replications": rep_info["replications"],
+                    "min_replications": rep_info["min_replications"],
+                    "verified_conclusion": rep_info["verified"],
                 }
             )
         return results
+
+    def _record_experiment_replication(
+        self,
+        *,
+        domain: str,
+        scope: str,
+        hypothesis: str,
+        param_key: str,
+        old_value: Any,
+        new_value: Any,
+        kept: bool,
+        baseline_metric: float,
+        trial_metric: float,
+        trial_samples: int,
+    ) -> dict[str, Any]:
+        ledger = self.db.get_kv("self_improver_replications", {})
+        if not isinstance(ledger, dict):
+            ledger = {}
+        key = self._cooldown_key(domain, scope, hypothesis)
+        entry = dict(ledger.get(key) or {})
+        reps = int(entry.get("replications") or 0)
+        refs = int(entry.get("refutations") or 0)
+        if kept:
+            reps += 1
+        else:
+            refs += 1
+        verified = bool(kept and reps >= self.min_replications)
+        entry.update(
+            {
+                "domain": domain,
+                "scope": scope,
+                "hypothesis": hypothesis,
+                "param_key": param_key,
+                "last_new_value": new_value,
+                "replications": reps,
+                "refutations": refs,
+                "min_replications": self.min_replications,
+                "verified": verified,
+                "last_outcome": "kept" if kept else "reverted",
+                "updated_at_utc": self._now_utc(),
+            }
+        )
+        ledger[key] = entry
+        self.db.set_kv("self_improver_replications", ledger)
+
+        if self.knowledge is not None and hasattr(self.knowledge, "record_experiment_finding"):
+            try:
+                self.knowledge.record_experiment_finding(
+                    domain=domain,
+                    scope=scope,
+                    hypothesis=hypothesis,
+                    param_key=param_key,
+                    old_value=old_value,
+                    new_value=new_value,
+                    kept=kept,
+                    baseline_metric=baseline_metric,
+                    trial_metric=trial_metric,
+                    trial_samples=trial_samples,
+                    replications=reps,
+                    min_replications=self.min_replications,
+                    observed_at_utc=self._now_utc(),
+                )
+            except Exception:
+                pass
+        return entry
+
+    def get_replication_status(self, domain: str, scope: str, hypothesis: str) -> dict[str, Any]:
+        ledger = self.db.get_kv("self_improver_replications", {})
+        if not isinstance(ledger, dict):
+            return {"replications": 0, "refutations": 0, "min_replications": self.min_replications, "verified": False}
+        key = self._cooldown_key(domain, scope, hypothesis)
+        entry = ledger.get(key)
+        if isinstance(entry, dict):
+            return dict(entry)
+        return {"replications": 0, "refutations": 0, "min_replications": self.min_replications, "verified": False}
+
+    def can_run_safe_experiment(
+        self,
+        *,
+        logs: Optional[list[dict[str, Any]]] = None,
+        window: Optional[dict[str, Any]] = None,
+        hp_max: Optional[int] = None,
+        player_state: Optional[dict[str, Any]] = None,
+    ) -> tuple[bool, str]:
+        """Safety gate verifying non-combat, high HP, and zero recent deaths/flees before experimentation."""
+        st = player_state if player_state is not None else self.db.get_character_state()
+        if st.get("in_combat"):
+            return False, "in_combat"
+        eff_hp_max = hp_max if hp_max is not None else (int(st.get("hp_max") or 0) or None)
+        hp_cur = st.get("hp_cur")
+        if eff_hp_max is None or eff_hp_max <= 0 or hp_cur is None:
+            return False, "vitals_unknown"
+        if float(hp_cur) < float(eff_hp_max) * 0.85:
+            return False, f"low_hp:{hp_cur}/{eff_hp_max}"
+        if window is not None:
+            if int(window.get("deaths") or 0) > 0:
+                return False, "recent_deaths_in_window"
+            if int(window.get("flees") or 0) > 0:
+                return False, "recent_flees_in_window"
+        if logs is not None and len(logs) < 6:
+            return False, f"insufficient_baseline_samples:{len(logs)}"
+        return True, "safe"
 
     def _start_experiment(
         self,
@@ -1129,6 +1229,80 @@ class SelfImprover:
 
         return None
 
+    def _maybe_propose_knowledge_claim_experiment(
+        self,
+        *,
+        scope: str,
+        logs: list[dict[str, Any]],
+        window: dict[str, Any],
+        hp_max: Optional[int],
+    ) -> Optional[dict[str, Any]]:
+        """Propose bounded, reversible controlled trials on uncertain knowledge claims only when safe."""
+        if self.knowledge is None or not hasattr(self.knowledge, "query_claims"):
+            return None
+        sc = scope.strip().lower()
+        if self.db.get_active_experiment("knowledge_hypothesis", sc) is not None:
+            return None
+
+        safe_ok, _ = self.can_run_safe_experiment(logs=logs, window=window, hp_max=hp_max)
+        if not safe_ok:
+            return None
+
+        claims = self.knowledge.query_claims(include_inactive=False, include_evidence=False, limit=120)
+        unsafe_words = ("death", "ankheg", "boss", "fatal", "suicide", "kill blacksmith", "roaming")
+        for c in claims:
+            st_ver = str(c.get("verification_status") or "")
+            if st_ver not in ("unverified", "ambiguous", "partially_supported"):
+                continue
+            src = str(c.get("source_type") or "")
+            if src not in ("help", "player", "experimental"):
+                continue
+            dom = str(c.get("domain") or "").lower()
+            if dom not in ("spell", "combat_mechanic", "combat_survival", "consumable", "player_tip"):
+                continue
+            txt = f"{c.get('subject') or ''} {c.get('claim_summary') or ''}".lower()
+            if any(w in txt for w in unsafe_words):
+                continue
+
+            # Map safe reversible claim topics to concrete bounded tunable parameters
+            if any(k in txt for k in ("cure light", "cure serious", "heal", "restoration")):
+                if self._has_verified_ooc_heal_spell():
+                    hyp = "verify_ooc_heal_claim"
+                    rep = self.get_replication_status("knowledge_hypothesis", sc, hyp)
+                    if rep.get("verified") or self._is_on_cooldown("knowledge_hypothesis", sc, hyp):
+                        continue
+                    cur_val = bool(self._get_current_param_value(sc, "ooc_heal_priority"))
+                    return self._start_experiment(
+                        domain="knowledge_hypothesis",
+                        scope=sc,
+                        hypothesis=hyp,
+                        param_key="ooc_heal_priority",
+                        old_value=cur_val,
+                        new_value=(not cur_val) if cur_val is False else True,
+                        baseline_metric=float(window["score"]),
+                        baseline_samples=len(logs),
+                        baseline_deaths=int(window["deaths"]),
+                    )
+            if any(k in txt for k in ("sanctuary", "armor", "bless", "buff")):
+                if self._has_verified_pre_buff():
+                    hyp = "verify_pre_buff_claim"
+                    rep = self.get_replication_status("knowledge_hypothesis", sc, hyp)
+                    if rep.get("verified") or self._is_on_cooldown("knowledge_hypothesis", sc, hyp):
+                        continue
+                    cur_val = bool(self._get_current_param_value(sc, "pre_buff_required"))
+                    return self._start_experiment(
+                        domain="knowledge_hypothesis",
+                        scope=sc,
+                        hypothesis=hyp,
+                        param_key="pre_buff_required",
+                        old_value=cur_val,
+                        new_value=True,
+                        baseline_metric=float(window["score"]),
+                        baseline_samples=len(logs),
+                        baseline_deaths=int(window["deaths"]),
+                    )
+        return None
+
     # ------------------------------------------------------------------
     # 3. Main Closed-Loop Entrypoint: review_and_refine()
     # ------------------------------------------------------------------
@@ -1170,6 +1344,13 @@ class SelfImprover:
         )
         if exp_gw is not None:
             started.append(exp_gw)
+
+        if not started:
+            exp_kh = self._maybe_propose_knowledge_claim_experiment(
+                scope=sc, logs=recent_logs, window=window, hp_max=hp_max
+            )
+            if exp_kh is not None:
+                started.append(exp_kh)
 
         return {
             "scope": sc,

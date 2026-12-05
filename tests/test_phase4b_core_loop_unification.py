@@ -302,6 +302,8 @@ class TestPhase4BCoreLoopUnification(unittest.TestCase):
             room_vnum=1710,
             in_combat=0,
         )
+        for _ in range(10):
+            self.db.record_kill("rat", rk, 1710, "Hobgoblin Keep", xp_gained=20)
 
         orch = BotOrchestrator(
             db=self.db,

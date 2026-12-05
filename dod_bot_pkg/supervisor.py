@@ -34,7 +34,11 @@ from typing import Any, Callable, Optional
 
 from dod_bot_pkg.command_gate import CommandGate, FailedActionError
 from dod_bot_pkg.config import BotConfig, scrub_log_text
-from dod_bot_pkg.db import BotDatabase
+from dod_bot_pkg.db import (
+    BotDatabase,
+    parse_utc_iso_any as _parse_utc_iso,
+    valid_utc_epoch as _valid_utc_epoch,
+)
 from dod_bot_pkg.mapper import find_shortest_path
 from dod_bot_pkg.parser import strip_ansi
 
@@ -42,34 +46,6 @@ logger = logging.getLogger("dod_supervisor")
 
 _UTC_EPOCH_FLOOR: float = 1_000_000_000.0
 _FAKE_UTC_OFFSET: float = 1_700_000_000.0
-
-
-def _parse_utc_iso(raw: Any) -> Optional[float]:
-    if not isinstance(raw, str) or not raw.strip():
-        return None
-    try:
-        txt = raw.strip()
-        if txt.endswith("Z"):
-            txt = txt[:-1] + "+00:00"
-        dt = datetime.fromisoformat(txt)
-        if dt.tzinfo is None:
-            dt = dt.replace(tzinfo=timezone.utc)
-        ts = dt.timestamp()
-        return ts if math.isfinite(ts) else None
-    except Exception:
-        return None
-
-
-def _valid_utc_epoch(val: Any) -> Optional[float]:
-    if val is None or isinstance(val, bool):
-        return None
-    try:
-        f = float(val)
-    except (TypeError, ValueError):
-        return None
-    if not math.isfinite(f) or f < _UTC_EPOCH_FLOOR:
-        return None
-    return f
 
 SEEDED_FIX_RULES: tuple[dict[str, str], ...] = (
     {

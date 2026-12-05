@@ -12,6 +12,7 @@ All commands are routed strictly through CommandGate:
 
 from __future__ import annotations
 
+import hashlib
 import heapq
 import logging
 import re
@@ -65,27 +66,36 @@ def synthetic_room_vnum(area: str, title: str, exits_raw: str = "") -> int:
     return 1_000_000_000 + crc
 
 
+def normalize_area_name(name: str) -> str:
+    """Normalize DoD area strings like 'area Hobgoblin Keep (By Minex/Tank)' -> 'Hobgoblin Keep'."""
+    s = strip_ansi(str(name or "")).strip()
+    s = re.sub(r"\s*\(By\s+[^)]+\)\s*[.:!\"']*$", "", s, flags=re.IGNORECASE).strip()
+    s = re.sub(r"^area\s+", "", s, flags=re.IGNORECASE).strip()
+    s = re.sub(r"\s*\(By\s+[^)]+\)\s*[.:!\"']*$", "", s, flags=re.IGNORECASE).strip()
+    return s.strip(" .:-\"'")
+
+
 def parse_where_area(lines: list[str], db: Optional[BotDatabase] = None) -> Optional[str]:
     """Parse area name from live `where` output without guessing."""
     plain_lines = [strip_ansi(l).strip() for l in lines if strip_ansi(l).strip()]
     for line in plain_lines:
         for pat in (
-            r"^Players\s+(?:near\s+you\s+)?in\s+([^:\n]+?)\s*:\s*$",
+            r"^Players\s+(?:near\s+you\s+)?in\s+(?:area\s+)?([^:\n]+?)\s*:\s*$",
             r"^You\s+are\s+(?:currently\s+)?in\s+(?:area\s+)?([^.\n!]+?)(?:[.\n!]|$)",
             r"^Area\s*:\s*(.+?)\s*$",
         ):
             m = re.match(pat, line, re.IGNORECASE)
             if m:
-                cand = re.sub(r"\s*\(By\s+[^)]+\)\s*$", "", m.group(1).strip(), flags=re.IGNORECASE)
-                cand = cand.strip(" .:-\"'")
+                cand = normalize_area_name(m.group(1))
                 if cand and cand.lower() not in ("the area", "this area"):
                     return cand
     if db is not None:
         known = [str(r["name"]) for r in db.conn.execute("SELECT name FROM areas").fetchall()]
         joined_low = " ".join(plain_lines).lower()
         for area_name in sorted(known, key=len, reverse=True):
-            if area_name.lower() in joined_low:
-                return area_name
+            norm = normalize_area_name(area_name)
+            if area_name.lower() in joined_low or (norm and norm.lower() in joined_low):
+                return norm or area_name
     return None
 
 
@@ -257,12 +267,15 @@ def parse_exits_text(exits_inner: str) -> list[ParsedExit]:
     i = 0
     while i < len(tokens):
         tok = tokens[i]
-        is_closed = tok.startswith("(") and tok.endswith(")")
-        bare = tok.strip("()[]").lower()
+        raw_no_punct = tok.rstrip(".,;:")
+        is_closed = (tok.startswith("(") and tok.endswith(")")) or (
+            raw_no_punct.startswith("(") and raw_no_punct.endswith(")")
+        )
+        bare = re.sub(r"[^a-z]", "", tok.lower())
         canon = STANDARD_DIRS.get(bare)
         if canon:
             next_closed = False
-            if i + 1 < len(tokens) and tokens[i + 1].lower() in ("[closed]", "(closed)"):
+            if i + 1 < len(tokens) and tokens[i + 1].rstrip(".,;:").lower() in ("[closed]", "(closed)"):
                 next_closed = True
                 i += 1
             parsed.append(ParsedExit(direction=canon, is_closed=is_closed or next_closed))
@@ -631,6 +644,16 @@ class WorldMapper:
         if self.is_stopped() or not ok:
             return None
 
+        joined_look_low = "\n".join(strip_ansi(l).strip().lower() for l in (lines or []))
+        debuffs = [str(d).strip().lower() for d in (self.db.get_kv("active_debuffs", []) or [])]
+        if (
+            "you can't see a thing" in joined_look_low
+            or "it is pitch black" in joined_look_low
+            or ("blind" in debuffs and "exits:" not in joined_look_low)
+        ):
+            logger.debug("Skipping room overwrite during blind/pitch-black look output.")
+            return self.current_room_key
+
         parsed = parse_look_block(lines, fallback_area=current_area)
         st_after = self.db.get_character_state()
         cur_room_row = self.db.get_room(self.current_room_key) if self.current_room_key else None
@@ -650,7 +673,7 @@ class WorldMapper:
                 rec_max_level=rec_max,
             )
 
-        area = parsed.area_hint or current_area
+        area = normalize_area_name(parsed.area_hint or current_area) or "Unknown Area"
         if is_synthetic:
             existing_syn = self.db.conn.execute(
                 """
@@ -661,24 +684,24 @@ class WorldMapper:
                 (parsed.title, parsed.exits_raw or ""),
             ).fetchone()
             if existing_syn and parsed.area_banner is None:
-                area = str(existing_syn["area"])
+                area = normalize_area_name(str(existing_syn["area"])) or str(existing_syn["area"])
                 eff_vnum = int(existing_syn["vnum"])
             else:
                 if parsed.area_banner is None and (not current_area or current_area == "Unknown Area"):
-                    area = await self._resolve_area_via_where(area)
+                    area = normalize_area_name(await self._resolve_area_via_where(area)) or area
                 eff_vnum = synthetic_room_vnum(area, parsed.title, parsed.exits_raw)
         else:
             existing_by_vnum = self.db.get_rooms_by_vnum(int(vnum))
             known_areas = [
-                str(r["area"])
+                normalize_area_name(str(r["area"]))
                 for r in existing_by_vnum
-                if r.get("area") and str(r["area"]) != "Unknown Area"
+                if r.get("area") and str(r["area"]) != "Unknown Area" and normalize_area_name(str(r["area"]))
             ]
             if parsed.area_banner is None:
                 if known_areas and (not area or area == "Unknown Area"):
                     area = known_areas[0]
                 elif not known_areas:
-                    area = await self._resolve_area_via_where(area)
+                    area = normalize_area_name(await self._resolve_area_via_where(area)) or area
             eff_vnum = int(vnum)
 
         provisional_key = f"{eff_vnum}::{parsed.title}::Unknown Area"
@@ -815,6 +838,18 @@ class WorldMapper:
         return best
 
     async def _scan_hidden_content(self, room_key: str, description: str) -> None:
+        desc_norm = re.sub(r"\s+", " ", (description or "").strip())
+        desc_sig = hashlib.sha1(desc_norm.encode("utf-8")).hexdigest()[:16]
+        scanned_rooms = dict(self.db.get_kv("mapper_hidden_scanned_rooms", {}) or {})
+        if scanned_rooms.get(room_key) == desc_sig:
+            return
+
+        invalid_cmds = {
+            str(c).strip().lower()
+            for c in (self.db.get_kv("mapper_invalid_hidden_cmds", []) or [])
+            if str(c).strip()
+        }
+
         desc_low = description.lower()
         matched_keywords = [kw for kw in HIDDEN_KEYWORDS if kw in desc_low]
         state = self.db.get_character_state()
@@ -838,22 +873,56 @@ class WorldMapper:
 
         seen: set[str] = set()
         for cmd in probe_cmds:
-            if cmd in seen or self.is_stopped():
+            cmd_low = cmd.strip().lower()
+            if cmd_low in seen or cmd_low in invalid_cmds or self.is_stopped():
                 continue
-            seen.add(cmd)
-            ok, _, lines, _ = await self._run_via_gate(
+            seen.add(cmd_low)
+            ok, outcome_str, lines, _ = await self._run_via_gate(
                 cmd, cooldown_key=f"mapper:hidden:{room_key}:{cmd}"
             )
-            if not ok:
-                continue
             joined = "\n".join(strip_ansi(l) for l in lines).strip()
+            joined_low = joined.lower()
+            if not ok:
+                if outcome_str == "failed" and (
+                    not cmd_low.startswith("examine ")
+                ) and any(
+                    tok in joined_low
+                    for tok in (
+                        "invalid command",
+                        "what?",
+                        "huh?",
+                        "don't know",
+                        "do not know",
+                    )
+                ):
+                    invalid_cmds.add(cmd_low)
+                    self.db.set_kv("mapper_invalid_hidden_cmds", sorted(invalid_cmds))
+                continue
             if not joined:
+                continue
+            if CommandGate.match_failure_phrase(lines) is not None or any(
+                err in joined_low
+                for err in (
+                    "invalid command",
+                    "what?",
+                    "huh?",
+                    "you do not see",
+                    "you don't see",
+                    "you find nothing",
+                    "nothing unusual",
+                )
+            ):
+                if (not cmd_low.startswith("examine ")) and any(
+                    tok in joined_low for tok in ("invalid command", "what?", "huh?")
+                ):
+                    invalid_cmds.add(cmd_low)
+                    self.db.set_kv("mapper_invalid_hidden_cmds", sorted(invalid_cmds))
                 continue
 
             discovered_dir: Optional[str] = None
             for d_word in OPPOSITE_DIR:
-                if re.search(rf"\b{d_word}\b", joined.lower()) and any(
-                    hint in joined.lower()
+                if re.search(rf"\b{d_word}\b", joined_low) and any(
+                    hint in joined_low
                     for hint in ("secret", "hidden", "door", "passage", "exit", "opens")
                 ):
                     discovered_dir = d_word
@@ -874,6 +943,9 @@ class WorldMapper:
                     result_plain=joined,
                     discovered_exit_dir=discovered_dir,
                 )
+
+        scanned_rooms[room_key] = desc_sig
+        self.db.set_kv("mapper_hidden_scanned_rooms", scanned_rooms)
 
     async def _handle_door(
         self,

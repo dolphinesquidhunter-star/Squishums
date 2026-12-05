@@ -122,6 +122,10 @@ _PRIVATE_CHAT_RE = re.compile(
     r"^\s*\[(?:wiznet|imm|imms?|tell)\]|^\s*wiznet:|^\s*\w+\s+replies\b)"
 )
 
+_TELL_STOP_RE = re.compile(
+    r"^([A-Z][A-Za-z0-9'-]{1,24})\s+tells\s+you(?:[,:]|\s+['\"])"
+)
+
 
 def _is_private_chat_line(plain: str) -> bool:
     return bool(_PRIVATE_CHAT_RE.search(str(plain or "").strip()))
@@ -265,8 +269,7 @@ class BotBrain:
                     seed_fields["char_name"] = prof_name
                 if not existing_state.get("race") and self.session.profile.race:
                     seed_fields["race"] = self.session.profile.race
-                if not existing_state.get("class_name") and self.session.profile.class_name:
-                    seed_fields["class_name"] = self.session.profile.class_name
+                # Fix 7: Never seed class_name from profile — read class_name live from `score`.
                 if seed_fields:
                     self.db.update_character_vitals(**seed_fields)
         self.trusted_players: frozenset[str] = frozenset(trusted)
@@ -280,6 +283,8 @@ class BotBrain:
             wall_clock=self._wall_clock,
         )
         self.run_analyzer = RunAnalyzer(db=self.db, clock=self._clock)
+        self.knowledge = KnowledgeManager(self.db, clock=self._wall_clock)
+        self.knowledge_seed_summary = seed_player_knowledge(self.knowledge)
         self.survival = SurvivalPlanner(
             db=self.db,
             gate=self.gate,
@@ -287,6 +292,7 @@ class BotBrain:
             wall_clock=self._wall_clock,
             bp_safety_buffer=self.config.bp_safety_buffer,
             run_analyzer=self.run_analyzer,
+            knowledge=self.knowledge,
         )
         self.prompt_manager = PromptManager(db=self.db, gate=self.gate)
         self.crawler = MasterCrawler(
@@ -327,6 +333,7 @@ class BotBrain:
             gate=self.gate,
             survival=self.survival,
             catalogue=self.catalogue,
+            knowledge=self.knowledge,
             wall_clock=self._wall_clock,
         )
         self.supplies = SuppliesManager(
@@ -411,6 +418,7 @@ class BotBrain:
             run_analyzer=self.run_analyzer,
             trusted_players=self.trusted_players,
             equipment=self.equipment,
+            knowledge=self.knowledge,
         )
         self.learning = LearningEngine(
             db=self.db,
@@ -419,8 +427,6 @@ class BotBrain:
             bosses=self.bosses,
             clock=self._clock,
         )
-        self.knowledge = KnowledgeManager(self.db, clock=self._wall_clock)
-        self.knowledge_seed_summary = seed_player_knowledge(self.knowledge)
         self.quests = QuestManager(
             db=self.db,
             gate=self.gate,
@@ -443,6 +449,7 @@ class BotBrain:
             quests=self.quests,
             run_analyzer=self.run_analyzer,
             catalogue=self.catalogue,
+            knowledge=self.knowledge,
             clock=self._clock,
             wall_clock=self._wall_clock,
         )
@@ -473,6 +480,7 @@ class BotBrain:
             area_readiness=self.area_readiness,
             learning=self.learning,
             catalogue=self.catalogue,
+            knowledge=self.knowledge,
             ankheg_min_level=self.config.ankheg_min_level,
             wall_clock=self._wall_clock,
         )
@@ -547,6 +555,7 @@ class BotBrain:
             area_readiness=self.area_readiness,
             mastery=self.mastery,
             bootstrap=self.bootstrap,
+            knowledge=self.knowledge,
             enforce_catalogue_phase=True,
             quest_priority_min_level=self.config.quest_priority_min_level,
         )
@@ -576,6 +585,7 @@ class BotBrain:
             area_readiness=self.area_readiness,
             self_improver=self.self_improver,
             mastery=self.mastery,
+            knowledge=self.knowledge,
             emit_status=self._write_json,
             is_stopped=lambda: self.kill_switch_active,
             diagnostics_provider=self.get_diagnostics,
@@ -657,11 +667,6 @@ class BotBrain:
         return bool(target_name.strip())
 
     def should_answer_public_chat(self, channel: str, speaker: Optional[str] = None) -> bool:
-        ch = channel.strip().lower()
-        if ch in PUBLIC_CHAT_CHANNELS:
-            return False
-        if speaker and speaker.strip().lower() in self.trusted_players and ch in ("tell", "whisper"):
-            return True
         return False
 
     def is_transport_connected(self) -> bool:
@@ -907,6 +912,20 @@ class BotBrain:
     # ------------------------------------------------------------------
     # Kill switch (#botstop) & startup control
     # ------------------------------------------------------------------
+    def halt_with_alert(self, alert_message: str, *, reason: str = "alert_stop") -> None:
+        msg = scrub_log_text(str(alert_message or reason), extra_secrets=self._get_active_secrets())
+        self.panel_alert = msg
+        if getattr(self, "crawler", None) is not None:
+            self.crawler.pause(reason)
+        if getattr(self, "orchestrator", None) is not None:
+            self.orchestrator.stop_with_alert(msg, reason=reason)
+        self.engage_botstop(reason)
+        try:
+            loop = asyncio.get_running_loop()
+            loop.create_task(self.orchestrator.push_status_now())
+        except RuntimeError:
+            pass
+
     def engage_botstop(self, reason: str) -> None:
         self.kill_switch_active = True
         self.orchestrator.stop(reason, kill_switch=True)
@@ -915,26 +934,40 @@ class BotBrain:
         if self._pending_capture is not None:
             self._pending_capture.done.set()
             self._pending_capture = None
-        if self._startup_task is not None and not self._startup_task.done():
+        try:
+            current = asyncio.current_task()
+        except RuntimeError:
+            current = None
+        if self._startup_task is not None and not self._startup_task.done() and self._startup_task is not current:
             self._startup_task.cancel()
         self.db.set_kv("kill_switch_active", True)
         logger.warning("KILL SWITCH ENGAGED (%s) — all bot sending halted.", reason)
 
-    async def _inspect_live_character_state(self) -> dict[str, Any]:
-        steps: dict[str, bool] = {
-            "score": False,
-            "equipment": False,
-            "inventory": False,
-            "mapper": False,
-        }
-        if self.kill_switch_active or not self.login.is_logged_in:
-            return {
-                "complete": False,
-                "steps": steps,
-                "failed_steps": ["not_ready"],
-            }
+    async def _inspect_score_step(self) -> tuple[bool, Optional[dict[str, Any]]]:
+        """Run `score` and parse character stats, returning (ran_ok, parsed_updates)."""
+        if (
+            self.kill_switch_active
+            or not self.login.is_logged_in
+            or self.consecutive_capture_timeouts > 0
+        ):
+            return False, None
+        try:
+            res = await self.gate.send("score", cooldown_key="startup:score", respect_cooldown=False)
+            if self._login_worker_task is not None and not self._login_worker_task.done():
+                await self._login_worker_task
+            if self.kill_switch_active or not self.login.is_logged_in:
+                return False, None
+            if res.outcome == "ok" and res.lines:
+                parsed = self.supplies.parse_score_stats(res.lines)
+                return True, parsed
+            logger.info("Startup score inspection incomplete (%s)", res.outcome)
+        except Exception as exc:
+            logger.info("Skipping startup score inspection (%s)", exc)
+        return False, None
+
+    async def _inspect_eq_inv_and_room(self) -> dict[str, bool]:
+        steps = {"equipment": False, "inventory": False, "mapper": False}
         for cmd, handler, cd_key in (
-            ("score", self.supplies.parse_score_stats, "startup:score"),
             ("equipment", self.equipment.parse_equipment_output, "startup:equipment"),
             ("inventory", self.equipment.parse_inventory_output, "startup:inventory"),
         ):
@@ -973,6 +1006,25 @@ class BotBrain:
                         steps["mapper"] = bool(room_res)
             except Exception as exc:
                 logger.info("Skipping startup room sync (%s)", exc)
+        return steps
+
+    async def _inspect_live_character_state(self) -> dict[str, Any]:
+        steps: dict[str, bool] = {
+            "score": False,
+            "equipment": False,
+            "inventory": False,
+            "mapper": False,
+        }
+        if self.kill_switch_active or not self.login.is_logged_in:
+            return {
+                "complete": False,
+                "steps": steps,
+                "failed_steps": ["not_ready"],
+            }
+        score_ok, _ = await self._inspect_score_step()
+        steps["score"] = score_ok
+        rest = await self._inspect_eq_inv_and_room()
+        steps.update(rest)
         failed_steps = [name for name, ok_step in steps.items() if not ok_step]
         return {
             "complete": len(failed_steps) == 0,
@@ -980,16 +1032,85 @@ class BotBrain:
             "failed_steps": failed_steps,
         }
 
+    async def _startup_minimal_knowledge(self) -> None:
+        """Fix 8: Run `help <my class>` and `areas` ONCE at startup and save raw captures."""
+        st = self.db.get_character_state()
+        char_class = str(st.get("class_name") or "").strip()
+        cmds_to_run: list[tuple[Optional[str], str]] = []
+        if char_class:
+            cls_cmd = f"help '{char_class}'" if " " in char_class else f"help {char_class}"
+            cmds_to_run.append((char_class.upper(), cls_cmd))
+        cmds_to_run.append((None, "areas"))
+
+        for help_kw, cmd in cmds_to_run:
+            if (
+                self.kill_switch_active
+                or not self.login.is_logged_in
+                or self.consecutive_capture_timeouts > 0
+            ):
+                break
+            if self.db.has_command_capture(cmd):
+                continue
+            try:
+                res = await self.gate.send(
+                    cmd, cooldown_key=f"startup:{cmd.lower()}", respect_cooldown=False
+                )
+                if res.outcome == "ok" and res.lines:
+                    raw_ansi = "\n".join(res.lines)
+                    plain_lines = [strip_ansi(l) for l in res.lines]
+                    plain = "\n".join(plain_lines)
+                    self.db.save_command_capture(cmd, raw_ansi, plain)
+                    if help_kw is not None:
+                        self.db.upsert_help_topic(
+                            primary_keyword=help_kw,
+                            min_level=0,
+                            aliases=[help_kw],
+                            keywords_raw=help_kw,
+                            body_raw_ansi=raw_ansi,
+                            body_plain=plain,
+                        )
+                    elif cmd == "areas" and hasattr(self.crawler, "_ingest_generic_index_lines"):
+                        try:
+                            self.crawler._ingest_generic_index_lines("areas", res.lines, plain_lines)
+                        except Exception:
+                            pass
+            except Exception as exc:
+                logger.info("Skipping startup %s (%s)", cmd, exc)
+
     async def _startup_sequence(self) -> None:
         try:
             if not self.login.is_logged_in and not self.kill_switch_active:
                 await self.login.ensure_logged_in()
             if self.login.is_logged_in and not self.kill_switch_active:
-                await self._inspect_live_character_state()
+                # 1. `score` first — identify live class & level before anything else
+                score_ok, score_parsed = await self._inspect_score_step()
                 if not self.login.is_logged_in and not self.kill_switch_active:
                     ok_relogin = await self.login.ensure_logged_in()
                     if ok_relogin and not self.kill_switch_active:
-                        await self._inspect_live_character_state()
+                        score_ok, score_parsed = await self._inspect_score_step()
+
+                if self.login.is_logged_in and not self.kill_switch_active:
+                    st_score = self.db.get_character_state()
+                    missing_identity = (
+                        not str(st_score.get("class_name") or "").strip()
+                        or st_score.get("level") is None
+                    )
+                    unreadable_reply = bool(
+                        score_ok
+                        and score_parsed is not None
+                        and (
+                            not str(score_parsed.get("class_name") or "").strip()
+                            or score_parsed.get("level") is None
+                        )
+                    )
+                    if missing_identity or unreadable_reply:
+                        self.halt_with_alert(
+                            "Character class or level unreadable from score — bot stopped",
+                            reason="score_unreadable",
+                        )
+                        return
+
+                # 2. Prompt & config check
                 if self.login.is_logged_in and not self.kill_switch_active:
                     try:
                         await self.prompt_manager.apply_verified_bot_config()
@@ -1000,12 +1121,23 @@ class BotBrain:
                             await self.prompt_manager.verify_and_enable_bot_prompts()
                     except Exception as exc:
                         logger.info("Skipping prompt auto-setup (%s)", exc)
+
+                # 3. Equipment, inventory & `look` (room sync)
+                if (
+                    self.login.is_logged_in
+                    and not self.kill_switch_active
+                    and self.consecutive_capture_timeouts == 0
+                ):
+                    await self._inspect_eq_inv_and_room()
+
+            # 4. Run `help <my class>` and `areas` ONCE (no full essential/hlist crawl before hunting)
             if (
                 self.login.is_logged_in
                 and not self.kill_switch_active
                 and self.consecutive_capture_timeouts == 0
             ):
-                await self.crawler.run_essential_crawl()
+                await self._startup_minimal_knowledge()
+
             if (
                 self.login.is_logged_in
                 and not self.kill_switch_active
@@ -1209,6 +1341,34 @@ class BotBrain:
             logger.info("Thirst severity %s: %s", evt.data["severity"], evt.plain)
             return
 
+        if evt.kind != "help_text":
+            low_satiety = evt.plain.lower()
+            if any(
+                phrase in low_satiety
+                for phrase in (
+                    "too full to eat",
+                    "no longer hungry",
+                    "no longer feel hungry",
+                    "you are not hungry",
+                    "you aren't hungry",
+                    "you are full",
+                )
+            ):
+                self.combat.hunger_pending = False
+                self.gate.clear_cooldown("survival:hunger_backoff")
+            if any(
+                phrase in low_satiety
+                for phrase in (
+                    "too full to drink",
+                    "no longer thirsty",
+                    "you are not thirsty",
+                    "you aren't thirsty",
+                    "your thirst is quenched",
+                )
+            ):
+                self.combat.thirst_pending = False
+                self.gate.clear_cooldown("survival:thirst_backoff")
+
         if evt.kind in ("mob_tell", "mob_greeting"):
             ctx_tag = "quest_clerk" if CLERK_MOB_RE.search(evt.plain) else "general"
             record_npc_instruction_from_line(self.db, evt.plain, context=ctx_tag)
@@ -1233,7 +1393,15 @@ class BotBrain:
             "spell_affect",
             "command_failure",
         ):
-            self.combat.feed_line(evt.raw_ansi)
+            self._feed_combat_line(evt.raw_ansi)
+            return
+
+        if evt.kind == "combat_death":
+            self._feed_combat_line(evt.raw_ansi)
+            self.halt_with_alert(
+                "PLAYER KILLED: bot stopped",
+                reason="player_killed",
+            )
             return
 
         if evt.kind.startswith("combat_"):
@@ -1245,13 +1413,17 @@ class BotBrain:
                 verb=evt.data.get("verb") or evt.data.get("action"),
                 room_vnum=room_vnum,
             )
-            self.combat.feed_line(evt.raw_ansi)
+            self._feed_combat_line(evt.raw_ansi)
             return
 
         if evt.kind == "unknown":
             low = evt.plain.lower()
             if "you have been killed" in low:
-                self.combat.feed_line(evt.raw_ansi)
+                self._feed_combat_line(evt.raw_ansi)
+                self.halt_with_alert(
+                    "PLAYER KILLED: bot stopped",
+                    reason="player_killed",
+                )
                 return
             if _is_private_chat_line(evt.plain):
                 return
@@ -1259,7 +1431,7 @@ class BotBrain:
             safe_plain = scrub_log_text(evt.plain, extra_secrets=secrets)
             safe_raw = scrub_log_text(evt.raw_ansi, extra_secrets=secrets)
             if self.combat.active_fight is not None:
-                self.combat.feed_line(safe_raw)
+                self._feed_combat_line(safe_raw)
                 return
             if self.combat._inspect_buff_and_debuff_line(evt.plain) is not None:
                 return
@@ -1279,6 +1451,11 @@ class BotBrain:
                     safe_plain.strip()[:140],
                 )
 
+    def _feed_combat_line(self, raw_ansi: str) -> None:
+        self.combat.feed_line(raw_ansi)
+        if self._pending_capture is not None:
+            self.combat.mark_streamed_line(raw_ansi)
+
     def on_incoming_line(self, raw_ansi: str, plain: str, is_prompt_hint: bool = False) -> None:
         self._last_activity_ts = self._clock()
         secrets = self._get_active_secrets()
@@ -1287,14 +1464,29 @@ class BotBrain:
         _, scrubbed_raw = scrub_sensitive_incoming_line(safe_raw_in)
         _, scrubbed_plain = scrub_sensitive_incoming_line(safe_plain_in)
         clean_plain = strip_ansi(scrubbed_plain)
-        if clean_plain.strip():
-            self.last_raw_lines.append(clean_plain.strip())
+        stripped_in = clean_plain.strip()
+        if stripped_in:
+            self.last_raw_lines.append(stripped_in)
+            m_tell = _TELL_STOP_RE.match(stripped_in)
+            if m_tell:
+                sender = m_tell.group(1).strip()
+                cap_cmd_low = (
+                    self._pending_capture.command.strip().lower()
+                    if self._pending_capture is not None
+                    else ""
+                )
+                if not (cap_cmd_low == "help" or cap_cmd_low.startswith("help ")):
+                    self.halt_with_alert(
+                        f"MESSAGE from {sender}: bot stopped",
+                        reason=f"tell_from:{sender}",
+                    )
+                    return
             cap_low_pre = (
                 self._pending_capture.command.lower()
                 if self._pending_capture is not None
                 else ""
             )
-            low_clean = clean_plain.strip().lower()
+            low_clean = stripped_in.lower()
             if (not _is_private_chat_line(clean_plain)) and (
                 cap_low_pre == "score"
                 or low_clean.startswith("score for ")
@@ -1461,8 +1653,6 @@ class BotBrain:
             if is_help_capture and evt.kind not in (
                 "prompt_standard",
                 "prompt_combat",
-                "hunger",
-                "thirst",
             ):
                 evt.kind = "help_text"
             elif is_query_capture:

@@ -301,6 +301,7 @@ class EquipmentManager:
         survival: SurvivalPlanner,
         catalogue: Optional[CatalogueManager] = None,
         identify_mana_reserve: int = 20,
+        knowledge: Optional[Any] = None,
         clock: Optional[Callable[[], float]] = None,
         wall_clock: Optional[Callable[[], float]] = None,
     ) -> None:
@@ -311,6 +312,7 @@ class EquipmentManager:
             db=db, gate=gate, survival=survival
         )
         self.identify_mana_reserve = identify_mana_reserve
+        self.knowledge = knowledge
         self._monotonic_clock = clock
         self._clock = clock or time.monotonic
         self._wall_clock = wall_clock
@@ -343,6 +345,27 @@ class EquipmentManager:
         lvl = level if level is not None else st.get("level")
         merged = self.db.get_merged_adaptive_params(class_name=cls)
         overrides = merged.get("gear_weights") or None
+        if overrides is None and self.knowledge is not None:
+            cls_low = str(cls or "global").strip().lower()
+            try:
+                claims = self.knowledge.query_claims(
+                    domain="gear_weights",
+                    verification_status="corroborated",
+                    limit=10,
+                )
+            except Exception:
+                claims = []
+            for cl in claims:
+                eff = cl.get("effects") or {}
+                if not eff.get("replicated"):
+                    continue
+                scope_low = str(eff.get("scope") or "").strip().lower()
+                if scope_low not in ("global", cls_low, f"class:{cls_low}"):
+                    continue
+                cand_w = eff.get("new_value")
+                if isinstance(cand_w, dict) and cand_w:
+                    overrides = cand_w
+                    break
         return get_class_stat_weights(cls, lvl, overrides=overrides)
 
     def has_sufficient_item_data(self, min_rows: int = 10) -> bool:
@@ -1276,6 +1299,10 @@ class EquipmentManager:
             if low.startswith("you are carrying"):
                 if "nothing" in low:
                     carry_cur = 0
+                continue
+
+            if low.rstrip(".!") in ("nothing", "nothing at all") or low in ("(empty)", "empty"):
+                carry_cur = 0
                 continue
 
             # Regular carried item line

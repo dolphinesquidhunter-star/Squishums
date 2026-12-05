@@ -84,6 +84,8 @@ FAILURE_REGISTRY: tuple[str, ...] = (
     "Alas, you cannot go that way",
     "You cannot go that way",
     "Huh?",
+    "Invalid Command...",
+    "Invalid Command",
     "Nothing happens",
     "You failed",
     # Combat-specific refusals/failures: resource, position, target, unknown skill
@@ -101,8 +103,16 @@ FAILURE_REGISTRY: tuple[str, ...] = (
     "better stand up",
     "They aren't here",
     "Nobody here by that name",
+    "Nobody here",
+    "Kill whom",
     "You aren't fighting anyone",
     "Do that to whom?",
+    "magical force",
+    "powerful force",
+    "can't do that here",
+    "cannot do that here",
+    "not in a safe",
+    "no fighting here",
     "You don't know that skill",
     "You don't know that spell",
     "You haven't learned",
@@ -191,6 +201,8 @@ class CommandGate:
         self._cooldowns: dict[str, tuple[int, float]] = {}
         # Global 5-minute lockout on >20 consecutive command warning
         self._lockout_until: float = 0.0
+        # Total actual wire transmissions attempted via _transport_send
+        self.transmit_count: int = 0
 
     def _now_utc(self) -> float:
         if self._wall_clock is not None:
@@ -280,6 +292,8 @@ class CommandGate:
         for raw in lines:
             clean = strip_ansi(raw).strip()
             low = clean.lower()
+            if low == "what?":
+                return "What?"
             for phrase in FAILURE_REGISTRY:
                 if phrase.lower() in low:
                     return phrase
@@ -407,6 +421,7 @@ class CommandGate:
         self._recent_sends[cmd_norm] = history
 
         # Dispatch through single authorized transport
+        self.transmit_count += 1
         lines = await self._transport_send(cmd_clean)
         joined = "\n".join(strip_ansi(l) for l in lines)
         excerpt = joined[:500]

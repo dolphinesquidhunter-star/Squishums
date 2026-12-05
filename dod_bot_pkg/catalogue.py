@@ -20,7 +20,7 @@ from typing import Any, Callable, Optional
 
 from dod_bot_pkg.command_gate import CommandGate, FailedActionError
 from dod_bot_pkg.config import BotConfig
-from dod_bot_pkg.db import BotDatabase
+from dod_bot_pkg.db import BotDatabase, clean_mob_presence_name
 from dod_bot_pkg.parser import (
     StreamParser,
     parse_mob_equipment_lines,
@@ -388,9 +388,12 @@ class CatalogueManager:
         area: str,
         aggro: Optional[bool] = None,
     ) -> None:
-        eff_aggro = False if is_non_aggro_known_mob(mob_name) else aggro
-        self.db.upsert_mob(name=mob_name.strip(), aggro=eff_aggro)
-        self.db.record_mob_spawn(mob_name.strip(), room_key, room_vnum, area)
+        clean = clean_mob_presence_name(mob_name) or mob_name.strip()
+        if not clean:
+            return
+        eff_aggro = False if is_non_aggro_known_mob(clean) else aggro
+        self.db.upsert_mob(name=clean, aggro=eff_aggro)
+        self.db.record_mob_spawn(clean, room_key, room_vnum, area)
 
     def lookup_mob_level_from_help_or_db(self, mob_name: str) -> Optional[int]:
         clean = mob_name.strip()
@@ -518,7 +521,7 @@ class CatalogueManager:
                     continue
 
                 if evt.kind == "mob_presence":
-                    mob_name = evt.data.get("mob", "").strip()
+                    mob_name = clean_mob_presence_name(evt.data.get("mob", "")) or evt.data.get("mob", "").strip()
                     if mob_name:
                         self.record_mob_sighting(mob_name, r_key, r_vnum, r_area, aggro=False)
                         self.db.record_mob_respawn_observed(
@@ -528,7 +531,7 @@ class CatalogueManager:
                     continue
 
                 if evt.kind == "combat_incoming":
-                    attacker = evt.data.get("attacker")
+                    attacker = clean_mob_presence_name(evt.data.get("attacker")) or evt.data.get("attacker")
                     if attacker:
                         if not self._active_target:
                             # Mob struck first without bot initiating -> aggro (unless non-aggro override)!
@@ -540,7 +543,7 @@ class CatalogueManager:
 
                 if evt.kind == "combat_kill":
                     self.flush_pending_kill()
-                    mob_name = evt.data["target"].strip()
+                    mob_name = clean_mob_presence_name(evt.data["target"]) or evt.data["target"].strip()
                     self.record_mob_sighting(mob_name, r_key, r_vnum, r_area)
                     self.db.record_mob_kill_ts(
                         mob_name, r_key, clock_ts=self._clock(), area=r_area
@@ -550,7 +553,7 @@ class CatalogueManager:
                     if self._combat_start_ts is not None:
                         ttk = max(0.0, self._clock() - self._combat_start_ts)
                     mob_row = self.db.conn.execute(
-                        "SELECT mob_alignment FROM mobs WHERE name = ?", (mob_name,)
+                        "SELECT mob_alignment FROM mobs WHERE LOWER(name) = LOWER(?)", (mob_name,)
                     ).fetchone()
                     self._pending_kill = {
                         "mob_name": mob_name,

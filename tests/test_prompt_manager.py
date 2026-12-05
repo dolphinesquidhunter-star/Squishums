@@ -104,6 +104,56 @@ class TestPromptManager(unittest.TestCase):
         self.assertIn(f"fprompt {orig_fp}", sent)
         self.assertEqual(self.db.get_character_state()["prompt_verified"], 0)
 
+    def test_multiline_prompt_capture_default_restore_and_upper_r_fallback(self) -> None:
+        sent: list[str] = []
+
+        async def transport(cmd: str) -> list[str]:
+            sent.append(cmd)
+            if cmd == "help prompt":
+                return [
+                    "%h/%H hit points  %m/%M mana  %b/%B blood  %v/%V move",
+                    "%R room vnum  %a align  %x/%X xp  %d day/night  %c enemy",
+                ]
+            if cmd == "prompt":
+                return [
+                    "Your current prompt string:",
+                    "[%h/%Hhp %m/%Mm %v/%Vmv Room: %R] >",
+                    "Type 'help prompt' for information on changing your prompt.",
+                ]
+            if cmd == "fprompt":
+                return [
+                    "Your current fighting prompt string:",
+                    "(default prompt)",
+                    "Type 'help prompt' for information on changing your prompt.",
+                ]
+            if cmd.startswith("prompt ") and "%r" in cmd:
+                return [
+                    "Ok.",
+                    "[BOT|41/41hp 129/129m 0/0bp 220/220mv 0 0/1000 day Room:<#%r>] >",
+                ]
+            if cmd.startswith("prompt ") and "%R" in cmd:
+                return [
+                    "Ok.",
+                    "[BOT|41/41hp 129/129m 0/0bp 220/220mv 0 0/1000 day Room:<#1716> ] >",
+                ]
+            return ["Ok."]
+
+        gate = CommandGate(self.db, transport)
+        pm = PromptManager(self.db, gate)
+        ok = asyncio.run(pm.verify_and_enable_bot_prompts(char_level=3))
+        self.assertTrue(ok)
+        st = self.db.get_character_state()
+        self.assertEqual(st["prompt_original"], "[%h/%Hhp %m/%Mm %v/%Vmv Room: %R] >")
+        self.assertEqual(st["fprompt_original"], "(default prompt)")
+        self.assertEqual(st["prompt_verified"], 1)
+        self.assertEqual(st["prompt_has_vnum"], 1)
+        self.assertEqual(st["room_vnum"], 1716)
+
+        restore = asyncio.run(pm.restore_prompts())
+        self.assertTrue(restore.restored)
+        self.assertIn("prompt [%h/%Hhp %m/%Mm %v/%Vmv Room: %R] >", sent)
+        self.assertIn("fprompt default", sent)
+
 
 if __name__ == "__main__":
     unittest.main()

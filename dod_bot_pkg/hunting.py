@@ -31,16 +31,17 @@ logger = logging.getLogger("dod_hunting")
 MAX_EXPLORATION_BONUS = 120.0
 
 EXCLUDED_NPC_ROLE_RE = re.compile(
-    r"\b(?:shopkeeper|merchant|grocer|armourer|armorer|weaponsmith|blacksmith|"
-    r"vendor|barkeep|innkeeper|bartender|tanner|jeweler|apothecary|healer|"
-    r"guildmaster|trainer|adept|gurg|hilorex|banker)\b",
+    r"\b(?:shopkeepers?|merchant|grocer|armourer|armorer|weaponsmith|blacksmith|"
+    r"vendor|barkeep|innkeeper|bartender|tanner|jeweler|apothecary|healers?|"
+    r"guildmasters?|guild\s+masters?|skills?\s+masters?|trainer|adept|gurg|hilorex|oleidon|"
+    r"bankers?|postmaster|postman)\b",
     re.IGNORECASE,
 )
 
 FAR_STRONGER_CONSIDER_RE = re.compile(
     r"\b(?:far stronger|kill you|would annihilate|annihilate you|suicide|"
-    r"no match|out of your league|death awaits|madness|much stronger than you|"
-    r"certain death)\b",
+    r"you are no match|built like a fortress|out of your league|death awaits|"
+    r"madness|much stronger than you|certain death)\b",
     re.IGNORECASE,
 )
 
@@ -83,7 +84,7 @@ def clean_mob_name_from_presence(raw_line: str) -> str:
 
 def derive_mob_keywords(mob_name: str, max_candidates: int = 5) -> list[str]:
     """Return ordered targeting keywords for a mob (noun/last token first)."""
-    clean = strip_ansi(mob_name).strip()
+    clean = clean_mob_name_from_presence(mob_name) or strip_ansi(mob_name).strip()
     tokens = [
         t.strip(".,!?:;'\"()").lower()
         for t in clean.split()
@@ -231,6 +232,7 @@ class HuntingManager:
         area_readiness: Optional[Any] = None,
         learning: Optional[Any] = None,
         catalogue: Optional[Any] = None,
+        knowledge: Optional[Any] = None,
         ankheg_min_level: int = 25,
         wall_clock: Optional[Callable[[], float]] = None,
     ) -> None:
@@ -245,6 +247,7 @@ class HuntingManager:
         self.area_readiness = area_readiness
         self.learning = learning
         self.catalogue = catalogue
+        self.knowledge = knowledge
         self.ankheg_min_level = int(ankheg_min_level)
         if wall_clock is not None:
             self._wall_clock = wall_clock
@@ -294,7 +297,17 @@ class HuntingManager:
                 can_atk, _ = self.knat_survey.can_attack_guard()
                 return not can_atk
         low = mob_name.strip().lower()
-        return bool(re.search(r"\b(?:cityguard|town guard|guard|sentinel|watchman)\b", low))
+        return bool(re.search(r"\b(?:cityguards?|town guards?|guards?|sentinels?|watchm[ae]n)\b", low))
+
+    def _is_known_player_name(self, mob_name: str) -> bool:
+        online = self.db.get_kv("online_players")
+        if not isinstance(online, (list, dict)):
+            return False
+        names = online.keys() if isinstance(online, dict) else online
+        low = mob_name.strip().lower()
+        first = low.split()[0] if low else ""
+        norm_set = {str(n).strip().lower() for n in names if str(n).strip()}
+        return bool(low in norm_set or (first and first in norm_set and len(low.split()) <= 2))
 
     def is_excluded_mob(
         self,
@@ -308,19 +321,29 @@ class HuntingManager:
             return True, "empty_name"
         low = clean.lower()
 
+        lvl = int(player_state.get("level") or 1)
+        rk = room_key or player_state.get("room_key")
+
+        if rk and hasattr(self.db, "is_room_no_combat") and self.db.is_room_no_combat(rk):
+            return True, "no_combat_room"
         if self._is_shopkeeper_name(clean):
             return True, "shopkeeper_or_service_npc"
         if self._is_quest_giver_name(clean):
             return True, "quest_giver"
         if self._is_guard_name(clean):
             return True, "guard_hunting_disabled"
+        if self._is_known_player_name(clean):
+            return True, "player_character"
         if self.ladder is not None and self.ladder.is_roaming_aggro_mob(clean):
             return True, "roaming_aggro"
         if self.db.match_roaming_aggro(clean) is not None:
             return True, "roaming_aggro"
-
-        lvl = int(player_state.get("level") or 1)
-        rk = room_key or player_state.get("room_key")
+        if hasattr(self.db, "is_mob_permanently_avoided") and self.db.is_mob_permanently_avoided(clean):
+            return True, "permanent_avoid"
+        if hasattr(self.db, "is_mob_flee_avoided") and self.db.is_mob_flee_avoided(clean, lvl):
+            return True, "fled_previously_wait_level_up"
+        if hasattr(self.db, "is_mob_zero_xp") and self.db.is_mob_zero_xp(clean, lvl):
+            return True, "zero_xp_mob"
 
         if "ankheg" in low:
             if self.bosses is not None and hasattr(self.bosses, "can_farm_ankheg"):
@@ -340,14 +363,38 @@ class HuntingManager:
             if mob_row["aggro"] and self.db.match_roaming_aggro(clean) is not None:
                 return True, "roaming_aggro"
             ctext = str(mob_row["consider_text"] or "")
-            if ctext and FAR_STRONGER_CONSIDER_RE.search(ctext):
-                return True, "consider_far_stronger"
+            if ctext:
+                if FAR_STRONGER_CONSIDER_RE.search(ctext):
+                    return True, "consider_far_stronger"
+                eval_fn = (
+                    self.bosses.evaluate_consider
+                    if (self.bosses is not None and hasattr(self.bosses, "evaluate_consider"))
+                    else None
+                )
+                if eval_fn is not None:
+                    _, _, far_s, _ = eval_fn(ctext)
+                    if far_s:
+                        return True, "consider_far_stronger"
             mlvl = mob_row["mob_level"]
             if mlvl is not None and int(mlvl) >= lvl + 4:
                 return True, f"mob_level_{mlvl}_too_high_for_{lvl}"
             if self.combat is not None and mob_row["mob_alignment"]:
                 if not self.combat.is_mob_alignment_safe(mob_row["mob_alignment"]):
                     return True, "alignment_unsafe"
+
+        # Check corroborated empirical knowledge hazard guidance
+        if self.knowledge is not None:
+            try:
+                g = self.knowledge.get_effective_guidance(
+                    clean or mob_name,
+                    domain="combat_encounter",
+                    class_name=player_state.get("class_name"),
+                    level=lvl,
+                )
+                if g.get("avoid_mob"):
+                    return True, f"knowledge_empirical_danger:{g.get('avoid_reason') or 'empirical_hazard'}"
+            except Exception:
+                pass
 
         # Check Keep ladder & Boss readiness
         if self.bosses is not None:
@@ -523,6 +570,34 @@ class HuntingManager:
                 )
                 score += self.lessons.action_bonus(ctx, f"hunt:{clean.lower()}") * 25.0
 
+        knowledge_guidance_meta: dict[str, Any] = {}
+        if self.knowledge is not None:
+            try:
+                g_enc = self.knowledge.get_effective_guidance(
+                    clean or mob_name,
+                    domain="combat_encounter",
+                    class_name=st.get("class_name"),
+                    level=st_lvl,
+                )
+                g_mech = self.knowledge.get_effective_guidance(
+                    clean or mob_name,
+                    domain="combat_mechanic",
+                    class_name=st.get("class_name"),
+                    level=st_lvl,
+                )
+                res_acts = list(g_mech.get("resistant_actions") or [])
+                imm_acts = list(g_mech.get("immune_actions") or [])
+                if not safety_excluded and (res_acts or imm_acts):
+                    score = max(0.0, score - 10.0 * len(res_acts) - 15.0 * len(imm_acts))
+                knowledge_guidance_meta = {
+                    "prefer_empirical": bool(g_enc.get("prefer_empirical_override")),
+                    "contradictions": bool(g_enc.get("contradictions_detected") or g_mech.get("contradictions_detected")),
+                    "immune_actions": imm_acts,
+                    "resistant_actions": res_acts,
+                }
+            except Exception:
+                knowledge_guidance_meta = {}
+
         return {
             "mob_name": clean or mob_name,
             "score": round(max(0.0, score), 2),
@@ -536,6 +611,7 @@ class HuntingManager:
             "exploration_bonus": exploration_bonus,
             "safety_excluded": safety_excluded,
             "exclusion_reason": exclusion_reason,
+            "knowledge_guidance": knowledge_guidance_meta,
         }
 
     def score_mob_xp_per_min(
@@ -583,18 +659,130 @@ class HuntingManager:
                     pass
         return candidates
 
+    _GENERIC_CONSIDER_SUBJECT_WORDS = frozenset(
+        ARTICLE_STOPWORDS
+        | {
+            "you", "your", "it", "they", "them", "he", "she", "him", "her",
+            "perfect", "even", "easy", "trivial", "tough", "fair", "match",
+            "matched", "evenly", "fight", "kill", "stomp", "needle", "ant",
+            "cake", "piece", "park", "walk", "problem", "challenge", "luck",
+            "little", "bit", "lot", "much", "far", "way", "out", "league",
+            "death", "mad", "madman", "madness", "suicide", "scratching",
+            "no", "very", "slightly", "weaker", "stronger", "tougher",
+            "lesser", "under", "skill", "level", "easily", "defeat",
+        }
+    )
+
+    @classmethod
+    def _consider_reply_matches_mob(cls, consider_text: str, mob_name: str) -> bool:
+        """Verify any named subject in consider_text shares at least one word with the room line/mob."""
+        if not consider_text or not mob_name:
+            return False
+        cleaned_mob = clean_mob_name_from_presence(mob_name) or strip_ansi(mob_name).strip()
+        room_words = {
+            re.sub(r"[^a-z0-9]", "", tok.lower())
+            for tok in (cleaned_mob + " " + strip_ansi(mob_name)).split()
+        } - ARTICLE_STOPWORDS - {""}
+        if not room_words:
+            return True
+
+        plain_reply = strip_ansi(consider_text).strip()
+        m_subj = re.match(
+            r"^(?P<subj>.+?)\s+(?:is|are|looks?|seems?|would|could|will)\b",
+            plain_reply,
+            re.IGNORECASE,
+        )
+        subj_phrase = m_subj.group("subj") if m_subj else ""
+        subj_words = {
+            re.sub(r"[^a-z0-9]", "", tok.lower())
+            for tok in subj_phrase.split()
+        } - cls._GENERIC_CONSIDER_SUBJECT_WORDS - {""}
+
+        if not subj_words:
+            # Also check named target in "no match for <X>" / "defeat <X>" if subject was "You"
+            m_obj = re.search(
+                r"\b(?:no\s+match\s+for|defeat|kill|slaughter)\s+(?P<obj>[^.!?]+)",
+                plain_reply,
+                re.IGNORECASE,
+            )
+            if m_obj:
+                subj_words = {
+                    re.sub(r"[^a-z0-9]", "", tok.lower())
+                    for tok in m_obj.group("obj").split()
+                } - cls._GENERIC_CONSIDER_SUBJECT_WORDS - {""}
+
+        if not subj_words:
+            # Generic consider text with no named mob subject (e.g. "The perfect match!")
+            return True
+        return bool(subj_words & room_words)
+
     def _consider_marks_far_stronger(self, consider_text: str, player_level: int) -> bool:
         if not consider_text:
-            return False
+            return True
         if FAR_STRONGER_CONSIDER_RE.search(consider_text):
             return True
-        if self.bosses is not None and hasattr(self.bosses, "evaluate_consider"):
-            _, _, far_stronger, parsed_lvl = self.bosses.evaluate_consider(consider_text)
-            if far_stronger:
-                return True
-            if parsed_lvl is not None and int(parsed_lvl) >= int(player_level) + 4:
-                return True
+        from dod_bot_pkg.bosses import BossEngine
+
+        if FAR_STRONGER_CONSIDER_RE.search(consider_text or ""):
+            return True
+        eval_fn = (
+            self.bosses.evaluate_consider
+            if (self.bosses is not None and hasattr(self.bosses, "evaluate_consider"))
+            else BossEngine.evaluate_consider
+        )
+        tier_name, _, far_stronger, parsed_lvl = eval_fn(consider_text)
+        if far_stronger:
+            return True
+        if parsed_lvl is not None and int(parsed_lvl) >= int(player_level) + 4:
+            return True
+        if tier_name == "unknown" and parsed_lvl is None:
+            return True
         return False
+
+    def _has_dangerous_room_bystander(
+        self,
+        mobs_here: list[str],
+        player_state: dict[str, Any],
+        *,
+        room_key: Optional[str],
+    ) -> Optional[str]:
+        """Return reason string if an aggressive lethal bystander or dangerous crowd guards this room."""
+        if not mobs_here:
+            return None
+        hp_cur = player_state.get("hp_cur")
+        hp_max = player_state.get("hp_max")
+        lvl = int(player_state.get("level") or 1)
+        hp_frac = (
+            float(hp_cur) / float(hp_max)
+            if (hp_cur is not None and hp_max and int(hp_max) > 0)
+            else 1.0
+        )
+        if len(mobs_here) >= 5 and hp_frac < 0.80:
+            return f"overcrowded_room_while_wounded:{len(mobs_here)}_mobs"
+
+        for mob_name in mobs_here:
+            clean = clean_mob_name_from_presence(mob_name)
+            if not clean:
+                continue
+            bare = re.sub(r"^(?:a|an|the)\s+", "", clean, flags=re.IGNORECASE).strip()
+            mob_row = self.db.conn.execute(
+                "SELECT aggro, mob_level, consider_text FROM mobs WHERE LOWER(name) IN (LOWER(?), LOWER(?)) LIMIT 1",
+                (clean, bare),
+            ).fetchone()
+            is_aggro = bool(mob_row and mob_row["aggro"]) or (
+                self.db.match_roaming_aggro(clean) is not None
+            )
+            if not is_aggro:
+                continue
+            if mob_row and mob_row["mob_level"] is not None and int(mob_row["mob_level"]) >= lvl + 4:
+                return f"aggressive_high_level_bystander:{clean}"
+            if self.bosses is not None:
+                danger = self.bosses.compute_mob_danger(
+                    bare or clean, area=player_state.get("room_area"), room_key=room_key
+                )
+                if danger.far_stronger or danger.is_boss_or_hard:
+                    return f"aggressive_dangerous_bystander:{clean}"
+        return None
 
     async def pick_target(
         self,
@@ -604,9 +792,32 @@ class HuntingManager:
         confirm_consider: bool = True,
     ) -> dict[str, Any]:
         """Select safest highest-XP/min mob in room, confirm via `consider`, and set `active_hunt_target`."""
-        mobs_here = self._mobs_in_current_room(player_state, room_lines=room_lines)
         rk = player_state.get("room_key")
         lvl = int(player_state.get("level") or 1)
+        if rk and hasattr(self.db, "is_room_no_combat") and self.db.is_room_no_combat(rk):
+            self.db.set_kv("active_hunt_target", None)
+            self.db.set_kv("active_hunt_keyword", None)
+            dest = self.find_mob_room_destination(player_state)
+            return {
+                "found": False,
+                "reason": "no_combat_room",
+                "excluded": [],
+                "destination": dest,
+            }
+        mobs_here = self._mobs_in_current_room(player_state, room_lines=room_lines)
+        bystander_reason = self._has_dangerous_room_bystander(
+            mobs_here, player_state, room_key=rk
+        )
+        if bystander_reason:
+            self.db.set_kv("active_hunt_target", None)
+            self.db.set_kv("active_hunt_keyword", None)
+            dest = self.find_mob_room_destination(player_state)
+            return {
+                "found": False,
+                "reason": bystander_reason,
+                "excluded": [{"mob_name": m, "reason": bystander_reason} for m in mobs_here],
+                "destination": dest,
+            }
 
         ranked: list[tuple[float, dict[str, Any], str]] = []
         excluded: list[dict[str, str]] = []
@@ -651,9 +862,21 @@ class HuntingManager:
 
                     joined = "\n".join(strip_ansi(l).strip() for l in (res.lines or []) if strip_ansi(l).strip())
                     low_j = joined.lower()
-                    if res.outcome != "ok" or any(
-                        p in low_j for p in ("aren't here", "not here", "do not see", "don't see", "nobody here")
-                    ):
+                    missing_target = any(
+                        p in low_j
+                        for p in (
+                            "aren't here",
+                            "not here",
+                            "do not see",
+                            "don't see",
+                            "nobody here",
+                            "kill whom",
+                            "consider whom",
+                        )
+                    )
+                    if res.outcome != "ok" or missing_target:
+                        if missing_target and rk and hasattr(self.db, "remove_mob_from_room"):
+                            self.db.remove_mob_from_room(rk, mob_name=mob_name, keyword=kw)
                         if self.lessons is not None and hasattr(self.lessons, "record_outcome"):
                             ctx = self.lessons.build_context_key(
                                 task_type="hunting",
@@ -661,6 +884,16 @@ class HuntingManager:
                                 room_or_step=str(rk or ""),
                             )
                             self.lessons.record_outcome(ctx, f"consider:{kw}", "missing_target", success=False)
+                        continue
+
+                    if not self._consider_reply_matches_mob(joined, mob_name):
+                        if self.lessons is not None and hasattr(self.lessons, "record_outcome"):
+                            ctx = self.lessons.build_context_key(
+                                task_type="hunting",
+                                player_state=player_state,
+                                room_or_step=str(rk or ""),
+                            )
+                            self.lessons.record_outcome(ctx, f"consider:{kw}", "wrong_target_subject", success=False)
                         continue
 
                     consider_text = joined
@@ -755,7 +988,11 @@ class HuntingManager:
         all_rooms = self.db.conn.execute("SELECT * FROM rooms").fetchall()
         room_map: dict[str, dict[str, Any]] = {str(r["room_key"]): dict(r) for r in all_rooms}
         for r_key, r_data in room_map.items():
-            if r_data.get("dangerous") or r_data.get("aggro_on_entry"):
+            if (
+                r_data.get("dangerous")
+                or r_data.get("aggro_on_entry")
+                or (hasattr(self.db, "is_room_no_combat") and self.db.is_room_no_combat(r_key))
+            ):
                 forbidden_keys.add(r_key)
                 continue
             if self.db.is_yigos_room(r_key) and lvl < self.ankheg_min_level:

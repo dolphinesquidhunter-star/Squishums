@@ -91,6 +91,7 @@ class BotOrchestrator:
         area_readiness: Optional[Any] = None,
         self_improver: Optional[Any] = None,
         mastery: Optional[Any] = None,
+        knowledge: Optional[Any] = None,
         emit_status: Optional[EmitStatusFn] = None,
         is_stopped: Optional[Callable[[], bool]] = None,
         diagnostics_provider: Optional[Callable[[], dict[str, Any]]] = None,
@@ -135,6 +136,7 @@ class BotOrchestrator:
         self.area_readiness = area_readiness
         self.self_improver = self_improver
         self.mastery = mastery
+        self.knowledge = knowledge
         self._emit_status = emit_status
         self._external_is_stopped = is_stopped
         self._diagnostics_provider = diagnostics_provider
@@ -194,7 +196,12 @@ class BotOrchestrator:
         self._last_logged_needs_sig: Optional[tuple[Any, ...]] = None
         self._last_logged_goal_sig: Optional[tuple[Any, ...]] = None
         self._last_logged_fix_sig: Optional[str] = None
+        self._last_logged_fixes: dict[str, str] = {}
+        self._last_no_task_warn_key: Optional[str] = None
+        self._last_no_task_warn_ts: float = 0.0
+        self._run_loop_sleep_sec: float = float(loop_tick_sec)
         self._last_learn_counts: dict[str, int] = self._snapshot_learn_counts()
+        self._last_review_encounter_count: int = 0
 
     def _now_utc(self) -> float:
         if self._wall_clock is not None:
@@ -469,7 +476,8 @@ class BotOrchestrator:
         safe_issue = scrub_log_text(str(issue or ""))[:100]
         safe_action = scrub_log_text(str(action or ""))[:100]
         sig = f"{safe_issue}|{safe_action}"
-        if sig != self._last_logged_fix_sig:
+        if self._last_logged_fixes.get(safe_issue) != safe_action:
+            self._last_logged_fixes[safe_issue] = safe_action
             self._last_logged_fix_sig = sig
             logger.info("[FIX] issue='%s' -> action=%s", safe_issue, safe_action)
 
@@ -486,6 +494,8 @@ class BotOrchestrator:
         self.panel_alert = ""
         self.running = True
         self._stop_event.clear()
+        self._run_loop_sleep_sec = float(self.loop_tick_sec)
+        self.last_tick_sleep_sec = float(self.loop_tick_sec)
 
         now = self._clock()
         self._last_progress_ts = now
@@ -499,6 +509,32 @@ class BotOrchestrator:
         self.current_reason = f"Started ({reason})"
         self.db.set_kv("kill_switch_active", False)
         self._last_learn_counts = self._snapshot_learn_counts()
+        if hasattr(self.gate, "clear_cooldown"):
+            self.gate.clear_cooldown("survival:hunger_backoff")
+            self.gate.clear_cooldown("survival:thirst_backoff")
+        if self.supervisor is not None:
+            self.supervisor._last_progress_ts = now
+            self.supervisor._last_tick_ts = now
+            self.supervisor.mode = "ACTIVE"
+            self.supervisor.ladder_level = 0
+            self.supervisor.blocked_reason = ""
+            self.supervisor._blocked_area = ""
+            self.supervisor.reset_recovery()
+            try:
+                self.supervisor._last_snapshot = self.supervisor._snapshot_metrics(st)
+            except Exception:
+                self.supervisor._last_snapshot = None
+
+    def stop_with_alert(self, alert_message: str, *, reason: str = "alert_stop") -> None:
+        msg = scrub_log_text(str(alert_message or reason))
+        self.panel_alert = msg
+        try:
+            self.db.set_kv("panel_alert", msg)
+        except Exception:
+            pass
+        logger.warning("%s", msg)
+        self.stop(reason, kill_switch=True)
+        self.current_reason = msg
 
     def stop(self, reason: str = "#botstop", *, kill_switch: bool = True) -> None:
         self.running = False
@@ -679,11 +715,12 @@ class BotOrchestrator:
         player_state: dict[str, Any],
     ) -> dict[str, Any]:
         """Run safety-validated target selection and combat for gear_run mob_drop objectives."""
-        from dod_bot_pkg.hunting import derive_mob_keywords
+        from dod_bot_pkg.hunting import clean_mob_name_from_presence, derive_mob_keywords
 
         cur_rk = str(player_state.get("room_key") or dest_room or "") or None
-        kw_candidates = derive_mob_keywords(mob_name)
-        mob_kw = kw_candidates[0] if kw_candidates else mob_name.split()[-1].strip(".,!?;:")
+        clean_mob = clean_mob_name_from_presence(mob_name) or mob_name
+        kw_candidates = derive_mob_keywords(clean_mob)
+        mob_kw = kw_candidates[0] if kw_candidates else clean_mob.split()[-1].strip(".,!?;:")
         af = getattr(self.combat, "active_fight", None)
         already_fighting = bool(player_state.get("in_combat")) or (af is not None)
 
@@ -1270,7 +1307,11 @@ class BotOrchestrator:
                     }
             why = plan.reason if plan is not None else "planner_returned_none"
             self.blocked_reason = why
-            logger.warning("planner_no_task (%s); running recovery step.", why)
+            now_warn = self._clock()
+            if self._last_no_task_warn_key != f"no_task:{why}" or (now_warn - self._last_no_task_warn_ts) >= 60.0:
+                self._last_no_task_warn_key = f"no_task:{why}"
+                self._last_no_task_warn_ts = now_warn
+                logger.warning("planner_no_task (%s); running recovery step.", why)
             if self.supervisor is not None:
                 self.supervisor.ladder_level = (self.supervisor.ladder_level % 5) + 1
                 self.supervisor.record_decision(
@@ -1320,7 +1361,15 @@ class BotOrchestrator:
         if (
             self.supervisor is not None
             and self.supervisor.mode != "BLOCKED"
-            and plan.task_type not in ("corpse_recovery", "roaming_retreat", "bp_refill", "hunger", "thirst", "cast_heal")
+            and plan.task_type not in (
+                "corpse_recovery",
+                "roaming_retreat",
+                "bp_refill",
+                "hunger",
+                "thirst",
+                "cast_heal",
+                "alert_prompt_max_hp",
+            )
             and not player_state.get("in_combat")
         ):
             rec_eval = self.supervisor.evaluate_recovery_needed(player_state)
@@ -1480,11 +1529,49 @@ class BotOrchestrator:
             outcome = await self.survival.satisfy_hunger()
             if getattr(outcome, "satisfied", False):
                 self.combat.hunger_pending = False
+                self.gate.clear_cooldown("survival:hunger_backoff")
+            else:
+                reason_str = getattr(outcome, "reason", None) or "no_food_source"
+                cd_sec = self.gate.record_failure(
+                    "satisfy_hunger",
+                    reason_str,
+                    cooldown_key="survival:hunger_backoff",
+                )
+                logger.warning(
+                    "Hunger unsatisfied (%s); backing off hunger checks for %.0fs and continuing.",
+                    reason_str,
+                    cd_sec,
+                )
+                outcome = {
+                    "satisfied": False,
+                    "reason": "no_food_source",
+                    "detail": reason_str,
+                    "backoff_sec": cd_sec,
+                }
 
         elif t == "thirst":
             outcome = await self.survival.satisfy_thirst()
             if getattr(outcome, "satisfied", False):
                 self.combat.thirst_pending = False
+                self.gate.clear_cooldown("survival:thirst_backoff")
+            else:
+                reason_str = getattr(outcome, "reason", None) or "no_water_source"
+                cd_sec = self.gate.record_failure(
+                    "satisfy_thirst",
+                    reason_str,
+                    cooldown_key="survival:thirst_backoff",
+                )
+                logger.warning(
+                    "Thirst unsatisfied (%s); backing off thirst checks for %.0fs and continuing.",
+                    reason_str,
+                    cd_sec,
+                )
+                outcome = {
+                    "satisfied": False,
+                    "reason": "no_water_source",
+                    "detail": reason_str,
+                    "backoff_sec": cd_sec,
+                }
 
         elif t == "cast_heal":
             hp_m = int(player_state.get("hp_max") or 0) or None
@@ -1502,6 +1589,14 @@ class BotOrchestrator:
                     mapper=self.mapper,
                     crawler=self.crawler,
                 )
+
+        elif t == "alert_prompt_max_hp" or (
+            t == "rest" and (player_state.get("hp_max") is None or int(player_state.get("hp_max") or 0) <= 0)
+        ):
+            alert_msg = "HP max unknown — configure a prompt showing max HP (e.g. %h/%Hhp)"
+            self.stop_with_alert(alert_msg, reason="hp_max_unknown")
+            await self.push_status_now()
+            return {"executed": False, "task": "STOPPED", "reason": "hp_max_unknown", "alert": alert_msg}
 
         elif t == "rest":
             outcome = await self.survival.rest_for_next_fight(
@@ -1848,7 +1943,14 @@ class BotOrchestrator:
                     except TypeError:
                         outcome = await self.combat.run_combat_step(target_kw, actions)
                     if isinstance(outcome, dict) and (
-                        outcome.get("outcome") == "no_action_available"
+                        outcome.get("outcome") in (
+                            "no_action_available",
+                            "safe_room_blocked",
+                            "target_not_here",
+                            "target_refused_avoided",
+                            "target_safety_blocked",
+                            "guard_hunting_disabled",
+                        )
                         or outcome.get("reason") == "no_action_available"
                     ):
                         self.db.set_kv("active_hunt_target", None)
@@ -1921,8 +2023,11 @@ class BotOrchestrator:
                 try:
                     mobs = json.loads(cur_room["mobs_seen_json"])
                     if mobs and not self.is_stopped():
-                        mob_name = str(mobs[0])
-                        kw = mob_name.split()[-1].strip(".,!?;:")
+                        from dod_bot_pkg.hunting import clean_mob_name_from_presence, derive_mob_keywords
+
+                        mob_name = clean_mob_name_from_presence(str(mobs[0])) or str(mobs[0])
+                        kws = derive_mob_keywords(mob_name)
+                        kw = kws[0] if kws else mob_name.split()[-1].strip(".,!?;:")
                         await self.catalogue.inspect_mob_consider(kw, mob_name)
                         if hasattr(self.catalogue, "inspect_mob_equipment"):
                             await self.catalogue.inspect_mob_equipment(
@@ -1936,9 +2041,20 @@ class BotOrchestrator:
                 and not self.is_stopped()
                 and not meta_top.get("blocked_boss")
             ):
+                if action == "relocate_zone" and plan.target and hasattr(self.gate, "_cooldowns"):
+                    self.gate._cooldowns[
+                        f"planner:unreachable_zone:{str(plan.target).strip().lower()}"
+                    ] = (1, self._clock() + 120.0)
                 why = f"no_task_or_unexplored_exit_available ({plan.reason})"
                 self.blocked_reason = why
-                logger.warning("Exploration yielded 0 steps (%s); running recovery step.", why)
+                now_warn_e = self._clock()
+                if (
+                    self._last_no_task_warn_key != f"explore0:{why}"
+                    or (now_warn_e - self._last_no_task_warn_ts) >= 60.0
+                ):
+                    self._last_no_task_warn_key = f"explore0:{why}"
+                    self._last_no_task_warn_ts = now_warn_e
+                    logger.warning("Exploration yielded 0 steps (%s); running recovery step.", why)
                 rec_action = await self._run_no_task_recovery(exclude=("explore",))
                 self._emit_fix_log("explore_0_steps", rec_action)
                 self.record_decision("recovery", f"no_task_recovery:{rec_action}", self.blocked_reason)
@@ -2083,8 +2199,20 @@ class BotOrchestrator:
                 and self.crawler.is_stopped()
             )
         )
+        hp_cur_c = after_state.get("hp_cur")
+        hp_max_c = after_state.get("hp_max")
+        full_hp_for_crawl = bool(
+            hp_cur_c is not None
+            and hp_max_c is not None
+            and int(hp_max_c) > 0
+            and int(hp_cur_c) >= int(hp_max_c)
+        )
+        k_row_c = self.db.conn.execute("SELECT COUNT(*) AS c FROM kill_history").fetchone()
+        kill_cnt_c = int(k_row_c["c"]) if k_row_c else 0
         if (
-            not crawler_urgent_skip
+            kill_cnt_c >= 10
+            and full_hp_for_crawl
+            and not crawler_urgent_skip
             and not crawler_captures_failing
             and not after_state.get("in_combat")
             and getattr(self.combat, "active_fight", None) is None
@@ -2147,18 +2275,31 @@ class BotOrchestrator:
                     except Exception:
                         pass
 
-        if (
-            self.self_improver is not None
-            and not after_state.get("in_combat")
-            and hasattr(self.self_improver, "recheck_blocked_goals")
-        ):
-            try:
-                sig_now = self._discovery_signature()
-                if self._last_discovery_sig is None or sig_now != self._last_discovery_sig:
-                    self._last_discovery_sig = sig_now
-                    self.self_improver.recheck_blocked_goals()
-            except Exception:
-                pass
+        if not after_state.get("in_combat") and not self.is_stopped():
+            sig_now = self._discovery_signature()
+            if self._last_discovery_sig is None or sig_now != self._last_discovery_sig:
+                self._last_discovery_sig = sig_now
+                if self.knowledge is not None and hasattr(self.knowledge, "extract_from_all_help_topics"):
+                    try:
+                        self.knowledge.extract_from_all_help_topics(max_topics=15, incremental=True)
+                    except Exception:
+                        pass
+                if self.self_improver is not None and hasattr(self.self_improver, "recheck_blocked_goals"):
+                    try:
+                        self.self_improver.recheck_blocked_goals()
+                    except Exception:
+                        pass
+            if self.self_improver is not None and hasattr(self.self_improver, "review_and_refine"):
+                try:
+                    row_enc = self.db.conn.execute(
+                        "SELECT (SELECT COUNT(*) FROM mob_encounters) + (SELECT COUNT(*) FROM combat_logs) AS cnt"
+                    ).fetchone()
+                    enc_total = int(row_enc["cnt"]) if row_enc else 0
+                    if enc_total > self._last_review_encounter_count:
+                        self._last_review_encounter_count = enc_total
+                        self.self_improver.review_and_refine(current_area=after_state.get("room_area"))
+                except Exception:
+                    pass
 
         return {"executed": True, "task": t, "reason": plan.reason, "outcome": outcome}
 
@@ -2168,35 +2309,38 @@ class BotOrchestrator:
     async def run_loop(self) -> None:
         try:
             while self.running and not self.is_stopped():
+                tx_before = int(getattr(self.gate, "transmit_count", 0))
                 cmd_row_before = self.db.conn.execute(
                     "SELECT COALESCE(MAX(id), 0) AS m FROM command_log"
                 ).fetchone()
                 cmd_before = int(cmd_row_before["m"]) if cmd_row_before else 0
-                sig_before = self._progress_signature(self.db.get_character_state())
 
                 step_res = await self.step_once()
                 if self.is_stopped():
                     break
 
+                tx_after = int(getattr(self.gate, "transmit_count", 0))
                 cmd_row_after = self.db.conn.execute(
                     "SELECT COALESCE(MAX(id), 0) AS m FROM command_log"
                 ).fetchone()
                 cmd_after = int(cmd_row_after["m"]) if cmd_row_after else 0
-                sig_after = self._progress_signature(self.db.get_character_state())
 
-                cmds_sent = cmd_after - cmd_before
-                step_out = step_res.get("outcome") if isinstance(step_res, dict) else None
-                zero_steps = isinstance(step_out, dict) and step_out.get("steps") == 0 and cmds_sent == 0
-                no_progress = (cmds_sent == 0 and sig_after == sig_before) or zero_steps
-                sup_blocked = self.supervisor is not None and self.supervisor.mode == "BLOCKED"
-                if (
-                    not (isinstance(step_res, dict) and step_res.get("executed"))
-                    or no_progress
-                    or sup_blocked
-                ):
-                    tick_sleep = max(self.loop_tick_sec, 1.0)
-                else:
+                sent_any = (tx_after > tx_before) or (cmd_after > cmd_before)
+                after_st = self.db.get_character_state()
+                in_combat_now = bool(after_st.get("in_combat")) or (
+                    getattr(self.combat, "active_fight", None) is not None
+                )
+
+                if sent_any or in_combat_now:
                     tick_sleep = self.loop_tick_sec
+                else:
+                    prev_sleep = float(self._run_loop_sleep_sec or self.loop_tick_sec or 0.05)
+                    if prev_sleep < 1.0:
+                        tick_sleep = min(5.0, max(1.0, self.loop_tick_sec))
+                    else:
+                        tick_sleep = min(5.0, prev_sleep * 2.0)
+
+                self._run_loop_sleep_sec = tick_sleep
                 self.last_tick_sleep_sec = tick_sleep
 
                 try:

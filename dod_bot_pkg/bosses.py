@@ -30,7 +30,12 @@ from datetime import datetime, timezone
 from typing import Any, Callable, Optional
 
 from dod_bot_pkg.command_gate import CommandGate, FailedActionError
-from dod_bot_pkg.db import BotDatabase, encounter_comparability_weight
+from dod_bot_pkg.db import (
+    BotDatabase,
+    encounter_comparability_weight,
+    parse_utc_iso_any as _parse_utc_iso,
+    valid_utc_epoch as _valid_utc_epoch,
+)
 from dod_bot_pkg.mapper import find_shortest_path
 from dod_bot_pkg.parser import strip_ansi
 from dod_bot_pkg.skills import HEAL_RECOVERY_SKILLS, PRE_COMBAT_BUFF_SKILLS
@@ -40,34 +45,6 @@ logger = logging.getLogger("dod_bosses")
 
 _UTC_EPOCH_FLOOR: float = 1_000_000_000.0
 _FAKE_UTC_OFFSET: float = 1_700_000_000.0
-
-
-def _parse_utc_iso(raw: Any) -> Optional[float]:
-    if not isinstance(raw, str) or not raw.strip():
-        return None
-    try:
-        txt = raw.strip()
-        if txt.endswith("Z"):
-            txt = txt[:-1] + "+00:00"
-        dt = datetime.fromisoformat(txt)
-        if dt.tzinfo is None:
-            dt = dt.replace(tzinfo=timezone.utc)
-        ts = dt.timestamp()
-        return ts if math.isfinite(ts) else None
-    except Exception:
-        return None
-
-
-def _valid_utc_epoch(val: Any) -> Optional[float]:
-    if val is None or isinstance(val, bool):
-        return None
-    try:
-        f = float(val)
-    except (TypeError, ValueError):
-        return None
-    if not math.isfinite(f) or f < _UTC_EPOCH_FLOOR:
-        return None
-    return f
 
 # Consider tiers ordered from weakest to deadliest
 CONSIDER_TIERS: tuple[tuple[str, float, bool, tuple[str, ...]], ...] = (
@@ -81,6 +58,7 @@ CONSIDER_TIERS: tuple[tuple[str, float, bool, tuple[str, ...]], ...] = (
             "kill her with a needle",
             "with a needle",
             "easy fight",
+            "easy kill",
             "walk in the park",
             "no problem",
             "pathetic",
@@ -96,6 +74,9 @@ CONSIDER_TIERS: tuple[tuple[str, float, bool, tuple[str, ...]], ...] = (
             "piece of cake",
             "lesser",
             "under your skill",
+            "easy match",
+            "easily defeat",
+            "no match for you",
         ),
     ),
     (
@@ -106,6 +87,7 @@ CONSIDER_TIERS: tuple[tuple[str, float, bool, tuple[str, ...]], ...] = (
             "perfect match",
             "fair fight",
             "even match",
+            "evenly matched",
             "looks like you",
         ),
     ),
@@ -129,6 +111,8 @@ CONSIDER_TIERS: tuple[tuple[str, float, bool, tuple[str, ...]], ...] = (
             "much tougher",
             "way out of your league",
             "out of your league",
+            "you are no match",
+            "built like a fortress",
             "kill you easily",
             "death would come swiftly",
             "you must be mad",
@@ -292,6 +276,93 @@ class BossEngine:
     # 1. Danger Model & Special Attack Detection
     # ------------------------------------------------------------------
     @staticmethod
+    def score_consider_parts(consider_text: Optional[str]) -> tuple[Optional[int], bool, bool]:
+        """Score DoD two-part Consider text (Experience + Strength/Constitution).
+
+        Returns (total_score_or_None, exp_matched, str_matched).
+        """
+        if not consider_text:
+            return None, False, False
+        low = strip_ansi(consider_text).lower()
+
+        exp_rules: tuple[tuple[str, int], ...] = (
+            ("extremely inexperienced", -3),
+            ("far less experienced", -3),
+            ("much less experienced", -3),
+            ("no match for you", -3),
+            ("slightly less experienced", -1),
+            ("less experienced", -2),
+            ("about as experienced", 0),
+            ("same experience", 0),
+            ("as experienced as you", 0),
+            ("extremely experienced", 5),
+            ("far more experienced", 3),
+            ("much more experienced", 3),
+            ("you are no match", 3),
+            ("slightly more experienced", 1),
+            ("more experienced", 2),
+        )
+        str_rules: tuple[tuple[str, int], ...] = (
+            ("built like a fortress", 4),
+            ("towering", 4),
+            ("like a mountain", 4),
+            ("immortal", 4),
+            ("with a needle", -2),
+            ("like an ant", -2),
+            ("pathetic", -2),
+            ("far weaker", -2),
+            ("much weaker", -2),
+            ("puny", -2),
+            ("twig", -2),
+            ("frail", -2),
+            ("weak", -2),
+            ("slightly weaker", -1),
+            ("evenly matched", 0),
+            ("fair fight", 0),
+            ("about as strong", 0),
+            ("far stronger", 2),
+            ("much stronger", 2),
+            ("much tougher", 2),
+            ("lot tougher", 2),
+            ("slightly stronger", 1),
+            ("bit tough", 1),
+            ("stronger", 1),
+            ("tougher", 1),
+        )
+
+        exp_score = 0
+        exp_matched = False
+        for phrase, pts in exp_rules:
+            if phrase in low:
+                exp_score = pts
+                exp_matched = True
+                break
+
+        str_score = 0
+        str_matched = False
+        for phrase, pts in str_rules:
+            if phrase in low:
+                str_score = pts
+                str_matched = True
+                break
+
+        if not exp_matched and not str_matched:
+            return None, False, False
+        return exp_score + str_score, exp_matched, str_matched
+
+    @staticmethod
+    def _tier_from_score(total: int) -> tuple[str, float, bool]:
+        if total >= 2:
+            return "far_stronger", 3.5, True
+        if total == 1:
+            return "tough", 1.8, False
+        if total == 0:
+            return "even", 1.0, False
+        if total in (-1, -2):
+            return "easy", 0.5, False
+        return "trivial", 0.2, False
+
+    @staticmethod
     def evaluate_consider(consider_text: Optional[str]) -> tuple[str, float, bool, Optional[int]]:
         if not consider_text:
             return "unknown", 1.0, False, None
@@ -301,10 +372,27 @@ class BossEngine:
         if m_lvl:
             mob_lvl = int(m_lvl.group(1))
 
-        # Check deadliest tiers first so strong warnings take precedence
-        for tier_name, weight, far_stronger, phrases in reversed(CONSIDER_TIERS):
+        # 1. Deadliest explicit tiers take highest precedence
+        tier_name, weight, far_stronger, phrases = CONSIDER_TIERS[-1]
+        if any(p in low for p in phrases):
+            return tier_name, weight, far_stronger, mob_lvl
+
+        # 2. If both Experience & Strength parts appear, score them together (CartoBot two-part rule)
+        total_score, exp_hit, str_hit = BossEngine.score_consider_parts(low)
+        if exp_hit and str_hit and total_score is not None:
+            t_name, t_wt, t_far = BossEngine._tier_from_score(total_score)
+            return t_name, t_wt, t_far, mob_lvl
+
+        # 3. Single-phrase DoD/test consider tiers
+        for tier_name, weight, far_stronger, phrases in reversed(CONSIDER_TIERS[:-1]):
             if any(p in low for p in phrases):
                 return tier_name, weight, far_stronger, mob_lvl
+
+        # 4. Partial two-part score fallback (when only Experience or Strength matched)
+        if total_score is not None:
+            t_name, t_wt, t_far = BossEngine._tier_from_score(total_score)
+            return t_name, t_wt, t_far, mob_lvl
+
         return "unknown", 1.0, False, mob_lvl
 
     @staticmethod

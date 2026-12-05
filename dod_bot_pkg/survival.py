@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from typing import Any, Callable, Optional
 
 from dod_bot_pkg.command_gate import CommandGate, FailedActionError, GateResult
-from dod_bot_pkg.db import BotDatabase
+from dod_bot_pkg.db import BotDatabase, valid_utc_epoch as _valid_utc_epoch
 from dod_bot_pkg.mapper import find_shortest_path
 from dod_bot_pkg.parser import StreamParser, strip_ansi
 
@@ -27,8 +27,29 @@ COOK_ITEM_RE = re.compile(r"^You cook (.+?)\.$", re.IGNORECASE)
 FOUNTAIN_TEXTS: tuple[str, ...] = (
     "A fancy stone fountain spouts water here.",
 )
+_HAZARD_LIQUID_RE = re.compile(
+    r"\b(?:blood|acid|lava|poison|venom|ichor|bile|slime)\b", re.IGNORECASE
+)
+_WATER_SOURCE_KEYWORDS: tuple[str, ...] = (
+    "fountain",
+    "spring",
+    "well",
+    "stream",
+    "pond",
+    "basin",
+    "trough",
+    "waterfall",
+    "lake",
+    "river",
+)
+_WELL_WATER_RE = re.compile(
+    r"(?:\b(?:a|an|the|stone|old|deep|brick|wooden|ancient|dry|village|town)\s+well\b|\bwell\s+(?:of\s+water|is\s+here|stands\s+here|here)\b)",
+    re.IGNORECASE,
+)
 FOUNTAIN_LINE_RE = re.compile(
-    r"\b(?:stone\s+fountain|fountain|marble\s+fountain|spring)\b", re.IGNORECASE
+    r"\b(?:stone\s+fountain|marble\s+fountain|fountain|spring|stream|pond|basin|trough|waterfall|lake|river)\b|"
+    r"(?:\b(?:a|an|the|stone|old|deep|brick|wooden|ancient|dry|village|town)\s+well\b|\bwell\s+(?:of\s+water|is\s+here|stands\s+here|here)\b)",
+    re.IGNORECASE,
 )
 
 BODY_PART_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
@@ -54,13 +75,25 @@ WATER_CONTAINERS: tuple[str, ...] = (
     "cup",
 )
 
+EAT_FULLNESS_HINTS: tuple[str, ...] = (
+    "too full to eat",
+    "already full",
+    "not hungry",
+    "aren't hungry",
+    "no longer hungry",
+    "no longer feel hungry",
+    "stomach is full",
+    "can't eat any more",
+    "cannot eat any more",
+)
+
 EAT_SUCCESS_HINTS: tuple[str, ...] = (
     "you eat",
     "you are full",
     "you no longer feel hungry",
     "tastes",
     "satisfying",
-)
+) + EAT_FULLNESS_HINTS
 
 DRINK_SUCCESS_HINTS: tuple[str, ...] = (
     "you drink",
@@ -68,24 +101,18 @@ DRINK_SUCCESS_HINTS: tuple[str, ...] = (
     "your thirst is quenched",
     "cool",
     "refreshing",
+    "too full to drink",
+    "already full",
+    "aren't thirsty",
+    "no longer thirsty",
+    "cannot drink more",
+    "can't drink any more",
 )
 
 BP_CLASSES = {"vampire", "demon"}
 CORPSE_RECOVERY_SECONDS = 900.0  # ~15 real minutes
 _UTC_EPOCH_FLOOR = 1_000_000_000.0
 _FAKE_UTC_OFFSET = 1_700_000_000.0
-
-
-def _valid_utc_epoch(val: Any) -> Optional[float]:
-    if val is None or isinstance(val, bool):
-        return None
-    try:
-        f = float(val)
-    except (TypeError, ValueError):
-        return None
-    if not math.isfinite(f) or f < _UTC_EPOCH_FLOOR:
-        return None
-    return f
 
 
 @dataclass
@@ -110,6 +137,7 @@ class SurvivalPlanner:
         supplies: Optional[Any] = None,
         run_analyzer: Optional[Any] = None,
         mapper: Optional[Any] = None,
+        knowledge: Optional[Any] = None,
         wall_clock: Optional[Callable[[], float]] = None,
     ) -> None:
         self.db = db
@@ -121,6 +149,7 @@ class SurvivalPlanner:
         self.supplies = supplies
         self.run_analyzer = run_analyzer
         self.mapper = mapper
+        self.knowledge = knowledge
 
     def _now_utc(self) -> float:
         if self._wall_clock is not None:
@@ -156,7 +185,9 @@ class SurvivalPlanner:
             for food in foods_sorted:
                 fname = food["name"].lower()
                 fkw = food["eat_keyword"].lower()
-                if fname in low or re.search(rf"\b{re.escape(fkw)}\b", low):
+                if re.search(rf"\b{re.escape(fname)}\b", low) or re.search(
+                    rf"\b{re.escape(fkw)}\b", low
+                ):
                     if fname not in seen_names:
                         seen_names.add(fname)
                         matched.append(
@@ -202,7 +233,8 @@ class SurvivalPlanner:
                 return res.lines
         except FailedActionError:
             pass
-        return []
+        snap = self.db.get_inventory_snapshot()
+        return [str(it["name"]) for it in snap if it.get("name")]
 
     def _confirm_item_in_inventory(
         self, item_name_or_kw: str, inv_lines: list[str]
@@ -248,6 +280,8 @@ class SurvivalPlanner:
             return False, res.failure_reason or res.outcome
 
         joined = "\n".join(strip_ansi(l) for l in res.lines).lower()
+        if any(h in joined for h in EAT_FULLNESS_HINTS):
+            return True, None
         # Verify eat did not fail silently
         if any(h in joined for h in EAT_SUCCESS_HINTS) or not joined.strip():
             self.learn_food_if_eaten(item_name, keyword, source=source_label)
@@ -295,7 +329,7 @@ class SurvivalPlanner:
         """
         commands_tried: list[str] = []
         inv = list(inventory_lines) if inventory_lines is not None else await self._refresh_inventory_lines()
-        room = list(room_lines) if room_lines is not None else []
+        room = list(room_lines) if room_lines is not None else self._current_room_lines_from_db()
 
         # 1. Inventory food
         inv_matches = self.match_foods_in_lines(inv)
@@ -359,19 +393,56 @@ class SurvivalPlanner:
                 cres = await self.gate.send(cast_cmd, cooldown_key="survival:create_food")
             except FailedActionError:
                 cres = None
+            if cres and cres.concentration_lost and not self.gate.is_on_cooldown("survival:create_food"):
+                commands_tried.append(cast_cmd)
+                try:
+                    cres = await self.gate.send(cast_cmd, cooldown_key="survival:create_food")
+                except FailedActionError:
+                    cres = None
             if cres and cres.outcome == "ok":
                 # Check spawned item in cast response / room
-                spawned_lines = cres.lines
+                spawned_lines = list(cres.lines or [])
+                look_lines: list[str] = []
                 look_cmd = "look"
                 commands_tried.append(look_cmd)
                 try:
                     lres = await self.gate.send(look_cmd, cooldown_key="survival:look_food")
                     if lres.outcome == "ok":
-                        spawned_lines = cres.lines + lres.lines
+                        look_lines = list(lres.lines or [])
+                        spawned_lines = list(cres.lines or []) + look_lines
                 except FailedActionError:
                     pass
 
                 created_matches = self.match_foods_in_lines(spawned_lines)
+                if not created_matches:
+                    dynamic_candidates: list[str] = []
+                    for raw in cres.lines or []:
+                        clean = strip_ansi(raw).strip()
+                        m_app = HILOREX_APPEAR_RE.match(clean)
+                        if m_app:
+                            dynamic_candidates.append(m_app.group(1).strip())
+                    if not dynamic_candidates:
+                        for raw in look_lines:
+                            clean = strip_ansi(raw).strip()
+                            m_room = re.match(
+                                r"^(?:A|An|Some)\s+([A-Za-z][A-Za-z' -]{1,40})\s+(?:is|lies|sits)\s+here\.?$",
+                                clean,
+                                re.IGNORECASE,
+                            )
+                            if m_room:
+                                cand_name = m_room.group(1).strip()
+                                if not any(w in cand_name.lower() for w in ("rat", "goblin", "guard", "fountain", "corpse")):
+                                    dynamic_candidates.append(cand_name)
+                    for cname in dynamic_candidates:
+                        ckw = self._derive_keyword(cname)
+                        if ckw and not any(m["eat_keyword"] == ckw for m in created_matches):
+                            created_matches.append(
+                                {
+                                    "name": cname,
+                                    "eat_keyword": ckw,
+                                    "source": "create_food",
+                                }
+                            )
                 for food in created_matches:
                     kw = food["eat_keyword"]
                     commands_tried.append(f"get {kw}")
@@ -528,17 +599,56 @@ class SurvivalPlanner:
     # ------------------------------------------------------------------
     # Ordered water planner (no bare "drink", never repeat failed option)
     # ------------------------------------------------------------------
+    def _current_room_lines_from_db(self) -> list[str]:
+        import json as _json
+
+        st = self.db.get_character_state()
+        rk = st.get("room_key")
+        if not rk:
+            return []
+        rm = self.db.get_room(rk)
+        if not rm:
+            return []
+        lines: list[str] = []
+        for field in ("title", "description", "raw_ansi_look"):
+            val = rm.get(field)
+            if val:
+                for ln in str(val).splitlines():
+                    clean_ln = strip_ansi(ln).strip()
+                    if clean_ln and clean_ln not in lines:
+                        lines.append(clean_ln)
+        for jfield in ("items_seen_json", "mobs_seen_json"):
+            raw_j = rm.get(jfield)
+            if raw_j:
+                try:
+                    arr = _json.loads(raw_j)
+                    if isinstance(arr, list):
+                        for entry in arr:
+                            clean_e = strip_ansi(str(entry)).strip()
+                            if clean_e and clean_e not in lines:
+                                lines.append(clean_e)
+                except Exception:
+                    pass
+        return lines
+
     def _find_fountain_keyword_in_room(self, room_lines: list[str]) -> Optional[str]:
         for raw in room_lines:
             clean = strip_ansi(raw).strip()
             if not clean:
                 continue
+            if _HAZARD_LIQUID_RE.search(clean):
+                continue
             for exact in FOUNTAIN_TEXTS:
                 if exact.lower() in clean.lower():
                     return "fountain"
             if FOUNTAIN_LINE_RE.search(clean):
-                if "spring" in clean.lower() and "fountain" not in clean.lower():
-                    return "spring"
+                low = clean.lower()
+                for kw in _WATER_SOURCE_KEYWORDS:
+                    if kw == "well":
+                        if _WELL_WATER_RE.search(clean):
+                            return "well"
+                    elif re.search(rf"\b{re.escape(kw)}\b", low):
+                        return kw
                 return "fountain"
         return None
 
@@ -628,7 +738,7 @@ class SurvivalPlanner:
         5. Safe remote route (or recall fallback) to nearest known town fountain -> drink + fill
         """
         commands_tried: list[str] = []
-        room = list(room_lines) if room_lines is not None else []
+        room = list(room_lines) if room_lines is not None else self._current_room_lines_from_db()
         inv = list(inventory_lines) if inventory_lines is not None else await self._refresh_inventory_lines()
 
         # 1. Fountain in room
@@ -809,8 +919,8 @@ class SurvivalPlanner:
                 blob = " ".join(
                     str(r[k] or "") for k in ("title", "description", "items_seen_json", "raw_ansi_look")
                 )
-                if FOUNTAIN_LINE_RE.search(blob):
-                    fkw = "spring" if ("spring" in blob.lower() and "fountain" not in blob.lower()) else "fountain"
+                if FOUNTAIN_LINE_RE.search(blob) and not _HAZARD_LIQUID_RE.search(blob):
+                    fkw = self._find_fountain_keyword_in_room([blob]) or "fountain"
                     candidates.append(
                         {
                             "need": "water",
@@ -1210,7 +1320,9 @@ class SurvivalPlanner:
                     try:
                         eres = await self.gate.send(ecmd, cooldown_key=f"survival:remote_eat:{kw}")
                         if eres.outcome == "ok":
-                            self.learn_food_if_eaten(dest["item_name"], kw, source="remote_shop")
+                            e_joined = "\n".join(strip_ansi(l) for l in eres.lines).lower()
+                            if not any(h in e_joined for h in EAT_FULLNESS_HINTS):
+                                self.learn_food_if_eaten(dest["item_name"], kw, source="remote_shop")
                             satisfied.append("food")
                             out_meta["food_source"] = "remote_shop_via_recall" if used_recall else "remote_shop"
                             out_meta["food_item"] = dest["item_name"]
@@ -2274,6 +2386,23 @@ class SurvivalPlanner:
                 else (int(res_max_i * 0.35) if res_max_i > 0 else 0)
             )
 
+        # Incorporate corroborated empirical encounter burst guidance upward only
+        if self.knowledge is not None and target_mob:
+            try:
+                g = self.knowledge.get_effective_guidance(
+                    target_mob,
+                    domain="combat_encounter",
+                    class_name=st.get("class_name"),
+                    level=st.get("level"),
+                )
+                best_cl = g.get("best_claim")
+                if best_cl and best_cl.get("source_type") == "empirical":
+                    mbp = (best_cl.get("effects") or {}).get("max_burst_pct")
+                    if mbp is not None and float(mbp) > 0:
+                        hp_need = max(hp_need, int(hp_max_i * min(0.95, float(mbp) * 1.25)))
+            except Exception:
+                pass
+
         # Clamp strictly below/up to max; for bp users keep safety buffer + margin
         target_hp = min(hp_max_i, max(1, hp_need))
         if self.uses_blood_points():
@@ -2437,6 +2566,14 @@ class SurvivalPlanner:
     ) -> dict[str, Any]:
         """Rest only until HP/resource meet next-fight threshold; travel to regen room and crawl help while resting."""
         self.learn_regen_rooms_from_help()
+        st_check = self.db.get_character_state()
+        if st_check.get("hp_max") is None or int(st_check.get("hp_max") or 0) <= 0:
+            return {
+                "rested": False,
+                "needs_rest": False,
+                "needs_prompt_max_hp": True,
+                "reason": "hp_max_unknown",
+            }
         plan = self.compute_rest_threshold(target_mob=target_mob)
         if not plan["needs_rest"]:
             return {"rested": False, "reason": "ready_for_next_fight", **plan}
@@ -2477,11 +2614,24 @@ class SurvivalPlanner:
             except FailedActionError:
                 pass
 
-        # Advance background help crawl safely while resting
+        # Advance background help crawl ONLY if >=10 kills, full HP, and not in combat
         crawl_res = None
         if crawler is not None and hasattr(crawler, "crawl_remaining_step"):
             try:
-                if crawler.has_pending_background_crawl():
+                st_crawl = self.db.get_character_state()
+                hp_c = st_crawl.get("hp_cur")
+                hp_m = st_crawl.get("hp_max")
+                k_row = self.db.conn.execute("SELECT COUNT(*) AS c FROM kill_history").fetchone()
+                kill_cnt = int(k_row["c"]) if k_row else 0
+                if (
+                    kill_cnt >= 10
+                    and not st_crawl.get("in_combat")
+                    and hp_c is not None
+                    and hp_m is not None
+                    and int(hp_m) > 0
+                    and int(hp_c) >= int(hp_m)
+                    and crawler.has_pending_background_crawl()
+                ):
                     crawl_res = await crawler.crawl_remaining_step(max_items=max_crawler_items)
             except Exception:
                 crawl_res = None

@@ -103,18 +103,11 @@ class AreaReadinessManager:
         return cls in BP_CLASSES or race in BP_CLASSES
 
     def _get_area_row(self, area_name: str) -> Optional[dict[str, Any]]:
-        row = self.db.conn.execute(
-            "SELECT * FROM areas WHERE LOWER(name) = LOWER(?) LIMIT 1",
-            (area_name.strip(),),
-        ).fetchone()
-        return dict(row) if row else None
+        return self.db.get_area(area_name.strip())
 
     def _get_area_ladder_row(self, area_name: str) -> Optional[dict[str, Any]]:
-        row = self.db.conn.execute(
-            "SELECT * FROM area_ladder WHERE LOWER(area) = LOWER(?) LIMIT 1",
-            (area_name.strip(),),
-        ).fetchone()
-        return dict(row) if row else None
+        rows = self.db.get_area_ladder(area_name.strip())
+        return rows[0] if rows else None
 
     @staticmethod
     def _parse_rating_rank(value: Optional[str]) -> Optional[int]:
@@ -639,6 +632,8 @@ class AreaReadinessManager:
         can_continue = not (low_hp or low_bp or low_res or low_mv or low_heals)
         if can_continue:
             action = "continue"
+        elif low_hp and not hp_max_known:
+            action = "alert_prompt_max_hp"
         elif low_bp:
             action = "refill_bp"
         elif low_hp and spell_casts > 0 and not uses_bp and not low_res:
