@@ -1,0 +1,55 @@
+@echo off
+setlocal EnableExtensions
+cd /d "%~dp0"
+
+echo ========================================================================
+echo   Dawn of Demise Bot - Autonomous Verification Launcher
+echo ========================================================================
+echo Working folder: "%~dp0"
+echo.
+
+set "PY_CMD="
+
+py -3 -c "import sys" >nul 2>&1
+if not errorlevel 1 (
+    set "PY_CMD=py -3"
+) else (
+    python -c "import sys" >nul 2>&1
+    if not errorlevel 1 (
+        set "PY_CMD=python"
+    ) else (
+        python3 -c "import sys" >nul 2>&1
+        if not errorlevel 1 (
+            set "PY_CMD=python3"
+        )
+    )
+)
+
+if not defined PY_CMD (
+    echo [ERROR] Python 3 was not found in PATH on this Windows PC.
+    echo Ensure Python 3.10+ is installed with "Add Python to PATH" enabled.
+    echo.
+    pause
+    exit /b 2
+)
+
+if not exist "%~dp0dod_bot_pkg\verify_launcher.py" (
+    echo [ERROR] Could not find "dod_bot_pkg\verify_launcher.py" in "%~dp0".
+    echo Run this batch file from your DodBot project folder.
+    echo.
+    pause
+    exit /b 2
+)
+
+%PY_CMD% -m dod_bot_pkg.verify_launcher --dir "%~dp0." %*
+set "EXIT_CODE=%errorlevel%"
+
+echo.
+echo ========================================================================
+echo   Autonomous verification finished (exit code %EXIT_CODE%).
+echo   Latest report: "%~dp0Verification_Report_Latest.txt"
+echo   Timestamped reports folder: "%~dp0reports"
+echo ========================================================================
+echo.
+pause
+exit /b %EXIT_CODE%

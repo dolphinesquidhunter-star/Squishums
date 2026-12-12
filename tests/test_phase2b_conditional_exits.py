@@ -492,6 +492,14 @@ class TestPhase2BConditionalExitIntelligence(unittest.IsolatedAsyncioTestCase):
         )
         self.db.upsert_skill("Cleric", "Spell", 5, "cure serious", 85)
         self.db.upsert_skill("Cleric", "Spell", 8, "word of recall", 85)
+        self.db.upsert_character_skill(
+            char_name="Vera", class_name="Cleric", skill_type="Spell",
+            skill_name="cure serious", unlocked_level=5, current_pct=85, adept_pct=85, category="survival",
+        )
+        self.db.upsert_character_skill(
+            char_name="Vera", class_name="Cleric", skill_type="Spell",
+            skill_name="word of recall", unlocked_level=8, current_pct=85, adept_pct=85, category="survival",
+        )
         for slot, name in (("wield", "a mace"), ("body", "chain mail"), ("head", "helm")):
             self.db.upsert_equipped_gear(slot=slot, item_key=None, item_name=name, keyword=name.split()[-1], score=10.0)
 

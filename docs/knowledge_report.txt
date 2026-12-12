@@ -1,5 +1,5 @@
 === Dawn of Demise Bot — Knowledge Report ===
-Generated: 2026-12-04T23:50:12.088935+00:00
+Generated: 2026-12-11T22:43:36.221797+00:00
 Character: Lyra (Mage) Lv 18
 
 === Top 10 Wanted Upgrades ===
@@ -26,3 +26,8 @@ Character: Lyra (Mage) Lv 18
   Help Topics: 0/0 with body | Active Claims: 0 | Evidence Rows: 0
   Status: unverified=0 ambiguous=0 corroborated=0 refuted=0 conflicts=0
   Sources: help=0 player=0 | Unparsed/Ambiguous Segments: 0
+
+=== Live-Data Intelligence & Autonomous Diagnosis ===
+  Decision Traces: total=0 | by_provenance={} | redundant_blocked=0
+  Diagnoses: total=0 | by_status={} | by_provenance={}
+  Remediations: {} | Verifications: {}

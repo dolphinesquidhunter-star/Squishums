@@ -428,10 +428,18 @@ class SelfImprover:
         lvl = int(st.get("level") or 1)
         if not cls:
             return False
-        if (st.get("resource_type") or "").lower() == "bp":
-            return False
+        if self.survival is not None and hasattr(self.survival, "uses_blood_points"):
+            if self.survival.uses_blood_points():
+                return False
+        else:
+            cls_low = str(cls).strip().lower()
+            race_low = str(st.get("race") or "").strip().lower()
+            if cls_low in ("vampire", "demon") or race_low in ("vampire", "demon"):
+                return False
         return any(
-            self.db.character_has_unlocked_skill(cls, sp, lvl)
+            self.db.character_has_usable_skill(
+                cls, sp, lvl, char_name=st.get("char_name")
+            )
             for sp in _OOC_HEAL_SPELLS
         )
 
@@ -440,7 +448,9 @@ class SelfImprover:
         cls = st.get("class_name")
         lvl = int(st.get("level") or 1)
         if cls and any(
-            self.db.character_has_unlocked_skill(cls, sp, lvl)
+            self.db.character_has_usable_skill(
+                cls, sp, lvl, char_name=st.get("char_name")
+            )
             for sp in _PRE_BUFF_SPELLS
         ):
             return True
@@ -970,7 +980,10 @@ class SelfImprover:
             cls = st.get("class_name")
             lvl = int(st.get("level") or 1)
             has_word_recall = bool(
-                cls and self.db.character_has_unlocked_skill(cls, "word of recall", lvl)
+                cls
+                and self.db.character_has_usable_skill(
+                    cls, "word of recall", lvl, char_name=st.get("char_name")
+                )
             )
             has_recall_book = bool(self.db.get_kv("book_of_the_lands_verified"))
             self.db.upsert_process_lesson(
@@ -1611,7 +1624,9 @@ class SelfImprover:
             st = self.db.get_character_state()
             cls = st.get("class_name")
             lvl = int(st.get("level") or 1)
-            if cls and self.db.character_has_unlocked_skill(cls, "identify", lvl):
+            if cls and self.db.character_has_usable_skill(
+                cls, "identify", lvl, char_name=st.get("char_name")
+            ):
                 can_identify = True
             else:
                 row_book = self.db.conn.execute(

@@ -20,6 +20,7 @@ Enforces all combat & survival rules:
 from __future__ import annotations
 
 import logging
+import math
 import re
 import time
 import uuid
@@ -30,7 +31,17 @@ from typing import Any, Awaitable, Callable, Optional
 from dod_bot_pkg.catalogue import CatalogueManager, is_coin_text, is_non_aggro_known_mob
 from dod_bot_pkg.command_gate import CommandGate, FailedActionError
 from dod_bot_pkg.db import BotDatabase, normalize_mob_identity
-from dod_bot_pkg.parser import ParsedEvent, StreamParser, classify_combat_event, strip_ansi
+from dod_bot_pkg.parser import (
+    FOE_NEARLY_DEAD_RE,
+    FUMBLE_RE,
+    HALLUC_RE,
+    LIGHT_OUT_RE,
+    STUN_HOLD_SEC,
+    ParsedEvent,
+    StreamParser,
+    classify_combat_event,
+    strip_ansi,
+)
 from dod_bot_pkg.survival import SurvivalPlanner
 
 logger = logging.getLogger("dod_combat")
@@ -147,10 +158,7 @@ _MOB_GENERIC_UNAFFECTED_RE = re.compile(
 )
 
 _PIERCE_WEAPON_TYPES = frozenset({"pierce", "dagger", "dirk", "stiletto", "knife"})
-_FOE_NEARLY_DEAD_RE = re.compile(
-    r"\b(?:awful|dying|nearly\s+dead|almost\s+dead|covered\s+in\s+blood|leaking\s+guts|bleeding\s+heavily|bleeding\s+profusely)\b",
-    re.IGNORECASE,
-)
+_FOE_NEARLY_DEAD_RE = FOE_NEARLY_DEAD_RE
 _UTC_EPOCH_FLOOR: float = 1_000_000_000.0
 _FAKE_UTC_OFFSET: float = 1_700_000_000.0
 
@@ -246,6 +254,11 @@ class ActiveFightState:
     dot_observed: bool = False
     multi_opponent_observed: bool = False
     has_unflushed_incoming_before_kill: bool = False
+    round_worst: int = 0
+    failed_flees: int = 0
+    add_phase: bool = False
+    primary_mob_name: str = ""
+    flee_attempted: bool = False
 
 
 class CombatEngine:
@@ -269,6 +282,8 @@ class CombatEngine:
         trusted_players: Optional[Any] = None,
         equipment: Optional[Any] = None,
         knowledge: Optional[Any] = None,
+        area_readiness: Optional[Any] = None,
+        world_intel: Optional[Any] = None,
         wall_clock: Optional[Callable[[], float]] = None,
         default_observation_source: str = "replay",
     ) -> None:
@@ -295,6 +310,8 @@ class CombatEngine:
         self.run_analyzer = run_analyzer
         self.equipment = equipment
         self.knowledge = knowledge
+        self.area_readiness = area_readiness
+        self.world_intel = world_intel
         self.trusted_players: frozenset[str] = frozenset(
             str(p).strip().lower() for p in (trusted_players or ()) if str(p).strip()
         )
@@ -314,6 +331,137 @@ class CombatEngine:
         self._streamed_raw_counts: Counter[str] = Counter()
         self._pending_disarm_weapon: Optional[str] = None
         self._target_refusal_counts: dict[str, int] = {}
+        self._maul_flee_pending: bool = False
+        self.stunned_until: float = 0.0
+        self.light_out: bool = False
+        self.hallucinating_until: float = 0.0
+        self.last_fled_mob: Optional[dict[str, Any]] = None
+        self._last_mob_departure: Optional[dict[str, Any]] = None
+
+    def get_documented_combat_guidance(
+        self, mob_name: str, candidate_actions: list[str]
+    ) -> dict[str, Any]:
+        """Rank candidate combat actions against documented/verified mob immunities and vulnerabilities."""
+        if self.world_intel is None:
+            return {
+                "mob_name": mob_name,
+                "immunities": {},
+                "vulnerabilities": {},
+                "prefer": [],
+                "avoid": [],
+                "neutral": list(candidate_actions),
+            }
+        return dict(self.world_intel.get_combat_action_guidance(mob_name, candidate_actions))
+
+    _MAUL_SEVERE_VERBS = frozenset(
+        {
+            "maul", "mauls",
+            "mutilate", "mutilates",
+            "disembowel", "disembowels",
+            "eviscerate", "eviscerates",
+            "massacre", "massacres",
+            "obliterate", "obliterates",
+            "annihilate", "annihilates",
+        }
+    )
+
+    def handle_maul_event(
+        self,
+        *,
+        room_key: Optional[str],
+        mob_name: str,
+        damage: Optional[int] = None,
+        hp_max: Optional[int] = None,
+        verb: Optional[str] = None,
+        depth: int = 2,
+        duration_sec: float = 900.0,
+    ) -> dict[str, Any]:
+        """Record a severe maul hit, quarantine room + unhubbed neighbors (depth 1-2), log lesson, and request flee."""
+        verb_low = str(verb or "").strip().lower()
+        dmg_ok = (
+            damage is not None
+            and hp_max is not None
+            and int(hp_max) > 0
+            and int(damage) >= int(math.ceil(0.35 * float(hp_max)))
+        )
+        verb_ok = verb_low in self._MAUL_SEVERE_VERBS and (
+            damage is None
+            or hp_max is None
+            or int(hp_max) <= 0
+            or int(damage) >= int(math.ceil(0.25 * float(hp_max)))
+        )
+        if not (dmg_ok or verb_ok):
+            return {"triggered": False, "quarantined_rooms": [], "skipped_hubs": []}
+
+        now_ts = self._now_utc()
+        clean_mob = str(mob_name or "unknown mob").strip() or "unknown mob"
+        if hasattr(self.db, "update_mob_combat_history"):
+            self.db.update_mob_combat_history(
+                clean_mob,
+                mauled_delta=1,
+                now_utc=now_ts,
+            )
+
+        quarantined: list[str] = []
+        skipped_hubs: list[str] = []
+        max_depth = max(0, min(2, int(depth)))
+        if room_key and hasattr(self.db, "quarantine_room"):
+            visited: set[str] = {str(room_key)}
+            queue: list[tuple[str, int]] = [(str(room_key), 0)]
+            while queue:
+                rk_cur, d_cur = queue.pop(0)
+                if hasattr(self.db, "is_room_protected_service_hub") and self.db.is_room_protected_service_hub(rk_cur):
+                    if rk_cur not in skipped_hubs:
+                        skipped_hubs.append(rk_cur)
+                    continue
+                ok_q = self.db.quarantine_room(
+                    rk_cur,
+                    duration_sec=duration_sec,
+                    reason=f"mauled:{clean_mob}:d{d_cur}",
+                    now_utc=now_ts,
+                )
+                if ok_q:
+                    quarantined.append(rk_cur)
+                if d_cur < max_depth and hasattr(self.db, "get_adjacent_room_keys"):
+                    for nb in self.db.get_adjacent_room_keys(rk_cur):
+                        if nb not in visited:
+                            visited.add(nb)
+                            queue.append((nb, d_cur + 1))
+
+        area_scope = "unknown"
+        if room_key:
+            rm = self.db.get_room(str(room_key))
+            if rm and rm.get("area"):
+                area_scope = str(rm["area"]).strip().lower()
+        mob_norm, _, _ = normalize_mob_identity(clean_mob)
+        if hasattr(self.db, "upsert_process_lesson"):
+            self.db.upsert_process_lesson(
+                domain="combat",
+                scope=area_scope or "global",
+                lesson_key=f"maul_quarantine:{mob_norm or clean_mob.lower()}",
+                trigger_condition=f"severe_maul_by:{clean_mob}",
+                action={
+                    "flee": True,
+                    "quarantined_rooms": quarantined,
+                    "skipped_hubs": skipped_hubs,
+                    "depth": max_depth,
+                },
+                regressions_delta=1,
+                evidence={
+                    "mob_name": clean_mob,
+                    "damage": damage,
+                    "hp_max": hp_max,
+                    "verb": verb_low or None,
+                    "ts_utc": now_ts,
+                },
+            )
+        self._maul_flee_pending = True
+        return {
+            "triggered": True,
+            "mob_name": clean_mob,
+            "quarantined_rooms": quarantined,
+            "skipped_hubs": skipped_hubs,
+        }
 
     def mark_streamed_line(self, raw_line: str) -> None:
         key = strip_ansi(str(raw_line or "")).strip()
@@ -519,6 +667,7 @@ class CombatEngine:
             round_start_hp_max=(int(php_raw) if (php_raw is not None and int(php_raw) > 0) else None),
             round_start_res=(int(res_cur_raw) if res_cur_raw is not None else None),
             round_start_res_type=str(st.get("resource_type")) if st.get("resource_type") else None,
+            primary_mob_name=clean_in or "unknown mob",
         )
         return self.active_fight
 
@@ -692,25 +841,45 @@ class CombatEngine:
         if enemies >= self.config.outnumbered_threshold:
             return True, f"outnumbered:{enemies}>={self.config.outnumbered_threshold}"
 
-        if hp_pct is not None and hp_pct < flee_threshold:
-            eff_burst_now = self.active_fight.max_burst if self.active_fight else 0
+        if hp_pct is not None:
+            eff_round_worst = self.active_fight.round_worst if self.active_fight else 0
+            eff_burst_now = max(
+                eff_round_worst,
+                self.active_fight.max_burst if self.active_fight else 0,
+            )
             if self.active_fight:
                 ds_now = self.db.get_mob_danger_stats(self.active_fight.mob_name)
                 if ds_now:
                     eff_burst_now = max(eff_burst_now, int(ds_now.get("max_burst") or 0))
-            opp_cond = (
-                (self.active_fight.last_condition if self.active_fight else None)
-                or st.get("opponent_condition")
-                or ""
-            )
-            if (
-                opp_cond
-                and _FOE_NEARLY_DEAD_RE.search(str(opp_cond))
-                and hp_pct > 0.15
-                and (eff_burst_now == 0 or hp_cur > 1.5 * eff_burst_now)
-            ):
-                return False, None
-            return True, f"low_hp:{hp_pct:.2%}<{flee_threshold:.0%}"
+            in_add_phase = bool(self.active_fight and self.active_fight.add_phase)
+            eff_flee_threshold = min(flee_threshold, 0.25) if in_add_phase and self.config.flee_hp_pct <= 0.40 else flee_threshold
+            worst_mult = 3.0 if in_add_phase else 2.5
+            burst_risk = bool(eff_round_worst > 0 and hp_cur <= worst_mult * eff_round_worst)
+            if hp_pct < eff_flee_threshold or (burst_risk and hp_pct < 0.70):
+                failed_flees = int(self.active_fight.failed_flees) if self.active_fight else 0
+                opp_cond = (
+                    (self.active_fight.last_condition if self.active_fight else None)
+                    or st.get("opponent_condition")
+                    or ""
+                )
+                if (
+                    opp_cond
+                    and _FOE_NEARLY_DEAD_RE.search(str(opp_cond))
+                    and (
+                        failed_flees > 0
+                        or (hp_pct > 0.15 and (eff_burst_now == 0 or hp_cur > 1.5 * eff_burst_now))
+                    )
+                ):
+                    return False, None
+                reason_str = (
+                    f"round_worst_burst:{hp_cur}<={worst_mult}*{eff_round_worst}"
+                    if (burst_risk and hp_pct >= eff_flee_threshold)
+                    else f"low_hp:{hp_pct:.2%}<{eff_flee_threshold:.0%}"
+                )
+                return True, reason_str
+
+        if self._maul_flee_pending:
+            return True, "mauled_quarantine_escape"
 
         return False, None
 
@@ -1059,10 +1228,24 @@ class CombatEngine:
         }
         fight.round_records.append(rec)
 
+        self._record_damage_verb_round_observations(
+            fight,
+            round_rec=rec,
+            evts=evts,
+            incoming_evts=incoming_evts,
+            start_hp=start_hp,
+            hp_after=hp_after,
+            hp_max_val=hp_max_val,
+            hp_loss=hp_loss,
+            confounded=confounded,
+            confound_reasons=confound_reasons,
+        )
+
         fight.current_round_num += 1
         fight.current_round_events = []
         fight.round_attackers.clear()
         fight.has_unflushed_incoming_before_kill = False
+        fight.flee_attempted = False
         fight.round_start_hp = hp_after
         fight.round_start_hp_max = hp_max_val
         fight.round_start_res = int(new_res) if new_res is not None else start_res
@@ -1070,10 +1253,147 @@ class CombatEngine:
             fight.round_start_res_type = res_type
         return rec
 
+    def _record_damage_verb_round_observations(
+        self,
+        fight: ActiveFightState,
+        *,
+        round_rec: Optional[dict[str, Any]],
+        evts: list[dict[str, Any]],
+        incoming_evts: list[dict[str, Any]],
+        start_hp: Optional[int],
+        hp_after: Optional[int],
+        hp_max_val: Optional[int],
+        hp_loss: int,
+        confounded: bool,
+        confound_reasons: list[str],
+        missing_prompt: bool = False,
+        commit: bool = True,
+    ) -> None:
+        """Persist raw damage-verb observations; only attribute round HP delta cleanly without splitting hits."""
+        if not hasattr(self.db, "record_damage_verb_observation"):
+            return
+        st_now = self.db.get_character_state()
+        p_lvl = fight.player_level_snapshot or st_now.get("level")
+        p_cls = st_now.get("class_name")
+        p_armor = st_now.get("armor")
+        w_type = fight.weapon_type_snapshot
+        rnum = int(round_rec["round_num"]) if round_rec and round_rec.get("round_num") is not None else fight.current_round_num
+        flee_in_round = bool(fight.flee_attempted) or any(
+            e.get("event_kind") in ("combat_flee", "combat_flee_xp") for e in evts
+        )
+
+        for ev in evts:
+            cat = str(ev.get("category") or "")
+            if cat not in ("player_damage_received", "player_damage_dealt"):
+                continue
+            verb_txt = str(ev.get("verb") or "").strip()
+            if not verb_txt:
+                continue
+            direction = "incoming" if cat == "player_damage_received" else "outgoing"
+            mob_nm = (
+                ev.get("attributed_mob")
+                or (ev.get("actor") if direction == "incoming" else ev.get("target"))
+                or fight.mob_name
+            )
+            mob_lvl = fight.mob_level_snapshot
+            if mob_lvl is None and mob_nm and hasattr(self.db, "get_mob"):
+                mrow = self.db.get_mob(str(mob_nm))
+                if mrow and mrow.get("mob_level") is not None:
+                    mob_lvl = int(mrow["mob_level"])
+
+            exp_amt = int(ev["amount"]) if (ev.get("amount_known") and ev.get("amount") is not None) else None
+            if exp_amt is not None:
+                attributable = True
+                attr_dmg: Optional[int] = exp_amt
+                attr_src = "explicit_number"
+                ev_conf = False
+                ev_conf_reason = None
+            elif direction == "incoming":
+                reasons = list(confound_reasons)
+                if missing_prompt:
+                    reasons.append("missing_closing_prompt")
+                if len(incoming_evts) > 1 and "multi_hit_round" not in reasons:
+                    reasons.append("multi_hit_round")
+                if start_hp is None and "missing_hp_before" not in reasons:
+                    reasons.append("missing_hp_before")
+                if hp_after is None:
+                    reasons.append("missing_hp_after")
+                elif int(hp_after) <= 0:
+                    reasons.append("player_death_hp_cap")
+                if flee_in_round:
+                    reasons.append("flee_in_round")
+                if confounded or reasons:
+                    attributable = False
+                    attr_dmg = None
+                    attr_src = "confounded"
+                    ev_conf = True
+                    ev_conf_reason = ";".join(dict.fromkeys(reasons)) if reasons else "confounded_round"
+                else:
+                    attributable = True
+                    attr_dmg = int(hp_loss)
+                    attr_src = "unconfounded_round_delta"
+                    ev_conf = False
+                    ev_conf_reason = None
+            else:
+                attributable = False
+                attr_dmg = None
+                attr_src = "unmeasured_outgoing"
+                ev_conf = False
+                ev_conf_reason = "no_explicit_damage_number"
+
+            self.db.record_damage_verb_observation(
+                encounter_uid=fight.encounter_uid,
+                round_num=rnum,
+                utc_epoch=ev.get("utc_epoch"),
+                direction=direction,
+                raw_line=str(ev.get("raw_ansi") or ev.get("plain_text") or ""),
+                plain_text=str(ev.get("plain_text") or ""),
+                verb=verb_txt,
+                attack=ev.get("attack"),
+                severity_tier=ev.get("severity_tier"),
+                explicit_amount=exp_amt,
+                attributed_hp_loss=attr_dmg,
+                hp_before=int(start_hp) if start_hp is not None else None,
+                hp_after=int(hp_after) if hp_after is not None else None,
+                hp_max=int(hp_max_val) if hp_max_val is not None else None,
+                attributable=attributable,
+                attribution_source=attr_src,
+                confounded=ev_conf,
+                confound_reason=ev_conf_reason,
+                mob_name=str(mob_nm) if mob_nm else None,
+                mob_level=mob_lvl,
+                player_level=int(p_lvl) if p_lvl is not None else None,
+                player_class=str(p_cls) if p_cls else None,
+                armor=int(p_armor) if p_armor is not None else None,
+                weapon_type=str(w_type) if w_type else None,
+                provenance=str(fight.observation_source or "live"),
+                commit=commit,
+            )
+
     def _finalize_fight(self, result: str, notes: Optional[str] = None) -> Optional[int]:
         fight = self.active_fight
         if fight is None:
             return None
+        if fight.current_round_events:
+            inc_unclosed = [
+                e for e in fight.current_round_events
+                if e.get("category") == "player_damage_received"
+                or bool((e.get("extra") or {}).get("special_attack"))
+            ]
+            self._record_damage_verb_round_observations(
+                fight,
+                round_rec=None,
+                evts=list(fight.current_round_events),
+                incoming_evts=inc_unclosed,
+                start_hp=fight.round_start_hp,
+                hp_after=None,
+                hp_max_val=fight.round_start_hp_max,
+                hp_loss=0,
+                confounded=True,
+                confound_reasons=["missing_closing_prompt"],
+                missing_prompt=True,
+                commit=False,
+            )
         elapsed = max(0.0, self._clock() - fight.start_ts)
         dur_val = elapsed if (fight.duration_measurable and elapsed > 0.0) else None
         dmg_observed = fight.hp_samples_observed > 0 and fight.rounds > 0
@@ -1313,6 +1633,25 @@ class CombatEngine:
         if result in ("fled", "recalled") and fight.mob_name and hasattr(self.db, "record_mob_flee_avoid"):
             lvl_snap = fight.player_level_snapshot or self.db.get_character_state().get("level") or 1
             self.db.record_mob_flee_avoid(fight.mob_name, int(lvl_snap))
+        if fight.mob_name and hasattr(self.db, "update_mob_combat_history"):
+            w_d = 1 if result == "victory" else 0
+            f_d = 1 if result in ("fled", "recalled") else 0
+            d_d = 1 if result == "death" else 0
+            eff_kl = None
+            if self.bosses is not None and hasattr(self.bosses, "compute_effective_mob_kill_level"):
+                try:
+                    eff_kl = self.bosses.compute_effective_mob_kill_level(fight.mob_name)
+                except Exception:
+                    eff_kl = None
+            self.db.update_mob_combat_history(
+                fight.mob_name,
+                wins_delta=w_d,
+                flees_delta=f_d,
+                deaths_delta=d_d,
+                kill_level=eff_kl,
+                now_utc=self._now_utc(),
+            )
+        self._maul_flee_pending = False
         self.active_fight = None
         if result == "victory":
             combined_loot: list[dict[str, Any]] = []
@@ -1332,6 +1671,17 @@ class CombatEngine:
                 "room_key": fight.room_key,
                 "loot_items": combined_loot,
             }
+            if fight.mob_name and fight.room_key and hasattr(self.db, "record_mob_absent_or_killed"):
+                try:
+                    self.db.record_mob_absent_or_killed(
+                        fight.mob_name,
+                        fight.room_key,
+                        reason="killed",
+                        area=fight.area,
+                        now_utc=self._clock(),
+                    )
+                except Exception:
+                    pass
             self.db.record_perf_metric(
                 "kill",
                 elapsed,
@@ -1545,6 +1895,17 @@ class CombatEngine:
     ) -> Optional[dict[str, Any]]:
         self.db.set_kv("active_buffs", [])
         self.db.set_kv("active_debuffs", [])
+        self.db.set_kv("sleep_blocked_by_fever", False)
+        self.db.set_kv("sleep_blocked_by_fever_until", None)
+        death_area = (fight_snapshot.area if fight_snapshot else None) or st_snapshot.get("room_area")
+        if self.area_readiness is not None and death_area and hasattr(self.area_readiness, "auto_avoid_area_if_needed"):
+            try:
+                self.area_readiness.auto_avoid_area_if_needed(
+                    str(death_area),
+                    reason=f"death:{fight_snapshot.mob_name if fight_snapshot else notes}",
+                )
+            except Exception:
+                pass
         if self.run_analyzer is None or self._death_analyzed_this_fight:
             return None
         self._death_analyzed_this_fight = True
@@ -1557,7 +1918,7 @@ class CombatEngine:
             mob_name=fight_snapshot.mob_name if fight_snapshot else None,
             room_key=(fight_snapshot.room_key if fight_snapshot else None) or st_snapshot.get("room_key"),
             room_vnum=(fight_snapshot.room_vnum if fight_snapshot else None) or st_snapshot.get("room_vnum"),
-            area=(fight_snapshot.area if fight_snapshot else None) or st_snapshot.get("room_area"),
+            area=death_area,
             hp_before=st_snapshot.get("hp_cur"),
             hp_max=st_snapshot.get("hp_max"),
             observed_burst=fight_snapshot.max_burst if fight_snapshot else None,
@@ -1569,7 +1930,13 @@ class CombatEngine:
             notes=notes,
         )
 
-    def feed_line(self, raw_ansi: str, is_prompt_hint: bool = False) -> list[dict[str, Any]]:
+    def feed_line(
+        self,
+        raw_ansi: str,
+        is_prompt_hint: bool = False,
+        *,
+        suppress_unknown_log: bool = False,
+    ) -> list[dict[str, Any]]:
         """Process one incoming line (replay or live) cleanly, returning event summaries."""
         clean = strip_ansi(raw_ansi).strip()
         if not clean:
@@ -1604,11 +1971,23 @@ class CombatEngine:
                 new_res: Optional[int] = None
                 res_type = d.get("resource_type") or st_before.get("resource_type")
                 if "resource_type" in d:
-                    updates["resource_type"] = d["resource_type"]
-                    updates["resource_cur"] = d["resource_cur"]
-                    if "resource_max" in d:
-                        updates["resource_max"] = d["resource_max"]
-                    new_res = int(d["resource_cur"])
+                    if (
+                        d["resource_type"] == "bp"
+                        and not self.survival.uses_blood_points()
+                        and d.get("res1_type")
+                        and d.get("res1_type") != "bp"
+                    ):
+                        res_type = d["res1_type"]
+                        updates["resource_type"] = d["res1_type"]
+                        updates["resource_cur"] = d["mana_cur"]
+                        updates["resource_max"] = d["mana_max"]
+                        new_res = int(d["mana_cur"])
+                    else:
+                        updates["resource_type"] = d["resource_type"]
+                        updates["resource_cur"] = d["resource_cur"]
+                        if "resource_max" in d:
+                            updates["resource_max"] = d["resource_max"]
+                        new_res = int(d["resource_cur"])
                 if "bp_cur" in d and self.survival.uses_blood_points():
                     res_type = "bp"
                     updates["resource_type"] = "bp"
@@ -1622,6 +2001,7 @@ class CombatEngine:
                     "mv_max",
                     "room_vnum",
                     "alignment",
+                    "alignment_label",
                     "xp_cur",
                     "xp_needed",
                     "time_of_day",
@@ -1667,7 +2047,7 @@ class CombatEngine:
                         self.active_fight.hp_samples_observed += 1
                     if res_type:
                         self.active_fight.resource_type = res_type
-                    self._close_current_round(
+                    closed_round = self._close_current_round(
                         self.active_fight,
                         prompt_data=d,
                         hp_before=int(prev_hp) if prev_hp is not None else None,
@@ -1681,6 +2061,26 @@ class CombatEngine:
                         self.active_fight.round_damages.append(hp_loss)
                         if hp_loss > self.active_fight.max_burst:
                             self.active_fight.max_burst = hp_loss
+                        hp_max_chk = d.get("hp_max") or st_before.get("hp_max")
+                        had_incoming_hit = bool(
+                            closed_round.get("opponents")
+                            or (closed_round.get("event_counts") or {}).get("player_damage_received")
+                        )
+                        if had_incoming_hit and hp_loss > self.active_fight.round_worst:
+                            self.active_fight.round_worst = hp_loss
+                        if (
+                            not self._maul_flee_pending
+                            and had_incoming_hit
+                            and hp_max_chk
+                            and int(hp_max_chk) > 0
+                            and hp_loss >= int(math.ceil(0.35 * float(hp_max_chk)))
+                        ):
+                            self.handle_maul_event(
+                                room_key=st_before.get("room_key") or self.active_fight.room_key,
+                                mob_name=self.active_fight.mob_name,
+                                damage=hp_loss,
+                                hp_max=int(hp_max_chk),
+                            )
                     else:
                         self.active_fight.round_damages.append(0)
                     if res_delta < 0:
@@ -1830,6 +2230,24 @@ class CombatEngine:
                 fight = self._ensure_fight(attacker)
                 self._add_enemy(fight, attacker)
                 self._record_fight_event(fight, evt)
+                inc_amt = evt.data.get("amount")
+                inc_verb = str(evt.data.get("verb") or "").strip().lower()
+                inc_hp_max = st_before.get("hp_max")
+                numeric_maul = bool(
+                    inc_amt is not None
+                    and inc_hp_max
+                    and int(inc_hp_max) > 0
+                    and int(inc_amt) >= int(math.ceil(0.35 * float(inc_hp_max)))
+                )
+                verb_only_maul = bool(inc_amt is None and inc_verb in self._MAUL_SEVERE_VERBS)
+                if not self._maul_flee_pending and (numeric_maul or verb_only_maul):
+                    self.handle_maul_event(
+                        room_key=st_before.get("room_key") or fight.room_key,
+                        mob_name=attacker,
+                        damage=int(inc_amt) if inc_amt is not None else None,
+                        hp_max=int(inc_hp_max) if inc_hp_max else None,
+                        verb=evt.data.get("verb"),
+                    )
                 self.catalogue.process_game_lines([evt.plain])
                 emitted.append({"kind": evt.kind, "attacker": attacker, "enemy_count": len(fight.enemies)})
                 continue
@@ -2013,7 +2431,54 @@ class CombatEngine:
                 emitted.append({"kind": "mob_presence", "mob": mob, "roaming_aggro": roaming_hit})
                 continue
 
-            if evt.kind in ("mob_departure", "mob_greeting", "mob_tell", "room_ambient", "command_failure"):
+            if evt.kind in ("mob_departure", "mob_fled", "mob_greeting", "mob_tell", "room_ambient", "command_failure"):
+                if evt.kind == "mob_departure":
+                    dep_mob = str(evt.data.get("mob") or "").strip()
+                    dep_dir = str(evt.data.get("direction") or "").strip().lower()
+                    st_dep = self.db.get_character_state()
+                    rk_dep = st_dep.get("room_key")
+                    if dep_mob:
+                        self._last_mob_departure = {
+                            "mob_name": dep_mob,
+                            "direction": dep_dir,
+                            "room_key": rk_dep,
+                            "ts": self._clock(),
+                        }
+                    if dep_mob and rk_dep and hasattr(self.db, "record_mob_absent_or_killed"):
+                        try:
+                            self.db.record_mob_absent_or_killed(
+                                dep_mob,
+                                rk_dep,
+                                reason="absent",
+                                area=st_dep.get("room_area"),
+                                now_utc=self._clock(),
+                            )
+                        except Exception:
+                            pass
+                elif evt.kind == "mob_fled":
+                    flee_mob = str(evt.data.get("mob") or "").strip()
+                    st_f = self.db.get_character_state()
+                    rk_f = st_f.get("room_key")
+                    flee_dir = None
+                    if (
+                        self._last_mob_departure
+                        and str(self._last_mob_departure.get("mob_name") or "").lower() == flee_mob.lower()
+                        and (self._clock() - float(self._last_mob_departure.get("ts") or 0.0)) <= 5.0
+                    ):
+                        flee_dir = self._last_mob_departure.get("direction")
+                    self.last_fled_mob = {
+                        "mob_name": flee_mob,
+                        "direction": flee_dir,
+                        "room_key": rk_f,
+                        "ts": self._clock(),
+                    }
+                    self.db.set_kv("last_fled_mob", dict(self.last_fled_mob))
+                    if self.active_fight is not None and flee_mob:
+                        for e in list(self.active_fight.enemies):
+                            if e.lower() == flee_mob.lower() or flee_mob.lower() in e.lower():
+                                self.active_fight.enemies.discard(e)
+                        if len(self.active_fight.enemies) == 0:
+                            self._finalize_fight("win_mob_fled", notes=f"mob_fled:{flee_mob}:{flee_dir or 'unknown'}")
                 if self.active_fight is not None and evt.kind == "command_failure":
                     self._record_fight_event(self.active_fight, evt)
                 emitted.append({"kind": evt.kind, **evt.data})
@@ -2037,6 +2502,12 @@ class CombatEngine:
                         fight.enemies.discard(e)
                 if len(fight.enemies) == 0:
                     fight.kill_seen = True
+                else:
+                    # Primary foe died and another mob joined/continued -> reset add_phase round_worst
+                    prim_low = (fight.primary_mob_name or fight.mob_name or "").lower()
+                    if not fight.add_phase and (mob_name.lower() == prim_low or mob_name.lower() in prim_low):
+                        fight.add_phase = True
+                        fight.round_worst = 0
                 self._record_fight_event(fight, evt, post_kill_override=bool(fight.kill_seen))
                 self.catalogue.process_game_lines([evt.plain])
                 self.db.set_kv("last_killed_mob", mob_name)
@@ -2138,6 +2609,23 @@ class CombatEngine:
                 emitted.append({"kind": "thirst", "severity": evt.data["severity"]})
                 continue
 
+            if evt.kind == "light_out":
+                self.light_out = True
+                self.db.set_kv("light_out_pending", True)
+                emitted.append({"kind": "light_out", "plain": evt.plain})
+                continue
+
+            if evt.kind == "hallucination":
+                now_h = self._clock()
+                self.hallucinating_until = max(self.hallucinating_until, now_h + 600.0)
+                self.db.set_kv("hallucinating_until_utc", self._now_utc() + 600.0)
+                emitted.append({"kind": "hallucinating", "plain": evt.plain})
+                continue
+
+            if evt.kind == "fumble":
+                emitted.append({"kind": "fumble", "plain": evt.plain})
+                continue
+
             imm_hit = self._inspect_mob_immunity_line(evt.plain)
             if imm_hit is not None:
                 if self.active_fight is not None:
@@ -2213,12 +2701,35 @@ class CombatEngine:
                     emitted.append({"kind": "disarm", "weapon": self._pending_disarm_weapon})
 
                 if re.search(
-                    r"\b(?:leaving\s+you\s+stunned|you\s+are\s+stunned|too\s+stunned\s+to\s+move|knocked\s+off\s+your\s+feet|you\s+are\s+dazed)\b",
+                    r"\b(?:leav(?:es|ing)\s+you\s+stunned|you\s+are\s+stunned|too\s+stunned\s+to\s+(?:move|do\s+that)|knocked\s+off\s+your\s+feet|you\s+are\s+dazed)\b",
                     evt.plain,
                     re.IGNORECASE,
                 ):
-                    self._wait_state_until = max(self._wait_state_until, self._clock() + 2.0)
-                    emitted.append({"kind": "stun", "wait_until": self._wait_state_until})
+                    now_s = self._clock()
+                    self._wait_state_until = max(self._wait_state_until, now_s + 2.0)
+                    self.stunned_until = max(self.stunned_until, now_s + STUN_HOLD_SEC)
+                    self.db.set_kv("stun_hold_until_utc", self._now_utc() + STUN_HOLD_SEC)
+                    emitted.append({"kind": "stun", "wait_until": self._wait_state_until, "stun_hold_until": self.stunned_until})
+
+                if "attempt to flee" in low and "you flee" not in low:
+                    if self.active_fight is not None:
+                        self.active_fight.flee_attempted = True
+                        self.active_fight.failed_flees += 1
+                    emitted.append({"kind": "flee_failed"})
+
+                if LIGHT_OUT_RE.search(evt.plain):
+                    self.light_out = True
+                    self.db.set_kv("light_out_pending", True)
+                    emitted.append({"kind": "light_out", "plain": evt.plain})
+
+                if HALLUC_RE.search(evt.plain):
+                    now_h = self._clock()
+                    self.hallucinating_until = max(self.hallucinating_until, now_h + 600.0)
+                    self.db.set_kv("hallucinating_until_utc", self._now_utc() + 600.0)
+                    emitted.append({"kind": "hallucinating", "plain": evt.plain})
+
+                if FUMBLE_RE.search(evt.plain):
+                    emitted.append({"kind": "fumble", "plain": evt.plain})
 
                 if self.active_fight is not None and self.blood is not None:
                     from dod_bot_pkg.blood import COMBAT_REFUSAL_RE
@@ -2251,13 +2762,14 @@ class CombatEngine:
                         extra_override={"special_attack": True} if sp else None,
                     )
 
-                self.db.log_unknown_line(
-                    raw_ansi=evt.raw_ansi,
-                    plain_text=evt.plain,
-                    context_mode="combat",
-                    room_vnum=st_before.get("room_vnum"),
-                    in_combat=bool(st_before.get("in_combat")),
-                )
+                if not suppress_unknown_log:
+                    self.db.log_unknown_line(
+                        raw_ansi=evt.raw_ansi,
+                        plain_text=evt.plain,
+                        context_mode="combat",
+                        room_vnum=st_before.get("room_vnum"),
+                        in_combat=bool(st_before.get("in_combat")),
+                    )
                 emitted.append({"kind": "unknown", "plain": evt.plain})
 
         return emitted
@@ -2557,7 +3069,11 @@ class CombatEngine:
                         for line in rec_res.get("lines") or []:
                             self.feed_line(line)
                         cmd_used = str(rec_res.get("command") or "recall")
+                        esc_area = st_now.get("room_area") or (self.active_fight.area if self.active_fight else None)
+                        if self.area_readiness is not None and esc_area and hasattr(self.area_readiness, "record_verified_area_escape"):
+                            self.area_readiness.record_verified_area_escape(str(esc_area), method=cmd_used)
                         if self.active_fight is not None:
+                            self.active_fight.flee_attempted = True
                             self.active_fight.actions.append(cmd_used)
                             self._finalize_fight("recalled", notes=unsafe_reason)
                         return {
@@ -2569,15 +3085,34 @@ class CombatEngine:
                     # Fight on rather than risking random flee into Ankheg
                 else:
                     try:
+                        if self.active_fight is not None:
+                            self.active_fight.flee_attempted = True
                         fres = await self.gate.send("flee", cooldown_key="combat:flee")
                         for line in fres.lines:
-                            self.feed_line(line)
+                            self.feed_line(line, suppress_unknown_log=True)
+                        joined_flee = " ".join(strip_ansi(l).lower() for l in (fres.lines or []))
+                        if any(p in joined_flee for p in ("too stunned to do that", "hurt far too bad")):
+                            if hasattr(self.gate, "clear_cooldown"):
+                                self.gate.clear_cooldown("combat:flee")
+                            if self.active_fight is not None:
+                                self.active_fight.actions.append("PAUSED:flee(stun_or_incap)")
+                            return {
+                                "action": "flee",
+                                "outcome": "incapacitated_or_stunned",
+                                "reason": "stunned_or_incapacitated",
+                                "lines": fres.lines,
+                            }
                         if fres.outcome == "ok":
+                            esc_area = st_now.get("room_area") or (self.active_fight.area if self.active_fight else None)
+                            if self.area_readiness is not None and esc_area and hasattr(self.area_readiness, "record_verified_area_escape"):
+                                self.area_readiness.record_verified_area_escape(str(esc_area), method="flee")
                             if self.active_fight is not None:
                                 self.active_fight.actions.append("flee")
                                 self._finalize_fight("fled", notes=flee_reason)
                             return {"action": "flee", "outcome": "fled", "reason": flee_reason}
                     except FailedActionError as exc:
+                        if self.active_fight is not None:
+                            self.active_fight.failed_flees += 1
                         if self.survival.supplies is None and self.supplies is not None:
                             self.survival.supplies = self.supplies
                         rec_res = await self.survival.attempt_recall_escape(cooldown_key="combat:flee_recall")
@@ -2585,6 +3120,9 @@ class CombatEngine:
                             for line in rec_res.get("lines") or []:
                                 self.feed_line(line)
                             cmd_used = str(rec_res.get("command") or "recall")
+                            esc_area = st_now.get("room_area") or (self.active_fight.area if self.active_fight else None)
+                            if self.area_readiness is not None and esc_area and hasattr(self.area_readiness, "record_verified_area_escape"):
+                                self.area_readiness.record_verified_area_escape(str(esc_area), method=cmd_used)
                             if self.active_fight is not None:
                                 self.active_fight.actions.append(cmd_used)
                                 self._finalize_fight("recalled", notes=flee_reason)
@@ -2793,11 +3331,36 @@ class CombatEngine:
                         "lines": res.lines,
                     }
 
+                # Stunned (0 HP) or Incapacitated (<0 HP): do NOT spam combat commands or flee
+                if any(
+                    p in joined_res
+                    for p in ("hurt far too bad", "too stunned to do that")
+                ):
+                    if self.active_fight is not None:
+                        self.active_fight.actions.append(f"PAUSED:{cmd}(stun_or_incap)")
+                    return {
+                        "action": cmd,
+                        "outcome": "incapacitated_or_stunned",
+                        "reason": "stunned_or_incapacitated",
+                        "lines": res.lines,
+                    }
+
+                # Fighting style too demanding for spells -> switch to evasive ONCE and move on safely
+                if "fighting style is too demanding" in joined_res:
+                    if fight:
+                        fight.failed_actions.add(cd_key)
+                    try:
+                        await self.set_combat_style("evasive")
+                    except Exception:
+                        pass
+                    continue
+
                 # Target absent -> clean up stale room mob list & clear target
                 if any(
                     p in joined_res
                     for p in (
                         "aren't here",
+                        "they're not here",
                         "nobody here",
                         "kill whom",
                         "do that to whom",
@@ -2808,6 +3371,14 @@ class CombatEngine:
                     if hasattr(self.gate, "clear_cooldown"):
                         self.gate.clear_cooldown(cd_key)
                     rk_miss = st_now.get("room_key")
+                    if rk_miss and hasattr(self.db, "record_mob_absent_or_killed"):
+                        self.db.record_mob_absent_or_killed(
+                            eff_mob_name or target_keyword,
+                            rk_miss,
+                            reason="absent",
+                            area=st_now.get("room_area"),
+                            now_utc=self._clock(),
+                        )
                     if rk_miss and hasattr(self.db, "remove_mob_from_room"):
                         self.db.remove_mob_from_room(
                             rk_miss,
@@ -2875,6 +3446,10 @@ class CombatEngine:
                             "stand up",
                             "don't know",
                             "haven't learned",
+                            "too demanding",
+                            "hurt far too bad",
+                            "too stunned",
+                            "nearly trip",
                         )
                     ):
                         tkey = eff_mob_name.lower().strip()
@@ -3006,8 +3581,10 @@ class CombatEngine:
                 ).fetchone()
                 if row is not None and int(row["level"]) > lvl:
                     continue
-                # If skill exists in class skills, check character_has_unlocked_skill too
-                if row is not None and not self.db.character_has_unlocked_skill(cls, skill_name, lvl):
+                # If skill exists in class skills, check that it is unlocked and practised (>0%)
+                if row is not None and not self.db.character_has_usable_skill(
+                    cls, skill_name, lvl, char_name=st.get("char_name")
+                ):
                     continue
             allowed.append(style_name)
         return allowed
@@ -3132,7 +3709,9 @@ class CombatEngine:
             spell = _CURE_SPELL_MAP.get(str(debuff).strip().lower())
             if not spell:
                 continue
-            if not self.db.character_has_unlocked_skill(cls, spell, lvl):
+            if not self.db.character_has_usable_skill(
+                cls, spell, lvl, char_name=st.get("char_name")
+            ):
                 continue
             cd_key = f"combat:cure:{spell}"
             if self.gate.is_on_cooldown(cd_key):
@@ -3359,7 +3938,9 @@ class CombatEngine:
         st = self.db.get_character_state()
         cls = st.get("class_name")
         lvl = int(st.get("level") or 1)
-        if not cls or not self.db.character_has_unlocked_skill(cls, "rescue", lvl):
+        if not cls or not self.db.character_has_usable_skill(
+            cls, "rescue", lvl, char_name=st.get("char_name")
+        ):
             return {"attempted": False, "rescued": False, "reason": "rescue_not_unlocked"}
 
         trusted_set = set(self.trusted_players)
@@ -3449,7 +4030,9 @@ class CombatEngine:
 
         cls = st.get("class_name")
         lvl = int(st.get("level") or 1)
-        if not cls or not self.db.character_has_unlocked_skill(cls, "steal", lvl):
+        if not cls or not self.db.character_has_usable_skill(
+            cls, "steal", lvl, char_name=st.get("char_name")
+        ):
             return {"attempted": False, "stolen": False, "reason": "steal_not_unlocked"}
         if not await self._ensure_skill_help_verified("steal"):
             return {"attempted": False, "stolen": False, "reason": "help_steal_unverified"}

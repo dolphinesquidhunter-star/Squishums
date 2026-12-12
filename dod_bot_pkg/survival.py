@@ -18,7 +18,7 @@ from typing import Any, Callable, Optional
 from dod_bot_pkg.command_gate import CommandGate, FailedActionError, GateResult
 from dod_bot_pkg.db import BotDatabase, valid_utc_epoch as _valid_utc_epoch
 from dod_bot_pkg.mapper import find_shortest_path
-from dod_bot_pkg.parser import StreamParser, strip_ansi
+from dod_bot_pkg.parser import FUMBLE_RE, STUN_HOLD_SEC, StreamParser, strip_ansi
 
 HILOREX_APPEAR_RE = re.compile(r"^(.+?)\s+suddenly appears\.?$", re.IGNORECASE)
 GET_ITEM_RE = re.compile(r"^You get (.+?)\.$", re.IGNORECASE)
@@ -89,6 +89,10 @@ EAT_FULLNESS_HINTS: tuple[str, ...] = (
 
 EAT_SUCCESS_HINTS: tuple[str, ...] = (
     "you eat",
+    "you devour",
+    "savagely devour",
+    "you consume",
+    "you gobble",
     "you are full",
     "you no longer feel hungry",
     "tastes",
@@ -111,8 +115,50 @@ DRINK_SUCCESS_HINTS: tuple[str, ...] = (
 
 BP_CLASSES = {"vampire", "demon"}
 CORPSE_RECOVERY_SECONDS = 900.0  # ~15 real minutes
+FEVER_TTL_SEC = 1800.0
+BLIND_FOOD_SKIP_SEC = 600.0
+BLIND_FOODS: tuple[str, ...] = (
+    "apple",
+    "pear",
+    "bread",
+    "fig",
+    "herring",
+    "honeycomb",
+    "berry",
+    "steak",
+    "haggis",
+    "meat",
+    "ration",
+    "melon",
+)
+MIND_DRIFT_THRESHOLD = 20
+MIND_RECOVERED_THRESHOLD = 10
 _UTC_EPOCH_FLOOR = 1_000_000_000.0
 _FAKE_UTC_OFFSET = 1_700_000_000.0
+
+LIGHT_ITEM_RE = re.compile(
+    r"\b(?:torch|lantern|lamp|candle|glowstone|sunstone|beacon|firefly|everburning|orb\s+of\s+light)\b",
+    re.IGNORECASE,
+)
+BLIND_OUTPUT_RE = re.compile(
+    r"\b(?:you\s+can'?t\s+see\s+anything|you\s+are\s+blind(?:ed)?|too\s+dark\s+to\s+see)\b",
+    re.IGNORECASE,
+)
+DARK_ROOM_RE = re.compile(
+    r"\b(?:it\s+is\s+pitch\s+black|pitch\s+black|too\s+dark\s+to\s+see|cannot\s+see\s+a\s+thing)\b",
+    re.IGNORECASE,
+)
+SLEEP_HAZARD_RE = re.compile(
+    r"\b(?:you\s+choke|choking|drowning|you\s+are\s+drowning|cannot\s+breathe|can'?t\s+breathe|"
+    r"suffocating|poison\s+burns|acid\s+burns|you\s+are\s+burning|scorch(?:es|ing)\s+you|wounds?\s+fester)\b",
+    re.IGNORECASE,
+)
+SLEEP_FEVER_RE = re.compile(
+    r"\b(?:too\s+feverish\s+to\s+sleep|too\s+sick\s+to\s+sleep|cannot\s+sleep|can'?t\s+sleep|"
+    r"too\s+restless\s+to\s+sleep|fever\s+keeps\s+you\s+awake)\b",
+    re.IGNORECASE,
+)
+_CARRY_HEADER_RE = re.compile(r"carrying\s*\(\s*(\d+)\s*/\s*(\d+)\s*\)|carrying\s+(\d+)\s*/\s*(\d+)", re.IGNORECASE)
 
 
 @dataclass
@@ -139,6 +185,7 @@ class SurvivalPlanner:
         mapper: Optional[Any] = None,
         knowledge: Optional[Any] = None,
         wall_clock: Optional[Callable[[], float]] = None,
+        area_readiness: Optional[Any] = None,
     ) -> None:
         self.db = db
         self.gate = gate
@@ -150,6 +197,7 @@ class SurvivalPlanner:
         self.run_analyzer = run_analyzer
         self.mapper = mapper
         self.knowledge = knowledge
+        self.area_readiness = area_readiness
 
     def _now_utc(self) -> float:
         if self._wall_clock is not None:
@@ -185,9 +233,13 @@ class SurvivalPlanner:
             for food in foods_sorted:
                 fname = food["name"].lower()
                 fkw = food["eat_keyword"].lower()
-                if re.search(rf"\b{re.escape(fname)}\b", low) or re.search(
-                    rf"\b{re.escape(fkw)}\b", low
-                ):
+                requires_full_name = any(
+                    fname.startswith(prep)
+                    for prep in ("burnt ", "cooked ", "roasted ", "grilled ", "fried ", "baked ")
+                )
+                matched_name = bool(re.search(rf"\b{re.escape(fname)}\b", low))
+                matched_kw = (not requires_full_name) and bool(re.search(rf"\b{re.escape(fkw)}\b", low))
+                if matched_name or matched_kw:
                     if fname not in seen_names:
                         seen_names.add(fname)
                         matched.append(
@@ -226,15 +278,54 @@ class SurvivalPlanner:
         filtered = [t for t in tokens if t not in stop]
         return filtered[-1] if filtered else (tokens[-1] if tokens else "food")
 
+    @staticmethod
+    def is_false_empty_inventory_sync(
+        lines: list[str],
+        *,
+        prior_snapshot: Optional[list[dict[str, Any]]] = None,
+    ) -> bool:
+        """Detect suspicious empty/'Nothing.' inventory output when N>0 or snapshot exists."""
+        cleaned = [strip_ansi(r).strip() for r in (lines or []) if strip_ansi(r).strip()]
+        if not cleaned:
+            return bool(prior_snapshot)
+        header_cur: Optional[int] = None
+        saw_nothing = False
+        saw_real_item = False
+        for clean in cleaned:
+            low = clean.lower()
+            if BLIND_OUTPUT_RE.search(clean):
+                return True
+            m_c = _CARRY_HEADER_RE.search(clean)
+            if m_c:
+                header_cur = int(m_c.group(1) or m_c.group(3))
+                if "nothing" in low:
+                    saw_nothing = True
+                continue
+            if low.startswith("you are carrying"):
+                if "nothing" in low:
+                    saw_nothing = True
+                continue
+            if low.rstrip(".!") in ("nothing", "nothing at all") or low in ("(empty)", "empty"):
+                saw_nothing = True
+                continue
+            saw_real_item = True
+        if header_cur is not None and header_cur > 0 and not saw_real_item:
+            return True
+        if saw_nothing and not saw_real_item and header_cur is None and bool(prior_snapshot):
+            if any(not str(c).lower().startswith("you are carrying") for c in cleaned):
+                return True
+        return False
+
     async def _refresh_inventory_lines(self) -> list[str]:
+        prior_snap = self.db.get_inventory_snapshot()
         try:
             res = await self.gate.send("inventory", cooldown_key="survival:inventory")
-            if res.outcome == "ok":
-                return res.lines
+            if res.outcome == "ok" and res.lines:
+                if not self.is_false_empty_inventory_sync(res.lines, prior_snapshot=prior_snap):
+                    return res.lines
         except FailedActionError:
             pass
-        snap = self.db.get_inventory_snapshot()
-        return [str(it["name"]) for it in snap if it.get("name")]
+        return [str(it["name"]) for it in prior_snap if it.get("name")]
 
     def _confirm_item_in_inventory(
         self, item_name_or_kw: str, inv_lines: list[str]
@@ -245,6 +336,8 @@ class SurvivalPlanner:
         for raw in inv_lines:
             low = strip_ansi(raw).strip().lower()
             if not low or low.startswith("you are carrying"):
+                continue
+            if BLIND_OUTPUT_RE.search(low):
                 continue
             if "nothing." == low:
                 return False
@@ -259,11 +352,16 @@ class SurvivalPlanner:
         inv_lines: list[str],
         commands_tried: list[str],
         source_label: str = "inventory",
+        allow_blind_candidate: bool = False,
     ) -> tuple[bool, Optional[str]]:
-        if not self._confirm_item_in_inventory(keyword, inv_lines) and not self._confirm_item_in_inventory(
-            item_name, inv_lines
-        ):
-            return False, "not_confirmed_in_inventory"
+        in_inv = (
+            self._confirm_item_in_inventory(keyword, inv_lines)
+            or self._confirm_item_in_inventory(item_name, inv_lines)
+        )
+        if not in_inv:
+            inv_is_blind = any(BLIND_OUTPUT_RE.search(strip_ansi(l)) for l in inv_lines)
+            if not (allow_blind_candidate or inv_is_blind):
+                return False, "not_confirmed_in_inventory"
 
         cmd = f"eat {keyword}"
         cd_key = f"eat:{keyword.lower()}"
@@ -288,6 +386,502 @@ class SurvivalPlanner:
             return True, None
         return False, f"unexpected_eat_response:{joined[:120]}"
 
+    # ------------------------------------------------------------------
+    # Light handling, sleep hazards/fever fallback & deity alignment guard
+    # ------------------------------------------------------------------
+    def count_spare_lights(self, inventory_lines: Optional[list[str]] = None) -> int:
+        """Count unequipped light sources in carried inventory and carried bags."""
+        total = 0
+        seen: set[str] = set()
+        inv_entries = (
+            [{"name": strip_ansi(l).strip()} for l in inventory_lines if strip_ansi(l).strip()]
+            if inventory_lines is not None
+            else self.db.get_inventory_snapshot()
+        )
+        for it in inv_entries:
+            nm = str(it.get("name") or "").strip()
+            if not nm or nm.lower().startswith("you are carrying"):
+                continue
+            if LIGHT_ITEM_RE.search(nm):
+                total += 1
+                seen.add(nm.lower())
+        bag_map = self.db.get_kv("carried_bag_contents", {}) or {}
+        if isinstance(bag_map, dict):
+            for b_data in bag_map.values():
+                if not isinstance(b_data, dict):
+                    continue
+                for bit in b_data.get("items") or []:
+                    bn = str(bit.get("name") or "").strip()
+                    if bn and LIGHT_ITEM_RE.search(bn):
+                        total += 1
+                        seen.add(bn.lower())
+        return total
+
+    async def ensure_light_equipped(
+        self,
+        *,
+        room_lines: Optional[list[str]] = None,
+        inventory_lines: Optional[list[str]] = None,
+        bag_contents: Optional[dict[str, Any]] = None,
+    ) -> dict[str, Any]:
+        """Equip a carried or bagged light source when light slot is empty or room is pitch black."""
+        equipped = {g["slot"].lower(): g for g in self.db.get_equipped_gear()}
+        has_light_slot = "light" in equipped
+        room_dark = bool(
+            room_lines
+            and any(DARK_ROOM_RE.search(strip_ansi(l)) for l in room_lines)
+        )
+        spare_count = self.count_spare_lights(inventory_lines)
+        if has_light_slot and not room_dark:
+            self.db.set_kv("light_needed", False)
+            return {
+                "has_light": True,
+                "action": "already_equipped",
+                "spare_lights": spare_count,
+                "spare_light_low": spare_count == 0,
+            }
+
+        inv = (
+            [strip_ansi(l).strip() for l in inventory_lines if strip_ansi(l).strip()]
+            if inventory_lines is not None
+            else await self._refresh_inventory_lines()
+        )
+        # 1. Check direct inventory for light item
+        for line in inv:
+            if line.lower().startswith("you are carrying") or BLIND_OUTPUT_RE.search(line):
+                continue
+            if LIGHT_ITEM_RE.search(line):
+                kw = self._derive_keyword(line)
+                try:
+                    hres = await self.gate.send(f"hold {kw}", cooldown_key=f"survival:hold_light:{kw}")
+                except FailedActionError:
+                    hres = None
+                if hres and hres.outcome == "ok":
+                    self.db.upsert_equipped_gear(
+                        slot="light",
+                        item_key=None,
+                        item_name=line,
+                        keyword=kw,
+                        score=1.0,
+                    )
+                    self.db.set_kv("light_needed", False)
+                    rem_spares = max(0, self.count_spare_lights() - 1)
+                    return {
+                        "has_light": True,
+                        "action": "equipped_from_inventory",
+                        "item_name": line,
+                        "keyword": kw,
+                        "spare_lights": rem_spares,
+                        "spare_light_low": rem_spares == 0,
+                    }
+
+        # 2. Check carried bags (works even when pitch black/blind!)
+        bag_map = bag_contents if bag_contents is not None else (self.db.get_kv("carried_bag_contents", {}) or {})
+        if isinstance(bag_map, dict):
+            for b_kw, b_data in bag_map.items():
+                if not isinstance(b_data, dict):
+                    continue
+                for bit in b_data.get("items") or []:
+                    bname = str(bit.get("name") or "").strip()
+                    if not bname or not LIGHT_ITEM_RE.search(bname):
+                        continue
+                    lkw = str(bit.get("keyword") or self._derive_keyword(bname)).strip()
+                    try:
+                        gres = await self.gate.send(
+                            f"get {lkw} {b_kw}",
+                            cooldown_key=f"survival:get_bag_light:{b_kw}:{lkw}",
+                            respect_cooldown=False,
+                        )
+                        if gres.outcome != "ok":
+                            continue
+                        hres = await self.gate.send(
+                            f"hold {lkw}",
+                            cooldown_key=f"survival:hold_light:{lkw}",
+                            respect_cooldown=False,
+                        )
+                    except FailedActionError:
+                        continue
+                    if hres.outcome == "ok":
+                        self.db.upsert_equipped_gear(
+                            slot="light",
+                            item_key=None,
+                            item_name=bname,
+                            keyword=lkw,
+                            score=1.0,
+                        )
+                        self.db.set_kv("light_needed", False)
+                        return {
+                            "has_light": True,
+                            "action": "equipped_from_bag",
+                            "bag_keyword": b_kw,
+                            "item_name": bname,
+                            "keyword": lkw,
+                            "spare_lights": max(0, spare_count - 1),
+                            "spare_light_low": spare_count <= 1,
+                        }
+
+        if not has_light_slot or room_dark:
+            self.db.set_kv("light_needed", True)
+        return {
+            "has_light": has_light_slot,
+            "action": "no_light_available",
+            "light_needed": True,
+            "spare_lights": spare_count,
+            "spare_light_low": spare_count == 0,
+        }
+
+    async def handle_sleep_hazard_line(self, line: str) -> dict[str, Any]:
+        """Wake immediately on sleep hazards (poison/drowning/burning) or record fever sleep refusal."""
+        clean = strip_ansi(line or "").strip()
+        if not clean:
+            return {"hazard": False, "fever": False}
+
+        if SLEEP_HAZARD_RE.search(clean):
+            st = self.db.get_character_state()
+            woke = False
+            if str(st.get("position") or "").lower() == "sleeping" or "sleep" in clean.lower():
+                try:
+                    await self.gate.send("wake", cooldown_key="survival:hazard_wake", respect_cooldown=False)
+                    await self.gate.send("stand", cooldown_key="survival:hazard_stand", respect_cooldown=False)
+                    self.db.update_character_vitals(position="standing")
+                    woke = True
+                except FailedActionError:
+                    pass
+            self.db.upsert_process_lesson(
+                domain="survival",
+                scope="sleep_hazard",
+                lesson_key="sleep_hazard_wake",
+                trigger_condition="hazard_damage_while_sleeping",
+                action={"type": "wake_and_stand", "line": clean[:120]},
+                regressions_delta=1,
+            )
+            return {"hazard": True, "fever": False, "woke": woke, "line": clean}
+
+        if SLEEP_FEVER_RE.search(clean):
+            now_u = self._now_utc()
+            self.db.set_kv("sleep_blocked_by_fever", True)
+            self.db.set_kv("sleep_blocked_by_fever_until", now_u + FEVER_TTL_SEC)
+            self.db.upsert_process_lesson(
+                domain="survival",
+                scope="sleep_fever",
+                lesson_key="fever_sleep_fallback",
+                trigger_condition="cannot_sleep_due_to_fever",
+                action={"type": "fallback_to_rest", "line": clean[:120], "ttl_sec": FEVER_TTL_SEC},
+                wins_delta=1,
+            )
+            return {
+                "hazard": False,
+                "fever": True,
+                "fallback_command": "rest",
+                "fever_until_utc": now_u + FEVER_TTL_SEC,
+                "line": clean,
+            }
+
+        return {"hazard": False, "fever": False}
+
+    def clear_sleep_fever_block(self) -> None:
+        """Clear temporary fever sleep-block flags (e.g. on level-up, death, or TTL expiry)."""
+        self.db.set_kv("sleep_blocked_by_fever", False)
+        self.db.set_kv("sleep_blocked_by_fever_until", None)
+
+    def _is_sleep_blocked_by_fever(self) -> bool:
+        if not bool(self.db.get_kv("sleep_blocked_by_fever")):
+            return False
+        until = self.db.get_kv("sleep_blocked_by_fever_until")
+        if until is not None:
+            try:
+                if self._now_utc() >= float(until):
+                    self.clear_sleep_fever_block()
+                    return False
+            except (TypeError, ValueError):
+                pass
+        return True
+
+    def is_stun_hold_active(self) -> bool:
+        """Return True during the 12s post-stun hold window (cartobot STUN_HOLD_SEC)."""
+        until = self.db.get_kv("stun_hold_until_utc")
+        if until is None:
+            return False
+        try:
+            if self._now_utc() < float(until):
+                return True
+        except (TypeError, ValueError):
+            pass
+        self.db.set_kv("stun_hold_until_utc", None)
+        return False
+
+    async def rest_or_sleep_safe(self, *, prefer_sleep: bool = True) -> dict[str, Any]:
+        """Sleep when safe & allowed, honoring stun hold, fever TTL, and waking on hazard."""
+        if self.is_stun_hold_active():
+            return {"command": None, "mode": "stun_hold", "stun_blocked": True, "lines": []}
+
+        if prefer_sleep and not self._is_sleep_blocked_by_fever():
+            try:
+                sres = await self.gate.send("sleep", cooldown_key="survival:safe_sleep", respect_cooldown=False)
+                lines = sres.lines or []
+                for raw in lines:
+                    h = await self.handle_sleep_hazard_line(raw)
+                    if h.get("hazard"):
+                        return {"command": "wake", "mode": "standing", "hazard_triggered": True, "lines": lines}
+                    if h.get("fever"):
+                        rres = await self.gate.send("rest", cooldown_key="survival:fever_rest", respect_cooldown=False)
+                        return {"command": "rest", "mode": "resting", "fever_fallback": True, "lines": rres.lines}
+                if sres.outcome == "ok":
+                    self.db.update_character_vitals(position="sleeping")
+                    return {"command": "sleep", "mode": "sleeping", "fever_fallback": False, "lines": lines}
+            except FailedActionError:
+                pass
+
+        try:
+            rres = await self.gate.send("rest", cooldown_key="survival:safe_rest", respect_cooldown=False)
+            if rres.outcome == "ok":
+                self.db.update_character_vitals(position="resting")
+            return {"command": "rest", "mode": "resting", "fever_fallback": False, "lines": rres.lines}
+        except FailedActionError as exc:
+            return {"command": "rest", "mode": "error", "reason": str(exc), "lines": []}
+
+    async def retry_fumble(
+        self,
+        cmd: str,
+        *,
+        cooldown_key: str,
+        max_attempts: int = 4,
+    ) -> GateResult:
+        """Retry an inventory/hold/wield command on fumble or sleep-interrupted dream message."""
+        last_res: Optional[GateResult] = None
+        for idx in range(max(1, int(max_attempts))):
+            res = await self.gate.send(
+                cmd,
+                cooldown_key=f"{cooldown_key}:fumble_{idx}" if idx > 0 else cooldown_key,
+                respect_cooldown=(idx == 0),
+            )
+            last_res = res
+            joined = "\n".join(strip_ansi(l) for l in (res.lines or []))
+            if "in your dreams" in joined.lower():
+                try:
+                    await self.gate.send("wake", cooldown_key="survival:fumble_wake", respect_cooldown=False)
+                    await self.gate.send("stand", cooldown_key="survival:fumble_stand", respect_cooldown=False)
+                except FailedActionError:
+                    break
+                continue
+            if FUMBLE_RE.search(joined):
+                continue
+            return res
+        assert last_res is not None
+        return last_res
+
+    async def tend_mind(
+        self,
+        *,
+        mapper: Optional[Any] = None,
+        max_cycles: int = 3,
+    ) -> dict[str, Any]:
+        """Recover mental_state (Conflicted/Scattered/etc.) safely in a nearby safe haven."""
+        now_u = self._now_utc()
+        st = self.db.get_character_state()
+        raw_ms = st.get("mental_state")
+        if raw_ms is None:
+            return {"tended": False, "reason": "mental_state_unknown"}
+        ms_val = int(raw_ms)
+        if abs(ms_val) < MIND_DRIFT_THRESHOLD:
+            self.db.set_kv("tend_mind_start_utc", None)
+            return {"tended": False, "mental_state": ms_val, "reason": "mental_state_healthy"}
+
+        rt_until = self.db.get_kv("race_trouble_until")
+        if rt_until is not None:
+            try:
+                if now_u < float(rt_until) and int(st.get("alignment") or 0) > 0:
+                    return {
+                        "tended": False,
+                        "mental_state": ms_val,
+                        "reason": "race_trouble_active_positive_align",
+                    }
+            except (TypeError, ValueError):
+                pass
+
+        backoff_until = self.db.get_kv("tend_mind_backoff_until")
+        if backoff_until is not None:
+            try:
+                if now_u < float(backoff_until):
+                    return {"tended": False, "mental_state": ms_val, "reason": "tend_mind_backoff"}
+            except (TypeError, ValueError):
+                pass
+
+        start_utc = self.db.get_kv("tend_mind_start_utc")
+        if start_utc is None:
+            self.db.set_kv("tend_mind_start_utc", now_u)
+            start_utc = now_u
+        elif (now_u - float(start_utc)) >= 7200.0:
+            self.db.set_kv("tend_mind_backoff_until", now_u + 3600.0)
+            self.db.set_kv("tend_mind_start_utc", None)
+            return {"tended": False, "mental_state": ms_val, "reason": "tend_mind_stall_backoff"}
+
+        # Periodic food/water check while tending mind (900s interval)
+        last_resup = self.db.get_kv("last_tend_mind_resupply_utc")
+        if last_resup is None or (now_u - float(last_resup)) >= 900.0:
+            self.db.set_kv("last_tend_mind_resupply_utc", now_u)
+            try:
+                await self.satisfy_hunger(allow_remote_resupply=False)
+                await self.satisfy_thirst(allow_remote_resupply=False)
+            except Exception:
+                pass
+
+        # Route to a nearby safe haven (<= 10 steps) if not already at one
+        eff_mapper = mapper or self.mapper
+        cur_rk = st.get("room_key")
+        cur_room = self.db.get_room(cur_rk) if cur_rk else None
+        if cur_rk and not (cur_room and cur_room.get("is_quest_hub")):
+            char_lvl = self._char_level_for_path(st)
+            haven_rows = self.db.conn.execute(
+                "SELECT room_key FROM rooms WHERE is_quest_hub = 1 AND dangerous = 0 AND aggro_on_entry = 0"
+            ).fetchall()
+            best_path: Optional[list[tuple[str, str]]] = None
+            for hr in haven_rows:
+                p = find_shortest_path(
+                    self.db,
+                    str(cur_rk),
+                    str(hr["room_key"]),
+                    avoid_dangerous=True,
+                    char_level=char_lvl,
+                    now_utc=now_u,
+                )
+                if p and len(p) <= 10 and (best_path is None or len(p) < len(best_path)):
+                    best_path = p
+            if best_path and eff_mapper is not None and hasattr(eff_mapper, "step_move"):
+                for d, nxt in best_path:
+                    await eff_mapper.step_move(d, expected_to_key=nxt)
+
+        cycles_run = 0
+        recovered = False
+        for _ in range(max(1, int(max_cycles))):
+            cycles_run += 1
+            rs = await self.rest_or_sleep_safe(prefer_sleep=True)
+            if rs.get("stun_blocked"):
+                break
+            poll_now = self._now_utc()
+            last_score = self.db.get_kv("last_tend_mind_score_utc")
+            if last_score is None or (poll_now - float(last_score)) >= 180.0:
+                self.db.set_kv("last_tend_mind_score_utc", poll_now)
+                try:
+                    sres = await self.gate.send("score", cooldown_key="survival:tend_mind_score", respect_cooldown=False)
+                    if self.supplies is not None and hasattr(self.supplies, "parse_score_stats") and sres.lines:
+                        self.supplies.parse_score_stats(sres.lines)
+                except FailedActionError:
+                    pass
+            cur_ms = self.db.get_character_state().get("mental_state")
+            if cur_ms is not None:
+                ms_val = int(cur_ms)
+                if abs(ms_val) <= MIND_RECOVERED_THRESHOLD:
+                    recovered = True
+                    break
+
+        if recovered:
+            self.db.set_kv("tend_mind_start_utc", None)
+            try:
+                pos_now = str(self.db.get_character_state().get("position") or "").lower()
+                if pos_now == "sleeping":
+                    await self.gate.send("wake", cooldown_key="survival:tend_mind_wake", respect_cooldown=False)
+                if pos_now in ("sleeping", "resting", "sitting"):
+                    await self.gate.send("stand", cooldown_key="survival:tend_mind_stand", respect_cooldown=False)
+                    self.db.update_character_vitals(position="standing")
+            except FailedActionError:
+                pass
+
+        return {
+            "tended": True,
+            "recovered": recovered,
+            "mental_state": ms_val,
+            "cycles": cycles_run,
+            "reason": "recovered" if recovered else "in_progress",
+        }
+
+    def check_deity_alignment_guard(
+        self,
+        *,
+        target_alignment_shift: Optional[int] = None,
+    ) -> dict[str, Any]:
+        """Monitor deity/favor against alignment to warn or block alignment-hostile actions."""
+        base_ok, base_why = self.check_alignment_in_range()
+        st = self.db.get_character_state()
+        deity = str(st.get("deity") or "").strip()
+        favor = st.get("favor")
+        align = st.get("alignment")
+        if not deity:
+            return {
+                "ok": base_ok,
+                "warning": not base_ok,
+                "block_action": not base_ok,
+                "deity": None,
+                "favor": favor,
+                "alignment": align,
+                "reason": base_why,
+            }
+
+        align_int = int(align) if align is not None else None
+        favor_int = int(favor) if favor is not None else None
+        projected = (align_int + int(target_alignment_shift)) if (align_int is not None and target_alignment_shift is not None) else align_int
+
+        # Check explicit deity rule in alignment_rules if learned
+        d_row = self.db.conn.execute(
+            "SELECT min_align, max_align FROM alignment_rules WHERE scope_type = 'deity' AND LOWER(scope_name) = LOWER(?)",
+            (deity,),
+        ).fetchone()
+        if d_row and projected is not None:
+            lo, hi = d_row["min_align"], d_row["max_align"]
+            if lo is not None and projected < int(lo):
+                return {
+                    "ok": False,
+                    "warning": True,
+                    "block_action": True,
+                    "deity": deity,
+                    "favor": favor_int,
+                    "alignment": align_int,
+                    "reason": f"deity:{deity} alignment {projected} < min {lo}",
+                }
+            if hi is not None and projected > int(hi):
+                return {
+                    "ok": False,
+                    "warning": True,
+                    "block_action": True,
+                    "deity": deity,
+                    "favor": favor_int,
+                    "alignment": align_int,
+                    "reason": f"deity:{deity} alignment {projected} > max {hi}",
+                }
+
+        # Check low/negative favor warning + opposing polarity guard
+        if favor_int is not None and favor_int < 0:
+            return {
+                "ok": False,
+                "warning": True,
+                "block_action": True,
+                "deity": deity,
+                "favor": favor_int,
+                "alignment": align_int,
+                "reason": f"deity_favor_negative:{deity}:{favor_int}",
+            }
+        if favor_int is not None and favor_int <= 50 and target_alignment_shift is not None and align_int is not None:
+            if (align_int >= 350 and target_alignment_shift < 0) or (align_int <= -350 and target_alignment_shift > 0):
+                return {
+                    "ok": False,
+                    "warning": True,
+                    "block_action": True,
+                    "deity": deity,
+                    "favor": favor_int,
+                    "alignment": align_int,
+                    "reason": f"low_favor_alignment_drift_risk:{deity}:favor={favor_int}",
+                }
+
+        return {
+            "ok": base_ok,
+            "warning": (not base_ok) or (favor_int is not None and favor_int <= 50),
+            "block_action": not base_ok,
+            "deity": deity,
+            "favor": favor_int,
+            "alignment": align_int,
+            "reason": base_why,
+        }
+
     async def attempt_eat_command(
         self,
         keyword: str,
@@ -307,6 +901,130 @@ class SurvivalPlanner:
         if res.outcome == "ok":
             self.learn_food_if_eaten(item_name or kw, kw, source="auto_learned")
         return res
+
+    async def eat_blind(
+        self,
+        *,
+        commands_tried: Optional[list[str]] = None,
+    ) -> SurvivalResult:
+        """Probe common edible keywords blindly (including bag pull + excess stow) with 10m skip cooldown."""
+        tried = commands_tried if commands_tried is not None else []
+        now_u = self._now_utc()
+        raw_skip = self.db.get_kv("blind_food_skip_until") or {}
+        skip_map: dict[str, float] = {}
+        if isinstance(raw_skip, dict):
+            for k, v in raw_skip.items():
+                try:
+                    if float(v) > now_u:
+                        skip_map[str(k).lower()] = float(v)
+                except (TypeError, ValueError):
+                    continue
+
+        bag_map = self.db.get_kv("carried_bag_contents", {}) or {}
+        bag_kws: list[str] = [str(bk) for bk in bag_map.keys() if bk] if isinstance(bag_map, dict) else []
+        if not bag_kws:
+            bag_kws = ["pack", "bag", "sack"]
+
+        for kw in BLIND_FOODS:
+            if kw in skip_map:
+                continue
+            eat_cmd = f"eat {kw}"
+            tried.append(eat_cmd)
+            try:
+                eres = await self.gate.send(eat_cmd, cooldown_key=f"eat_blind:{kw}", respect_cooldown=False)
+            except FailedActionError:
+                skip_map[kw] = now_u + BLIND_FOOD_SKIP_SEC
+                continue
+            joined = "\n".join(strip_ansi(l) for l in (eres.lines or [])).lower()
+            if any(h in joined for h in EAT_SUCCESS_HINTS):
+                skip_map.pop(kw, None)
+                self.db.set_kv("blind_food_skip_until", skip_map)
+                self.learn_food_if_eaten(kw, kw, source="blind_eat")
+                return SurvivalResult(
+                    satisfied=True,
+                    source_used="blind_inventory",
+                    commands_tried=tried,
+                    item_used=kw,
+                )
+
+            missing_direct = (
+                not joined.strip()
+                or "do not have that" in joined
+                or "don't have that" in joined
+                or "aren't carrying" in joined
+                or "not carrying" in joined
+            )
+            if missing_direct:
+                pulled_ok = False
+                for bkw in bag_kws:
+                    get_cmd = f"get {kw} {bkw}"
+                    tried.append(get_cmd)
+                    try:
+                        gres = await self.gate.send(
+                            get_cmd,
+                            cooldown_key=f"eat_blind:get:{bkw}:{kw}",
+                            respect_cooldown=False,
+                        )
+                    except FailedActionError:
+                        continue
+                    g_joined = "\n".join(strip_ansi(l) for l in (gres.lines or [])).lower()
+                    if gres.outcome == "ok" and g_joined.strip() and not any(
+                        m in g_joined
+                        for m in (
+                            "not in",
+                            "isn't one",
+                            "is not one",
+                            "there is no",
+                            "don't see",
+                            "do not see",
+                            "don't have",
+                            "do not have",
+                            "aren't carrying",
+                            "nothing like that",
+                        )
+                    ):
+                        pulled_ok = True
+                        tried.append(eat_cmd)
+                        try:
+                            eres2 = await self.gate.send(
+                                eat_cmd,
+                                cooldown_key=f"eat_blind:after_get:{kw}",
+                                respect_cooldown=False,
+                            )
+                            j2 = "\n".join(strip_ansi(l) for l in (eres2.lines or [])).lower()
+                            if any(h in j2 for h in EAT_SUCCESS_HINTS):
+                                skip_map.pop(kw, None)
+                                self.db.set_kv("blind_food_skip_until", skip_map)
+                                self.learn_food_if_eaten(kw, kw, source="blind_bag")
+                                return SurvivalResult(
+                                    satisfied=True,
+                                    source_used="blind_bag",
+                                    commands_tried=tried,
+                                    item_used=kw,
+                                )
+                        except FailedActionError:
+                            pass
+                        # Stow excess back if pulled while full or uneaten
+                        try:
+                            await self.gate.send(
+                                f"put {kw} {bkw}",
+                                cooldown_key=f"eat_blind:stow:{bkw}:{kw}",
+                                respect_cooldown=False,
+                            )
+                        except FailedActionError:
+                            pass
+                        break
+                skip_map[kw] = now_u + BLIND_FOOD_SKIP_SEC
+            else:
+                skip_map[kw] = now_u + BLIND_FOOD_SKIP_SEC
+
+        self.db.set_kv("blind_food_skip_until", skip_map)
+        return SurvivalResult(
+            satisfied=False,
+            source_used=None,
+            commands_tried=tried,
+            reason="blind_food_exhausted",
+        )
 
     # ------------------------------------------------------------------
     # Ordered food planner
@@ -331,15 +1049,28 @@ class SurvivalPlanner:
         inv = list(inventory_lines) if inventory_lines is not None else await self._refresh_inventory_lines()
         room = list(room_lines) if room_lines is not None else self._current_room_lines_from_db()
 
-        # 1. Inventory food
+        # 1. Inventory food (falls back to snapshot/candidates safely when blinded)
+        inv_is_blind = any(BLIND_OUTPUT_RE.search(strip_ansi(l)) for l in inv)
+        if inv_is_blind:
+            snap_names = [str(it["name"]) for it in self.db.get_inventory_snapshot() if it.get("name")]
+            inv = inv + snap_names
         inv_matches = self.match_foods_in_lines(inv)
+        cand_keywords: set[str] = set()
         for cand_name, cand_kw in extra_eat_candidates or []:
-            if not any(m["eat_keyword"] == cand_kw.lower() for m in inv_matches):
-                inv_matches.append({"name": cand_name, "eat_keyword": cand_kw.lower(), "source": "candidate"})
+            ck = cand_kw.lower()
+            cand_keywords.add(ck)
+            if not any(m["eat_keyword"] == ck for m in inv_matches):
+                inv_matches.append({"name": cand_name, "eat_keyword": ck, "source": "candidate"})
 
         for food in inv_matches:
+            is_blind_cand = inv_is_blind or (food["eat_keyword"].lower() in cand_keywords)
             ok, _ = await self._try_eat_from_inventory(
-                food["eat_keyword"], food["name"], inv, commands_tried, source_label="inventory"
+                food["eat_keyword"],
+                food["name"],
+                inv,
+                commands_tried,
+                source_label="inventory",
+                allow_blind_candidate=is_blind_cand,
             )
             if ok:
                 return SurvivalResult(
@@ -348,6 +1079,11 @@ class SurvivalPlanner:
                     commands_tried=commands_tried,
                     item_used=food["name"],
                 )
+
+        if inv_is_blind:
+            blind_res = await self.eat_blind(commands_tried=commands_tried)
+            if blind_res.satisfied:
+                return blind_res
 
         # 2. Food lying in the room
         room_matches = self.match_foods_in_lines(room)
@@ -381,12 +1117,14 @@ class SurvivalPlanner:
                     item_used=food["name"],
                 )
 
-        # 3. cast 'create food' if character class has skill
+        # 3. cast 'create food' if character has practised skill
         st = self.db.get_character_state()
         char_class = st.get("class_name")
-        if self.db.character_has_skill(char_class, "create food") and not self.gate.is_on_cooldown(
-            "survival:create_food"
-        ):
+        char_lvl = int(st.get("level") or 1)
+        char_name = st.get("char_name")
+        if self.db.character_has_usable_skill(
+            char_class, "create food", char_lvl, char_name=char_name
+        ) and not self.gate.is_on_cooldown("survival:create_food"):
             cast_cmd = "cast 'create food'"
             commands_tried.append(cast_cmd)
             try:
@@ -556,13 +1294,31 @@ class SurvivalPlanner:
                 continue
 
             cooked_item = part_line
+            cooked_fire = False
             for raw in ck_res.lines:
-                m = COOK_ITEM_RE.match(strip_ansi(raw).strip())
+                clean_ck = strip_ansi(raw).strip()
+                m = COOK_ITEM_RE.match(clean_ck)
                 if m:
                     cooked_item = m.group(1).strip()
                     break
-            cooked_kw = self._derive_keyword(cooked_item)
+                if re.search(r"\bcatches\s+on\s+fire\b.*\bburning\b", clean_ck, re.IGNORECASE):
+                    cooked_fire = True
+                    cooked_item = f"burnt {part_kw}"
+                    break
             inv = await self._refresh_inventory_lines() or [*inv, cooked_item]
+            matched_inv_name: Optional[str] = None
+            for inv_raw in inv:
+                inv_clean = strip_ansi(inv_raw).strip()
+                if not inv_clean or inv_clean.lower().startswith("you are carrying"):
+                    continue
+                if re.search(rf"\b{re.escape(part_kw)}\b", inv_clean, re.IGNORECASE):
+                    if cooked_fire or any(tok in inv_clean.lower() for tok in ("burnt", "cooked", "roasted", "grilled")):
+                        matched_inv_name = inv_clean
+                        break
+                    matched_inv_name = matched_inv_name or inv_clean
+            if matched_inv_name:
+                cooked_item = matched_inv_name
+            cooked_kw = part_kw if self._confirm_item_in_inventory(part_kw, inv) else self._derive_keyword(cooked_item)
             ok, _ = await self._try_eat_from_inventory(
                 cooked_kw, cooked_item, inv, commands_tried, source_label="cooked_body_part"
             )
@@ -764,11 +1520,13 @@ class SurvivalPlanner:
 
         st = self.db.get_character_state()
         char_class = st.get("class_name")
+        char_lvl = int(st.get("level") or 1)
+        char_name = st.get("char_name")
 
-        # 2. cast 'create spring' if class has skill
-        if self.db.character_has_skill(char_class, "create spring") and not self.gate.is_on_cooldown(
-            "water:create_spring"
-        ):
+        # 2. cast 'create spring' if practised
+        if self.db.character_has_usable_skill(
+            char_class, "create spring", char_lvl, char_name=char_name
+        ) and not self.gate.is_on_cooldown("water:create_spring"):
             cmd = "cast 'create spring'"
             commands_tried.append(cmd)
             try:
@@ -791,11 +1549,13 @@ class SurvivalPlanner:
             except FailedActionError:
                 pass
 
-        # 3. cast 'create water' <container> if class has skill
+        # 3. cast 'create water' <container> if practised
         container = self._find_water_container_in_inventory(inv)
         if (
             container
-            and self.db.character_has_skill(char_class, "create water")
+            and self.db.character_has_usable_skill(
+                char_class, "create water", char_lvl, char_name=char_name
+            )
             and not self.gate.is_on_cooldown(f"water:create_water:{container}")
         ):
             cmd = f"cast 'create water' {container}"
@@ -1429,11 +2189,13 @@ class SurvivalPlanner:
     # ------------------------------------------------------------------
     def uses_blood_points(self) -> bool:
         st = self.db.get_character_state()
-        if (st.get("resource_type") or "").lower() == "bp":
+        cls = (st.get("class_name") or "").strip().lower()
+        race = (st.get("race") or "").strip().lower()
+        if cls in BP_CLASSES or race in BP_CLASSES:
             return True
-        cls = (st.get("class_name") or "").lower()
-        race = (st.get("race") or "").lower()
-        return cls in BP_CLASSES or race in BP_CLASSES
+        if cls:
+            return False
+        return (st.get("resource_type") or "").strip().lower() == "bp"
 
     def can_spend_bp(self, estimated_cost: int) -> tuple[bool, str]:
         """Rule 4: bp reaching 0 is FATAL for vampires and demons. Maintain buffer."""
@@ -1536,9 +2298,13 @@ class SurvivalPlanner:
         if not cls:
             return []
         learned = [r["command"] for r in self.db.get_class_refill_methods(cls)]
-        # Also include verified refill skills present in `skills` table
+        lvl = int(st.get("level") or 1)
+        cname = st.get("char_name")
+        # Also include verified practised refill skills (> 0%)
         for cand in ("absorb", "feed", "drain", "bloodlet", "siphon"):
-            if cand not in learned and self.db.character_has_skill(cls, cand):
+            if cand not in learned and self.db.character_has_usable_skill(
+                cls, cand, lvl, char_name=cname
+            ):
                 learned.append(cand)
         return learned
 
@@ -1581,6 +2347,10 @@ class SurvivalPlanner:
         align = st.get("alignment")
         if align is None:
             return True, None
+        try:
+            align_int = int(align)
+        except (TypeError, ValueError):
+            return True, None
         for scope_type, scope_name in (
             ("class", st.get("class_name")),
             ("race", st.get("race")),
@@ -1596,10 +2366,10 @@ class SurvivalPlanner:
             ).fetchone()
             if row:
                 lo, hi = row["min_align"], row["max_align"]
-                if lo is not None and int(align) < int(lo):
-                    return False, f"{scope_type}:{scope_name} alignment {align} < min {lo}"
-                if hi is not None and int(align) > int(hi):
-                    return False, f"{scope_type}:{scope_name} alignment {align} > max {hi}"
+                if lo is not None and align_int < int(lo):
+                    return False, f"{scope_type}:{scope_name} alignment {align_int} < min {lo}"
+                if hi is not None and align_int > int(hi):
+                    return False, f"{scope_type}:{scope_name} alignment {align_int} > max {hi}"
         return True, None
 
     # ------------------------------------------------------------------
@@ -1714,16 +2484,168 @@ class SurvivalPlanner:
                 best = (tag, r_key, dist)
         return best
 
+    def _is_at_recall_hub(self, cur_key: Optional[str]) -> bool:
+        if not cur_key:
+            return False
+        explicit_hub = self.db.get_kv("recall_room_key")
+        if explicit_hub and cur_key == explicit_hub:
+            return True
+        rm = self.db.get_room(cur_key)
+        return bool(rm and int(rm.get("is_hub_room") or 0) == 1)
+
+    async def _step_out_of_norecall_area(
+        self,
+        start_key: str,
+        restricted_area: Optional[str],
+        *,
+        mapper: Optional[Any] = None,
+        max_steps: int = 6,
+    ) -> tuple[int, Optional[str]]:
+        """Walk out of a norecall room/area toward an adjacent recallable area."""
+        cur_key = start_key
+        steps_done = 0
+        eff_mapper = mapper or self.mapper
+        char_lvl = self._char_level_for_path()
+        now_utc = self._now_utc()
+
+        # First look for a direct verified safe path to any room in a non-restricted area
+        adj, meta = self.db.get_verified_adjacency()
+        target_key: Optional[str] = None
+        for r_key, r_meta in meta.items():
+            r_area = str(r_meta.get("area") or "").strip().lower()
+            if restricted_area and r_area == restricted_area.strip().lower():
+                continue
+            if str(r_meta.get("recall_policy") or "unknown").lower() == "restricted":
+                continue
+            if r_meta.get("dangerous") or r_meta.get("aggro_on_entry"):
+                continue
+            target_key = r_key
+            break
+
+        if target_key is not None:
+            path = find_shortest_path(
+                self.db,
+                cur_key,
+                target_key,
+                avoid_dangerous=True,
+                char_level=char_lvl,
+                now_utc=now_utc,
+                escape=True,
+            )
+            if path:
+                for idx, (direction, nxt_key) in enumerate(path[:max_steps]):
+                    if hasattr(self.gate, "is_stopped") and self.gate.is_stopped():
+                        break
+                    if eff_mapper is not None and hasattr(eff_mapper, "step_move"):
+                        ok_m, moved_key = await eff_mapper.step_move(direction, expected_to_key=nxt_key)
+                    else:
+                        try:
+                            mres = await self.gate.send(direction, cooldown_key=f"survival:norecall_step:{idx}:{direction}")
+                            ok_m = mres.outcome == "ok"
+                            moved_key = nxt_key if ok_m else cur_key
+                        except FailedActionError:
+                            ok_m, moved_key = False, cur_key
+                    if not ok_m or not moved_key or moved_key == cur_key:
+                        break
+                    steps_done += 1
+                    cur_key = moved_key
+                    rm = self.db.get_room(cur_key)
+                    if rm and restricted_area and str(rm.get("area") or "").strip().lower() != restricted_area.strip().lower():
+                        return steps_done, cur_key
+                return steps_done, cur_key
+
+        # Fallback: take first unblocked non-dangerous verified or open exit
+        for step_idx in range(max_steps):
+            if hasattr(self.gate, "is_stopped") and self.gate.is_stopped():
+                break
+            exits = self.db.get_room_exits(cur_key)
+            chosen_ex: Optional[dict[str, Any]] = None
+            for ex in exits:
+                if ex.get("is_permanent") or ex.get("is_locked") or ex.get("blocked_reason"):
+                    continue
+                if ex.get("to_room_key"):
+                    rm_to = self.db.get_room(ex["to_room_key"])
+                    if rm_to and (rm_to.get("dangerous") or rm_to.get("aggro_on_entry")):
+                        continue
+                chosen_ex = ex
+                break
+            if chosen_ex is None:
+                break
+            direction = str(chosen_ex["direction"])
+            nxt_key = chosen_ex.get("to_room_key")
+            if eff_mapper is not None and hasattr(eff_mapper, "step_move"):
+                ok_m, moved_key = await eff_mapper.step_move(direction, expected_to_key=nxt_key)
+            else:
+                try:
+                    mres = await self.gate.send(direction, cooldown_key=f"survival:norecall_step:{step_idx}:{direction}")
+                    ok_m = mres.outcome == "ok"
+                    moved_key = nxt_key if ok_m else cur_key
+                except FailedActionError:
+                    break
+            if not ok_m or not moved_key or moved_key == cur_key:
+                break
+            steps_done += 1
+            cur_key = moved_key
+            rm = self.db.get_room(cur_key)
+            if rm and restricted_area and str(rm.get("area") or "").strip().lower() != restricted_area.strip().lower():
+                break
+        return steps_done, cur_key
+
+    def _record_recall_escape_with_readiness(self, origin_area: Optional[str]) -> None:
+        if not origin_area or self.area_readiness is None:
+            return
+        st_after = self.db.get_character_state()
+        dest_area = st_after.get("room_area")
+        dest_rk = st_after.get("room_key")
+        if dest_area and str(dest_area).strip().lower() == str(origin_area).strip().lower():
+            return
+        if hasattr(self.area_readiness, "record_verified_area_escape"):
+            try:
+                self.area_readiness.record_verified_area_escape(
+                    str(origin_area),
+                    method="recall",
+                )
+            except Exception:
+                pass
+
     async def attempt_recall_escape(
         self,
         *,
         cooldown_key: str = "survival:recall",
         allow_plain_recall: bool = True,
+        mapper: Optional[Any] = None,
+        step_out_on_norecall: bool = True,
+        skip_if_at_hub: bool = True,
+        underwater: bool = False,
+        _recursion_depth: int = 0,
     ) -> dict[str, Any]:
-        """Try `recall`, unlocked `word of recall`, then a verified Nestor recall book (`role='recall'`)."""
+        """Try `recall`, unlocked `word of recall`, or recall book, with hub no-op, underwater scroll priority, & norecall step-out."""
         st = self.db.get_character_state()
+        cur_key = st.get("room_key")
+        cur_room = self.db.get_room(cur_key) if cur_key else None
+        cur_area = (cur_room.get("area") if cur_room else None) or st.get("room_area")
+
+        if skip_if_at_hub and self._is_at_recall_hub(cur_key):
+            return {
+                "recalled": True,
+                "already_at_hub": True,
+                "command": None,
+                "method": "noop_at_hub",
+                "lines": [],
+                "reason": "already_at_recall_room",
+            }
+
         cls = st.get("class_name")
         lvl = int(st.get("level") or 1)
+        norecall_phrases = (
+            "nothing seems to happen",
+            "nothing happens",
+            "no recall",
+            "cannot recall from here",
+            "can't recall from here",
+            "magic here prevents",
+            "anti-magic",
+        )
         failure_phrases = (
             "lost your concentration",
             "you failed",
@@ -1732,17 +2654,67 @@ class SurvivalPlanner:
             "not enough",
             "haven't learned",
             "don't know",
-            "no recall",
-            "nothing happens",
             "huh?",
-        )
+        ) + norecall_phrases
+
         last_reason: Optional[str] = None
+        if (
+            underwater
+            and self.supplies is not None
+            and hasattr(self.supplies, "has_verified_recall_book")
+            and self.supplies.has_verified_recall_book() is not None
+        ):
+            book_res = await self.supplies.use_recall_book()
+            if book_res.get("used"):
+                self._record_recall_escape_with_readiness(cur_area)
+                return {
+                    "recalled": True,
+                    "command": book_res.get("command"),
+                    "method": "recall_book",
+                    "lines": book_res.get("lines") or [],
+                    "dropped": bool(book_res.get("dropped")),
+                    "underwater_priority": True,
+                    "reason": "recall_book",
+                }
+            last_reason = str(book_res.get("reason") or "underwater_recall_book_failed")
+
+        # If area is already known norecall, step out first instead of wasting recall
+        area_row = self.db.get_area(str(cur_area)) if cur_area else None
+        if (
+            step_out_on_norecall
+            and _recursion_depth == 0
+            and area_row
+            and str(area_row.get("recall_policy") or "").lower() == "restricted"
+            and cur_key
+        ):
+            steps_out, new_key = await self._step_out_of_norecall_area(
+                cur_key, str(cur_area), mapper=mapper
+            )
+            if steps_out > 0 and new_key and new_key != cur_key:
+                res_after = await self.attempt_recall_escape(
+                    cooldown_key=f"{cooldown_key}:after_step_out",
+                    allow_plain_recall=allow_plain_recall,
+                    mapper=mapper,
+                    step_out_on_norecall=False,
+                    skip_if_at_hub=skip_if_at_hub,
+                    underwater=False,
+                    _recursion_depth=1,
+                )
+                res_after["norecall_detected"] = True
+                res_after["stepped_out_steps"] = steps_out
+                return res_after
+
+        norecall_hit = False
 
         if allow_plain_recall and not self.gate.is_on_cooldown(cooldown_key):
             try:
                 rres = await self.gate.send("recall", cooldown_key=cooldown_key)
                 joined = "\n".join(strip_ansi(l) for l in rres.lines).lower()
-                if rres.outcome == "ok" and not any(p in joined for p in failure_phrases):
+                if any(p in joined for p in norecall_phrases):
+                    norecall_hit = True
+                    last_reason = "norecall_area"
+                elif rres.outcome == "ok" and not any(p in joined for p in failure_phrases):
+                    self._record_recall_escape_with_readiness(cur_area)
                     return {
                         "recalled": True,
                         "command": "recall",
@@ -1750,18 +2722,25 @@ class SurvivalPlanner:
                         "lines": rres.lines,
                         "reason": "ok",
                     }
-                last_reason = rres.failure_reason or joined[:120] or "recall_failed"
+                else:
+                    last_reason = rres.failure_reason or joined[:120] or "recall_failed"
             except FailedActionError as exc:
                 last_reason = str(exc)
 
-        if self.db.character_has_unlocked_skill(cls, "word of recall", lvl):
+        if not norecall_hit and self.db.character_has_usable_skill(
+            cls, "word of recall", lvl, char_name=st.get("char_name")
+        ):
             wor_cd = f"{cooldown_key}:word_of_recall"
             bp_ok, bp_why = self.can_spend_bp(2)
             if bp_ok and not self.gate.is_on_cooldown(wor_cd):
                 try:
                     wres = await self.gate.send("cast 'word of recall'", cooldown_key=wor_cd)
                     joined = "\n".join(strip_ansi(l) for l in wres.lines).lower()
-                    if wres.outcome == "ok" and not any(p in joined for p in failure_phrases):
+                    if any(p in joined for p in norecall_phrases):
+                        norecall_hit = True
+                        last_reason = "norecall_area"
+                    elif wres.outcome == "ok" and not any(p in joined for p in failure_phrases):
+                        self._record_recall_escape_with_readiness(cur_area)
                         return {
                             "recalled": True,
                             "command": "cast 'word of recall'",
@@ -1769,19 +2748,53 @@ class SurvivalPlanner:
                             "lines": wres.lines,
                             "reason": "ok",
                         }
-                    last_reason = wres.failure_reason or joined[:120] or "word_of_recall_failed"
+                    else:
+                        last_reason = wres.failure_reason or joined[:120] or "word_of_recall_failed"
                 except FailedActionError as exc:
                     last_reason = str(exc)
             elif not bp_ok:
                 last_reason = bp_why
 
+        if norecall_hit:
+            if cur_area:
+                self.db.update_area_safety(str(cur_area), recall_policy="restricted")
+            self.db.upsert_process_lesson(
+                domain="survival",
+                scope=f"area:{str(cur_area or 'unknown').lower()}",
+                lesson_key=f"norecall_trap::{str(cur_area or 'unknown').lower()}",
+                trigger_condition="recall_produced_nothing_happens_in_area",
+                action={"type": "mark_area_norecall_and_step_out", "area": cur_area},
+                wins_delta=1,
+                evidence={"room_key": cur_key, "area": cur_area},
+            )
+            if step_out_on_norecall and _recursion_depth == 0 and cur_key:
+                steps_out, new_key = await self._step_out_of_norecall_area(
+                    cur_key, str(cur_area) if cur_area else None, mapper=mapper
+                )
+                if steps_out > 0 and new_key and new_key != cur_key:
+                    res_after = await self.attempt_recall_escape(
+                        cooldown_key=f"{cooldown_key}:after_norecall",
+                        allow_plain_recall=allow_plain_recall,
+                        mapper=mapper,
+                        step_out_on_norecall=False,
+                        skip_if_at_hub=skip_if_at_hub,
+                        underwater=False,
+                        _recursion_depth=1,
+                    )
+                    res_after["norecall_detected"] = True
+                    res_after["stepped_out_steps"] = steps_out
+                    return res_after
+
         if (
-            self.supplies is not None
+            not underwater
+            and not norecall_hit
+            and self.supplies is not None
             and hasattr(self.supplies, "has_verified_recall_book")
             and self.supplies.has_verified_recall_book() is not None
         ):
             book_res = await self.supplies.use_recall_book()
             if book_res.get("used"):
+                self._record_recall_escape_with_readiness(cur_area)
                 return {
                     "recalled": True,
                     "command": book_res.get("command"),
@@ -1794,6 +2807,7 @@ class SurvivalPlanner:
 
         return {
             "recalled": False,
+            "norecall_detected": norecall_hit,
             "command": None,
             "method": None,
             "lines": [],
@@ -2489,7 +3503,9 @@ class SurvivalPlanner:
             for sp_name, est_cost in ooc_spells:
                 if sp_name in failed_spells:
                     continue
-                if not self.db.character_has_unlocked_skill(cls, sp_name, cur_lvl):
+                if not self.db.character_has_usable_skill(
+                    cls, sp_name, cur_lvl, char_name=cur_st.get("char_name")
+                ):
                     continue
                 if res_cur is not None and int(res_cur) < est_cost:
                     continue
@@ -2565,6 +3581,13 @@ class SurvivalPlanner:
         max_crawler_items: int = 3,
     ) -> dict[str, Any]:
         """Rest only until HP/resource meet next-fight threshold; travel to regen room and crawl help while resting."""
+        if self.is_stun_hold_active():
+            return {
+                "rested": False,
+                "needs_rest": True,
+                "stun_blocked": True,
+                "reason": "stun_hold_active",
+            }
         self.learn_regen_rooms_from_help()
         st_check = self.db.get_character_state()
         if st_check.get("hp_max") is None or int(st_check.get("hp_max") or 0) <= 0:

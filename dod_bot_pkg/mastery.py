@@ -149,7 +149,9 @@ class MasteryCoordinator:
         st = self.db.get_character_state()
         cls = st.get("class_name")
         lvl = int(st.get("level") or 1)
-        if cls and self.db.character_has_unlocked_skill(cls, "identify", lvl):
+        if cls and self.db.character_has_usable_skill(
+            cls, "identify", lvl, char_name=st.get("char_name")
+        ):
             return True
         return bool(self.db.get_kv("book_of_the_lands_verified"))
 

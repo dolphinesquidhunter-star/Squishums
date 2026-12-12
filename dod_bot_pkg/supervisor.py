@@ -926,12 +926,16 @@ class ActivePlaySupervisor:
 
         # Never rest/sleep in an unsafe room
         if not rec_eval["safe_room"]:
-            if self.mapper is not None and hasattr(self.mapper, "find_safe_retreat"):
-                pass
-            try:
-                await self.gate.send("recall", cooldown_key="supervisor:unsafe_recall", respect_cooldown=False)
-            except FailedActionError:
-                pass
+            if self.survival is not None and hasattr(self.survival, "attempt_recall_escape"):
+                await self.survival.attempt_recall_escape(
+                    cooldown_key="supervisor:unsafe_recall",
+                    mapper=self.mapper,
+                )
+            else:
+                try:
+                    await self.gate.send("recall", cooldown_key="supervisor:unsafe_recall", respect_cooldown=False)
+                except FailedActionError:
+                    pass
             return {"mode": "RECOVERING", "action": "recall_to_safe_room", "escalated": False}
 
         # Prefer known fast regen spot (from help / observed) if nearby
@@ -1020,10 +1024,16 @@ class ActivePlaySupervisor:
             return {"mode": "RECOVERING", "action": step_name, "escalated": True, "moved": moved}
 
         if step_name == "recall_hub":
-            try:
-                await self.gate.send("recall", cooldown_key="supervisor:esc_recall", respect_cooldown=False)
-            except FailedActionError:
-                pass
+            if self.survival is not None and hasattr(self.survival, "attempt_recall_escape"):
+                await self.survival.attempt_recall_escape(
+                    cooldown_key="supervisor:esc_recall",
+                    mapper=self.mapper,
+                )
+            else:
+                try:
+                    await self.gate.send("recall", cooldown_key="supervisor:esc_recall", respect_cooldown=False)
+                except FailedActionError:
+                    pass
             return {"mode": "RECOVERING", "action": step_name, "escalated": True}
 
         if step_name == "eat_drink":
@@ -1197,10 +1207,16 @@ class ActivePlaySupervisor:
             return {"ladder_level": 4, "action": "switch_strategy", "target_area": new_area}
 
         # L5: Safe fallback — recall to hub, write report, expose clear reason
-        try:
-            await self.gate.send("recall", cooldown_key="supervisor:L5:recall", respect_cooldown=False)
-        except FailedActionError:
-            pass
+        if self.survival is not None and hasattr(self.survival, "attempt_recall_escape"):
+            await self.survival.attempt_recall_escape(
+                cooldown_key="supervisor:L5:recall",
+                mapper=self.mapper,
+            )
+        else:
+            try:
+                await self.gate.send("recall", cooldown_key="supervisor:L5:recall", respect_cooldown=False)
+            except FailedActionError:
+                pass
         st_after = self.db.get_character_state()
         self._blocked_area = str(st_after.get("room_area") or "").strip().lower()
         self.mode = "BLOCKED"

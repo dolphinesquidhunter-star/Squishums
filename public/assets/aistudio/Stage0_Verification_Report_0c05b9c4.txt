@@ -1,0 +1,69 @@
+========================================================================
+DAWN OF DEMISE BOT — STAGE 0 READ-ONLY VERIFICATION REPORT
+========================================================================
+Generated          : 2026-12-06 22:38:09 (2026-12-07 04:38:09 UTC)
+Utility Directory  : C:\Users\shotu\Desktop\DodBot
+Working Directory  : C:\Users\shotu\Desktop\DodBot
+Bot Directory Used : C:\Users\shotu\Desktop\DodBot
+Database Path      : C:\Users\shotu\Desktop\DodBot\dod_master.db
+SQLite Open Mode   : uri_mode_ro
+WAL Notice         : Active WAL file detected (dod_master.db-wal: 8,668,512 bytes). Close Python Brain before running if you want uncheckpointed writes flushed.
+Report Output File : C:\Users\shotu\Desktop\DodBot\Stage0_Verification_Report.txt
+
+OVERALL VERDICT    : STAGE 0 INCOMPLETE — ACTION OR REVIEW REQUIRED
+------------------------------------------------------------------------
+CRITERIA SUMMARY:
+  1. Active profile (loriska, non-placeholder) : PASS
+  2. Pre-Stage-1 DB backup exists (read-only)  : PASS
+  3. character_state (score + prompt)          : PASS
+  4. raw_logs (score, prompt, look persisted)  : PASS
+  5. Secret/credential absence check           : PASS
+  6. CommandGate kill switch & command_log     : FAIL
+
+OUTSTANDING ITEMS:
+  - `command_log` shows 323 executed command(s) (expected 0 for Stage 0).
+
+------------------------------------------------------------------------
+[1] ACTIVE PROFILE CHECK
+  File: C:\Users\shotu\Desktop\DodBot\dod_profiles.json | active_character=loriska | name=Loriska | placeholder=False | prompt_style=bot
+
+[2] PRE-STAGE-1 DATABASE BACKUP CHECK (NO BACKUP CREATED)
+  Found 1 existing backup file(s):
+    - C:\Users\shotu\Desktop\DodBot\dod_master.db.pre_stage1.bak.db (20,959,232 bytes, modified 2026-12-06 21:43:44 local (2026-12-07 03:43:44 UTC))
+
+[3] CHARACTER_STATE INSPECTION
+  char_name='Loriska', race='Drow', class_name='Cleric', level=5
+  hp=64/64, resource(bp)=0/15, mv=240/240
+  xp=48724/45026, total_copper=2699, gold=26, position='resting', alignment='evil'
+  room_vnum=1716, room_key='1716::Underground Hideout::Hobgoblin Keep', room_title='Underground Hideout', room_area='Hobgoblin Keep'
+  in_combat=0, prompt_has_vnum=1, prompt_verified=1, updated_at='2026-12-07T04:37:41.068324+00:00'
+  last_prompt='[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 48724/45026 night Room:<#1716> Style:E Flags:] >'
+  Score fields persisted: True | Prompt fields persisted: True
+
+[4] RAW_LOGS & ROOM PERSISTENCE
+  total_rows=24352 | earliest_ts='2026-11-19T06:49:47.046328+00:00' | latest_ts='2026-12-07T04:37:41.067098+00:00'
+  parsed_kind breakdown (top 12): unknown=11699, prompt_standard=3642, command_output=1200, help_text=978, mob_tell=928, spell_affect=912, room_exits=802, combat_outgoing=787, room_look=677, combat_miss=454, combat_incoming=452, combat_heal=440
+  Persisted markers -> score_lines=132, prompt_lines=516, look_lines=4176 (title=92, exits=820)
+  rooms table: total_rooms=14, room_1716_rows=5, room_1716_exits=6
+
+[5] CREDENTIAL & SECRET EXPOSURE SCAN (COUNTS & PASS/FAIL ONLY)
+  Configured local secret sources checked (in-memory only, never printed): none_found
+  raw_logs (24352 rows): pattern_hits=0, configured_secret_hits=0 -> PASS
+  dod_bot_live.log (1 file(s), 1595 lines): pattern_hits=0, configured_secret_hits=0 -> PASS
+
+[6] COMMAND_GATE / KILL SWITCH & COMMAND_LOG
+  bot_kv.kill_switch_active: row_found=True, value=True, updated_at='2026-12-07T04:27:01.538231+00:00'
+  command_log: total_rows=5010, executed_ok_count=323
+  command_log outcomes: blocked_cooldown=4574, ok=323, failed=61, blocked_repeat=28, blocked_killswitch=24
+  Most recent command_log entries (up to 10, redacted):
+    - id=37079 ts='2026-12-07T04:27:01.033194+00:00' cmd='help absorb' outcome='ok' err=''
+    - id=37078 ts='2026-12-07T04:26:59.035307+00:00' cmd='practice' outcome='ok' err=''
+    - id=37077 ts='2026-12-07T04:26:57.741705+00:00' cmd='affected' outcome='ok' err=''
+    - id=37076 ts='2026-12-07T04:26:56.545144+00:00' cmd='look' outcome='ok' err=''
+    - id=37075 ts='2026-12-07T04:26:55.214069+00:00' cmd='inventory' outcome='ok' err=''
+    - id=37074 ts='2026-12-07T04:26:53.702027+00:00' cmd='equipment' outcome='ok' err=''
+    - id=37073 ts='2026-12-07T04:26:51.967451+00:00' cmd='config +autoexit' outcome='ok' err=''
+    - id=37072 ts='2026-12-07T04:26:50.519727+00:00' cmd='config +prompt' outcome='ok' err=''
+    - id=37071 ts='2026-12-07T04:26:48.013946+00:00' cmd='config -pager' outcome='ok' err=''
+    - id=37070 ts='2026-12-07T04:26:47.184751+00:00' cmd='score' outcome='ok' err=''
+========================================================================

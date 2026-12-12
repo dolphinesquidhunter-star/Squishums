@@ -119,6 +119,10 @@ class TestCatalogue(unittest.TestCase):
 
     def test_identify_parses_container_and_flags_unrecognized_lines(self) -> None:
         self.db.upsert_skill("Mage", "Spell", 10, "identify", 95)
+        self.db.upsert_character_skill(
+            char_name="CatTester", class_name="Mage", skill_type="Spell",
+            skill_name="identify", unlocked_level=10, current_pct=95, adept_pct=95, category="utility",
+        )
 
         async def transport(cmd: str) -> list[str]:
             if cmd == "cast 'identify' portal":

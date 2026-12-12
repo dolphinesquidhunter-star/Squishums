@@ -209,6 +209,11 @@ class TestRunAnalyzerAndTacticalTuning(unittest.TestCase):
         r1 = self.db.upsert_room(100, "Temple", "Midgaard", visited=True)
         self.db.upsert_skill("Cleric", "Spell", 5, "cure serious", 95)
         self.db.upsert_skill("Cleric", "Spell", 1, "cure light", 95)
+        for sk_l, sk_n in ((5, "cure serious"), (1, "cure light")):
+            self.db.upsert_character_skill(
+                char_name="Ayla", class_name="Cleric", skill_type="Spell",
+                skill_name=sk_n, unlocked_level=sk_l, current_pct=95, adept_pct=95, category="survival",
+            )
         self.db.update_character_vitals(
             char_name="Ayla",
             class_name="Cleric",
@@ -263,6 +268,11 @@ class TestRunAnalyzerAndTacticalTuning(unittest.TestCase):
         r1 = self.db.upsert_room(200, "Arena", "Valen", visited=True)
         self.db.upsert_skill("Cleric", "Spell", 5, "cure serious", 95)
         self.db.upsert_skill("Cleric", "Spell", 9, "cure poison", 95)
+        for sk_l, sk_n in ((5, "cure serious"), (9, "cure poison")):
+            self.db.upsert_character_skill(
+                char_name="Ayla", class_name="Cleric", skill_type="Spell",
+                skill_name=sk_n, unlocked_level=sk_l, current_pct=95, adept_pct=95, category="survival",
+            )
         self.db.update_character_vitals(
             char_name="Ayla",
             class_name="Cleric",
@@ -424,6 +434,14 @@ class TestRunAnalyzerAndTacticalTuning(unittest.TestCase):
         r1 = self.db.upsert_room(1707, "Quarters", "Hobgoblin Keep", visited=True)
         self.db.upsert_skill("Cleric", "Spell", 5, "cure serious", 95)
         self.db.upsert_skill("Cleric", "Spell", 3, "bless", 95)
+        self.db.upsert_character_skill(
+            char_name="Ayla", class_name="Cleric", skill_type="Spell",
+            skill_name="cure serious", unlocked_level=5, current_pct=95, adept_pct=95, category="survival",
+        )
+        self.db.upsert_character_skill(
+            char_name="Ayla", class_name="Cleric", skill_type="Spell",
+            skill_name="bless", unlocked_level=3, current_pct=95, adept_pct=95, category="combat",
+        )
         self.db.upsert_tactical_override(
             "mob:gorstal",
             heal_hp_pct=0.75,

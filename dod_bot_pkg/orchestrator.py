@@ -92,6 +92,7 @@ class BotOrchestrator:
         self_improver: Optional[Any] = None,
         mastery: Optional[Any] = None,
         knowledge: Optional[Any] = None,
+        world_intel: Optional[Any] = None,
         emit_status: Optional[EmitStatusFn] = None,
         is_stopped: Optional[Callable[[], bool]] = None,
         diagnostics_provider: Optional[Callable[[], dict[str, Any]]] = None,
@@ -137,6 +138,7 @@ class BotOrchestrator:
         self.self_improver = self_improver
         self.mastery = mastery
         self.knowledge = knowledge
+        self.world_intel = world_intel
         self._emit_status = emit_status
         self._external_is_stopped = is_stopped
         self._diagnostics_provider = diagnostics_provider
@@ -202,6 +204,8 @@ class BotOrchestrator:
         self._run_loop_sleep_sec: float = float(loop_tick_sec)
         self._last_learn_counts: dict[str, int] = self._snapshot_learn_counts()
         self._last_review_encounter_count: int = 0
+        self.live_intel: Optional[Any] = None
+        self._active_obj_cm: Optional[Any] = None
 
     def _now_utc(self) -> float:
         if self._wall_clock is not None:
@@ -323,15 +327,20 @@ class BotOrchestrator:
         hp_cur = player_state.get("hp_cur")
         hp_max = player_state.get("hp_max")
 
+        uses_bp = (
+            bool(self.survival.uses_blood_points())
+            if self.survival is not None and hasattr(self.survival, "uses_blood_points")
+            else (res_type == "bp")
+        )
         hp_low = hp_cur is not None and hp_max and int(hp_max) > 0 and (float(hp_cur) / float(hp_max)) < 0.70
         res_low = (
             res_cur is not None
             and res_max
             and int(res_max) > 0
-            and res_type != "bp"
+            and not uses_bp
             and (float(res_cur) / float(res_max)) < 0.30
         )
-        if res_type == "bp" and res_cur is not None:
+        if uses_bp and res_cur is not None:
             bp_low = (int(res_cur) <= 15) or (res_max and int(res_max) > 0 and (float(res_cur) / float(res_max)) < 0.40)
             if bp_low:
                 lacks.append("low_bp")
@@ -925,7 +934,11 @@ class BotOrchestrator:
         eq_res = None
         if loot_res.get("picked_up") and loot_res.get("identified"):
             kw = self.equipment.derive_item_keyword(item_name)
-            eq_res = await self.equipment.equip_if_upgrade(kw, loot_res.get("item_key") or item_name)
+            eq_res = await self.equipment.equip_if_upgrade(
+                kw,
+                loot_res.get("item_key") or item_name,
+                verify_score=(player_state.get("hitroll") is not None),
+            )
         return {
             "gear_run": True,
             "source_type": "mob_drop",
@@ -1041,8 +1054,10 @@ class BotOrchestrator:
                             room_mobs.setdefault(rk, []).append(cname)
 
         for sr in self.db.conn.execute(
-            "SELECT mob_name, room_key FROM mob_spawns ORDER BY seen_count DESC"
+            "SELECT mob_name, room_key, state FROM mob_spawns ORDER BY seen_count DESC"
         ).fetchall():
+            if str(sr["state"] or "") == "absent_or_killed":
+                continue
             rk_s = str(sr["room_key"] or "")
             if not rk_s or rk_s in forbidden_rooms or rk_s not in room_map:
                 continue
@@ -1154,6 +1169,17 @@ class BotOrchestrator:
 
     async def step_once(self) -> dict[str, Any]:
         """Run one orchestrator cycle: read state -> plan_next_task -> dispatch module."""
+        try:
+            return await self._step_once_body()
+        finally:
+            if self._active_obj_cm is not None:
+                try:
+                    self._active_obj_cm.__exit__(None, None, None)
+                except Exception:
+                    pass
+                self._active_obj_cm = None
+
+    async def _step_once_body(self) -> dict[str, Any]:
         if self.is_stopped():
             return {"executed": False, "reason": "stopped"}
 
@@ -1218,6 +1244,65 @@ class BotOrchestrator:
                 await self.combat.sync_affects()
             except Exception:
                 pass
+
+        # Pre-step OOC hazard & state recovery (sleep hazards, trap/Limbo pockets, lost light)
+        if not player_state.get("in_combat") and not self.is_stopped():
+            if self.db.get_kv("sleep_hazard_pending_wake"):
+                self.db.set_kv("sleep_hazard_pending_wake", False)
+                try:
+                    pos_pre = str(player_state.get("position") or "").lower()
+                    if pos_pre == "sleeping":
+                        await self.gate.send("wake", cooldown_key="orchestrator:hazard_wake", respect_cooldown=False)
+                    await self.gate.send("stand", cooldown_key="orchestrator:hazard_stand", respect_cooldown=False)
+                    self.db.update_character_vitals(position="standing")
+                    player_state = self.db.get_character_state()
+                except FailedActionError:
+                    pass
+
+            cur_rk_pre = player_state.get("room_key")
+            cur_rm_pre = self.db.get_room(cur_rk_pre) if cur_rk_pre else None
+            if (
+                (player_state.get("room_vnum") == 2 or (cur_rm_pre and cur_rm_pre.get("is_trap_pocket")))
+                and self.mapper is not None
+                and hasattr(self.mapper, "escape_pocket")
+                and not self.gate.is_on_cooldown("orchestrator:escape_pocket")
+            ):
+                try:
+                    await self.mapper.escape_pocket()
+                    player_state = self.db.get_character_state()
+                except Exception:
+                    pass
+
+            if (
+                (self.db.get_kv("light_needed") or self.db.get_kv("light_out_pending"))
+                and self.survival is not None
+                and hasattr(self.survival, "ensure_light_equipped")
+                and not self.gate.is_on_cooldown("orchestrator:ensure_light")
+            ):
+                self.db.set_kv("light_out_pending", False)
+                try:
+                    await self.survival.ensure_light_equipped()
+                except Exception:
+                    pass
+
+            ms_raw = player_state.get("mental_state")
+            if (
+                ms_raw is not None
+                and abs(int(ms_raw)) >= 20
+                and self.survival is not None
+                and hasattr(self.survival, "tend_mind")
+                and not self.gate.is_on_cooldown("orchestrator:tend_mind")
+            ):
+                try:
+                    tm_res = await self.survival.tend_mind(mapper=self.mapper, max_cycles=1)
+                    if tm_res.get("tended"):
+                        self.current_task = "tend_mind"
+                        self.current_reason = f"Recovering mental state ({tm_res.get('mental_state')})"
+                        self._last_keepalive_ts = self._clock()
+                        self._last_step_end_ts = self._clock()
+                        return {"executed": True, "task": "tend_mind", "reason": self.current_reason, "outcome": tm_res}
+                except Exception:
+                    pass
 
         sup_prog: Optional[dict[str, Any]] = None
         if self.supervisor is not None:
@@ -1478,6 +1563,21 @@ class BotOrchestrator:
         outcome: Any = None
         t = plan.task_type
         decision_recorded = False
+        _pre_step_intel_state = self.live_intel.snapshot_state() if self.live_intel is not None else None
+        if self.live_intel is not None:
+            if self._active_obj_cm is not None:
+                try:
+                    self._active_obj_cm.__exit__(None, None, None)
+                except Exception:
+                    pass
+            self._active_obj_cm = self.live_intel.enter_objective(
+                objective=self._goal_category_label(t, plan.metadata),
+                task_type=str(t),
+                reason=str(plan.reason or ""),
+                target=(str(plan.target) if plan.target is not None else None),
+                metadata=plan.metadata,
+            )
+            self._active_obj_cm.__enter__()
 
         if self.run_analyzer is not None and t in (
             "hunting",
@@ -1510,6 +1610,14 @@ class BotOrchestrator:
             death_key = plan.target or player_state.get("room_key") or "unknown"
             recall_key = str(self.db.get_kv("recall_room_key") or player_state.get("room_key") or death_key)
             outcome = await self.survival.recover_corpse(death_key, recall_key, mapper=self.mapper)
+            if (
+                isinstance(outcome, dict)
+                and not outcome.get("recovered")
+                and (outcome.get("unrecoverable") or outcome.get("reason") in ("unrecoverable", "expired", "failed"))
+                and self.equipment is not None
+                and hasattr(self.equipment, "plan_lost_corpse_regear")
+            ):
+                outcome["regear_plan"] = self.equipment.plan_lost_corpse_regear(player_state)
 
         elif t == "roaming_retreat" and self.ladder is not None:
             outcome = await self.ladder.retreat_from_roaming_aggro(
@@ -1653,11 +1761,41 @@ class BotOrchestrator:
             action = (plan.metadata or {}).get("action", "knat_survey")
             if action == "knat_shopping":
                 outcome = await self.knat_survey.run_knat_shopping(mapper=self.mapper)
+                if hasattr(self.knat_survey, "execute_coin_conversion"):
+                    try:
+                        from dod_bot_pkg.ladder import plan_coin_conversion
+
+                        cur_st_c = self.db.get_character_state()
+                        c_silver = int(cur_st_c.get("silver") or 0) if "silver" in cur_st_c else 0
+                        c_copper = int(cur_st_c.get("copper") or 0) if "copper" in cur_st_c else 0
+                        c_gold = int(cur_st_c.get("gold") or 0)
+                        if plan_coin_conversion(gold=c_gold, silver=c_silver, copper=c_copper).get("needed") and (
+                            c_copper >= 100 or c_silver >= 100 or c_gold >= 100
+                        ):
+                            conv_res = await self.knat_survey.execute_coin_conversion(mapper=self.mapper)
+                            if isinstance(outcome, dict):
+                                outcome["coin_conversion"] = conv_res
+                    except Exception:
+                        pass
             elif action == "knat_service":
                 svc_role = str((plan.metadata or {}).get("role") or "blacksmith")
                 outcome = await self.knat_survey.visit_knat_service(svc_role, mapper=self.mapper)
                 if svc_role == "blacksmith" and outcome.get("ok"):
                     self.db.set_kv("repair_needed", False)
+                elif svc_role == "bank" and outcome.get("ok") and hasattr(self.knat_survey, "execute_coin_conversion"):
+                    try:
+                        from dod_bot_pkg.ladder import plan_coin_conversion
+
+                        cur_st_c = self.db.get_character_state()
+                        c_silver = int(cur_st_c.get("silver") or 0) if "silver" in cur_st_c else 0
+                        c_copper = int(cur_st_c.get("copper") or 0) if "copper" in cur_st_c else 0
+                        c_gold = int(cur_st_c.get("gold") or 0)
+                        if plan_coin_conversion(gold=c_gold, silver=c_silver, copper=c_copper).get("needed") and (
+                            c_copper >= 100 or c_silver >= 100 or c_gold >= 100
+                        ):
+                            outcome["coin_conversion"] = await self.knat_survey.execute_coin_conversion(mapper=self.mapper)
+                    except Exception:
+                        pass
             else:
                 outcome = await self.knat_survey.run_street_survey(mapper=self.mapper)
 
@@ -1696,7 +1834,11 @@ class BotOrchestrator:
                     if bres and bres.outcome == "ok":
                         id_res = await self.equipment.identify_item(kw, item_name_hint=item_name)
                         eq_target = id_res.get("item_key") or item_name
-                        eq_res = await self.equipment.equip_if_upgrade(kw, eq_target)
+                        eq_res = await self.equipment.equip_if_upgrade(
+                            kw,
+                            eq_target,
+                            verify_score=(player_state.get("hitroll") is not None),
+                        )
                         outcome = {"gear_run": True, "source_type": "shop", "identify": id_res, "equip": eq_res}
                     elif bres:
                         outcome = {"gear_run": False, "reason": bres.outcome, "item": item_name}
@@ -1830,6 +1972,12 @@ class BotOrchestrator:
                     trigger_xp=trigger_xp,
                     candidate_easy_mobs=candidates,
                 )
+                if isinstance(outcome, dict) and (
+                    outcome.get("xp_recovered")
+                    or not outcome.get("ran")
+                    or int(outcome.get("killed") or 0) == 0
+                ):
+                    self.db.set_kv("variety_cycle_recommended_for", None)
             else:
                 from dod_bot_pkg.combat import CombatEngine
 
@@ -1906,42 +2054,55 @@ class BotOrchestrator:
                         rot = self.skills.build_combat_rotation()
                     actions = getattr(rot, "combat_actions", rot)
                     if not player_state.get("in_combat"):
-                        th: dict[str, Any] = {}
-                        if self.run_analyzer is not None:
-                            th = self.run_analyzer.get_tactical_thresholds(
-                                mob_name=danger_mob,
-                                area=player_state.get("room_area"),
-                            )
-                        if th.get("require_full_hp_before_pull") and self.survival is not None:
-                            hp_c = int(player_state.get("hp_cur") or 0)
-                            hp_m = int(player_state.get("hp_max") or 0)
-                            if hp_m > 0 and hp_c < hp_m and hasattr(self.survival, "cast_best_out_of_combat_heal"):
-                                await self.survival.cast_best_out_of_combat_heal(target_hp=hp_m)
-                        ds = self.db.get_mob_danger_stats(danger_mob) if self.bosses is not None else None
-                        is_boss_target = bool((ds and ds.get("is_boss")) or th.get("pre_buff_required"))
-                        if self.bosses is not None and is_boss_target:
-                            await self.bosses.apply_pre_combat_buffs()
-                        if hasattr(self.combat, "get_verified_combat_styles") and hasattr(
-                            self.combat, "choose_recommended_combat_style"
-                        ):
-                            verified_styles = self.combat.get_verified_combat_styles()
-                            if verified_styles:
-                                rec_style = self.combat.choose_recommended_combat_style(
-                                    player_state,
-                                    target_mob=danger_mob,
-                                    is_boss=is_boss_target,
-                                    tactical_thresholds=th,
+                        if self.survival is not None and hasattr(self.survival, "check_deity_alignment_guard"):
+                            guard = self.survival.check_deity_alignment_guard()
+                            if guard.get("block_action"):
+                                self.db.set_kv("active_hunt_target", None)
+                                self.db.set_kv("active_hunt_keyword", None)
+                                outcome = {"hunting": False, "reason": str(guard.get("reason") or "deity_alignment_guard")}
+                                target_kw = ""
+                        if target_kw:
+                            th: dict[str, Any] = {}
+                            if self.run_analyzer is not None:
+                                th = self.run_analyzer.get_tactical_thresholds(
+                                    mob_name=danger_mob,
+                                    area=player_state.get("room_area"),
                                 )
-                                if rec_style:
-                                    await self.combat.set_combat_style(rec_style)
-                    try:
-                        outcome = await self.combat.run_combat_step(
-                            target_kw,
-                            actions,
-                            equipped_weapon_type=w_type,
-                        )
-                    except TypeError:
-                        outcome = await self.combat.run_combat_step(target_kw, actions)
+                            if th.get("require_full_hp_before_pull") and self.survival is not None:
+                                hp_c = int(player_state.get("hp_cur") or 0)
+                                hp_m = int(player_state.get("hp_max") or 0)
+                                if hp_m > 0 and hp_c < hp_m and hasattr(self.survival, "cast_best_out_of_combat_heal"):
+                                    await self.survival.cast_best_out_of_combat_heal(target_hp=hp_m)
+                            ds = self.db.get_mob_danger_stats(danger_mob) if self.bosses is not None else None
+                            is_boss_target = bool((ds and ds.get("is_boss")) or th.get("pre_buff_required"))
+                            if self.bosses is not None and is_boss_target:
+                                await self.bosses.apply_pre_combat_buffs()
+                                if self.skills is not None and hasattr(self.skills, "use_frenzy_warcry"):
+                                    await self.skills.use_frenzy_warcry()
+                            if hasattr(self.combat, "get_verified_combat_styles") and hasattr(
+                                self.combat, "choose_recommended_combat_style"
+                            ):
+                                verified_styles = self.combat.get_verified_combat_styles()
+                                if verified_styles:
+                                    rec_style = self.combat.choose_recommended_combat_style(
+                                        player_state,
+                                        target_mob=danger_mob,
+                                        is_boss=is_boss_target,
+                                        tactical_thresholds=th,
+                                    )
+                                    if rec_style:
+                                        await self.combat.set_combat_style(rec_style)
+                    if target_kw:
+                        try:
+                            outcome = await self.combat.run_combat_step(
+                                target_kw,
+                                actions,
+                                equipped_weapon_type=w_type,
+                            )
+                        except TypeError:
+                            outcome = await self.combat.run_combat_step(target_kw, actions)
+                    if not isinstance(outcome, dict):
+                        outcome = {}
                     if isinstance(outcome, dict) and (
                         outcome.get("outcome") in (
                             "no_action_available",
@@ -1959,28 +2120,91 @@ class BotOrchestrator:
                     outcome = {"hunting": False, "reason": "no_target_keyword"}
 
         elif t == "travel":
-            action = (plan.metadata or {}).get("action", "explore")
+            meta_tr = plan.metadata or {}
+            action = str(meta_tr.get("action", "explore"))
+            dest = meta_tr.get("dest") or {}
+            dest_rk = str(
+                dest.get("room_key")
+                or (plan.target if action in ("move_to_mob_room", "discover_mob") else "")
+                or ""
+            )
+            target_mob = str(
+                meta_tr.get("target_mob")
+                or dest.get("target_mob")
+                or dest.get("mob_name")
+                or ""
+            ).strip()
             steps = 0
-            if action == "move_to_mob_room":
-                dest = (plan.metadata or {}).get("dest") or {}
-                for d, nxt in (dest.get("path") or []):
+            move_failed = False
+
+            if action == "traverse_portal" and self.mapper is not None and hasattr(self.mapper, "traverse_portal"):
+                port_res = await self.mapper.traverse_portal(
+                    meta_tr.get("portal_cmd") or plan.target
+                )
+                steps = 1 if port_res.get("traversed") else 0
+                move_failed = not bool(port_res.get("traversed"))
+            elif action == "board_transport" and self.mapper is not None and hasattr(self.mapper, "board_transport"):
+                ship_res = await self.mapper.board_transport(meta_tr.get("transport") or plan.target)
+                steps = 1 if ship_res.get("boarded") else 0
+                move_failed = not bool(ship_res.get("boarded"))
+            elif action == "room_trigger" and self.mapper is not None and hasattr(self.mapper, "execute_room_special_trigger"):
+                trig_res = await self.mapper.execute_room_special_trigger(
+                    room_key=player_state.get("room_key"),
+                    trigger_cmd=meta_tr.get("special_trigger") or plan.target,
+                )
+                steps = 1 if trig_res.get("moved") else 0
+                move_failed = not bool(trig_res.get("executed"))
+            elif action == "move_to_mob_room":
+                for d, nxt in (dest.get("path") or meta_tr.get("path") or []):
                     if self.is_stopped():
                         break
                     ok_m, _ = await self.mapper.step_move(d, expected_to_key=nxt)
-                    steps += 1
-                    if not ok_m:
+                    if ok_m:
+                        steps += 1
+                    else:
+                        move_failed = True
+                        if dest_rk and self.hunting is not None and hasattr(self.hunting, "mark_room_unreachable"):
+                            self.hunting.mark_room_unreachable(dest_rk)
                         break
+            elif action == "discover_mob":
+                path_d = dest.get("path") or meta_tr.get("path") or []
+                for d, nxt in path_d:
+                    if self.is_stopped():
+                        break
+                    ok_m, _ = await self.mapper.step_move(d, expected_to_key=nxt)
+                    if ok_m:
+                        steps += 1
+                    else:
+                        move_failed = True
+                        if dest_rk and self.hunting is not None and hasattr(self.hunting, "mark_room_unreachable"):
+                            self.hunting.mark_room_unreachable(dest_rk)
+                        break
+                if not move_failed and not self.is_stopped():
+                    mid_st = self.db.get_character_state()
+                    already_here = False
+                    if target_mob and self.hunting is not None:
+                        for m_h in self.hunting._mobs_in_current_room(mid_st):
+                            if self.hunting._mob_matches_target(m_h, target_mob):
+                                already_here = True
+                                break
+                    if not already_here and (
+                        dest.get("discovery_mode") == "frontier" or not path_d
+                    ):
+                        exp_steps = await self.mapper.explore(max_steps=1)
+                        steps += exp_steps
             elif action in ("relocate_zone", "sweep_low_coverage") and plan.target and player_state.get("room_key"):
-                pre_path = (plan.metadata or {}).get("path") or []
+                pre_path = meta_tr.get("path") or []
                 if pre_path:
                     for d, nxt in pre_path:
                         if self.is_stopped():
                             break
                         ok_m, _ = await self.mapper.step_move(d, expected_to_key=nxt)
-                        steps += 1
-                        if not ok_m:
+                        if ok_m:
+                            steps += 1
+                        else:
+                            move_failed = True
                             break
-                if steps == 0 and not pre_path:
+                if steps == 0 and not pre_path and not move_failed:
                     from dod_bot_pkg.mapper import find_shortest_path
 
                     char_lvl = (
@@ -2007,16 +2231,96 @@ class BotOrchestrator:
                                 if self.is_stopped():
                                     break
                                 ok_m, _ = await self.mapper.step_move(d, expected_to_key=nxt)
-                                steps += 1
-                                if not ok_m:
+                                if ok_m:
+                                    steps += 1
+                                else:
+                                    move_failed = True
                                     break
                             break
-            if steps == 0 and not self.is_stopped():
+            if (
+                steps == 0
+                and not move_failed
+                and action not in ("move_to_mob_room", "discover_mob", "traverse_portal", "board_transport", "room_trigger")
+                and not self.is_stopped()
+            ):
                 steps = await self.mapper.explore(max_steps=1)
-            # Optionally consider & inspect first unseen mob in current room via catalogue
+
+            after_travel = self.db.get_character_state()
+            cur_rk_after = after_travel.get("room_key")
+            matched_target_mob: Optional[str] = None
+            verified_arrival_checked = False
+
+            if action in ("move_to_mob_room", "discover_mob") and not self.is_stopped():
+                path_used = dest.get("path") or meta_tr.get("path") or []
+                if not move_failed and (
+                    (not path_used and steps == 0)
+                    or (dest_rk and cur_rk_after != dest_rk and dest.get("discovery_mode") != "frontier")
+                ):
+                    await self.mapper.sync_current_room(current_area=after_travel.get("room_area"))
+                    after_travel = self.db.get_character_state()
+                    cur_rk_after = after_travel.get("room_key")
+
+                if cur_rk_after and target_mob and self.hunting is not None and not move_failed:
+                    verified_arrival_checked = True
+                    mobs_after = self.hunting._mobs_in_current_room(after_travel)
+                    matched_target_mob = next(
+                        (m for m in mobs_after if self.hunting._mob_matches_target(m, target_mob)),
+                        None,
+                    )
+                    room_after = self.db.get_room(str(cur_rk_after))
+                    no_combat_after = bool(
+                        (hasattr(self.db, "is_room_no_combat") and self.db.is_room_no_combat(cur_rk_after))
+                        or (room_after and (room_after.get("dangerous") or room_after.get("aggro_on_entry")))
+                    )
+                    if matched_target_mob and not no_combat_after:
+                        excl_m, _ = self.hunting.is_excluded_mob(
+                            matched_target_mob, after_travel, room_key=cur_rk_after
+                        )
+                        if not excl_m:
+                            from dod_bot_pkg.hunting import derive_mob_keywords
+
+                            kws_arr = derive_mob_keywords(matched_target_mob)
+                            self.db.set_kv("active_hunt_target", matched_target_mob)
+                            self.db.set_kv("active_hunt_keyword", kws_arr[0] if kws_arr else matched_target_mob)
+                            self.db.record_mob_spawn(
+                                matched_target_mob,
+                                str(cur_rk_after),
+                                after_travel.get("room_vnum"),
+                                after_travel.get("room_area"),
+                                source="arrival_verify",
+                                state="confirmed_present",
+                            )
+                    elif not matched_target_mob:
+                        room_obscured = bool(
+                            room_after
+                            and (
+                                room_after.get("title") == "Unknown Room"
+                                or "pitch black" in str(room_after.get("description") or "").lower()
+                                or "too dark" in str(room_after.get("description") or "").lower()
+                            )
+                        )
+                        if not room_obscured:
+                            if action == "move_to_mob_room" or (dest_rk and cur_rk_after == dest_rk):
+                                self.db.record_mob_absent_or_killed(
+                                    target_mob,
+                                    str(cur_rk_after),
+                                    reason="absent",
+                                    area=after_travel.get("room_area"),
+                                )
+                            if hasattr(self.gate, "_cooldowns"):
+                                from dod_bot_pkg.db import normalize_mob_identity
+
+                                norm_t, _, _ = normalize_mob_identity(target_mob)
+                                self.gate._cooldowns[
+                                    f"hunting:discover_checked:{norm_t}:{cur_rk_after}"
+                                ] = (1, self._clock() + 45.0)
+                        if action == "discover_mob" and hasattr(self.hunting, "query_where_targets"):
+                            await self.hunting.query_where_targets(target_mob)
+
+            # Optionally consider & inspect first unseen mob in current arrived room via catalogue
             cur_room = (
-                self.db.get_room(player_state["room_key"])
-                if player_state.get("room_key")
+                self.db.get_room(cur_rk_after)
+                if cur_rk_after
                 else None
             )
             if cur_room and cur_room.get("mobs_seen_json"):
@@ -2035,9 +2339,13 @@ class BotOrchestrator:
                             )
                 except Exception:
                     pass
+
             if (
                 steps == 0
-                and action in ("explore", "sweep_low_coverage", "relocate_zone")
+                and (
+                    action in ("explore", "sweep_low_coverage", "relocate_zone")
+                    or (action in ("move_to_mob_room", "discover_mob") and (move_failed or not verified_arrival_checked))
+                )
                 and not self.is_stopped()
                 and not meta_top.get("blocked_boss")
             ):
@@ -2061,7 +2369,14 @@ class BotOrchestrator:
                 decision_recorded = True
                 outcome = {"steps": 0, "target_area": plan.target, "recovery_action": rec_action}
             else:
-                outcome = {"steps": steps, "target_area": plan.target}
+                outcome = {
+                    "steps": steps,
+                    "target_area": plan.target,
+                    "arrived_room_key": cur_rk_after,
+                    "target_mob": target_mob or None,
+                    "target_present": bool(matched_target_mob),
+                    "move_failed": move_failed,
+                }
 
         if not decision_recorded:
             self.record_decision(t, plan.reason, self.blocked_reason)
@@ -2118,7 +2433,34 @@ class BotOrchestrator:
         ):
             v_info = self.combat.last_victory_info
             self.combat.last_victory_info = None
+            if (
+                v_info.get("mob_name")
+                and self.hunting is not None
+                and hasattr(self.hunting, "record_kill_in_ring")
+            ):
+                try:
+                    self.hunting.record_kill_in_ring(
+                        str(v_info["mob_name"]),
+                        level=after_state.get("level"),
+                        xp_gained=v_info.get("xp_gained"),
+                    )
+                except Exception:
+                    pass
             post_loot_results: list[dict[str, Any]] = []
+            if (
+                hasattr(self.equipment, "can_carry_more")
+                and not self.equipment.can_carry_more()
+                and hasattr(self.equipment, "loot_corpse_multipass")
+            ):
+                try:
+                    mp_res = await self.equipment.loot_corpse_multipass(
+                        mob_name=v_info.get("mob_name"),
+                        room_key=v_info.get("room_key") or after_state.get("room_key"),
+                    )
+                    if isinstance(outcome, dict):
+                        outcome["post_kill_multipass_loot"] = mp_res
+                except Exception:
+                    pass
             for loot_entry in (v_info.get("loot_items") or []):
                 if self.is_stopped():
                     break
@@ -2137,7 +2479,11 @@ class BotOrchestrator:
                     eq_res = None
                     if id_res.get("identified") and id_res.get("item_key"):
                         kw = str(id_res.get("keyword") or self.equipment.derive_item_keyword(l_name))
-                        eq_res = await self.equipment.equip_if_upgrade(kw, id_res["item_key"])
+                        eq_res = await self.equipment.equip_if_upgrade(
+                            kw,
+                            id_res["item_key"],
+                            verify_score=(after_state.get("hitroll") is not None),
+                        )
                     elif (
                         id_res.get("picked_up")
                         and id_res.get("item_key")
@@ -2162,6 +2508,29 @@ class BotOrchestrator:
                     )
                     if isinstance(outcome, dict) and sac_res:
                         outcome["post_kill_sac"] = sac_res
+                except Exception:
+                    pass
+
+        if (
+            t == "hunting"
+            and not after_state.get("in_combat")
+            and not self.is_stopped()
+            and self.hunting is not None
+            and hasattr(self.hunting, "pursue_fleeing_target")
+            and getattr(self.combat, "last_fled_mob", None)
+        ):
+            fled_info = self.combat.last_fled_mob
+            self.combat.last_fled_mob = None
+            if isinstance(fled_info, dict) and fled_info.get("mob_name") and fled_info.get("direction"):
+                try:
+                    p_res = await self.hunting.pursue_fleeing_target(
+                        str(fled_info["mob_name"]),
+                        str(fled_info["direction"]),
+                        after_state,
+                        mapper=self.mapper,
+                    )
+                    if isinstance(outcome, dict):
+                        outcome["pursuit"] = p_res
                 except Exception:
                     pass
 
@@ -2284,6 +2653,11 @@ class BotOrchestrator:
                         self.knowledge.extract_from_all_help_topics(max_topics=15, incremental=True)
                     except Exception:
                         pass
+                if self.world_intel is not None and hasattr(self.world_intel, "index_all_help_topics"):
+                    try:
+                        self.world_intel.index_all_help_topics(max_topics=15, incremental=True)
+                    except Exception:
+                        pass
                 if self.self_improver is not None and hasattr(self.self_improver, "recheck_blocked_goals"):
                     try:
                         self.self_improver.recheck_blocked_goals()
@@ -2300,6 +2674,33 @@ class BotOrchestrator:
                         self.self_improver.review_and_refine(current_area=after_state.get("room_area"))
                 except Exception:
                     pass
+
+        if self._active_obj_cm is not None:
+            try:
+                self._active_obj_cm.__exit__(None, None, None)
+            except Exception:
+                pass
+            self._active_obj_cm = None
+
+        if self.live_intel is not None and _pre_step_intel_state is not None:
+            try:
+                stall_diag = self.live_intel.record_objective_cycle(
+                    task_type=str(t),
+                    reason=str(plan.reason or ""),
+                    target=(str(plan.target) if plan.target is not None else None),
+                    pre_state=_pre_step_intel_state,
+                    post_state=self.live_intel.snapshot_state(),
+                )
+                if (
+                    stall_diag is not None
+                    and stall_diag.get("category") == "stalled_objective"
+                    and not after_state.get("in_combat")
+                    and not self.is_stopped()
+                ):
+                    alt = await self._run_no_task_recovery(exclude=(str(t),))
+                    self._emit_fix_log(f"stalled_objective:{t}", f"alt_recovery:{alt}")
+            except Exception:
+                pass
 
         return {"executed": True, "task": t, "reason": plan.reason, "outcome": outcome}
 
@@ -2428,6 +2829,37 @@ class BotOrchestrator:
             }
         )
 
+        now_utc = self.db._now_utc() if hasattr(self.db, "_now_utc") else time.time()
+        try:
+            q_row = self.db.conn.execute(
+                "SELECT COUNT(*) AS c FROM rooms WHERE quarantined_until_utc IS NOT NULL AND quarantined_until_utc > ?",
+                (now_utc,),
+            ).fetchone()
+            quarantined_rooms_count = int(q_row["c"]) if q_row else 0
+        except Exception:
+            quarantined_rooms_count = 0
+        try:
+            w_row = self.db.conn.execute(
+                "SELECT COUNT(*) AS c FROM areas WHERE worn_out_until_utc IS NOT NULL AND worn_out_until_utc > ?",
+                (now_utc,),
+            ).fetchone()
+            worn_out_areas_count = int(w_row["c"]) if w_row else 0
+        except Exception:
+            worn_out_areas_count = 0
+        try:
+            recent_lessons = [
+                {
+                    "lesson_key": r.get("lesson_key"),
+                    "domain": r.get("domain"),
+                    "scope": r.get("scope"),
+                }
+                for r in (self.db.get_process_lessons(limit=5) or [])
+            ]
+        except Exception:
+            recent_lessons = []
+        bank_kv = self.db.get_kv("bank_balance") or {}
+        bank_balance_copper = int(bank_kv.get("total_copper") or 0) if isinstance(bank_kv, dict) else 0
+
         return {
             "type": "status",
             "action": "status",
@@ -2466,6 +2898,12 @@ class BotOrchestrator:
             "last_recognised_prompt": str(diag.get("last_recognised_prompt") or st.get("last_prompt") or "none"),
             "capture_timeout_count": int(diag.get("capture_timeout_count") or 0),
             "consecutive_capture_timeouts": int(diag.get("consecutive_capture_timeouts") or 0),
+            "quarantined_rooms_count": quarantined_rooms_count,
+            "worn_out_areas_count": worn_out_areas_count,
+            "light_needed": bool(self.db.get_kv("light_needed", False)),
+            "bank_balance_copper": bank_balance_copper,
+            "recent_process_lessons": recent_lessons,
+            "world_intelligence": self.world_intel.get_summary() if self.world_intel is not None else {},
         }
 
     async def push_status_now(self) -> dict[str, Any]:

@@ -360,6 +360,11 @@ class TestClassCombatMastery(unittest.TestCase):
         )
         self.db.upsert_skill("Mage", "Spell", 12, "fireball", 95)
         self.db.upsert_skill("Mage", "Spell", 18, "acid blast", 95)
+        for sk_l, sk_n in ((12, "fireball"), (18, "acid blast")):
+            self.db.upsert_character_skill(
+                char_name="Pyra", class_name="Mage", skill_type="Spell",
+                skill_name=sk_n, unlocked_level=sk_l, current_pct=95, adept_pct=95, category="combat",
+            )
         self.db.upsert_help_topic(
             "FIREBALL", 12, ["FIREBALL"], "FIREBALL", body_plain="Cost: 15 mana. Deals fire damage."
         )
@@ -435,6 +440,18 @@ class TestClassCombatMastery(unittest.TestCase):
         self.db.upsert_skill("Thief", "Skill", 8, "rescue", 95)
         self.db.upsert_skill("Thief", "Skill", 5, "steal", 95)
         self.db.upsert_skill("Thief", "Skill", 12, "trip", 95)  # NO help topic -> must stay excluded
+        for sk_l, sk_n in (
+            (1, "backstab"),
+            (18, "circle"),
+            (10, "gouge"),
+            (8, "rescue"),
+            (5, "steal"),
+            (12, "trip"),
+        ):
+            self.db.upsert_character_skill(
+                char_name="Shadow", class_name="Thief", skill_type="Skill",
+                skill_name=sk_n, unlocked_level=sk_l, current_pct=95, adept_pct=95, category="combat",
+            )
 
         self.db.upsert_help_topic("BACKSTAB", 1, ["BACKSTAB"], "BACKSTAB", body_plain="Syntax: backstab <target>. Requires piercing weapon out of combat.")
         self.db.upsert_help_topic("CIRCLE", 18, ["CIRCLE"], "CIRCLE", body_plain="Syntax: circle <target>. In combat only.")

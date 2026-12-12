@@ -124,6 +124,10 @@ class TestBossEnginePart2(unittest.TestCase):
         r1 = self.db.upsert_room(10, "Arena", "Valen", visited=True)
         self.db.upsert_room_exit(from_room_key=r1, direction="south", to_room_key="11::Exit::Valen", verified=True)
         self.db.upsert_skill("Cleric", "Spell", 5, "cure serious", 95)
+        self.db.upsert_character_skill(
+            char_name="Ayla", class_name="Cleric", skill_type="Spell",
+            skill_name="cure serious", unlocked_level=5, current_pct=95, adept_pct=95, category="survival",
+        )
         self.db.update_character_vitals(
             char_name="Ayla",
             class_name="Cleric",
@@ -344,6 +348,10 @@ class TestBossEnginePart2(unittest.TestCase):
 
     def test_consumables_used_only_when_identified_and_count_tracked(self) -> None:
         self.db.upsert_skill("Mage", "Spell", 1, "identify", 95)
+        self.db.upsert_character_skill(
+            char_name="Lyra", class_name="Mage", skill_type="Spell",
+            skill_name="identify", unlocked_level=1, current_pct=95, adept_pct=95, category="utility",
+        )
         self.db.update_character_vitals(
             char_name="Lyra",
             class_name="Mage",

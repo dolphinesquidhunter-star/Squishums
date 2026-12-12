@@ -160,6 +160,10 @@ class TestGearSlotLifecycle(unittest.TestCase):
 
     def test_dual_wield_and_two_handed_conflicts_and_rollback(self) -> None:
         self.db.upsert_skill("Warrior", "Skill", 10, "dual wield", 90)
+        self.db.upsert_character_skill(
+            char_name="Aldric", class_name="Warrior", skill_type="Skill",
+            skill_name="dual wield", unlocked_level=10, current_pct=90, adept_pct=90, category="combat",
+        )
         self.db.upsert_help_topic(
             primary_keyword="DUAL WIELD",
             min_level=10,

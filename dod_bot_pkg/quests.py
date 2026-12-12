@@ -816,6 +816,7 @@ class QuestManager:
         quest_priority_min_level: int = QUEST_PRIORITY_MIN_LEVEL,
         quest_report_path: str = "docs/quest_report.txt",
         riddle_pacing_sec: float = 0.5,
+        world_intel: Optional[Any] = None,
         wall_clock: Optional[Callable[[], float]] = None,
     ) -> None:
         self.db = db
@@ -826,6 +827,7 @@ class QuestManager:
         self.combat = combat
         self.skills = skills
         self.bosses = bosses
+        self.world_intel = world_intel
         self._wall_clock = wall_clock
         self.quest_priority_min_level = int(quest_priority_min_level)
         self.catalog = QuestCatalogManager(db, report_path=quest_report_path)
@@ -834,6 +836,26 @@ class QuestManager:
         self._cmd_fail_counts: dict[str, int] = {str(k): int(v) for k, v in saved_fails.items()}
         self._quest_help_rules: dict[str, Any] = {}
         self.seed_default_quest_patterns()
+
+    def get_documented_quest_guidance(
+        self, quest_name_or_area: str, *, player_level: Optional[int] = None
+    ) -> dict[str, Any]:
+        """Retrieve documented/verified quest entries, givers, prerequisites, rewards, and travel hints."""
+        if self.world_intel is None:
+            return {"query": quest_name_or_area, "matches": [], "travel_methods": []}
+        matches = self.world_intel.search_entities(quest_name_or_area, category="quest", limit=10)
+        if player_level is not None:
+            lvl = int(player_level)
+            matches = [
+                m for m in matches
+                if int((m.get("structured") or {}).get("min_level") or 0) <= lvl + 2
+            ]
+        travel = self.world_intel.find_travel_methods(quest_name_or_area)
+        return {
+            "query": quest_name_or_area,
+            "matches": matches,
+            "travel_methods": travel,
+        }
 
     def _now_utc(self) -> float:
         if self._wall_clock is not None:
@@ -1872,9 +1894,11 @@ class QuestManager:
         existing = self.db.get_quest(title) or self.db.get_quest(str(catalog_entry.get("keyword") or ""))
         if existing:
             ex_status = str(existing.get("status") or "").lower()
-            if ex_status == "completed":
+            if ex_status in ("completed", "blocked", "abandoned", "needs_review") or int(
+                existing.get("needs_review") or 0
+            ) == 1:
                 return None
-            if ex_status in ("pending", "in_progress") and not int(existing.get("needs_review") or 0):
+            if ex_status in ("pending", "in_progress"):
                 return existing
 
         hints = self.catalog.extract_catalog_action_hints(catalog_entry)

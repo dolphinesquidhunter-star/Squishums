@@ -34,7 +34,7 @@ from dod_bot_pkg.command_gate import CommandGate, FailedActionError
 from dod_bot_pkg.config import BotConfig
 from dod_bot_pkg.db import BotDatabase, utc_now_iso
 from dod_bot_pkg.mapper import STANDARD_DIRS, detect_quest_clerk_info, find_shortest_path
-from dod_bot_pkg.parser import strip_ansi
+from dod_bot_pkg.parser import IN_BANK_RE, strip_ansi
 from dod_bot_pkg.supplies import normalize_currency_to_copper
 
 logger = logging.getLogger("dod_ladder")
@@ -119,6 +119,70 @@ def _normalize_roaming_pattern(mob_name: str) -> str:
     if "lemming" in low:
         return "lemmings"
     return low.strip(" .,!?:;'\"")
+
+
+def plan_coin_conversion(
+    platinum: int = 0,
+    gold: int = 0,
+    silver: int = 0,
+    copper: int = 0,
+    *,
+    electrum: int = 0,
+    min_keep_silver: int = 10,
+    min_keep_copper: int = 50,
+    gold_to_platinum_threshold: int = 100,
+) -> dict[str, Any]:
+    """Plan upward coin conversions (copper=1, silver=10, electrum=50, gold=100, platinum=1000)."""
+    p = max(0, int(platinum))
+    e = max(0, int(electrum))
+    g = max(0, int(gold))
+    s = max(0, int(silver))
+    c = max(0, int(copper))
+    before_total = p * 1000 + g * 100 + e * 50 + s * 10 + c
+    steps: list[dict[str, Any]] = []
+
+    excess_c = c - max(0, int(min_keep_copper))
+    if excess_c >= 10:
+        to_silver = excess_c // 10
+        spent_c = to_silver * 10
+        c -= spent_c
+        s += to_silver
+        steps.append({"from": "copper", "to": "silver", "spent": spent_c, "gained": to_silver, "command": f"exchange {spent_c} copper silver"})
+
+    excess_s = s - max(0, int(min_keep_silver))
+    if excess_s >= 10:
+        to_gold = excess_s // 10
+        spent_s = to_gold * 10
+        s -= spent_s
+        g += to_gold
+        steps.append({"from": "silver", "to": "gold", "spent": spent_s, "gained": to_gold, "command": f"exchange {spent_s} silver gold"})
+
+    if e >= 2:
+        to_gold_from_e = e // 2
+        spent_e = to_gold_from_e * 2
+        e -= spent_e
+        g += to_gold_from_e
+        steps.append({"from": "electrum", "to": "gold", "spent": spent_e, "gained": to_gold_from_e, "command": f"exchange {spent_e} electrum gold"})
+
+    excess_g = g - max(10, int(gold_to_platinum_threshold))
+    if excess_g >= 10:
+        to_plat = excess_g // 10
+        spent_g = to_plat * 10
+        g -= spent_g
+        p += to_plat
+        steps.append({"from": "gold", "to": "platinum", "spent": spent_g, "gained": to_plat, "command": f"exchange {spent_g} gold platinum"})
+
+    after_total = p * 1000 + g * 100 + e * 50 + s * 10 + c
+    after_dict: dict[str, int] = {"platinum": p, "gold": g, "silver": s, "copper": c}
+    if e > 0 or electrum > 0:
+        after_dict["electrum"] = e
+    return {
+        "steps": steps,
+        "needed": bool(steps),
+        "after": after_dict,
+        "total_copper": after_total,
+        "conserves_value": (before_total == after_total),
+    }
 
 
 class AreaLadderManager:
@@ -1212,9 +1276,9 @@ class KnatSurveyManager:
 
     def _is_bank_command_verified(self, cmd_name: str, helps: dict[str, Optional[str]]) -> bool:
         c_low = cmd_name.strip().lower()
-        body = helps.get(c_low) or helps.get("bank") or ""
-        if body and "no help on that word" not in body.lower() and c_low in body.lower():
-            return True
+        for body in (helps.get(c_low), helps.get("bank")):
+            if body and "no help on that word" not in body.lower() and c_low in body.lower():
+                return True
         if self.db.get_command_registry_entry(c_low) is not None:
             return True
         return False
@@ -1223,7 +1287,10 @@ class KnatSurveyManager:
         joined = "\n".join(strip_ansi(l) for l in lines if strip_ansi(l).strip())
         if not joined:
             return None
-        m_tot = re.search(r"([\d,]+)\s+total\s+copper", joined, re.IGNORECASE)
+        m_bank = IN_BANK_RE.search(joined)
+        target_text = m_bank.group(1) if m_bank else joined
+
+        m_tot = re.search(r"([\d,]+)\s+total\s+copper", target_text, re.IGNORECASE)
         if m_tot:
             total_c = int(m_tot.group(1).replace(",", ""))
             self.db.set_kv("bank_balance", {"total_copper": total_c, "gold": total_c // 100, "updated_at": utc_now_iso()})
@@ -1233,11 +1300,12 @@ class KnatSurveyManager:
         matched_any = False
         for pat, unit in (
             (re.compile(r"([\d,]+)\s+platinum", re.IGNORECASE), "platinum"),
+            (re.compile(r"([\d,]+)\s+electrum", re.IGNORECASE), "electrum"),
             (re.compile(r"([\d,]+)\s+gold", re.IGNORECASE), "gold"),
             (re.compile(r"([\d,]+)\s+silver", re.IGNORECASE), "silver"),
             (re.compile(r"([\d,]+)\s+copper", re.IGNORECASE), "copper"),
         ):
-            m = pat.search(joined)
+            m = pat.search(target_text)
             if m:
                 matched_any = True
                 amt = int(m.group(1).replace(",", ""))
@@ -1749,22 +1817,62 @@ class KnatSurveyManager:
         if role == "bank":
             helps = await self._ensure_bank_helps_read()
             eff_action = (action or "deposit").strip().lower()
+            syntax_err_phrases = (
+                "huh?",
+                "what?",
+                "how much",
+                "deposit what",
+                "withdraw what",
+                "syntax",
+                "usage:",
+                "unknown command",
+                "argle",
+            )
+            funds_err_phrases = (
+                "don't have",
+                "do not have",
+                "not enough",
+                "insufficient",
+                "cannot carry",
+                "can't carry",
+                "account is empty",
+            )
+
             if eff_action == "balance":
                 if not self._is_bank_command_verified("balance", helps):
                     return _finish({"ok": False, "role": "bank", "action": "balance", "reason": "balance_unverified_by_help"})
-                try:
-                    res = await self.gate.send("balance", cooldown_key=f"knat:balance:{rm_key}")
-                    bank_copper = self.parse_bank_balance_lines(res.lines) if res.outcome == "ok" else None
-                    return _finish({
-                        "ok": res.outcome == "ok",
-                        "role": "bank",
-                        "action": "balance",
-                        "bank_copper": bank_copper,
-                        "bank_gold": (bank_copper // 100) if bank_copper is not None else None,
-                        "lines": res.lines,
-                    })
-                except FailedActionError as exc:
-                    return _finish({"ok": False, "role": "bank", "action": "balance", "reason": str(exc)})
+                last_lines: list[str] = []
+                last_reason = "balance_failed"
+                for idx, b_cmd in enumerate(("balance", "bank balance")):
+                    if hasattr(self.gate, "is_stopped") and self.gate.is_stopped():
+                        return _finish({"ok": False, "role": "bank", "action": "balance", "reason": "stopped"})
+                    try:
+                        res = await self.gate.send(
+                            b_cmd,
+                            cooldown_key=f"knat:balance:{rm_key}:{idx}",
+                            respect_cooldown=False if idx > 0 else True,
+                        )
+                        last_lines = res.lines or []
+                        joined = "\n".join(strip_ansi(l) for l in last_lines).lower()
+                        if res.outcome == "ok" and not any(p in joined for p in syntax_err_phrases):
+                            bank_copper = self.parse_bank_balance_lines(last_lines)
+                            return _finish({
+                                "ok": True,
+                                "role": "bank",
+                                "action": "balance",
+                                "command": b_cmd,
+                                "bank_copper": bank_copper,
+                                "bank_gold": (bank_copper // 100) if bank_copper is not None else None,
+                                "lines": last_lines,
+                            })
+                        last_reason = res.failure_reason or joined.strip() or res.outcome
+                        if not any(p in joined for p in syntax_err_phrases):
+                            break
+                    except FailedActionError as exc:
+                        last_reason = str(exc)
+                        if not any(p in last_reason.lower() for p in syntax_err_phrases):
+                            break
+                return _finish({"ok": False, "role": "bank", "action": "balance", "reason": last_reason, "lines": last_lines})
 
             if eff_action == "withdraw":
                 if not self._is_bank_command_verified("withdraw", helps):
@@ -1773,58 +1881,222 @@ class KnatSurveyManager:
                 if amt <= 0:
                     return _finish({"ok": False, "role": "bank", "action": "withdraw", "reason": "invalid_withdraw_amount"})
                 cur_low = (currency or "gold").strip().lower()
-                w_cmd = f"withdraw {amt}" if cur_low == "gold" else f"withdraw {amt} {cur_low}"
-                try:
-                    res = await self.gate.send(w_cmd, cooldown_key=f"knat:withdraw:{rm_key}:{amt}:{cur_low}")
-                    joined = "\n".join(strip_ansi(l) for l in res.lines).lower()
-                    if res.outcome != "ok" or any(
-                        p in joined for p in ("don't have", "do not have", "not enough", "cannot", "can't", "invalid")
-                    ):
+                w_candidates = (
+                    [f"withdraw {amt}", f"withdraw {amt} gold", f"withdraw {amt} coins"]
+                    if cur_low == "gold"
+                    else [f"withdraw {amt} {cur_low}", f"withdraw {amt}"]
+                )
+                last_lines = []
+                last_reason = "withdraw_failed"
+                for idx, w_cmd in enumerate(w_candidates):
+                    if hasattr(self.gate, "is_stopped") and self.gate.is_stopped():
+                        return _finish({"ok": False, "role": "bank", "action": "withdraw", "reason": "stopped"})
+                    try:
+                        res = await self.gate.send(
+                            w_cmd,
+                            cooldown_key=f"knat:withdraw:{rm_key}:{amt}:{cur_low}:{idx}",
+                            respect_cooldown=False if idx > 0 else True,
+                        )
+                        last_lines = res.lines or []
+                        joined = "\n".join(strip_ansi(l) for l in last_lines).lower()
+                        if any(p in joined for p in funds_err_phrases):
+                            return _finish({
+                                "ok": False,
+                                "role": "bank",
+                                "action": "withdraw",
+                                "reason": res.failure_reason or joined.strip() or res.outcome,
+                                "lines": last_lines,
+                            })
+                        if res.outcome != "ok" or any(p in joined for p in syntax_err_phrases) or any(
+                            p in joined for p in ("cannot", "can't", "invalid")
+                        ):
+                            last_reason = res.failure_reason or joined.strip() or res.outcome
+                            if any(p in joined for p in syntax_err_phrases):
+                                continue
+                            return _finish({
+                                "ok": False,
+                                "role": "bank",
+                                "action": "withdraw",
+                                "reason": last_reason,
+                                "lines": last_lines,
+                            })
+                        w_copper = normalize_currency_to_copper(amt, cur_low)
+                        new_copper, new_gold = self._credit_funds(amt, cur_low)
+                        bal_info = self.db.get_kv("bank_balance")
+                        if isinstance(bal_info, dict) and bal_info.get("total_copper") is not None:
+                            rem_bank = max(0, int(bal_info["total_copper"]) - w_copper)
+                            self.db.set_kv("bank_balance", {"total_copper": rem_bank, "gold": rem_bank // 100, "updated_at": utc_now_iso()})
                         return _finish({
-                            "ok": False,
+                            "ok": True,
                             "role": "bank",
                             "action": "withdraw",
-                            "reason": res.failure_reason or joined.strip() or res.outcome,
-                            "lines": res.lines,
+                            "command": w_cmd,
+                            "withdrawn": amt,
+                            "currency": cur_low,
+                            "withdrawn_copper": w_copper,
+                            "gold_after": new_gold,
+                            "copper_after": new_copper,
+                            "lines": last_lines,
                         })
-                    w_copper = normalize_currency_to_copper(amt, cur_low)
-                    new_copper, new_gold = self._credit_funds(amt, cur_low)
-                    bal_info = self.db.get_kv("bank_balance")
-                    if isinstance(bal_info, dict) and bal_info.get("total_copper") is not None:
-                        rem_bank = max(0, int(bal_info["total_copper"]) - w_copper)
-                        self.db.set_kv("bank_balance", {"total_copper": rem_bank, "gold": rem_bank // 100, "updated_at": utc_now_iso()})
-                    return _finish({
-                        "ok": True,
-                        "role": "bank",
-                        "action": "withdraw",
-                        "withdrawn": amt,
-                        "currency": cur_low,
-                        "withdrawn_copper": w_copper,
-                        "gold_after": new_gold,
-                        "copper_after": new_copper,
-                        "lines": res.lines,
-                    })
-                except FailedActionError as exc:
-                    return _finish({"ok": False, "role": "bank", "action": "withdraw", "reason": str(exc)})
+                    except FailedActionError as exc:
+                        last_reason = str(exc)
+                        if any(p in last_reason.lower() for p in syntax_err_phrases):
+                            continue
+                        return _finish({"ok": False, "role": "bank", "action": "withdraw", "reason": last_reason})
+                return _finish({"ok": False, "role": "bank", "action": "withdraw", "reason": last_reason, "lines": last_lines})
 
             eff_floor = int(gold_floor if gold_floor is not None else getattr(self.config, "knat_gold_floor", 50))
             eff_copper, gold_now = self._effective_copper_and_gold()
             excess = int(amount) if amount is not None else max(0, (eff_copper // 100) - (eff_floor * 2))
             if excess <= 0:
                 return _finish({"ok": True, "role": "bank", "action": "deposit", "deposited": 0, "reason": "below_deposit_threshold"})
-            try:
-                res = await self.gate.send(f"deposit {excess}", cooldown_key=f"knat:deposit:{rm_key}")
-                if res.outcome == "ok":
-                    self._debit_funds(excess, "gold")
-                    bal_info = self.db.get_kv("bank_balance")
-                    cur_bank = int(bal_info.get("total_copper") or 0) if isinstance(bal_info, dict) else 0
-                    new_bank = cur_bank + normalize_currency_to_copper(excess, "gold")
-                    self.db.set_kv("bank_balance", {"total_copper": new_bank, "gold": new_bank // 100, "updated_at": utc_now_iso()})
-                return _finish({"ok": res.outcome == "ok", "role": "bank", "action": "deposit", "deposited": excess})
-            except FailedActionError as exc:
-                return _finish({"ok": False, "role": "bank", "action": "deposit", "reason": str(exc)})
+            cur_low = (currency or "gold").strip().lower()
+            dep_candidates = (
+                [f"deposit {excess}", f"deposit {excess} gold", f"deposit {excess} coins"]
+                if cur_low == "gold"
+                else [f"deposit {excess} {cur_low}", f"deposit {excess}"]
+            )
+            if amount is None and eff_floor == 0 and "deposit all" not in dep_candidates:
+                dep_candidates.append("deposit all")
+            last_lines = []
+            last_reason = "deposit_failed"
+            for idx, d_cmd in enumerate(dep_candidates):
+                if hasattr(self.gate, "is_stopped") and self.gate.is_stopped():
+                    return _finish({"ok": False, "role": "bank", "action": "deposit", "reason": "stopped"})
+                try:
+                    res = await self.gate.send(
+                        d_cmd,
+                        cooldown_key=f"knat:deposit:{rm_key}:{idx}",
+                        respect_cooldown=False if idx > 0 else True,
+                    )
+                    last_lines = res.lines or []
+                    joined = "\n".join(strip_ansi(l) for l in last_lines).lower()
+                    if any(p in joined for p in funds_err_phrases):
+                        return _finish({"ok": False, "role": "bank", "action": "deposit", "reason": joined.strip(), "lines": last_lines})
+                    if res.outcome == "ok" and not any(p in joined for p in syntax_err_phrases):
+                        self._debit_funds(excess, cur_low)
+                        bal_info = self.db.get_kv("bank_balance")
+                        cur_bank = int(bal_info.get("total_copper") or 0) if isinstance(bal_info, dict) else 0
+                        new_bank = cur_bank + normalize_currency_to_copper(excess, cur_low)
+                        self.db.set_kv("bank_balance", {"total_copper": new_bank, "gold": new_bank // 100, "updated_at": utc_now_iso()})
+                        return _finish({
+                            "ok": True,
+                            "role": "bank",
+                            "action": "deposit",
+                            "command": d_cmd,
+                            "deposited": excess,
+                            "currency": cur_low,
+                            "lines": last_lines,
+                        })
+                    last_reason = res.failure_reason or joined.strip() or res.outcome
+                    if not any(p in joined for p in syntax_err_phrases):
+                        break
+                except FailedActionError as exc:
+                    last_reason = str(exc)
+                    if not any(p in last_reason.lower() for p in syntax_err_phrases):
+                        break
+            return _finish({"ok": False, "role": "bank", "action": "deposit", "reason": last_reason, "lines": last_lines})
 
         return _finish({"ok": True, "role": role, "room_key": rm_key})
+
+    async def execute_coin_conversion(
+        self,
+        *,
+        mapper: Optional[Any] = None,
+        min_keep_silver: int = 10,
+        min_keep_copper: int = 50,
+    ) -> dict[str, Any]:
+        """Convert excess lower coins upward at a verified Knat bank/moneychanger if exchange help is verified."""
+        breakdown = self.db.get_kv("currency_breakdown") or {}
+        st = self.db.get_character_state()
+        p_val = int(breakdown.get("platinum") or 0)
+        g_val = int(breakdown.get("gold") or st.get("gold") or 0)
+        s_val = int(breakdown.get("silver") or 0)
+        c_val = int(breakdown.get("copper") or 0)
+        plan = plan_coin_conversion(
+            platinum=p_val,
+            gold=g_val,
+            silver=s_val,
+            copper=c_val,
+            min_keep_silver=min_keep_silver,
+            min_keep_copper=min_keep_copper,
+        )
+        if not plan["needed"]:
+            return {"ok": True, "converted": 0, "plan": plan, "reason": "no_conversion_needed"}
+
+        bank_rm = self.get_knat_hub_room("bank")
+        if not bank_rm:
+            return {"ok": False, "converted": 0, "plan": plan, "reason": "no_verified_bank_room"}
+
+        # Ensure `help exchange` or bank help confirms exchange syntax before issuing commands
+        ex_help = self.db.get_help_topic_body("exchange") or self.db.get_help_topic_body("convert") or ""
+        if not ex_help and not self.gate.is_on_cooldown("knat:help:exchange"):
+            try:
+                hres = await self.gate.send("help exchange", cooldown_key="knat:help:exchange")
+                if hres.outcome == "ok" and hres.lines:
+                    plain = "\n".join(strip_ansi(l) for l in hres.lines)
+                    if plain.strip() and "no help on that word" not in plain.lower():
+                        self.db.upsert_help_topic(
+                            primary_keyword="EXCHANGE",
+                            min_level=0,
+                            aliases=["EXCHANGE"],
+                            keywords_raw="EXCHANGE",
+                            body_raw_ansi="\n".join(hres.lines),
+                            body_plain=plain,
+                        )
+                        ex_help = plain
+            except FailedActionError:
+                pass
+        if not ex_help or "no help on that word" in ex_help.lower():
+            return {"ok": False, "converted": 0, "plan": plan, "reason": "exchange_unverified_by_help"}
+
+        if st.get("room_key") != bank_rm:
+            if mapper is None:
+                return {"ok": False, "converted": 0, "plan": plan, "reason": "no_mapper"}
+            path = find_shortest_path(
+                self.db,
+                st.get("room_key"),
+                bank_rm,
+                avoid_dangerous=True,
+                char_level=self._char_level_for_path(st),
+                now_utc=self._now_utc(),
+            ) if st.get("room_key") else None
+            if not path:
+                return {"ok": False, "converted": 0, "plan": plan, "reason": "no_verified_path"}
+            for d, nxt in path:
+                ok_m, _ = await mapper.step_move(d, expected_to_key=nxt)
+                if not ok_m:
+                    return {"ok": False, "converted": 0, "plan": plan, "reason": "travel_failed"}
+
+        converted_steps: list[dict[str, Any]] = []
+        for idx, step in enumerate(plan["steps"]):
+            if hasattr(self.gate, "is_stopped") and self.gate.is_stopped():
+                break
+            try:
+                eres = await self.gate.send(
+                    step["command"],
+                    cooldown_key=f"knat:exchange:{idx}:{step['from']}:{step['to']}",
+                    respect_cooldown=False,
+                )
+                if eres.outcome == "ok":
+                    converted_steps.append(step)
+            except FailedActionError:
+                continue
+
+        if converted_steps:
+            self.db.set_kv(
+                "currency_breakdown",
+                {
+                    **plan["after"],
+                    "total_copper": plan["total_copper"],
+                },
+            )
+        return {
+            "ok": len(converted_steps) > 0,
+            "converted": len(converted_steps),
+            "steps_executed": converted_steps,
+            "plan": plan,
+        }
 
     def write_knat_report(self, path: Optional[str | Path] = None) -> Path:
         out = Path(path or getattr(self.config, "knat_report_path", "docs/knat_report.txt"))

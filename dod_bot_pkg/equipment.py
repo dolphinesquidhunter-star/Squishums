@@ -28,7 +28,7 @@ from dod_bot_pkg.catalogue import CatalogueManager
 from dod_bot_pkg.command_gate import CommandGate, FailedActionError
 from dod_bot_pkg.db import BotDatabase
 from dod_bot_pkg.mapper import find_shortest_path
-from dod_bot_pkg.parser import parse_container_contents, strip_ansi
+from dod_bot_pkg.parser import parse_container_contents, parse_corpse_contents, strip_ansi
 from dod_bot_pkg.survival import SurvivalPlanner
 
 logger = logging.getLogger("dod_equipment")
@@ -92,7 +92,7 @@ _EQUIP_DURABILITY_TAG_RE = re.compile(
     re.IGNORECASE,
 )
 _EQUIP_CONDITION_PREFIX_RE = re.compile(
-    r"^\(\s*in\s+[A-Za-z][A-Za-z ]+\s+condition\s*\)\s*",
+    r"^(?:\(\s*(?:in\s+[A-Za-z][A-Za-z ]+\s+condition|glowing|humming|magic|evil|good|neutral|invis|cursed|blessed|bless|sanctified|dispelled)\s*\)\s*)+",
     re.IGNORECASE,
 )
 _EQUIP_PCT_CONDITION_RE = re.compile(r"\[\s*(\d{1,3})\s*%\s*(?:cond|condition|durability)?\s*\]", re.IGNORECASE)
@@ -302,6 +302,7 @@ class EquipmentManager:
         catalogue: Optional[CatalogueManager] = None,
         identify_mana_reserve: int = 20,
         knowledge: Optional[Any] = None,
+        world_intel: Optional[Any] = None,
         clock: Optional[Callable[[], float]] = None,
         wall_clock: Optional[Callable[[], float]] = None,
     ) -> None:
@@ -313,10 +314,31 @@ class EquipmentManager:
         )
         self.identify_mana_reserve = identify_mana_reserve
         self.knowledge = knowledge
+        self.world_intel = world_intel
         self._monotonic_clock = clock
         self._clock = clock or time.monotonic
         self._wall_clock = wall_clock
         self._last_smithy_request_ts: Optional[float] = None
+        self._carry_noop_backoff_until: float = 0.0
+
+    def get_recommended_gear_targets(
+        self,
+        level: int,
+        classes: list[str] | str,
+        equipped_items: Optional[set[str] | list[str]] = None,
+        *,
+        limit: int = 8,
+    ) -> list[dict[str, Any]]:
+        """Return target equipment upgrades with stats, wear slots, and mob/shop acquisition sources."""
+        if self.world_intel is None:
+            return []
+        rec = self.world_intel.recommend_for_character(
+            level=level, classes=classes, equipped_items=equipped_items or (), limit=limit
+        )
+        return list(rec.get("equipment") or [])
+
+    def is_carry_backoff_active(self) -> bool:
+        return self._clock() < self._carry_noop_backoff_until
 
     def _now_utc(self) -> float:
         if self._wall_clock is not None:
@@ -661,14 +683,16 @@ class EquipmentManager:
                 continue
             val = int(m_num.group(0))
 
-            if "hitroll" in label or label == "hit":
+            if "hitroll" in label or "hit roll" in label or label == "hit":
                 breakdown["hitroll"] = breakdown.get("hitroll", 0.0) + val * weights["hitroll"]
-            elif "damroll" in label or label == "dam":
+            elif "damroll" in label or "damage roll" in label or label == "dam":
                 breakdown["damroll"] = breakdown.get("damroll", 0.0) + val * weights["damroll"]
             elif "hp" in label or "hit point" in label or "hitpoints" in label:
                 breakdown["hp"] = breakdown.get("hp", 0.0) + val * weights["hp"]
             elif any(r in label for r in ("mana", "blood", "bp", "psi")):
                 breakdown["resource"] = breakdown.get("resource", 0.0) + val * weights["resource"]
+            elif label in ("mv", "move", "moves") or "movement" in label:
+                breakdown["mv"] = breakdown.get("mv", 0.0) + val * float(weights.get("mv", 0.15))
             elif "strength" in label:
                 breakdown["strength"] = breakdown.get("strength", 0.0) + val * weights["strength"]
             elif "dexterity" in label:
@@ -870,14 +894,14 @@ class EquipmentManager:
                     if k in raw_slot:
                         base_slot = canon
                         break
-                if base_slot != "unknown":
+                if base_slot != "unknown" and item_name:
                     slot_counts[base_slot] = slot_counts.get(base_slot, 0) + 1
                     slot = base_slot
                     if base_slot in PAIRED_EQUIP_SLOTS and slot_counts[base_slot] >= 2:
                         slot = f"{base_slot}_2"
                     worn[slot] = item_name
                     existing = self.db.get_equipped_gear(slot)
-                    if not existing:
+                    if not existing or not str(existing[0].get("item_name") or "").strip():
                         self.db.upsert_equipped_gear(
                             slot=slot,
                             item_key=None,
@@ -938,8 +962,12 @@ class EquipmentManager:
         cls = class_name if class_name is not None else st.get("class_name")
         lvl = level if level is not None else st.get("level")
         return bool(
-            self.db.character_has_unlocked_skill(cls, "dual wield", lvl)
-            or self.db.character_has_unlocked_skill(cls, "dual_wield", lvl)
+            self.db.character_has_usable_skill(
+                cls, "dual wield", lvl, char_name=st.get("char_name")
+            )
+            or self.db.character_has_usable_skill(
+                cls, "dual_wield", lvl, char_name=st.get("char_name")
+            )
         )
 
     async def _verify_dual_wield_help(self) -> bool:
@@ -994,6 +1022,7 @@ class EquipmentManager:
         item_or_key: str | dict[str, Any],
         *,
         target_slot: Optional[str] = None,
+        verify_score: bool = False,
     ) -> dict[str, Any]:
         ev = self.score_item(item_or_key)
         if not ev.identified:
@@ -1152,6 +1181,32 @@ class EquipmentManager:
                 "evaluation": ev,
             }
 
+        old_key_for_loop = (
+            cur_gear.get("item_key") or cur_gear.get("item_name")
+            if cur_gear
+            else None
+        )
+        new_key_for_loop = ev.item_key or ev.name
+        if self.db.is_gear_swap_blocked_by_loop(chosen_slot, old_key_for_loop, new_key_for_loop):
+            self.db.upsert_process_lesson(
+                domain="equipment",
+                scope=f"slot:{chosen_slot}",
+                lesson_key=f"swap_loop:{chosen_slot}:{old_key_for_loop or 'empty'}:{new_key_for_loop}",
+                trigger_condition="gear_swap_oscillation_or_prior_rollback",
+                action={"type": "block_gear_swap", "slot": chosen_slot, "old_key": old_key_for_loop, "new_key": new_key_for_loop},
+                regressions_delta=1,
+            )
+            return {
+                "equipped": False,
+                "reason": "swap_loop_blocked",
+                "target_slot": chosen_slot,
+                "evaluation": ev,
+            }
+
+        pre_state_for_score = self.db.get_character_state() if verify_score else {}
+        hitroll_before = pre_state_for_score.get("hitroll")
+        damroll_before = pre_state_for_score.get("damroll")
+
         equip_cmd = self._equip_command_for_slot(chosen_slot, item_keyword)
         removed_items: list[tuple[str, dict[str, Any]]] = []
         for rem_slot, rem_gear in slots_to_remove:
@@ -1160,7 +1215,8 @@ class EquipmentManager:
                     f"remove {rem_gear['keyword']}",
                     cooldown_key=f"equipment:remove:{rem_slot}:{rem_gear['keyword']}",
                 )
-                if rres.outcome != "ok":
+                rem_txt = "\n".join(strip_ansi(l) for l in (rres.lines or [])).lower()
+                if rres.outcome != "ok" and "not using that item" not in rem_txt:
                     for prev_slot, prev_gear in reversed(removed_items):
                         try:
                             await self.gate.send(
@@ -1172,6 +1228,8 @@ class EquipmentManager:
                     return {"equipped": False, "reason": "remove_old_failed", "evaluation": ev}
                 removed_items.append((rem_slot, rem_gear))
             except FailedActionError as exc:
+                if "not using that item" in str(exc).lower():
+                    continue
                 for prev_slot, prev_gear in reversed(removed_items):
                     try:
                         await self.gate.send(
@@ -1188,8 +1246,9 @@ class EquipmentManager:
         too_heavy = False
         raw_lines_text = ""
         _PERM_EQUIP_RESTRICTION_RE = re.compile(
-            r"\b(?:you are zapped|zapped by|wrong alignment|anti[-_ ]?good|anti[-_ ]?evil|"
-            r"anti[-_ ]?neutral|only usable by|not for your class|your class cannot)\b",
+            r"(?:you are zapped|zapped by|wrong alignment|anti[-_ ]?good|anti[-_ ]?evil|"
+            r"anti[-_ ]?neutral|only usable by|not for your class|your class cannot|"
+            r"you must be level \d+ to use|won't fit overtop)",
             re.IGNORECASE,
         )
         try:
@@ -1245,6 +1304,93 @@ class EquipmentManager:
                 "evaluation": ev,
             }
 
+        # Optional post-wear `score` verification for hitroll rollback
+        hitroll_delta = 0
+        damroll_delta = 0
+        if verify_score and removed_items and not self.gate.is_on_cooldown(f"equipment:score_verify:{chosen_slot}"):
+            if hitroll_before is None:
+                # Try reading score if pre-state lacked it? Only compare when pre hitroll was known.
+                pass
+            else:
+                try:
+                    sres = await self.gate.send(
+                        "score",
+                        cooldown_key=f"equipment:score_verify:{chosen_slot}",
+                        respect_cooldown=False,
+                    )
+                    if sres.outcome == "ok" and sres.lines:
+                        s_joined = "\n".join(strip_ansi(l) for l in sres.lines)
+                        m_hit = re.search(r"\bHit(?:roll)?\s*:\s*([+-]?\d+)", s_joined, re.IGNORECASE)
+                        m_dam = re.search(r"\bDam(?:roll|age)?\s*:\s*([+-]?\d+)", s_joined, re.IGNORECASE)
+                        hit_after = int(m_hit.group(1)) if m_hit else None
+                        dam_after = int(m_dam.group(1)) if m_dam else None
+                        if hit_after is not None:
+                            hitroll_delta = hit_after - int(hitroll_before)
+                            if dam_after is not None and damroll_before is not None:
+                                damroll_delta = dam_after - int(damroll_before)
+                            self.db.update_character_vitals(
+                                hitroll=hit_after,
+                                **({"damroll": dam_after} if dam_after is not None else {}),
+                            )
+                            needs_rollback = (
+                                hitroll_delta < 0
+                                and (
+                                    chosen_slot in ("wield", "dual_wield")
+                                    or (hitroll_delta + damroll_delta) < 0
+                                    or abs(hitroll_delta) >= 2
+                                )
+                            )
+                            if needs_rollback:
+                                try:
+                                    await self.gate.send(
+                                        f"remove {item_keyword}",
+                                        cooldown_key=f"equipment:rollback_remove:{chosen_slot}:{item_keyword}",
+                                        respect_cooldown=False,
+                                    )
+                                except FailedActionError:
+                                    pass
+                                for prev_slot, prev_gear in reversed(removed_items):
+                                    restore_cmd = self._equip_command_for_slot(prev_slot, prev_gear["keyword"])
+                                    try:
+                                        await self.gate.send(
+                                            restore_cmd,
+                                            cooldown_key=f"equipment:rollback_restore:{prev_slot}",
+                                            respect_cooldown=False,
+                                        )
+                                    except FailedActionError:
+                                        pass
+                                self.db.record_gear_swap_history(
+                                    slot=chosen_slot,
+                                    old_item_key=old_key_for_loop,
+                                    new_item_key=new_key_for_loop,
+                                    old_item_name=cur_gear["item_name"] if cur_gear else None,
+                                    new_item_name=ev.name,
+                                    outcome="rolled_back",
+                                    reason=f"hitroll_dropped:{hitroll_before}->{hit_after}",
+                                    hitroll_delta=hitroll_delta,
+                                    damroll_delta=damroll_delta,
+                                )
+                                self.db.upsert_process_lesson(
+                                    domain="equipment",
+                                    scope=f"slot:{chosen_slot}",
+                                    lesson_key=f"hitroll_rollback:{chosen_slot}:{new_key_for_loop}",
+                                    trigger_condition="post_wear_score_hitroll_regression",
+                                    action={"type": "rollback_gear_swap", "slot": chosen_slot, "hitroll_delta": hitroll_delta},
+                                    regressions_delta=1,
+                                    evidence={"old_item": cur_gear["item_name"] if cur_gear else None, "new_item": ev.name, "hitroll_before": hitroll_before, "hitroll_after": hit_after},
+                                )
+                                return {
+                                    "equipped": False,
+                                    "rolled_back": True,
+                                    "reason": f"hitroll_rollback:{hitroll_before}->{hit_after}",
+                                    "hitroll_delta": hitroll_delta,
+                                    "damroll_delta": damroll_delta,
+                                    "target_slot": chosen_slot,
+                                    "evaluation": ev,
+                                }
+                except FailedActionError:
+                    pass
+
         removed_conflicts: list[str] = []
         for rem_slot, _ in removed_items:
             if rem_slot != chosen_slot:
@@ -1258,6 +1404,18 @@ class EquipmentManager:
             keyword=item_keyword,
             score=ev.score,
         )
+        if removed_items or cur_gear is not None:
+            self.db.record_gear_swap_history(
+                slot=chosen_slot,
+                old_item_key=old_key_for_loop,
+                new_item_key=new_key_for_loop,
+                old_item_name=cur_gear["item_name"] if cur_gear else None,
+                new_item_name=ev.name,
+                outcome="applied",
+                reason="upgrade",
+                hitroll_delta=hitroll_delta,
+                damroll_delta=damroll_delta,
+            )
         return {
             "equipped": True,
             "slot": chosen_slot,
@@ -1271,13 +1429,55 @@ class EquipmentManager:
     # ------------------------------------------------------------------
     # 4. Carry Limit (20 items) & Weight Limit Inventory Management
     # ------------------------------------------------------------------
+    @staticmethod
+    def is_false_empty_inventory_sync(
+        lines: list[str],
+        *,
+        prior_snapshot: Optional[list[dict[str, Any]]] = None,
+    ) -> bool:
+        """Detect suspicious empty/'Nothing.' inventory output when carry count > 0 or snapshot exists."""
+        cleaned = [strip_ansi(r).strip() for r in (lines or []) if strip_ansi(r).strip()]
+        if not cleaned:
+            return bool(prior_snapshot)
+        header_cur: Optional[int] = None
+        saw_nothing = False
+        saw_real_item = False
+        for clean in cleaned:
+            low = clean.lower()
+            m_c = CARRY_COUNT_RE.search(clean) or CARRY_PLAIN_RE.search(clean)
+            m_w = WEIGHT_LIMIT_RE.search(clean)
+            if m_c or m_w:
+                if m_c:
+                    header_cur = int(m_c.group(1))
+                if "nothing" in low:
+                    saw_nothing = True
+                continue
+            if low.startswith("you are carrying"):
+                if "nothing" in low:
+                    saw_nothing = True
+                continue
+            if low.rstrip(".!") in ("nothing", "nothing at all") or low in ("(empty)", "empty"):
+                saw_nothing = True
+                continue
+            saw_real_item = True
+        if header_cur is not None and header_cur > 0 and not saw_real_item:
+            return True
+        if saw_nothing and not saw_real_item and header_cur is None and bool(prior_snapshot):
+            # Only treat bare "Nothing." (without header 0/M) as desync if prior snapshot was non-empty
+            if any(not str(c).lower().startswith("you are carrying") for c in cleaned):
+                return True
+        return False
+
     def parse_inventory_output(self, lines: list[str]) -> InventorySnapshot:
         st = self.db.get_character_state()
+        prior_snap = self.db.get_inventory_snapshot()
         carry_cur: Optional[int] = None
+        header_carry_cur: Optional[int] = None
         carry_max: int = int(st.get("carrying_max") or 20)
         weight_cur: int = int(st.get("weight_cur") or 0)
         weight_max: Optional[int] = st.get("weight_max")
         inv_items: list[dict[str, str]] = []
+        saw_nothing = False
 
         for raw in lines:
             clean = strip_ansi(raw).strip()
@@ -1289,20 +1489,26 @@ class EquipmentManager:
             m_w = WEIGHT_LIMIT_RE.search(clean)
             if m_c or m_w:
                 if m_c:
-                    carry_cur = int(m_c.group(1))
+                    header_carry_cur = int(m_c.group(1))
+                    carry_cur = header_carry_cur
                     carry_max = int(m_c.group(2))
                 if m_w:
                     weight_cur = int(m_w.group(1))
                     weight_max = int(m_w.group(2) or m_w.group(3))
+                if "nothing" in low:
+                    saw_nothing = True
                 continue
 
             if low.startswith("you are carrying"):
                 if "nothing" in low:
+                    saw_nothing = True
                     carry_cur = 0
                 continue
 
             if low.rstrip(".!") in ("nothing", "nothing at all") or low in ("(empty)", "empty"):
-                carry_cur = 0
+                saw_nothing = True
+                if header_carry_cur is None or header_carry_cur == 0:
+                    carry_cur = 0
                 continue
 
             # Regular carried item line
@@ -1311,6 +1517,29 @@ class EquipmentManager:
                     "name": clean,
                     "keyword": self.derive_item_keyword(clean),
                 }
+            )
+
+        # False-empty desync guard: header says N>0 items carried or completely empty output
+        desync = self.is_false_empty_inventory_sync(lines, prior_snapshot=prior_snap)
+        if desync or (header_carry_cur is not None and header_carry_cur > 0 and not inv_items and saw_nothing):
+            eff_count = header_carry_cur if header_carry_cur is not None else int(st.get("inventory_count") or len(prior_snap))
+            kept_items = [
+                {"name": str(it.get("name") or ""), "keyword": str(it.get("keyword") or self.derive_item_keyword(str(it.get("name") or "")))}
+                for it in prior_snap
+                if it.get("name")
+            ]
+            self.db.update_character_vitals(
+                inventory_count=eff_count,
+                carrying_max=carry_max,
+                weight_cur=weight_cur,
+                weight_max=weight_max,
+            )
+            return InventorySnapshot(
+                carrying_count=eff_count,
+                carrying_max=carry_max,
+                weight_cur=weight_cur,
+                weight_max=weight_max,
+                items=kept_items,
             )
 
         if carry_cur is None:
@@ -1372,10 +1601,17 @@ class EquipmentManager:
                 inventory_lines = []
 
         snap = self.parse_inventory_output(inventory_lines)
-        over_carry = snap.carrying_count >= min(carry_trigger_threshold, snap.carrying_max)
+        eff_trigger = (
+            min(carry_trigger_threshold, snap.carrying_max)
+            if snap.carrying_max >= 8
+            else max(1, snap.carrying_max)
+        )
+        eff_target_after = max(1, eff_trigger - (4 if snap.carrying_max >= 10 else 1))
+        over_carry = snap.carrying_count >= eff_trigger
         over_weight = snap.weight_max is not None and snap.weight_cur >= int(snap.weight_max * 0.9)
 
         if not over_carry and not over_weight:
+            self._carry_noop_backoff_until = self._clock() + 60.0
             return {
                 "action_taken": False,
                 "carrying": f"{snap.carrying_count}/{snap.carrying_max}",
@@ -1416,7 +1652,7 @@ class EquipmentManager:
         # Stow spare wearable gear inside bag
         equipped_names = {g["item_name"].lower() for g in self.db.get_equipped_gear()}
         for it in list(snap.items):
-            if snap.carrying_count < snap.carrying_max - 2 and not over_weight:
+            if snap.carrying_count < max(1, eff_target_after) and not over_weight:
                 break
             if bag_item and it["name"] == bag_item["name"]:
                 continue
@@ -1446,7 +1682,7 @@ class EquipmentManager:
                     pass
 
         # Sell remaining non-protected junk at nearest verified shop if still near/over limit
-        if (snap.carrying_count >= carry_trigger_threshold or over_weight) and shop_rows:
+        if (snap.carrying_count >= eff_trigger or over_weight) and shop_rows:
             st_shop = self.db.get_character_state()
             cur_key = st_shop.get("room_key")
             chosen_shop_key: Optional[str] = None
@@ -1479,7 +1715,7 @@ class EquipmentManager:
 
             if chosen_shop_key and await self._travel_to_room(chosen_shop_key, mapper=mapper):
                 for it in list(snap.items):
-                    if snap.carrying_count < max(1, carry_trigger_threshold - 4):
+                    if snap.carrying_count <= eff_target_after:
                         break
                     if it["name"] in stowed or (bag_item and it["name"] == bag_item["name"]):
                         continue
@@ -1496,8 +1732,12 @@ class EquipmentManager:
                         pass
 
         self.db.update_character_vitals(inventory_count=min(snap.carrying_count, snap.carrying_max))
+        if not stowed and not sold and not bought_bag:
+            self._carry_noop_backoff_until = self._clock() + 120.0
+        else:
+            self._carry_noop_backoff_until = 0.0
         return {
-            "action_taken": True,
+            "action_taken": bool(bought_bag or stowed or sold),
             "bought_bag": bought_bag,
             "stowed": stowed,
             "sold": sold,
@@ -1961,6 +2201,8 @@ class EquipmentManager:
             return None
         patterns = (
             ("class", r"\b(?:your class|cannot wear|can't wear|cannot wield|can't wield|cannot hold|cannot use|only usable by|not for your class)\b"),
+            ("level", r"\byou must be level \d+ to use\b"),
+            ("layer_conflict", r"\bwon't fit overtop\b"),
             ("size", r"\b(?:not the right size|too small|too large|wrong size|doesn't fit|does not fit)\b"),
             ("alignment", r"\b(?:wrong alignment|anti[-_ ]?good|anti[-_ ]?evil|anti[-_ ]?neutral|your alignment|zapped)\b"),
         )
@@ -2628,6 +2870,358 @@ class EquipmentManager:
             "queued": queued,
         }
 
+    @staticmethod
+    def format_nth_keyword(keyword: str, index: int = 1) -> str:
+        """Format disambiguated MUD target keyword (`N.keyword` for index >= 2)."""
+        base = re.sub(r"^\d+\.", "", str(keyword or "").strip())
+        if not base:
+            return ""
+        return f"{int(index)}.{base}" if int(index) > 1 else base
+
+    def find_duplicate_keyword_targets(
+        self,
+        items: list[dict[str, Any]] | list[str],
+    ) -> list[dict[str, Any]]:
+        """Assign sequential `N.keyword` targets across a list of carried/container items."""
+        counts: dict[str, int] = {}
+        out: list[dict[str, Any]] = []
+        for entry in items:
+            if isinstance(entry, dict):
+                name = str(entry.get("name") or "").strip()
+                kw = str(entry.get("keyword") or self.derive_item_keyword(name)).strip().lower()
+            else:
+                name = str(entry or "").strip()
+                kw = self.derive_item_keyword(name).strip().lower()
+            if not name or not kw:
+                continue
+            idx = counts.get(kw, 0) + 1
+            counts[kw] = idx
+            out.append(
+                {
+                    "name": name,
+                    "base_keyword": kw,
+                    "index": idx,
+                    "target": self.format_nth_keyword(kw, idx),
+                }
+            )
+        return out
+
+    async def loot_corpse_multipass(
+        self,
+        mob_name: Optional[str] = None,
+        *,
+        corpse_keyword: str = "corpse",
+        room_key: Optional[str] = None,
+    ) -> dict[str, Any]:
+        """Prioritize keys, consumables, and valuable gear when carry capacity is tight."""
+        if self.can_carry_more(additional_items=3):
+            res = await self.loot_corpse_all(
+                mob_name=mob_name,
+                corpse_keyword=corpse_keyword,
+                room_key=room_key,
+            )
+            res["mode"] = "full_loot"
+            res["skipped_full"] = []
+            return res
+
+        st = self.db.get_character_state()
+        r_key = room_key or st.get("room_key")
+        # Always loot coins first (takes 0 carry slots)
+        try:
+            await self.gate.send(
+                f"get coins {corpse_keyword}",
+                cooldown_key=f"equipment:get_coins:{corpse_keyword.lower()}",
+                respect_cooldown=False,
+            )
+        except FailedActionError:
+            pass
+
+        try:
+            ex_res = await self.gate.send(
+                f"examine {corpse_keyword}",
+                cooldown_key=f"equipment:examine:{corpse_keyword.lower()}",
+                respect_cooldown=False,
+            )
+        except FailedActionError as exc:
+            return {"ok": False, "mode": "multipass", "reason": str(exc), "looted": [], "skipped_full": [], "kept_keys": []}
+
+        corpse_parsed = parse_corpse_contents(ex_res.lines or [])
+        cont_parsed = parse_container_contents(ex_res.lines or [])
+        if corpse_parsed.get("items"):
+            raw_items = [str(e.get("name") or "").strip() for e in corpse_parsed["items"]]
+        elif cont_parsed.get("items"):
+            raw_items = [
+                str(e.get("name") or "").strip() if isinstance(e, dict) else str(e).strip()
+                for e in cont_parsed["items"]
+            ]
+        elif cont_parsed.get("container") and cont_parsed.get("unknown"):
+            raw_items = [str(u).strip() for u in cont_parsed["unknown"] if str(u).strip()]
+        else:
+            raw_items = []
+        numbered = self.find_duplicate_keyword_targets([n for n in raw_items if n and "coin" not in n.lower()])
+
+        def _priority_key(it: dict[str, Any]) -> tuple[int, str]:
+            nm = it["name"].lower()
+            if re.search(r"\bkey\b", nm) or self.db.is_item_kept(it["name"]):
+                return (0, nm)
+            if any(w in nm for w in ("scroll", "potion", "pill", "wand", "staff", "bread", "ration", "waterskin", "bag", "backpack", "sack")):
+                return (1, nm)
+            matches = self.db.find_items_by_name_or_keyword(it["name"])
+            if any(normalize_wear_slot(m.get("wear_location"), m.get("item_type")) for m in matches):
+                return (2, nm)
+            return (3, nm)
+
+        numbered.sort(key=_priority_key)
+        looted: list[str] = []
+        skipped_full: list[str] = []
+        kept_keys: list[str] = []
+        equipped: list[str] = []
+        queued: list[str] = []
+        # Process highest-priority targets sequentially until carry limit or done
+        for entry in numbered:
+            if hasattr(self.gate, "is_stopped") and self.gate.is_stopped():
+                break
+            if not self.can_carry_more(additional_items=1):
+                skipped_full.append(entry["name"])
+                continue
+            target_kw = entry["target"]
+            try:
+                gres = await self.gate.send(
+                    f"get {target_kw} {corpse_keyword}",
+                    cooldown_key=f"equipment:get_multipass:{corpse_keyword.lower()}:{target_kw}",
+                    respect_cooldown=False,
+                )
+            except FailedActionError:
+                skipped_full.append(entry["name"])
+                continue
+            g_joined = "\n".join(strip_ansi(l) for l in (gres.lines or [])).lower()
+            if gres.outcome != "ok" or any(h in g_joined for h in ("can't carry", "cannot carry", "too heavy", "more items")):
+                skipped_full.append(entry["name"])
+                continue
+
+            looted.append(entry["name"])
+            cur_cnt = int(self.db.get_character_state().get("inventory_count") or 0)
+            self.db.update_character_vitals(inventory_count=cur_cnt + 1)
+
+            kw = entry["base_keyword"]
+            item_key = self.db.upsert_item(
+                name=entry["name"],
+                keywords=kw,
+                source="corpse",
+                origin_mob=mob_name,
+                origin_room_key=r_key,
+                increment_seen=True,
+            )
+            if re.search(r"\bkey\b", entry["name"], re.IGNORECASE):
+                self.db.add_keep_item(entry["name"], item_key=item_key, reason="key", keyword=kw)
+                kept_keys.append(entry["name"])
+            else:
+                self.db.enqueue_identify_item(item_key, entry["name"], kw, source=f"corpse:{mob_name or 'unknown'}")
+                queued.append(entry["name"])
+
+        return {
+            "ok": True,
+            "mode": "multipass",
+            "looted": looted,
+            "skipped_full": skipped_full,
+            "kept_keys": kept_keys,
+            "equipped": equipped,
+            "queued": queued,
+        }
+
+    def plan_lost_corpse_regear(
+        self,
+        player_state: Optional[dict[str, Any]] = None,
+    ) -> dict[str, Any]:
+        """Build a prioritized re-gear plan (bags/inv -> stored/vault -> shops) when corpse gear is lost."""
+        st = player_state or self.db.get_character_state()
+        cov = self.assess_gear_coverage(st)
+        equipped_slots = {str(g.get("slot") or "").lower() for g in self.db.get_equipped_gear()}
+        critical_slots = ("wield", "body", "head", "legs", "feet", "hands", "arms", "shield", "light")
+        missing_slots = [s for s in critical_slots if s not in equipped_slots]
+        if not missing_slots and cov.get("gear_satisfied"):
+            return {
+                "needs_regear": False,
+                "missing_slots": [],
+                "steps": [],
+                "estimated_cost_copper": 0,
+            }
+
+        cls = st.get("class_name")
+        lvl = int(st.get("level") or 1)
+        align = st.get("alignment")
+        eff_copper = max(
+            int(st.get("total_copper") or 0),
+            int(st.get("gold") or 0) * 100,
+        )
+
+        # Build available name lookup from inventory + carried bags + vault
+        inv_items = {str(it.get("name") or "").lower(): it for it in self.db.get_inventory_snapshot() if it.get("name")}
+        bag_map = self.db.get_kv("carried_bag_contents", {}) or {}
+        bag_lookup: dict[str, str] = {}
+        if isinstance(bag_map, dict):
+            for b_kw, b_data in bag_map.items():
+                if not isinstance(b_data, dict):
+                    continue
+                for bit in b_data.get("items") or []:
+                    bn = str(bit.get("name") or "").strip().lower()
+                    if bn and bn not in bag_lookup:
+                        bag_lookup[bn] = str(b_kw)
+
+        vault_data = self.db.get_kv("vault_contents", {}) or {}
+        vault_names: set[str] = set()
+        if isinstance(vault_data, dict):
+            for vn in vault_data.get("items") or []:
+                s = str(vn.get("name") if isinstance(vn, dict) else vn).strip().lower()
+                if s:
+                    vault_names.add(s)
+        elif isinstance(vault_data, list):
+            for vn in vault_data:
+                s = str(vn.get("name") if isinstance(vn, dict) else vn).strip().lower()
+                if s:
+                    vault_names.add(s)
+
+        shop_offers_by_name: dict[str, dict[str, Any]] = {}
+        for sr in self.db.conn.execute(
+            """
+            SELECT si.item_name, si.price, si.currency, s.room_key, s.shopkeeper, s.area
+            FROM shop_items si
+            JOIN shops s ON s.shop_key = si.shop_key
+            ORDER BY si.price ASC
+            """
+        ).fetchall():
+            nm = str(sr["item_name"] or "").strip().lower()
+            if nm and nm not in shop_offers_by_name:
+                shop_offers_by_name[nm] = dict(sr)
+
+        def _best_owned_for_slot(name_iterable: Any, target_slot: str) -> Optional[tuple[Any, dict[str, Any]]]:
+            best_ev = None
+            best_item = None
+            for raw_n in name_iterable:
+                for it in self.db.find_items_by_name_or_keyword(raw_n):
+                    ev = self.score_item(it, class_name=cls, alignment=align, level=lvl)
+                    if ev.identified and ev.usable and ev.slot and ev.slot.lower() == target_slot:
+                        if best_ev is None or ev.score > best_ev.score:
+                            best_ev = ev
+                            best_item = it
+            if best_ev is not None and best_item is not None:
+                return best_ev, best_item
+            return None
+
+        loadout = self.best_known_loadout(class_name=cls, level=lvl, alignment=align)
+        steps: list[dict[str, Any]] = []
+        est_cost = 0
+
+        for slot in missing_slots:
+            cand = loadout.get(slot)
+            cand_name = str(cand["name"]).lower() if cand else ""
+            owned_inv = _best_owned_for_slot(inv_items.keys(), slot)
+            owned_bag = _best_owned_for_slot(bag_lookup.keys(), slot)
+            owned_vault = _best_owned_for_slot(vault_names, slot)
+
+            if cand and cand_name in inv_items:
+                steps.append({
+                    "slot": slot,
+                    "source": "inventory",
+                    "action": "equip",
+                    "item_name": cand["name"],
+                    "keyword": cand["keyword"],
+                    "item_key": cand["item_key"],
+                    "cost_copper": 0,
+                })
+            elif owned_inv is not None:
+                ev_inv, it_inv = owned_inv
+                steps.append({
+                    "slot": slot,
+                    "source": "inventory",
+                    "action": "equip",
+                    "item_name": ev_inv.name,
+                    "keyword": self.derive_item_keyword(ev_inv.name, it_inv.get("keywords")),
+                    "item_key": ev_inv.item_key,
+                    "cost_copper": 0,
+                })
+            elif cand and cand_name in bag_lookup:
+                steps.append({
+                    "slot": slot,
+                    "source": "bag",
+                    "bag_keyword": bag_lookup[cand_name],
+                    "action": "retrieve_and_equip",
+                    "item_name": cand["name"],
+                    "keyword": cand["keyword"],
+                    "item_key": cand["item_key"],
+                    "cost_copper": 0,
+                })
+            elif owned_bag is not None:
+                ev_bag, it_bag = owned_bag
+                steps.append({
+                    "slot": slot,
+                    "source": "bag",
+                    "bag_keyword": bag_lookup[ev_bag.name.lower()],
+                    "action": "retrieve_and_equip",
+                    "item_name": ev_bag.name,
+                    "keyword": self.derive_item_keyword(ev_bag.name, it_bag.get("keywords")),
+                    "item_key": ev_bag.item_key,
+                    "cost_copper": 0,
+                })
+            elif cand and cand_name in vault_names:
+                steps.append({
+                    "slot": slot,
+                    "source": "vault",
+                    "action": "withdraw_and_equip",
+                    "item_name": cand["name"],
+                    "keyword": cand["keyword"],
+                    "item_key": cand["item_key"],
+                    "cost_copper": 0,
+                })
+            elif owned_vault is not None:
+                ev_vlt, it_vlt = owned_vault
+                steps.append({
+                    "slot": slot,
+                    "source": "vault",
+                    "action": "withdraw_and_equip",
+                    "item_name": ev_vlt.name,
+                    "keyword": self.derive_item_keyword(ev_vlt.name, it_vlt.get("keywords")),
+                    "item_key": ev_vlt.item_key,
+                    "cost_copper": 0,
+                })
+            else:
+                # Find cheapest affordable shop item matching this missing slot
+                best_shop_step: Optional[dict[str, Any]] = None
+                for offer_low, offer in shop_offers_by_name.items():
+                    matches = self.db.find_items_by_name_or_keyword(offer["item_name"])
+                    for it in matches:
+                        ev = self.score_item(it, class_name=cls, alignment=align, level=lvl)
+                        if not (ev.identified and ev.usable and ev.slot and ev.slot.lower() == slot):
+                            continue
+                        cur_str = str(offer.get("currency") or "gold").lower()
+                        mult = 1000 if "plat" in cur_str else (100 if "gold" in cur_str else (10 if "silv" in cur_str else 1))
+                        cost_c = int(offer.get("price") or 0) * mult
+                        if cost_c <= eff_copper - est_cost:
+                            best_shop_step = {
+                                "slot": slot,
+                                "source": "shop",
+                                "action": "buy_and_equip",
+                                "item_name": ev.name,
+                                "keyword": self.derive_item_keyword(ev.name, it.get("keywords")),
+                                "item_key": ev.item_key,
+                                "room_key": offer.get("room_key"),
+                                "shopkeeper": offer.get("shopkeeper"),
+                                "cost_copper": cost_c,
+                            }
+                            break
+                    if best_shop_step is not None:
+                        break
+                if best_shop_step is not None:
+                    est_cost += int(best_shop_step["cost_copper"])
+                    steps.append(best_shop_step)
+
+        return {
+            "needs_regear": bool(missing_slots or not cov.get("gear_satisfied")),
+            "missing_slots": missing_slots,
+            "steps": steps,
+            "estimated_cost_copper": est_cost,
+        }
+
     async def inspect_carried_bags(
         self,
         *,
@@ -3239,6 +3833,23 @@ class EquipmentManager:
         kv_type = self.db.get_kv("equipped_weapon_type")
         return str(kv_type).strip().lower() if kv_type else None
 
+    def _find_primary_bag_keyword(self) -> Optional[str]:
+        """Return primary carried bag keyword from cached bag contents or inventory snapshot."""
+        bag_map = self.db.get_kv("carried_bag_contents", {}) or {}
+        if isinstance(bag_map, dict):
+            for k, v in bag_map.items():
+                if isinstance(v, dict) and v.get("bag_keyword"):
+                    return str(v["bag_keyword"]).strip()
+                if str(k).strip():
+                    return str(k).strip()
+        for it in self.db.get_inventory_snapshot() or []:
+            nm = str(it.get("name") or "").strip()
+            if nm and self._is_bag_item(nm):
+                kw = str(it.get("keyword") or self.derive_item_keyword(nm)).strip()
+                if kw:
+                    return kw
+        return None
+
     async def verify_and_sacrifice_corpse(
         self,
         *,
@@ -3320,6 +3931,60 @@ class EquipmentManager:
         if not body or not re.search(r"\b(?:sac|sacrifice)\b", body, re.IGNORECASE):
             return {"sacrificed": False, "reason": "help_sacrifice_unverified"}
 
+        # Before sacrificing, ensure no coins were left behind due to full carry limit; stow spare gear/scrolls/food into carried bag
+        stowed_for_coins: list[str] = []
+        bag_kw = self._find_primary_bag_keyword()
+        try:
+            coin_res = await self.gate.send(
+                f"get coins {corpse_keyword.strip() or 'corpse'}",
+                cooldown_key=f"equipment:pre_sac_coins:{corpse_keyword.strip().lower()}",
+                respect_cooldown=False,
+            )
+            coin_joined = "\n".join(strip_ansi(l) for l in (coin_res.lines or [])).lower()
+            if "can't carry that many" in coin_joined or "cannot carry that many" in coin_joined:
+                if bag_kw:
+                    snap_items = list(self.db.get_inventory_snapshot() or [])
+                    food_kept = False
+                    light_kept = False
+                    stow_candidates: list[str] = []
+                    for it in snap_items:
+                        nm = str(it.get("name") or "").strip()
+                        kw_it = str(it.get("keyword") or self.derive_item_keyword(nm)).strip()
+                        low_it = nm.lower()
+                        if not kw_it or kw_it.lower() == bag_kw.lower():
+                            continue
+                        if "scroll" in low_it:
+                            stow_candidates.append(kw_it)
+                        elif any(l in low_it for l in ("torch", "lantern", "lamp", "candle")):
+                            if light_kept:
+                                stow_candidates.append(kw_it)
+                            else:
+                                light_kept = True
+                        elif any(f in low_it for f in ("bread", "ration", "apple", "pear", "steak", "meat", "berry")):
+                            if food_kept:
+                                stow_candidates.append(kw_it)
+                            else:
+                                food_kept = True
+                    for skw in stow_candidates[:4]:
+                        try:
+                            pres = await self.gate.send(
+                                f"put {skw} {bag_kw}",
+                                cooldown_key=f"equipment:stow:{bag_kw}:{skw}",
+                                respect_cooldown=False,
+                            )
+                            if pres.outcome == "ok":
+                                stowed_for_coins.append(skw)
+                        except FailedActionError:
+                            continue
+                    if stowed_for_coins:
+                        await self.gate.send(
+                            f"get coins {corpse_keyword.strip() or 'corpse'}",
+                            cooldown_key=f"equipment:pre_sac_coins_retry:{corpse_keyword.strip().lower()}",
+                            respect_cooldown=False,
+                        )
+        except FailedActionError:
+            pass
+
         verb = "sac" if re.search(r"\bsac\b", body, re.IGNORECASE) else "sacrifice"
         cmd = f"{verb} {corpse_keyword.strip() or 'corpse'}"
         cd_key = f"equipment:sac:{corpse_keyword.strip().lower()}"
@@ -3351,13 +4016,18 @@ class EquipmentManager:
                 "lines": res.lines,
             }
 
+        from dod_bot_pkg.supplies import normalize_currency_to_copper
+
         copper_gained = 0
-        m_coin = re.search(r"gives?\s+you\s+(\d+)\s+(copper|silver|gold)\s+coins?", joined, re.IGNORECASE)
+        m_coin = re.search(
+            r"gives?\s+you\s+(\d+)\s+(copper|silver|electrum|gold|platinum)\s+coins?",
+            joined,
+            re.IGNORECASE,
+        )
         if m_coin:
             amt = int(m_coin.group(1))
             unit = m_coin.group(2).lower()
-            mult = 1 if unit == "copper" else (100 if unit == "silver" else 10000)
-            copper_gained = amt * mult
+            copper_gained = normalize_currency_to_copper(amt, unit)
             cur_copper = int(st.get("total_copper") or 0)
             self.db.update_character_vitals(total_copper=cur_copper + copper_gained)
 
@@ -3365,6 +4035,7 @@ class EquipmentManager:
             "sacrificed": True,
             "command": cmd,
             "copper_gained": copper_gained,
+            "stowed_for_coins": stowed_for_coins,
             "mob_name": mob_name,
             "room_key": room_key or st.get("room_key"),
             "lines": res.lines,

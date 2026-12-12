@@ -296,6 +296,10 @@ class TestHobgoblinKeepFeatureSetA(unittest.TestCase):
             source_type="starter",
         )
         self.db.upsert_skill("Warrior", "skill", 1, "cure light", 80)  # heal available
+        self.db.upsert_character_skill(
+            char_name="Kaelen", class_name="Warrior", skill_type="skill",
+            skill_name="cure light", unlocked_level=1, current_pct=80, adept_pct=80, category="survival",
+        )
 
         task_lv5 = planner.plan_next_task(self.db.get_character_state())
         self.assertEqual(task_lv5.task_type, "hunting")

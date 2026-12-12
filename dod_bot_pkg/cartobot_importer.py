@@ -1,0 +1,1381 @@
+"""Complete Cartobot Source Bundle Parser & Idempotent Knowledge Importer (Python 3.10+ stdlib only).
+
+Parses the authoritative Cartobot source bundle (``cartobot_source_bundle_1__4dd07eea.txt``),
+extracts Dawn of Demise mechanics, thresholds, regexes, formulas, world locations, shops,
+prices, mob behaviors, area hazards, skills, progression rules, and historical exceptions
+into ``BotDatabase`` (``knowledge_claims`` + ``knowledge_claim_evidence`` + import ledger)
+with strict provenance isolation (never promoting imported claims to ``empirical`` or
+``verified_locally=True``).
+"""
+
+from __future__ import annotations
+
+import ast
+import hashlib
+import json
+import re
+import time
+from pathlib import Path
+from typing import Any, Optional
+
+from dod_bot_pkg.db import BotDatabase
+from dod_bot_pkg.knowledge import (
+    ALLOWED_KNOWLEDGE_ORIGINS,
+    KnowledgeManager,
+    build_claim_identity,
+    normalize_conditions,
+    normalize_subject,
+    sha256_text,
+)
+
+CARTOBOT_IMPORTER_VERSION = "cartobot_bundle_importer_v2.0"
+
+DEFAULT_CARTOBOT_BUNDLE_PATH = (
+    Path(__file__).resolve().parent.parent
+    / "public"
+    / "assets"
+    / "aistudio"
+    / "cartobot_source_bundle_1__4dd07eea.txt"
+)
+
+_FILE_SECTION_RE = re.compile(
+    r"(?:^#{20,}\s*\nFILE:\s*(?P<hash_path>.+?)\s*\n(?:ORIGINAL_SIZE_BYTES:\s*\d+\s*\n)?#{20,}\s*$"
+    r"|^={5,}\s*FILE:\s*(?P<eq_path>.+?)\s*={5,}\s*$)",
+    re.MULTILINE,
+)
+_README_PATCH_RE = re.compile(
+    r"^\s{0,2}\*\*([^*]+?)\s*\(([^)]+)\)\.?\*\*\s*(.+?)(?=\n\s{0,2}\*\*|\n## |\Z)",
+    re.MULTILINE | re.DOTALL,
+)
+_VNUM_RANGE_RE = re.compile(r"#(\d+)[–-]#?(\d+)")
+
+# Embedded bundle files that are non-DoD UI/chat/telnet scaffolding or unsafe owner backdoors
+EXCLUDED_SCAFFOLDING_FILES: tuple[dict[str, str], ...] = (
+    {
+        "file": "cartobot/render_map.py",
+        "reason": "local_html_svg_map_renderer_non_game_knowledge",
+    },
+    {
+        "file": "cartobot/html_pages.py",
+        "reason": "static_html_status_site_generator_non_game_knowledge",
+    },
+    {
+        "file": "cartobot/quotes.py",
+        "reason": "flavor_chat_quotes_non_game_knowledge",
+    },
+    {
+        "file": "cartobot/html.sh",
+        "reason": "cron_shell_wrapper_for_html_pages",
+    },
+    {
+        "file": "cartobot/dodbot.py::owner_command/CONFIG_telnet_loop",
+        "reason": "parallel_bot_infra_and_unrestricted_owner_cmd_excluded_to_preserve_CommandGate",
+    },
+)
+
+
+def resolve_cartobot_bundle_path(bundle_path: Optional[str | Path] = None) -> Path:
+    if bundle_path is not None:
+        return Path(bundle_path)
+    if DEFAULT_CARTOBOT_BUNDLE_PATH.exists():
+        return DEFAULT_CARTOBOT_BUNDLE_PATH
+    alt = Path("public/assets/aistudio/cartobot_source_bundle_1__4dd07eea.txt")
+    if alt.exists():
+        return alt
+    return DEFAULT_CARTOBOT_BUNDLE_PATH
+
+
+def split_bundle_sections(raw_text: str) -> dict[str, dict[str, Any]]:
+    """Split a Cartobot source bundle into `{relpath: {content, start_line, end_line, lines, sha256}}`."""
+    sections: dict[str, dict[str, Any]] = {}
+    matches = list(_FILE_SECTION_RE.finditer(raw_text))
+    if not matches:
+        return sections
+    for idx, m in enumerate(matches):
+        relpath = (m.group("hash_path") or m.group("eq_path") or "").strip()
+        body_start = m.end() + 1 if raw_text[m.end() : m.end() + 1] == "\n" else m.end()
+        body_end = matches[idx + 1].start() if idx + 1 < len(matches) else len(raw_text)
+        content = raw_text[body_start:body_end]
+        start_line = raw_text[:body_start].count("\n") + 1
+        line_count = content.count("\n") + (1 if content and not content.endswith("\n") else 0)
+        sections[relpath] = {
+            "relpath": relpath,
+            "content": content,
+            "start_line": start_line,
+            "end_line": start_line + max(0, line_count - 1),
+            "line_count": line_count,
+            "sha256": hashlib.sha256(content.encode("utf-8", errors="replace")).hexdigest(),
+        }
+    return sections
+
+
+def _safe_eval_expr(
+    node: ast.AST,
+    env: dict[str, Any],
+) -> Any:
+    """Safely evaluate Cartobot top-level constant/dict/list/re.compile expressions without exec()."""
+    if isinstance(node, ast.Constant):
+        return node.value
+    if isinstance(node, ast.Name):
+        if node.id in env:
+            return env[node.id]
+        raise KeyError(node.id)
+    if isinstance(node, ast.UnaryOp):
+        val = _safe_eval_expr(node.operand, env)
+        if isinstance(node.op, ast.USub):
+            return -val
+        if isinstance(node.op, ast.UAdd):
+            return +val
+        raise ValueError(type(node.op).__name__)
+    if isinstance(node, ast.BinOp):
+        left = _safe_eval_expr(node.left, env)
+        right = _safe_eval_expr(node.right, env)
+        if isinstance(node.op, ast.Add):
+            return left + right
+        if isinstance(node.op, ast.Sub):
+            if isinstance(left, set) and isinstance(right, set):
+                return left - right
+            return left - right
+        if isinstance(node.op, ast.Mult):
+            return left * right
+        raise ValueError(type(node.op).__name__)
+    if isinstance(node, ast.List):
+        return [_safe_eval_expr(elt, env) for elt in node.elts]
+    if isinstance(node, ast.Tuple):
+        return tuple(_safe_eval_expr(elt, env) for elt in node.elts)
+    if isinstance(node, ast.Set):
+        return {_safe_eval_expr(elt, env) for elt in node.elts}
+    if isinstance(node, ast.Dict):
+        return {
+            _safe_eval_expr(k, env): _safe_eval_expr(v, env)
+            for k, v in zip(node.keys, node.values)
+            if k is not None
+        }
+    if isinstance(node, ast.Attribute):
+        # Support <PAT>.pattern (e.g. FOOD_ITEM.pattern) and re.I / re.M
+        if isinstance(node.value, ast.Name):
+            if node.value.id == "re":
+                return f"re.{node.attr}"
+            base = env.get(node.value.id)
+            if isinstance(base, dict) and node.attr == "pattern" and "pattern" in base:
+                return base["pattern"]
+        raise ValueError("attribute")
+    if isinstance(node, ast.Call):
+        if (
+            isinstance(node.func, ast.Attribute)
+            and isinstance(node.func.value, ast.Name)
+            and node.func.value.id == "re"
+            and node.func.attr == "compile"
+            and node.args
+        ):
+            pat = _safe_eval_expr(node.args[0], env)
+            flags = [_safe_eval_expr(a, env) for a in node.args[1:]]
+            return {"pattern": pat, "flags": flags}
+        if (
+            isinstance(node.func, ast.Name)
+            and node.func.id == "set"
+            and len(node.args) == 1
+            and isinstance(node.args[0], ast.Call)
+            and isinstance(node.args[0].func, ast.Attribute)
+            and node.args[0].func.attr == "split"
+            and isinstance(node.args[0].func.value, ast.Constant)
+        ):
+            return set(str(node.args[0].func.value.value).split())
+        raise ValueError("call")
+    raise ValueError(type(node).__name__)
+
+
+def extract_dodbot_ast_facts(
+    dodbot_src: str,
+    *,
+    section_start_line: int = 1,
+) -> dict[str, Any]:
+    """Parse `cartobot/dodbot.py` via `ast` and extract literal constants, tables, regexes, and methods."""
+    tree = ast.parse(dodbot_src)
+    env: dict[str, Any] = {}
+    constants: dict[str, Any] = {}
+    class_consts: dict[str, Any] = {}
+    func_lines: dict[str, tuple[int, int]] = {}
+
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+            name = node.targets[0].id
+            try:
+                val = _safe_eval_expr(node.value, env)
+                env[name] = val
+                if name.isupper() or name in ("CONFIG",):
+                    constants[name] = {
+                        "value": val,
+                        "line": section_start_line + node.lineno - 1,
+                        "end_line": section_start_line + getattr(node, "end_lineno", node.lineno) - 1,
+                    }
+            except Exception:
+                pass
+        elif isinstance(node, ast.FunctionDef):
+            func_lines[node.name] = (
+                section_start_line + node.lineno - 1,
+                section_start_line + getattr(node, "end_lineno", node.lineno) - 1,
+            )
+        elif isinstance(node, ast.ClassDef):
+            for sub in node.body:
+                if isinstance(sub, ast.Assign) and len(sub.targets) == 1 and isinstance(sub.targets[0], ast.Name):
+                    sname = sub.targets[0].id
+                    try:
+                        sval = _safe_eval_expr(sub.value, env)
+                        env[sname] = sval
+                        class_consts[f"{node.name}.{sname}"] = {
+                            "value": sval,
+                            "line": section_start_line + sub.lineno - 1,
+                            "end_line": section_start_line + getattr(sub, "end_lineno", sub.lineno) - 1,
+                        }
+                    except Exception:
+                        pass
+                elif isinstance(sub, ast.FunctionDef):
+                    func_lines[f"{node.name}.{sub.name}"] = (
+                        section_start_line + sub.lineno - 1,
+                        section_start_line + getattr(sub, "end_lineno", sub.lineno) - 1,
+                    )
+
+    return {
+        "constants": constants,
+        "class_constants": class_consts,
+        "functions": func_lines,
+    }
+
+
+def _extract_readme_patches(readme_src: str, *, section_start_line: int = 1) -> list[dict[str, Any]]:
+    """Extract dated engineering patch entries (`**Title (date, ref).** body`) from `cartobot/README.md`."""
+    patches: list[dict[str, Any]] = []
+    for m in _README_PATCH_RE.finditer(readme_src):
+        title = re.sub(r"\s+", " ", m.group(1)).strip()
+        meta = re.sub(r"\s+", " ", m.group(2)).strip()
+        body = re.sub(r"\s+", " ", m.group(3)).strip()
+        if len(body) < 25:
+            continue
+        start_l = section_start_line + readme_src[: m.start()].count("\n")
+        end_l = section_start_line + readme_src[: m.end()].count("\n")
+        patches.append(
+            {
+                "title": title,
+                "meta": meta,
+                "body": body,
+                "start_line": start_l,
+                "end_line": end_l,
+            }
+        )
+    return patches
+
+
+def _build_extracted_records(
+    bundle_text: str,
+    sections: dict[str, dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Build complete, exact, provenance-preserving knowledge records from parsed bundle sections."""
+    dod_sec = sections.get("cartobot/dodbot.py", {})
+    readme_sec = sections.get("cartobot/README.md", {})
+    dod_src = str(dod_sec.get("content") or "")
+    readme_src = str(readme_sec.get("content") or "")
+    dod_start = int(dod_sec.get("start_line") or 1)
+    readme_start = int(readme_sec.get("start_line") or 1)
+
+    parsed_ast = extract_dodbot_ast_facts(dod_src, section_start_line=dod_start) if dod_src else {
+        "constants": {},
+        "class_constants": {},
+        "functions": {},
+    }
+    consts = parsed_ast["constants"]
+    cconsts = parsed_ast["class_constants"]
+    funcs = parsed_ast["functions"]
+
+    def _cval(key: str, default: Any = None) -> Any:
+        if key in consts:
+            return consts[key]["value"]
+        if key in cconsts:
+            return cconsts[key]["value"]
+        return default
+
+    def _cline(key: str, fallback: str = "") -> str:
+        entry = consts.get(key) or cconsts.get(key)
+        if entry:
+            return f"L{entry['line']}-{entry['end_line']}"
+        if key in funcs:
+            s, e = funcs[key]
+            return f"L{s}-{e}"
+        return fallback
+
+    records: list[dict[str, Any]] = []
+
+    def add(
+        import_key: str,
+        *,
+        domain: str,
+        subject: str,
+        predicate: str,
+        source_text: str,
+        knowledge_origin: str,
+        source_file: str,
+        source_lines: str,
+        effects: Optional[dict[str, Any]] = None,
+        conditions: Optional[dict[str, Any]] = None,
+        costs: Optional[dict[str, Any]] = None,
+        restrictions: Optional[dict[str, Any]] = None,
+        prerequisites: Optional[list[Any]] = None,
+        is_ambiguous: bool = False,
+        ambiguity_reason: Optional[str] = None,
+    ) -> None:
+        origin = knowledge_origin if knowledge_origin in ALLOWED_KNOWLEDGE_ORIGINS else "unverified"
+        records.append(
+            {
+                "import_key": import_key,
+                "domain": domain,
+                "subject": subject,
+                "predicate": predicate,
+                "source_text": source_text.strip(),
+                "knowledge_origin": origin,
+                "source_file": source_file,
+                "source_lines": source_lines,
+                "effects": effects or {},
+                "conditions": conditions or {},
+                "costs": costs or {},
+                "restrictions": restrictions or {},
+                "prerequisites": prerequisites or [],
+                "is_ambiguous": is_ambiguous,
+                "ambiguity_reason": ambiguity_reason,
+            }
+        )
+
+    # ------------------------------------------------------------------
+    # 1. Currency, Economy, Shops & Banking (parsed directly from dodbot.py AST)
+    # ------------------------------------------------------------------
+    coin_val = _cval("COIN_VALUE", {"cp": 1, "sp": 10, "ep": 50, "gp": 100, "pp": 500})
+    add(
+        "cb_ast_coin_values",
+        domain="currency",
+        subject="currency exchange",
+        predicate="coin_conversion_scale",
+        knowledge_origin="cartobot_tested",
+        source_file="cartobot/dodbot.py",
+        source_lines=_cline("COIN_VALUE", "L151"),
+        source_text=(
+            f"Cartobot DoD coinage table COIN_VALUE: 1 gp={coin_val.get('gp', 100)} cp, "
+            f"1 ep={coin_val.get('ep', 50)} cp, 1 sp={coin_val.get('sp', 10)} cp, "
+            f"1 cp={coin_val.get('cp', 1)} cp, and 1 pp={coin_val.get('pp', 500)} cp (5 gp). "
+            "Conflicts with local assumption pp=1000 pending live 'worth' verification."
+        ),
+        effects={
+            "coin_value_cp": {k: v for k, v in coin_val.items() if len(k) <= 10},
+            "coin_words": _cval("COIN_WORD", {}),
+            "local_assumed_pp": 1000,
+        },
+        is_ambiguous=True,
+        ambiguity_reason="cartobot_pp_500_vs_local_1000_requires_live_dod_worth_verification",
+    )
+
+    add(
+        "cb_ast_shop_reserve_and_bank_keep",
+        domain="banking",
+        subject="shop reserve and bank purse",
+        predicate="currency_thresholds",
+        knowledge_origin="cartobot_tested",
+        source_file="cartobot/dodbot.py",
+        source_lines=f"{_cline('SHOP_RESERVE', 'L178')}, {_cline('BANK_KEEP', 'L225')}",
+        source_text=(
+            f"Always hold back SHOP_RESERVE={_cval('SHOP_RESERVE', 100)} cp for food/ferries before buying gear or scrolls; "
+            f"banking retains BANK_KEEP={_cval('BANK_KEEP', 300)} cp in purse and deposits surplus via banker NPCs ({_cval('BANK_RE', {}).get('pattern', '')}). "
+            "Bank balance parser must slice strictly after 'In the bank :' in `gold` output."
+        ),
+        effects={
+            "shop_reserve_cp": int(_cval("SHOP_RESERVE", 100)),
+            "bank_keep_cp": int(_cval("BANK_KEEP", 300)),
+            "bank_npc_pattern": _cval("BANK_RE", {}).get("pattern"),
+            "gold_bank_marker": "In the bank :",
+            "shared_regional_accounts": True,
+        },
+    )
+
+    dod_shop_pat = _cval("DOD_SHOP_LINE", {}).get("pattern", "")
+    shop_line_pat = _cval("SHOP_LINE", {}).get("pattern", "")
+    add(
+        "cb_ast_shop_list_formats",
+        domain="shop",
+        subject="shop list format",
+        predicate="output_parsing_pattern",
+        knowledge_origin="cartobot_tested",
+        source_file="cartobot/dodbot.py",
+        source_lines=f"{_cline('SHOP_LINE', 'L260')}, {_cline('DOD_SHOP_LINE', 'L262')}",
+        source_text=(
+            "DoD shops print native list format `31 A healing potion ......... [8 cp 3 sp]` "
+            "(level, item name, dot leader, bracketed multi-unit coin price) in addition to bracket `[Lv Price] Item` form. "
+            "Disambiguate duplicate shop item keywords with `N.keyword` or unique token."
+        ),
+        effects={
+            "dod_shop_line_regex": dod_shop_pat,
+            "legacy_shop_line_regex": shop_line_pat,
+            "disambiguate_nth_keyword": True,
+        },
+    )
+
+    wants_val = _cval("WANTS", [])
+    add(
+        "cb_ast_consumable_stock_targets",
+        domain="supplies",
+        subject="supply stock targets",
+        predicate="desired_inventory_counts",
+        knowledge_origin="cartobot_tested",
+        source_file="cartobot/dodbot.py",
+        source_lines=_cline("WANTS", "L160"),
+        source_text=(
+            "Cartobot desired persistent supply kit WANTS: 1 bag of holding, 4 scrolls of return/recall "
+            "(matching scroll.*return|scroll.*recall, keeping 1 in open inventory and stowing extras in bag), "
+            "1 scroll of flying (for sewer pit escape), and 3 scrolls of identify."
+        ),
+        effects={
+            "wants": [list(x) for x in wants_val] if wants_val else [],
+            "id_trip_gap_sec": int(_cval("ID_GAP", 1800)),
+            "keep_one_return_scroll_in_hand": True,
+            "stow_scrolls_in_bag_avoid_5_slot_cap": True,
+        },
+    )
+
+    # ------------------------------------------------------------------
+    # 2. Prompt Format, Movement, Navigation, Safety Thresholds & Constants
+    # ------------------------------------------------------------------
+    add(
+        "cb_ast_prompt_and_room_format",
+        domain="command_format",
+        subject="DoD prompt and title config",
+        predicate="command_configuration",
+        knowledge_origin="documented",
+        source_file="cartobot/dodbot.py",
+        source_lines=f"{_cline('PROMPT', 'L60')}, {_cline('FPROMPT', 'L61')}",
+        source_text=(
+            f"DoD prompt format `{_cval('PROMPT', '%R<%h/%Hhp %v/%Vmv %Xtnl>')}` and fighting prompt "
+            f"`{_cval('FPROMPT', '%R<%h/%Hhp %v/%Vmv %c>')}` emit room vnum <#vnum>, HP/MV, TNL XP, and foe condition %c. "
+            "`title` command is truncated to 50 characters on DoD."
+        ),
+        effects={
+            "prompt": _cval("PROMPT"),
+            "fprompt": _cval("FPROMPT"),
+            "vnum_regex": _cval("VNUM_RE", {}).get("pattern"),
+            "title_max_chars": 50,
+            "room_sig_includes_exits": True,
+        },
+    )
+
+    add(
+        "cb_ast_navigation_and_quarantine_thresholds",
+        domain="threshold",
+        subject="navigation patrol search and quarantine thresholds",
+        predicate="timing_and_margin_constants",
+        knowledge_origin="cartobot_tested",
+        source_file="cartobot/dodbot.py",
+        source_lines=_cline("SEARCH_GAP", "L230-257"),
+        source_text=(
+            f"Exact timing and safety margins: SEARCH_GAP={_cval('SEARCH_GAP', 600)}s, "
+            f"SEARCH_PASSES={_cval('SEARCH_PASSES', 3)}, PATROL_GAP={_cval('PATROL_GAP', 1800)}s, "
+            f"PAID_PATROL_GAP={_cval('PAID_PATROL_GAP', 480)}s, PORTAL_GAP={_cval('PORTAL_GAP', 7200)}s, "
+            f"QUARANTINE_SLACK={_cval('QUARANTINE_SLACK', 2)}, REOPEN_MARGIN={_cval('REOPEN_MARGIN', 2)}, "
+            f"MAULED_SLACK={_cval('MAULED_SLACK', 6)} (4 on <=15s flee), FLEE_SLACK={_cval('FLEE_SLACK', 1)}, "
+            f"SURVIVAL_TRIPS={sorted(_cval('SURVIVAL_TRIPS', []))}, death-in-expired-avoid_range closes +12 levels."
+        ),
+        effects={
+            "search_gap_sec": int(_cval("SEARCH_GAP", 600)),
+            "search_passes": int(_cval("SEARCH_PASSES", 3)),
+            "patrol_gap_sec": int(_cval("PATROL_GAP", 1800)),
+            "paid_patrol_gap_sec": int(_cval("PAID_PATROL_GAP", 480)),
+            "portal_gap_sec": int(_cval("PORTAL_GAP", 7200)),
+            "quarantine_slack": int(_cval("QUARANTINE_SLACK", 2)),
+            "reopen_margin": int(_cval("REOPEN_MARGIN", 2)),
+            "mauled_death_slack": int(_cval("MAULED_SLACK", 6)),
+            "mauled_flee_slack": 4,
+            "flee_slack": int(_cval("FLEE_SLACK", 1)),
+            "reopen_too_soon_slack": 12,
+            "survival_trips": sorted(str(x) for x in _cval("SURVIVAL_TRIPS", [])),
+        },
+    )
+
+    add(
+        "cb_ast_mainland_stay_and_brave_dry",
+        domain="strategy",
+        subject="mainland stay fence and brave dry hysteresis",
+        predicate="multi_region_progression_strategy",
+        knowledge_origin="cartobot_tested",
+        source_file="cartobot/dodbot.py",
+        source_lines=_cline("HOME_ROOM", "L235-252"),
+        source_text=(
+            f"Home side (#{_cval('HOME_ROOM', '1730')} Magical Room + sewers) vs Mainland fence anchored at "
+            f"#{_cval('MAINLAND_ANCHOR', '16928')} (Blackmoor Fountain, reverse-BFS reachable rooms). "
+            f"Sails after HOME_DRY_GAP={_cval('HOME_DRY_GAP', 7200)}s without a { _cval('BRAVE_PAID_XP', 3000) } XP kill; "
+            f"mainland stay ends after MAINLAND_GAP={_cval('MAINLAND_GAP', 4500)}s dry, MAINLAND_MAX={_cval('MAINLAND_MAX', 28800)}s cap "
+            f"(short cooldown MAINLAND_MAX_REST={_cval('MAINLAND_MAX_REST', 1200)}s), MAINLAND_FLEES={_cval('MAINLAND_FLEES', 3)} flees "
+            f"(cooldown MAINLAND_REST={_cval('MAINLAND_REST', 10800)}s), or favor below floor (no cooldown). "
+            f"Brave areas go dry after BRAVE_DRY_GAP={_cval('BRAVE_DRY_GAP', 7200)}s and rest BRAVE_DRY_REST={_cval('BRAVE_DRY_REST', 21600)}s."
+        ),
+        effects={
+            "home_room_vnum": str(_cval("HOME_ROOM", "1730")),
+            "mainland_anchor_vnum": str(_cval("MAINLAND_ANCHOR", "16928")),
+            "brave_paid_xp": int(_cval("BRAVE_PAID_XP", 3000)),
+            "home_dry_gap_sec": int(_cval("HOME_DRY_GAP", 7200)),
+            "mainland_gap_sec": int(_cval("MAINLAND_GAP", 4500)),
+            "mainland_max_sec": int(_cval("MAINLAND_MAX", 28800)),
+            "mainland_rest_sec": int(_cval("MAINLAND_REST", 10800)),
+            "mainland_max_rest_sec": int(_cval("MAINLAND_MAX_REST", 1200)),
+            "mainland_flees_limit": int(_cval("MAINLAND_FLEES", 3)),
+            "brave_dry_gap_sec": int(_cval("BRAVE_DRY_GAP", 7200)),
+            "brave_dry_rest_sec": int(_cval("BRAVE_DRY_REST", 21600)),
+            "dry_voyage_enabled": bool(_cval("DRY_VOYAGE", False)),
+            "home_to_mainland_oneway": "#16835 west -> #1716",
+        },
+    )
+
+    add(
+        "cb_ast_interactive_triggers_gates_and_move_refusals",
+        domain="navigation",
+        subject="interactive triggers gates pits and lag guards",
+        predicate="movement_and_trigger_rules",
+        knowledge_origin="cartobot_tested",
+        source_file="cartobot/dodbot.py",
+        source_lines=f"{_cline('GATE_RE', 'L143-147')}, {_cline('Bot.move', 'L1170-1308')}",
+        source_text=(
+            f"Room trigger extraction: GATE_RE ({_cval('GATE_RE', {}).get('pattern', '')}) tries `open <gate>`; "
+            f"TYPE_RE scans `Type CMD to ...` while skipping TYPE_SKIP={sorted(str(x) for x in _cval('TYPE_SKIP', set()))}. "
+            f"Pit climb slip cues CHANCE_FAIL ({_cval('CHANCE_FAIL', {}).get('pattern', '')}) require fly spell/scroll of flying "
+            "(NEVER recite return scroll for pit exit) or climb>=50%. Do NOT block exits on 1-2 silent replies during server lag; "
+            "guard <#vnum> mismatch on laggy 'cannot go that way', and keep hidden_doors cache for reset doors."
+        ),
+        effects={
+            "gate_pattern": _cval("GATE_RE", {}).get("pattern"),
+            "type_skip_commands": sorted(str(x) for x in _cval("TYPE_SKIP", set())),
+            "chance_fail_pattern": _cval("CHANCE_FAIL", {}).get("pattern"),
+            "silent_move_refusals_before_block": 4,
+            "walked_exit_refusals_before_block": 3,
+            "pit_scroll_must_exclude": ["return", "recall", "identify"],
+        },
+    )
+
+    # ------------------------------------------------------------------
+    # 3. Combat Mechanics, Consider Table, Add-Phase & Damage Descriptions
+    # ------------------------------------------------------------------
+    exp_phrases = _cval("Bot.EXP_PHRASES", [])
+    str_phrases = _cval("Bot.STR_PHRASES", [])
+    add(
+        "cb_ast_consider_phrases_and_kill_level",
+        domain="combat_mechanic",
+        subject="consider phrase scoring and kill level",
+        predicate="consider_evaluation_formula",
+        knowledge_origin="cartobot_tested",
+        source_file="cartobot/dodbot.py",
+        source_lines=f"{_cline('Bot.EXP_PHRASES', 'L1392-1421')}, {_cline('kill_level', 'L411-443')}",
+        source_text=(
+            "Exact DoD `consider` two-part scoring (`con = exp_score + str_score`, order-sensitive specific-first): "
+            f"EXP_PHRASES ({len(exp_phrases)} tiers -3..+5) and STR_PHRASES ({len(str_phrases)} tiers -3..+4). "
+            "Conservative unrecognised text is treated as dangerous (con=6). Estimated kill_level uses player level + con, "
+            "with brave areas relaxing to wins >= flees + deaths."
+        ),
+        effects={
+            "exp_phrases": [[p, v] for p, v in exp_phrases],
+            "str_phrases": [[p, v] for p, v in str_phrases],
+            "unrecognised_default_con": 6,
+            "strong_bystander_min_con": 6,
+        },
+    )
+
+    add(
+        "cb_ast_combat_add_phase_defender_and_flee",
+        domain="combat_mechanic",
+        subject="combat add_phase defender and nearly dead rules",
+        predicate="combat_flee_and_target_switching",
+        knowledge_origin="cartobot_tested",
+        source_file="cartobot/dodbot.py",
+        source_lines=f"{_cline('FOE_NEARLY_DEAD', 'L65-67')}, {_cline('Bot.fight_loop', 'L2271-2498')}",
+        source_text=(
+            f"Flee & add rules: round_worst safety multiplier 2.5x normally; if a secondary mob joins/continues after primary dies (add_phase), "
+            f"in good-prey defender rooms (#10552) flee immediately, otherwise reset round_worst and allow add_phase thresholds (25% HP, 3.0x worst round). "
+            f"Suppress flee on FOE_NEARLY_DEAD (`{_cval('FOE_NEARLY_DEAD', {}).get('pattern', '')}`) when HP > 1.5*round_worst and HP > 15% (or after a failed flee) to save favor & ~38k-150k flee XP. "
+            f"Stun cues (`{_cval('STUN_RE', {}).get('pattern', '')}`) hold combat active for STUN_HOLD={_cval('STUN_HOLD', 12)}s."
+        ),
+        effects={
+            "foe_nearly_dead_pattern": _cval("FOE_NEARLY_DEAD", {}).get("pattern"),
+            "stun_hold_sec": int(_cval("STUN_HOLD", 12)),
+            "add_phase_flee_hp_pct": 0.25,
+            "add_phase_worst_mult": 3.0,
+            "normal_worst_mult": 2.5,
+            "finish_worst_mult": 1.5,
+            "finish_min_hp_pct": 0.15,
+            "disarm_recovery": ["get <weapon>", "wield <weapon>"],
+        },
+    )
+
+    add(
+        "cb_ast_mob_classification_and_bystanders",
+        domain="mob_behavior",
+        subject="never attack harmless bystanders and good prey hints",
+        predicate="mob_filtering_rules",
+        knowledge_origin="cartobot_tested",
+        source_file="cartobot/dodbot.py",
+        source_lines=_cline("NEVER_ATTACK", "L94-112"),
+        source_text=(
+            f"Mob targeting exclusions: NEVER_ATTACK (`{_cval('NEVER_ATTACK', {}).get('pattern', '')}` including Hilorex, Gurg, Oleidon, "
+            f"skills master/guildmaster, mischievous rats); HARMLESS_BYSTANDER (`{_cval('HARMLESS_BYSTANDER', {}).get('pattern', '')}`); "
+            f"GOOD_HINT (`{_cval('GOOD_HINT', {}).get('pattern', '')}`) identifies alignment-lowering prey (only huntable under align-lowering / good-prey rules); "
+            f"GUARD_RE (`{_cval('GUARD_RE', {}).get('pattern', '')}`). Skip rooms with 5+ mobs when wounded or strong bystander present."
+        ),
+        effects={
+            "never_attack_pattern": _cval("NEVER_ATTACK", {}).get("pattern"),
+            "harmless_bystander_pattern": _cval("HARMLESS_BYSTANDER", {}).get("pattern"),
+            "good_hint_pattern": _cval("GOOD_HINT", {}).get("pattern"),
+            "guard_pattern": _cval("GUARD_RE", {}).get("pattern"),
+            "overcrowded_mob_count": 5,
+        },
+    )
+
+    # ------------------------------------------------------------------
+    # 4. Survival: Mental State, Hallucinations, Fumbles, Food, Water, Light
+    # ------------------------------------------------------------------
+    mental_lines = _cval("MENTAL_LINES", [])
+    add(
+        "cb_ast_mental_state_scale_and_tend_mind",
+        domain="survival",
+        subject="mental state scale and tend_mind",
+        predicate="mental_state_prose_and_recovery",
+        knowledge_origin="cartobot_tested",
+        source_file="cartobot/dodbot.py",
+        source_lines=f"{_cline('MENTAL_LINES', 'L210-220')}, {_cline('Bot.tend_mind', 'L3002-3058')}",
+        source_text=(
+            f"Complete 22-step SMAUG mental_state prose scale MENTAL_LINES from -100 ('You are completely messed up') to +100 ('You are a Supreme Entity', hitroll -7). "
+            "tend_mind triggers at |mental| >= 20 until <= 10 by filling BOTH food and water (refill every 15m) then resting in a haven, "
+            "backing off 1h after 2h with no improvement; if race trouble is active at positive alignment, hunt alignment-lowering prey instead of resting."
+        ),
+        effects={
+            "mental_lines": [[p, v] for p, v in mental_lines],
+            "tend_start_abs": 20,
+            "tend_stop_abs": 10,
+            "supreme_entity_hitroll_penalty": -7,
+            "refill_interval_sec": 900,
+            "stall_limit_sec": 7200,
+            "backoff_sec": 3600,
+        },
+    )
+
+    halluc_pat = _cval("HALLUC_RE", {}).get("pattern", "")
+    fumble_pat = _cval("FUMBLE_RE", {}).get("pattern", "")
+    add(
+        "cb_ast_hallucinations_and_fumbles",
+        domain="survival",
+        subject="hallucinations and shunned favor fumbles",
+        predicate="perception_freeze_and_action_retry",
+        knowledge_origin="cartobot_tested",
+        source_file="cartobot/dodbot.py",
+        source_lines=f"{_cline('FUMBLE_RE', 'L179-191')}",
+        source_text=(
+            f"Exact SMAUG hallucination cues HALLUC_RE (`{halluc_pat[:260]}...`) including fake floor objects "
+            "('your left hand', 'the solution to cold fusion', 'your gravestone', 'an event horizen', 'the thermodynamic quantity entropy') "
+            "freeze room title/exits/contents updates for 600s. Shunned-favor fumbles FUMBLE_RE (`"
+            f"{fumble_pat}`) retry up to 4x; 'In your dreams' / sleep collapse recovers with `wake` + `stand`."
+        ),
+        effects={
+            "halluc_pattern": halluc_pat,
+            "fumble_pattern": fumble_pat,
+            "halluc_freeze_sec": 600,
+            "fumble_max_retries": 4,
+        },
+    )
+
+    blind_foods = _cval("Bot.BLIND_FOODS", ())
+    add(
+        "cb_ast_food_water_and_dark_room_eating",
+        domain="survival",
+        subject="food water lights and dark room blind operations",
+        predicate="sustenance_and_light_management",
+        knowledge_origin="cartobot_tested",
+        source_file="cartobot/dodbot.py",
+        source_lines=f"{_cline('HUNGRY_RE', 'L221-224')}, {_cline('FOOD_ITEM', 'L277-284')}, {_cline('Bot.BLIND_FOODS', 'L4489-4508')}",
+        source_text=(
+            "Exact hunger/thirst cues match `You are really hungry.`, `starving to death`, `DYING of THIRST`, `parched`. "
+            "Food pickup checks FLOOR_FOOD whole words so NPCs (`fisherman`, `beggar`, `troll`, `appears`, `piece`) are ignored; "
+            "edible SMAUG corpse scraps SCRAP (`heart`, `leg`, `ear`, `tail`, `liver`, etc.) are eaten free. "
+            "NEVER eat `(Magical)` items, weapons, or coins. In pitch dark (inventory/bag hidden), try `eat <kw>` then `get <kw> bag` across BLIND_FOODS; "
+            "soft-skip unfound shop foods for 10m rather than marking permanent inedible. Water excludes `blood|corpse|acid|lava|poison`. "
+            "Torches burn ~20m, lanterns ~30m; keep spare lanterns in bag, halt walk immediately on LIGHT_OUT_RE, fetch spare blind if dark, and hunt coin mobs if < fare+35cp."
+        ),
+        effects={
+            "hungry_pattern": _cval("HUNGRY_RE", {}).get("pattern"),
+            "starving_pattern": _cval("STARVING_RE", {}).get("pattern"),
+            "thirsty_pattern": _cval("THIRSTY_RE", {}).get("pattern"),
+            "parched_pattern": _cval("PARCHED_RE", {}).get("pattern"),
+            "food_item_pattern": _cval("FOOD_ITEM", {}).get("pattern"),
+            "shop_food_pattern": _cval("SHOP_FOOD", {}).get("pattern"),
+            "scrap_pattern": _cval("SCRAP", {}).get("pattern"),
+            "water_src_pattern": _cval("WATER_SRC", {}).get("pattern"),
+            "water_exclude_pattern": _cval("WATER_EXCLUDE", {}).get("pattern"),
+            "blind_foods": list(blind_foods),
+            "light_item_pattern": _cval("LIGHT_ITEM", {}).get("pattern"),
+            "light_out_pattern": _cval("LIGHT_OUT_RE", {}).get("pattern"),
+            "torch_duration_min": 20,
+            "lantern_duration_min": 30,
+        },
+    )
+
+    # ------------------------------------------------------------------
+    # 5. Equipment Scoring, Slots, Skills & Deity/Favor Mechanics
+    # ------------------------------------------------------------------
+    slots_val = _cval("SLOTS", {})
+    add(
+        "cb_ast_equipment_slots_and_scoring",
+        domain="equipment_rule",
+        subject="equipment slots gear_score and weapon_score",
+        predicate="identify_scoring_and_wear_rules",
+        knowledge_origin="cartobot_tested",
+        source_file="cartobot/dodbot.py",
+        source_lines=f"{_cline('SLOTS', 'L194-203')}, {_cline('Bot.weapon_score', 'L3312-3437')}",
+        source_text=(
+            f"15 wear locations SLOTS (finger/neck/wrist hold 2, others 1; `light` is a wear slot; GEARED={_cval('GEARED', 9)}). "
+            "DoD `compare` considers AC only, causing huge MV/hitroll losses (boots +100mv vs thongs +10mv; Staff +25mv/-10ac vs +1 wis stone). "
+            "Use `id_verdict` via `gear_score`: hitroll*4, damroll*4, str*3, dex*2, con*2, hp*0.3, mv*0.15, ac*-0.6, armor*0.6, luck*1, wis/int*0.5, cha*0.3, mana*0.05, other*0.2; "
+            "`weapon_score` = avg_damage + damroll + hitroll/2 (matching `hit roll` and `damage roll` aliases). "
+            "Check `worth` hitroll before/after swap and roll back + record `unwearable` on any hitroll loss or 'won't fit overtop'."
+        ),
+        effects={
+            "slots": {k: [v[0], v[1]] for k, v in slots_val.items()} if isinstance(slots_val, dict) else {},
+            "geared_min_count": int(_cval("GEARED", 9)),
+            "gear_score_weights": {
+                "hitroll": 4.0,
+                "damroll": 4.0,
+                "str": 3.0,
+                "dex": 2.0,
+                "con": 2.0,
+                "hp": 0.3,
+                "mv": 0.15,
+                "ac": -0.6,
+                "armor": 0.6,
+                "luck": 1.0,
+                "wis": 0.5,
+                "int": 0.5,
+                "cha": 0.3,
+                "mana": 0.05,
+                "other": 0.2,
+            },
+            "weapon_score_formula": "avg_damage + damroll + hitroll / 2",
+            "id_affect_pattern": _cval("ID_AFFECT", {}).get("pattern"),
+        },
+    )
+
+    favor_ranks = _cval("FAVOR_RANKS", [])
+    add(
+        "cb_ast_deity_favor_ranks_and_costs",
+        domain="deity_favor",
+        subject="deity favor ranks and supplication costs",
+        predicate="favor_scale_and_alignment_rules",
+        knowledge_origin="cartobot_tested",
+        source_file="cartobot/dodbot.py",
+        source_lines=f"{_cline('FAVOR_RANKS', 'L175-177')}",
+        source_text=(
+            f"Complete 17-tier DoD favor rank ladder FAVOR_RANKS ({' < '.join(favor_ranks)}) spanning -2500..+2500 (~300/step, ignored=0). "
+            "Observed costs: supplicate recall/corpse ~450 favor, deity switch `devote none` + `devote <new>` costs ~1000 favor plus blindness curse. "
+            "Recommended band: favor_floor='honored', favor_target='loved'; pause braving/unsticking/sewer-only hunting while farming favor via easy kill+sacrifice. "
+            "SMAUG rule: if player alignment differs by >650 from deity alignment, every favor event turns into -2 (~-4 per kill+sac under Tecklai for neutral Half-Troll); neutral deity Aer'isalia fits balanced play."
+        ),
+        effects={
+            "favor_ranks": list(favor_ranks),
+            "favor_range": [-2500, 2500],
+            "step_approx": 300,
+            "supplicate_cost_approx": 450,
+            "switch_deity_cost_approx": 1000,
+            "recommended_floor": "honored",
+            "recommended_target": "loved",
+            "deity_align_mismatch_threshold": 650,
+            "deity_align_mismatch_penalty_per_event": -2,
+        },
+    )
+
+    combat_skills = _cval("COMBAT_SKILLS", [])
+    practice_order = _cval("PRACTICE_ORDER", [])
+    add(
+        "cb_ast_skills_and_training_mechanics",
+        domain="skill",
+        subject="combat skills training cap and pummel vs kick",
+        predicate="skill_training_and_selection_rules",
+        knowledge_origin="documented",
+        source_file="cartobot/dodbot.py",
+        source_lines=f"{_cline('COMBAT_SKILLS', 'L89-93')}, {_cline('Bot.handle_practice', 'L4610-4696')}",
+        source_text=(
+            f"Skill practice priority: wielded weapon's `Weapon type:` skill FIRST (0% gives -5 hitroll and never grows by use), then PRACTICE_ORDER={practice_order}. "
+            "Trainer stops at ~17% (20% of warrior adept), remaining growth is by use. Refresh `practice` every 30m. "
+            "Round attack skill: from L30+, pummel deals flat min(level, 40) vs kick's 1..level; pick higher of skill_pct*expected_dmg with 33% pummel share while training. "
+            "Frenzy gives +5% HP/MV, +3 STR, -1 DEX for level ticks (1200s ok / 120s fail cooldown). Climb >= 50% crosses pits."
+        ),
+        effects={
+            "combat_skills": list(combat_skills),
+            "practice_order": list(practice_order),
+            "trainer_cap_pct_warrior": 17,
+            "trainer_cap_adept_ratio": 0.20,
+            "zero_skill_hitroll_penalty": -5,
+            "pummel_min_level": 30,
+            "pummel_max_dmg": 40,
+            "pummel_training_share": 0.33,
+            "frenzy_cooldown_ok_sec": 1200,
+            "frenzy_cooldown_fail_sec": 120,
+            "climb_safe_pct": 50,
+        },
+    )
+
+    add(
+        "cb_ast_smaug_alignment_pull_inferred",
+        domain="combat_mechanic",
+        subject="alignment pull estimator",
+        predicate="victim_alignment_estimator",
+        knowledge_origin="inferred",
+        source_file="cartobot/dodbot.py",
+        source_lines=_cline("Bot.victim_align", "L2014-2084"),
+        source_text=(
+            "Cartobot inferred SMAUG alignment formula: from pre-kill alignment B (<1000) and observed delta d, "
+            "estimated victim alignment is B - 500 - 20*d (scaled by 1/4 when B < 350). Used by `align_raise` to avoid exceeding align_max=220 (soft target align_soft=150)."
+        ),
+        effects={
+            "formula": "B - 500 - 20 * d",
+            "low_align_threshold": 350,
+            "low_align_scale": 0.25,
+            "align_soft": 150,
+            "align_max": 220,
+        },
+        is_ambiguous=True,
+        ambiguity_reason="inferred_smaug_alignment_formula_requires_live_DoD_verification",
+    )
+
+    # ------------------------------------------------------------------
+    # 6. Exact World Vnums, Shops, Prices, Transportation, Area Hazards & Mobs
+    #    (extracted from dodbot.py & README.md)
+    # ------------------------------------------------------------------
+    world_facts: list[dict[str, Any]] = [
+        {
+            "key": "cb_world_home_isle_hubs",
+            "domain": "world_area",
+            "subject": "Myrlith Home Isle Hubs (#2 #1716 #1729 #1730 #1731 #1732)",
+            "predicate": "named_hub_rooms_and_services",
+            "origin": "cartobot_tested",
+            "lines": "README L7230-7245",
+            "text": (
+                "Named home-isle hubs: #2 Limbo (escape: wake, stand, myrlith), #1716 Underground Hideout "
+                "(Avatar of Hilorex healer, fountain water, conjures food for 1 cp via `say I need food`), "
+                "#1729 Training Room (Oleidon trainer), #1730 Magical Room (recall_room landing), "
+                "#1731 armour chest room (regear kit), #1732 Gurg blacksmith (`say I need a weapon`)."
+            ),
+            "effects": {
+                "limbo_vnum": 2,
+                "hilorex_vnum": 1716,
+                "trainer_vnum": 1729,
+                "recall_vnum": 1730,
+                "chest_vnum": 1731,
+                "gurg_vnum": 1732,
+                "hilorex_food_cost_cp": 1,
+            },
+        },
+        {
+            "key": "cb_world_blackmoor_shops_and_services",
+            "domain": "shop",
+            "subject": "Blackmoor Shops Bank and Anchor (#16835 #16894 #16905 #16907 #16928 #16946 #17013 #17015)",
+            "predicate": "named_shops_prices_and_vnums",
+            "origin": "cartobot_tested",
+            "lines": "README L7252-7400, L8125-8190",
+            "text": (
+                "Blackmoor (#16800-#17059) locations & prices: #16835 Stone Building (Breaker the Bouncer throws non-members west -> #1716; guard room-title mismatch), "
+                "#16894 First Bank of Blackmoor (Dracos banker), #16905 Crobins First Defense (L24-L28 progressive armor, fullplate ~100-330 cp), "
+                "#16907 weapon shop (L24 bastard sword), #16928 Blackmoor Fountain (MAINLAND_ANCHOR), #16946 light shop (torches/lanterns 1-3 cp), "
+                "#17013 Mystic Scribe (scroll of identify 20 cp, scroll of return 23 cp, scroll of flying 16 cp), "
+                "#17015 Brilath's Wondery (bag of holding 70 cp)."
+            ),
+            "effects": {
+                "area_range": [16800, 17059],
+                "shops": {
+                    "16905": {"name": "Crobins First Defense", "items": {"fullplate": 100}},
+                    "16907": {"name": "Blackmoor Weapon Shop", "items": {"bastard sword": 24}},
+                    "16946": {"name": "Blackmoor Light Shop", "items": {"lantern_or_torch_cp": [1, 3]}},
+                    "17013": {"name": "Mystic Scribe", "items": {"scroll of identify": 20, "scroll of return": 23, "scroll of flying": 16}},
+                    "17015": {"name": "Brilath's Wondery", "items": {"bag of holding": 70}},
+                },
+                "fountain_vnum": 16928,
+                "bank_vnum": 16894,
+                "bouncer_vnum": 16835,
+            },
+        },
+        {
+            "key": "cb_world_mistwood_aaralae_knat_arravale_shops",
+            "domain": "shop",
+            "subject": "Mistwood Aaralae Knat and Arravale shops and banks",
+            "predicate": "regional_shops_and_banks",
+            "origin": "cartobot_tested",
+            "lines": "README L7253-7390, L8261",
+            "text": (
+                "Regional DoD shops & banks: #14116 Aaralae Chateau light shop (1-3 cp); #90824 & #90825 Mistwood shops "
+                "(elven longsword, chainmail, helm of valor, shield), #90830 Mistwood light shop (1-3 cp); "
+                "#80059 Knat Depository (Laris the Banker, Knat Town #80000-#80061 is peaceful_areas); #21162 Arravale shop sells scrolls of return."
+            ),
+            "effects": {
+                "light_shops": [16946, 14116, 90830],
+                "mistwood_gear_shops": [90824, 90825],
+                "knat_bank_vnum": 80059,
+                "arravale_scroll_shop_vnum": 21162,
+            },
+        },
+        {
+            "key": "cb_world_ferries_and_portals",
+            "domain": "transportation",
+            "subject": "Myrlith-Blackmoor ferries and Erian airship portal",
+            "predicate": "fares_duration_and_routing_rules",
+            "origin": "cartobot_tested",
+            "lines": "README L7283-7310",
+            "text": (
+                "Transportation routes: (1) Myrlith Pier (#2200/#2202/#2282): Drarec sails to Blackmoor for 50 cp (`give 50 cp drarec`); "
+                "ship zone 'Maidens Voyage - Part 1' has peaceful crew (voyage_min_level ~16). "
+                "(2) Blackmoor Pier: Umeaf sails back to Myrlith Isle for 1 ep (=50 cp). Crossing takes ~60-130s (up to 600s); send `look` to stir on 'The brow sentry wakes you' until 'We have docked.' "
+                "(3) Erian's clearing `ENTER` portal boards the airship to Scotia (airdock #30080-#30087 open, school #30000-#30079 deadly)."
+            ),
+            "effects": {
+                "drarec_vnum": 2282,
+                "drarec_fare_cp": 50,
+                "umeaf_fare_cp": 50,
+                "ship_area": "Maidens Voyage - Part 1",
+                "airship_portal_dest": "Scotia",
+                "stir_cmd": "look",
+            },
+        },
+        {
+            "key": "cb_world_sewer_special_rooms",
+            "domain": "world_area",
+            "subject": "Rock Tunnel Sewers (#90629 #90666 #90691) and Knat Corridor",
+            "predicate": "brave_area_and_special_rooms",
+            "origin": "cartobot_tested",
+            "lines": "README L7422-7425, L7977-7996",
+            "text": (
+                "Rock Tunnel Sewers (reachable from Knat south corridor #80000->#80001->#80008->#80013 down) is a brave_area (wraiths, lizardmen, rat ghosts, slimes). "
+                "Special rooms: #90691 'The Beginning of The End' (one-way drop landing, no-recall), #90629 pit (climb skill or hidden scroll of flying; never use return scroll as flight), "
+                "#90666 two-skeletons hazard. Avoid slimes (high flee rate), NEVER attack mischievous rats (coin theft while sleeping + sleep fever), and exit brave_areas via scroll of return below 50% HP."
+            ),
+            "effects": {
+                "knat_sewer_corridor": [80000, 80001, 80008, 80013],
+                "norecall_landing_vnum": 90691,
+                "pit_vnum": 90629,
+                "skeleton_hazard_vnum": 90666,
+                "avoid_mobs": ["slime creature", "mischievous rat"],
+                "brave_exit_hp_pct": 0.50,
+            },
+        },
+        {
+            "key": "cb_world_gear_drops_and_hunt_landmarks",
+            "domain": "loot_and_gear",
+            "subject": "Cartobot verified gear drop sources and notable rooms",
+            "predicate": "named_mob_drops_and_rooms",
+            "origin": "cartobot_tested",
+            "lines": "README L7260-7265, L8179, dodbot.py",
+            "text": (
+                "Notable mob loot & special rooms: nomadic wanderers (#3915-#3920) drop Staff of the Wanderer (+25 mv, -10 ac); "
+                "goblin chieftain (#2794) drops war axe; mysterious native (#2255) drops war spear; Gorstal drops iron helmet & black key (#1690 east Yigos); "
+                "hobgoblin sergeants drop wooden buckler (shield) & dirty brown tunic (about body); orc sergeants drop ring mail; warleader drops scale; "
+                "#5139 giant ants + 4 goblins + Ned Shankshaft crowd; #10552 Southern Plains little girl/boy with `older lady` (~90 dmg/rd defender) & harmless `traveling merchant`; "
+                "#18000-#18071 lower High Magus Tower kitchen/servants/cook/clerk safe & 6-18k XP around L30; #16311 dark Upper Reaches; #16369 Apshai empty wall cave."
+            ),
+            "effects": {
+                "staff_of_wanderer_vnums": [3915, 3920],
+                "goblin_chieftain_vnum": 2794,
+                "mysterious_native_vnum": 2255,
+                "good_prey_room_vnum": 10552,
+                "lower_magus_tower_safe_range": [18000, 18071],
+            },
+        },
+    ]
+
+    for wf in world_facts:
+        add(
+            wf["key"],
+            domain=wf["domain"],
+            subject=wf["subject"],
+            predicate=wf["predicate"],
+            knowledge_origin=wf["origin"],
+            source_file="cartobot/README.md",
+            source_lines=wf["lines"],
+            source_text=wf["text"],
+            effects=wf["effects"],
+        )
+
+    # Named avoid_ranges & lethal hazards from README / Cartobot config history
+    avoid_hazards: list[tuple[str, str, int, int, int, str, str]] = [
+        ("cb_hazard_scotia_paladin", "Scotia Paladin School", 30000, 30079, 45, "Grayknight attacks on sight with paladin students; deaths at L9/L13/L21/L29. Airdock #30080-#30087 stays open.", "README L7373, L8028"),
+        ("cb_hazard_rat_burrows_tunnels", "Myrlith Rat Burrows (Bachla'naer)", 4552, 4565, 16, "Roaming rats of Bachla'naer chase across rooms (#4552/#4558/#4559/#4563); caused repeated flees & deaths.", "README L7356, L7376"),
+        ("cb_hazard_rat_pack", "Myrlith Rat Burrows (The Pack / Kadishar)", 4566, 4569, 30, "Kadishar pack leader ambushes on sight; killed L18 and mauled L26.", "README L7378, L7970"),
+        ("cb_hazard_rat_queen", "Myrlith Rat Burrows (Queen Triara)", 4577, 4587, 30, "Queen Triara spells force repeated ~38k XP flees through L21; closed to L30.", "README L7379, L7970"),
+        ("cb_hazard_shadow_guardian", "Lost Civilization Shadow Guardian", 249, 249, 16, "Shadow guardian under Lost Civilization temple (#249); killed bot at L14, L20, L23 on reopen.", "README L7343, L7385"),
+        ("cb_hazard_knat_town", "Town of Knat", 80000, 80061, 16, "Peaceful town; guards hunt bot if townsfolk attacked. 4-room south corridor (#80000,#80001,#80008,#80013) leads to sewers.", "README L7386"),
+        ("cb_hazard_vanisias_vengeance", "Vanisias Vengeance (Blackmoor Pier Ship)", 9600, 9699, 32, "Crew aggro on sight, disarm, and burst 390->44 HP in 6s / killed from 434 HP at L33.", "README L7393, L8232"),
+        ("cb_hazard_blackmoor_beggar", "Town of Blackmoor (Beggar)", 16800, 17059, 18, "Persistent memory beggar ('Alas, we meet again') hunts & mauls ~35 HP/rd.", "README L7396"),
+        ("cb_hazard_fields_of_jihad", "Fields of the Jihad", 5629, 5660, 34, "Wandering shade deals ~283 dmg/round; #5656 'A Grassy Knoll' mimics Garden #5512; #5631 is no-recall.", "README L7400, L8030, L8161"),
+        ("cb_hazard_draywin", "Misty Grove of Draywin", 7000, 7199, 32, "Pier kobold #7044 (~215 dmg/rd), covered bridge #7121, and gnoll fighter #7090 (249 dmg burst).", "README L7403, L7964"),
+        ("cb_hazard_sanctuary_lake", "Sanctuary Lake Water Rooms", 9733, 9768, 999, "Deep water (#9742/#9743) drains 115 MV in 2 ticks -> drowning death; also drow pack #9768 & add room #9726.", "README L7405, L8147"),
+        ("cb_hazard_orc_holdings", "Orc Holdings & Ogre Football & Smith", 3100, 3198, 35, "Ogre rock-hurlers (#3177-#3179, 150 dmg/pass), drunken smith (#3141 stun), curse/blind at #3168, large alignment swing.", "README L7419, L8081"),
+        ("cb_hazard_valley_of_rose", "Valley of the Rose", 4968, 5082, 34, "Wandering Vampyr Lord deals ~227 dmg in one round (#4977).", "README L7425, L8030"),
+        ("cb_hazard_perawindale", "Perawindale / Tamwich Camp", 14100, 14148, 33, "Tamwichian foot soldiers & knights attack on sight (#14104/#14107); unarmed corpse run killed bot.", "README L7427, L8029"),
+        ("cb_hazard_magus_checkpoint", "High Magus Tower Checkpoint", 18072, 18094, 41, "Sentinels (#18074) aggro on sight, disarm, trip, blind & 1-round kill through L29.", "README L7431, L8028"),
+        ("cb_hazard_old_citadel", "Old Citadel Ruins", 1197, 1299, 34, "Mek ('Intruder Alert!!') deals ~265 dmg in opening round.", "README L7434, L8030"),
+        ("cb_hazard_becklineon_castle", "Becklineon Castle", 70100, 70199, 35, "Castle guards attack on sight, disarm, and 1-round kill from full HP.", "README L7436"),
+        ("cb_hazard_tunnels_orborlon", "Tunnels under Orborlon (Cave Fisher)", 1000, 1011, 35, "Dark tunnels; cave fisher (#1001/#1006/#1008/#1050/#1051) forced flees at L25/L27/L30 and death.", "README L7998, L8085, L8104"),
+        ("cb_hazard_crow_marsh", "Crow Marsh & Northwoods Boar", 21082, 21088, 31, "Shifting exit (#21087->#21084), no-recall, roaming crow caused 6 flees; adjacent #21071/#21072 bristle boar & #21010/#21012 Sarit no-recall.", "README L7421, L8013, L8181"),
+    ]
+    for hkey, hsubj, v_lo, v_hi, until_lvl, htext, hlines in avoid_hazards:
+        add(
+            hkey,
+            domain="world_hazard",
+            subject=hsubj,
+            predicate="avoid_range_and_hazard_profile",
+            knowledge_origin="cartobot_tested",
+            source_file="cartobot/README.md",
+            source_lines=hlines,
+            source_text=f"{hsubj} (#{v_lo}-#{v_hi}, avoided through L{until_lvl}): {htext}",
+            effects={
+                "vnum_min": v_lo,
+                "vnum_max": v_hi,
+                "avoid_until_level": until_lvl,
+                "recommended_avoid": True,
+                "effective_reopen_level": until_lvl + int(_cval("REOPEN_MARGIN", 2)),
+            },
+        )
+
+    # ------------------------------------------------------------------
+    # 7. All Named Operational Strategy & Exception Patches in README.md
+    # ------------------------------------------------------------------
+    patches = _extract_readme_patches(readme_src, section_start_line=readme_start)
+    for idx, p in enumerate(patches, start=1):
+        slug = re.sub(r"[^a-z0-9]+", "_", p["title"].lower()).strip("_")[:48]
+        v_ranges = [[int(a), int(b)] for a, b in _VNUM_RANGE_RE.findall(p["body"])]
+        add(
+            f"cb_readme_patch_{idx:02d}_{slug}",
+            domain="progression",
+            subject=p["title"],
+            predicate="cartobot_operational_rule_and_exception",
+            knowledge_origin="cartobot_tested",
+            source_file="cartobot/README.md",
+            source_lines=f"L{p['start_line']}-{p['end_line']}",
+            source_text=f"{p['title']} ({p['meta']}): {p['body']}",
+            effects={
+                "patch_title": p["title"],
+                "patch_meta": p["meta"],
+                "vnum_ranges": v_ranges,
+            },
+        )
+
+    # Flood guard & explicit unverified bank/syntax note
+    add(
+        "cb_documented_flood_guard",
+        domain="command_format",
+        subject="server flood guard",
+        predicate="command_repeat_throttle",
+        knowledge_origin="documented",
+        source_file="cartobot/README.md",
+        source_lines="L8265-8269",
+        source_text=(
+            "DoD answers command flooding with 'PUT A LID ON IT'; sending the same command >=10 consecutive times requires throttling/lockout."
+        ),
+        effects={"repeat_trigger_count": 10, "server_warning": "PUT A LID ON IT"},
+    )
+    add(
+        "cb_unverified_regional_bank_tax_and_crowmarsh_closure",
+        domain="banking",
+        subject="regional bank syntax and Crow Marsh L36 closure",
+        predicate="unverified_or_proposed_rule",
+        knowledge_origin="unverified",
+        source_file="cartobot/README.md",
+        source_lines="L8182-8183, dodbot.py L5806",
+        source_text=(
+            "Unverified / unconfirmed in Cartobot: exact regional bank deposit/withdraw fee percentages across towns, "
+            "and a proposed Crow Marsh (#21082-#21088) L36 closure that remained pending user approval."
+        ),
+        effects={"requires_live_verification": True, "proposed_crow_marsh_until_level": 36},
+        is_ambiguous=True,
+        ambiguity_reason="unverified_regional_bank_fees_and_unconfirmed_crow_marsh_cap",
+    )
+
+    return records
+
+
+def import_cartobot_bundle(
+    target: KnowledgeManager | BotDatabase,
+    *,
+    bundle_path: Optional[str | Path] = None,
+    observed_at_utc: Optional[float] = None,
+) -> dict[str, Any]:
+    """Parse the Cartobot source bundle file and idempotently import all structured knowledge claims.
+
+    Strictly preserves Cartobot provenance (`source_table='cartobot_source_bundle'`,
+    `source_type='help'`/`'player'`, NEVER `'empirical'`, and `metadata['verified_locally']=False`).
+    Existing empirical facts and prior records are never overwritten or deleted.
+    """
+    if isinstance(target, KnowledgeManager):
+        km = target
+    elif isinstance(target, BotDatabase):
+        km = KnowledgeManager(target)
+    else:
+        raise TypeError(f"Expected KnowledgeManager or BotDatabase, got {type(target).__name__}")
+
+    bpath = resolve_cartobot_bundle_path(bundle_path)
+    if not bpath.exists():
+        raise FileNotFoundError(f"Cartobot source bundle not found: {bpath}")
+
+    bundle_text = bpath.read_text(encoding="utf-8", errors="replace")
+    bundle_hash = hashlib.sha256(bundle_text.encode("utf-8", errors="replace")).hexdigest()
+    sections = split_bundle_sections(bundle_text)
+    records = _build_extracted_records(bundle_text, sections)
+
+    now_f = km._now_epoch(observed_at_utc)
+    if now_f is None:
+        now_f = time.time()
+    created = 0
+    unchanged = 0
+    claim_ids: list[int] = []
+    by_category: dict[str, int] = {}
+    by_origin: dict[str, int] = {}
+    by_import_key: dict[str, int] = {}
+
+    for rec in records:
+        origin = rec["knowledge_origin"]
+        clean_subj = rec["subject"]
+        norm_subj = normalize_subject(clean_subj)
+        clean_dom = rec["domain"].lower()
+        clean_pred = rec["predicate"].lower()
+        norm_cond, scalar = normalize_conditions(rec.get("conditions"))
+        src_text = rec["source_text"]
+        src_type = "help" if origin == "documented" else "player"
+        is_amb = bool(rec.get("is_ambiguous", origin in ("inferred", "unverified")))
+        amb_reason = rec.get("ambiguity_reason")
+        if is_amb and not amb_reason:
+            amb_reason = f"cartobot_{origin}_pending_local_verification"
+
+        ckey, slot, asig = build_claim_identity(
+            domain=clean_dom,
+            subject=clean_subj,
+            predicate=clean_pred,
+            claim_summary=src_text,
+            conditions=norm_cond,
+            effects=rec.get("effects") or {},
+            restrictions=rec.get("restrictions") or {},
+            applicable_min_level=scalar["applicable_min_level"],
+            applicable_max_level=scalar["applicable_max_level"],
+        )
+
+        claim = km.db.upsert_knowledge_claim(
+            claim_key=ckey,
+            conflict_slot_key=slot,
+            assertion_sig=asig,
+            domain=clean_dom,
+            subject=clean_subj,
+            norm_subject=norm_subj,
+            predicate=clean_pred,
+            claim_summary=src_text,
+            source_type=src_type,
+            source_table="cartobot_source_bundle",
+            source_topic=f"cartobot:{origin}",
+            source_entity=clean_subj,
+            source_text=src_text,
+            source_text_hash=sha256_text(src_text),
+            source_doc_hash=bundle_hash,
+            parser_version=CARTOBOT_IMPORTER_VERSION,
+            applicable_class=scalar["applicable_class"],
+            applicable_race=scalar["applicable_race"],
+            applicable_alignment=scalar["applicable_alignment"],
+            applicable_min_level=scalar["applicable_min_level"],
+            applicable_max_level=scalar["applicable_max_level"],
+            applicable_context=scalar["applicable_context"],
+            conditions=norm_cond,
+            prerequisites=rec.get("prerequisites") or [],
+            costs=rec.get("costs") or {},
+            effects=rec.get("effects") or {},
+            restrictions=rec.get("restrictions") or {},
+            is_ambiguous=is_amb,
+            ambiguity_reason=amb_reason,
+            metadata={
+                "import_key": rec["import_key"],
+                "importer_version": CARTOBOT_IMPORTER_VERSION,
+                "bundle_path": str(bpath.name),
+                "bundle_hash": bundle_hash,
+                "cartobot_source_file": rec["source_file"],
+                "source_lines": rec["source_lines"],
+                "knowledge_origin": origin,
+                "category": clean_dom,
+                "verified_locally": False,
+            },
+            observed_at_utc=now_f,
+            supersede_same_topic_revisions=False,
+        )
+        cid = int(claim["id"])
+        if claim.get("action") == "created":
+            created += 1
+            km._link_conflicts_for_claim(claim, observed_at_utc=now_f)
+        else:
+            unchanged += 1
+        claim_ids.append(cid)
+        by_category[clean_dom] = by_category.get(clean_dom, 0) + 1
+        by_origin[origin] = by_origin.get(origin, 0) + 1
+        by_import_key[rec["import_key"]] = cid
+
+    ledger = {
+        "importer_version": CARTOBOT_IMPORTER_VERSION,
+        "bundle_path": str(bpath),
+        "bundle_name": bpath.name,
+        "bundle_hash": bundle_hash,
+        "imported_at_utc": now_f,
+        "embedded_files": {
+            k: {
+                "start_line": v["start_line"],
+                "end_line": v["end_line"],
+                "line_count": v["line_count"],
+                "sha256": v["sha256"],
+            }
+            for k, v in sections.items()
+        },
+        "excluded_scaffolding": [dict(x) for x in EXCLUDED_SCAFFOLDING_FILES],
+        "records_extracted": len(records),
+        "claims_created_last_run": created,
+        "claims_unchanged_last_run": unchanged,
+        "by_category": dict(sorted(by_category.items())),
+        "by_origin": dict(sorted(by_origin.items())),
+    }
+    km.db.set_kv("cartobot_bundle_import_ledger", ledger)
+
+    return {
+        "importer_version": CARTOBOT_IMPORTER_VERSION,
+        "bundle_path": str(bpath),
+        "bundle_hash": bundle_hash,
+        "records_extracted": len(records),
+        "claims_created": created,
+        "claims_unchanged": unchanged,
+        "claim_ids": claim_ids,
+        "by_category": dict(sorted(by_category.items())),
+        "by_origin": dict(sorted(by_origin.items())),
+        "by_import_key": by_import_key,
+        "excluded_scaffolding": [dict(x) for x in EXCLUDED_SCAFFOLDING_FILES],
+    }
+
+
+def query_imported_cartobot_knowledge(
+    target: KnowledgeManager | BotDatabase,
+    *,
+    category: Optional[str] = None,
+    origin: Optional[str] = None,
+    vnum: Optional[int] = None,
+    limit: int = 500,
+) -> list[dict[str, Any]]:
+    """Query active Cartobot-imported claims with optional category, provenance origin, or vnum filter."""
+    db = target.db if isinstance(target, KnowledgeManager) else target
+    claims = db.query_knowledge_claims(
+        domain=category.strip().lower() if category else None,
+        include_inactive=False,
+        include_evidence=False,
+        limit=max(1, int(limit)),
+    )
+    out: list[dict[str, Any]] = []
+    want_origin = origin.strip().lower() if origin else None
+    for c in claims:
+        if c.get("source_table") != "cartobot_source_bundle":
+            continue
+        meta = c.get("metadata") or {}
+        if want_origin and str(meta.get("knowledge_origin") or "").lower() != want_origin:
+            continue
+        if vnum is not None:
+            eff = c.get("effects") or {}
+            v_lo = eff.get("vnum_min")
+            v_hi = eff.get("vnum_max")
+            in_range = v_lo is not None and v_hi is not None and int(v_lo) <= int(vnum) <= int(v_hi)
+            in_any_ranges = any(
+                isinstance(r, (list, tuple)) and len(r) == 2 and int(r[0]) <= int(vnum) <= int(r[1])
+                for r in (eff.get("vnum_ranges") or [])
+            )
+            in_text = f"#{int(vnum)}" in str(c.get("source_text") or "")
+            if not (in_range or in_any_ranges or in_text):
+                continue
+        out.append(c)
+    return out
+
+
+def get_cartobot_avoid_advisory_for_vnum(
+    target: KnowledgeManager | BotDatabase,
+    vnum: int,
+    *,
+    player_level: Optional[int] = None,
+) -> list[dict[str, Any]]:
+    """Return unverified Cartobot hazard/avoid-range advisories matching `vnum` (plus REOPEN_MARGIN)."""
+    hazards = query_imported_cartobot_knowledge(target, category="world_hazard", vnum=vnum, limit=200)
+    advisories: list[dict[str, Any]] = []
+    for c in hazards:
+        eff = c.get("effects") or {}
+        until_lvl = eff.get("avoid_until_level")
+        eff_reopen = eff.get("effective_reopen_level") or (int(until_lvl) + 2 if until_lvl is not None else None)
+        advisory_active = (
+            player_level is None
+            or eff_reopen is None
+            or int(player_level) < int(eff_reopen)
+        )
+        advisories.append(
+            {
+                "subject": c["subject"],
+                "vnum_min": eff.get("vnum_min"),
+                "vnum_max": eff.get("vnum_max"),
+                "avoid_until_level": until_lvl,
+                "effective_reopen_level": eff_reopen,
+                "advisory_active": advisory_active,
+                "verified_locally": False,
+                "knowledge_origin": (c.get("metadata") or {}).get("knowledge_origin"),
+                "source_text": c["source_text"],
+            }
+        )
+    return advisories
+
+
+def get_cartobot_import_summary(target: KnowledgeManager | BotDatabase) -> dict[str, Any]:
+    """Return persisted DB summary of all Cartobot-imported knowledge (across restarts)."""
+    db = target.db if isinstance(target, KnowledgeManager) else target
+    rows = db.conn.execute(
+        """
+        SELECT domain, source_type, verification_status, is_ambiguous, metadata_json
+        FROM knowledge_claims
+        WHERE active = 1 AND source_table = 'cartobot_source_bundle'
+        """
+    ).fetchall()
+    by_cat: dict[str, int] = {}
+    by_origin: dict[str, int] = {}
+    by_src_type: dict[str, int] = {}
+    verified_locally_true = 0
+    for r in rows:
+        dom = str(r["domain"])
+        by_cat[dom] = by_cat.get(dom, 0) + 1
+        st = str(r["source_type"])
+        by_src_type[st] = by_src_type.get(st, 0) + 1
+        try:
+            meta = json.loads(r["metadata_json"] or "{}")
+        except Exception:
+            meta = {}
+        org = str(meta.get("knowledge_origin") or "unverified")
+        by_origin[org] = by_origin.get(org, 0) + 1
+        if meta.get("verified_locally"):
+            verified_locally_true += 1
+    ledger = db.get_kv("cartobot_bundle_import_ledger")
+    return {
+        "total_active_cartobot_claims": len(rows),
+        "by_category": dict(sorted(by_cat.items())),
+        "by_origin": dict(sorted(by_origin.items())),
+        "by_source_type": dict(sorted(by_src_type.items())),
+        "verified_locally_true_count": verified_locally_true,
+        "ledger": ledger,
+    }
+
+
+if __name__ == "__main__":
+    import argparse
+
+    ap = argparse.ArgumentParser(description="Import Cartobot source bundle knowledge into dod_master.db.")
+    ap.add_argument("--db", default="dod_master.db", help="Path to SQLite database")
+    ap.add_argument("--bundle", default=None, help="Path to Cartobot source bundle text file")
+    args = ap.parse_args()
+
+    _db = BotDatabase(args.db)
+    try:
+        res = import_cartobot_bundle(_db, bundle_path=args.bundle)
+        print(json.dumps(res, indent=2, sort_keys=True))
+    finally:
+        _db.close()

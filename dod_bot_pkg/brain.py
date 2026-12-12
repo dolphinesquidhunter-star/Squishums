@@ -50,8 +50,17 @@ from dod_bot_pkg.config import (
 from dod_bot_pkg.crawler import MasterCrawler
 from dod_bot_pkg.db import BotDatabase
 from dod_bot_pkg.equipment import EquipmentManager
-from dod_bot_pkg.hunting import HuntingManager, record_npc_instruction_from_line
-from dod_bot_pkg.knowledge import KnowledgeManager, seed_player_knowledge
+from dod_bot_pkg.hunting import (
+    EXCLUDED_NPC_ROLE_RE,
+    HuntingManager,
+    record_npc_instruction_from_line,
+)
+from dod_bot_pkg.knowledge import (
+    KnowledgeManager,
+    seed_cartobot_knowledge,
+    seed_empirical_log_knowledge,
+    seed_player_knowledge,
+)
 from dod_bot_pkg.ladder import AreaLadderManager, KnatSurveyManager
 from dod_bot_pkg.learning import LearningEngine
 from dod_bot_pkg.login import (
@@ -68,10 +77,18 @@ from dod_bot_pkg.mapper import CLERK_MOB_RE, WorldMapper
 from dod_bot_pkg.mastery import MasteryCoordinator
 from dod_bot_pkg.orchestrator import BotOrchestrator
 from dod_bot_pkg.parser import (
+    BOT_FPROMPT_RE,
+    BOT_PROMPT_RE,
+    HALLUC_RE,
+    KNOWN_PLAYER_NAMES,
+    LIGHT_OUT_RE,
     ParsedEvent,
+    STUN_HOLD_SEC,
     StreamParser,
+    is_non_mob_entity,
     is_pager_prompt,
     looks_like_prompt,
+    split_fused_prompt_line,
     strip_ansi,
 )
 from dod_bot_pkg.planner import TaskPlanner
@@ -82,7 +99,13 @@ from dod_bot_pkg.run_analyzer import RunAnalyzer
 from dod_bot_pkg.skills import SkillsManager
 from dod_bot_pkg.supervisor import ActivePlaySupervisor, LessonFixEngine
 from dod_bot_pkg.supplies import SuppliesManager
-from dod_bot_pkg.survival import SurvivalPlanner
+from dod_bot_pkg.survival import (
+    FEVER_TTL_SEC,
+    SLEEP_FEVER_RE,
+    SLEEP_HAZARD_RE,
+    SurvivalPlanner,
+)
+from dod_bot_pkg.verification import VerificationCoordinator
 
 logger = logging.getLogger("dod_brain")
 
@@ -115,6 +138,33 @@ class _PendingCapture:
     send_ts: float = 0.0
     first_reply_ts: Optional[float] = None
     pager_advances: int = 0
+    ambient_prompts_ignored: int = 0
+
+
+_UNSOLICITED_CAPTURE_NOISE_RE = re.compile(
+    r"^(?:"
+    r".+?\s+utters?\s+the\s+words?,?\s*['\"].+?['\"]\.?|"
+    r"(?:The\s+)?magical\s+fire\s+crackles\.?|"
+    r"The\s+sound\s+of\s+a\s+hammer\s+against\s+metal,?\s+comes\s+from\s+the\s+[a-z]+\.|"
+    r"Your\s+(?:light\s+|serious\s+|critical\s+|mortal\s+)?wounds\s+(?:mend|begin to close)(?:\s+.*)?[.!]?|"
+    r"You\s+(?:regenerate|are\s+a\s+mite\s+peckish|are\s+getting\s+thirsty|are\s+really\s+(?:hungry|thirsty)).*|"
+    r"Your\s+mouth\s+is\s+parched\.|"
+    r".+?\s+(?:arrives|appears|has\s+arrived|leaves)\b.*|"
+    r"(?:Gurg|The\s+Avatar\s+of\s+Hilorex)\s+(?:glows|is\s+engulfed|is\s+surrounded|looks\s+up).*"
+    r")$",
+    re.IGNORECASE,
+)
+
+_ROOM_OR_INFO_CAPTURE_CMDS: frozenset[str] = frozenset(
+    {
+        "look", "l",
+        "n", "north", "s", "south", "e", "east", "w", "west",
+        "u", "up", "d", "down", "ne", "northeast", "nw", "northwest",
+        "se", "southeast", "sw", "southwest",
+        "score", "equipment", "eq", "inventory", "inv", "i",
+        "practice", "prac", "affected", "affects", "where",
+    }
+)
 
 
 _PRIVATE_CHAT_RE = re.compile(
@@ -123,7 +173,26 @@ _PRIVATE_CHAT_RE = re.compile(
 )
 
 _TELL_STOP_RE = re.compile(
-    r"^([A-Z][A-Za-z0-9'-]{1,24})\s+tells\s+you(?:[,:]|\s+['\"])"
+    r"^([A-Z][A-Za-z0-9'-]{1,24})\s+tells\s+you(?:[.,:]|\s+['\"])"
+)
+
+_KNOWN_NPC_TELL_NAMES: frozenset[str] = frozenset(
+    {
+        "gurg",
+        "oleidon",
+        "hilorex",
+        "avatar of hilorex",
+        "knat",
+    }
+)
+
+_WHO_ENTRY_RE = re.compile(
+    r"^\[\s*\d+\s+[A-Za-z ]+\]\s+(?:([A-Za-z][A-Za-z0-9'-]+)'s\s+)?([A-Za-z][A-Za-z0-9'-]+)\b"
+)
+
+_PRAC_SECTION_RE = re.compile(
+    r"^\[(?:SPELLS|SKILLS|WEAPONS|TRAPS|TONGUES)\]$",
+    re.IGNORECASE,
 )
 
 
@@ -203,10 +272,16 @@ class BotBrain:
         *,
         clock: Optional[Any] = None,
         wall_clock: Optional[Any] = None,
+        simulation_isolated: bool = False,
+        sim_transport_send: Optional[Any] = None,
+        capture_recorder: Optional[Any] = None,
     ) -> None:
         self.config = config or BotConfig()
         self._clock = clock or time.monotonic
         self._wall_clock = wall_clock
+        self._simulation_isolated: bool = bool(simulation_isolated)
+        self._sim_transport_send = sim_transport_send
+        self._capture_recorder = capture_recorder
         self.db = BotDatabase(self.config.db_path, wall_clock=self._wall_clock)
         self.parser = StreamParser()
 
@@ -214,9 +289,14 @@ class BotBrain:
         self._luasocket_last_seen: float = 0.0
         self._conn_config = resolve_mud_connection_config(self.config)
         self._bridge_config = resolve_bridge_config(self.config)
-        self._bridge_host: str = str(self._bridge_config["host"])
-        self._bridge_port: int = int(self._bridge_config["port"])
-        self._bridge_token: str = str(self._bridge_config["bridge_token"] or "")
+        if self._simulation_isolated:
+            self._bridge_host = "simulation"
+            self._bridge_port = 0
+            self._bridge_token = ""
+        else:
+            self._bridge_host = str(self._bridge_config["host"])
+            self._bridge_port = int(self._bridge_config["port"])
+            self._bridge_token = str(self._bridge_config["bridge_token"] or "")
         self._http_session_id: Optional[str] = None
         self._http_session_token: Optional[str] = None
         self._http_session_active: bool = False
@@ -224,6 +304,9 @@ class BotBrain:
         self._http_last_seen: float = 0.0
         self._http_outbound_queue: list[dict[str, Any]] = []
         self._http_outbound_event: asyncio.Event = asyncio.Event()
+        self.runtime_phase: str = "mudlet_gameplay"
+        self._dev_research_telnet: Optional[Any] = None
+        self._dev_research_session: Optional[Any] = None
         self.kill_switch_active: bool = True  # Requires #botstart from Mudlet
         self._pending_capture: Optional[_PendingCapture] = None
         self._cmd_lock = asyncio.Lock()
@@ -243,6 +326,17 @@ class BotBrain:
         self.panel_alert: str = ""
         self._seen_unrecognised_prompts: set[str] = set()
         self.last_reconnect_sync_status: Optional[dict[str, Any]] = None
+        self._wrapped_prompt_buf: Optional[str] = None
+        self._wrapped_prompt_raw_buf: Optional[str] = None
+        self.online_players: set[str] = set()
+        self._passive_prac_lines: list[str] = []
+        self._in_passive_prac: bool = False
+        self._incapacitated_paused: bool = False
+        self._user_botstop_tripped: bool = False
+        self._mudlet_enabled_flag: bool = False
+        self._mudlet_bridge_version: Optional[str] = None
+        self._mudlet_supports_verify_mode: Optional[bool] = None
+        self._last_pong_rx_ts: float = 0.0
 
         # Rule 6: Load active single character metadata (credentials redacted)
         self.session = load_active_character_session(
@@ -283,8 +377,12 @@ class BotBrain:
             wall_clock=self._wall_clock,
         )
         self.run_analyzer = RunAnalyzer(db=self.db, clock=self._clock)
+        from dod_bot_pkg.world_intelligence import WorldIntelligenceEngine
+
         self.knowledge = KnowledgeManager(self.db, clock=self._wall_clock)
         self.knowledge_seed_summary = seed_player_knowledge(self.knowledge)
+        self.world_intel = WorldIntelligenceEngine(self.db, wall_clock=self._wall_clock)
+        self.cartobot_bundle_import_summary: Optional[dict[str, Any]] = None
         self.survival = SurvivalPlanner(
             db=self.db,
             gate=self.gate,
@@ -301,6 +399,8 @@ class BotBrain:
             is_stopped=lambda: self.kill_switch_active,
             quest_report_path=self.config.quest_report_path,
             is_captures_failing=lambda: self.consecutive_capture_timeouts > 0,
+            world_intel=self.world_intel,
+            wall_clock=self._wall_clock,
         )
         self.catalogue = CatalogueManager(
             db=self.db,
@@ -326,6 +426,7 @@ class BotBrain:
             gate=self.gate,
             survival=self.survival,
             blood=self.blood,
+            world_intel=self.world_intel,
             wall_clock=self._wall_clock,
         )
         self.equipment = EquipmentManager(
@@ -334,6 +435,7 @@ class BotBrain:
             survival=self.survival,
             catalogue=self.catalogue,
             knowledge=self.knowledge,
+            world_intel=self.world_intel,
             wall_clock=self._wall_clock,
         )
         self.supplies = SuppliesManager(
@@ -369,6 +471,7 @@ class BotBrain:
             ankheg_min_level=self.config.ankheg_min_level,
             wall_clock=self._wall_clock,
         )
+        self.survival.area_readiness = self.area_readiness
         self.mapper = WorldMapper(
             db=self.db,
             gate=self.gate,
@@ -380,6 +483,7 @@ class BotBrain:
             ankheg_min_level=self.config.ankheg_min_level,
             catalogue=self.catalogue,
             area_readiness=self.area_readiness,
+            world_intel=self.world_intel,
         )
         self.survival.mapper = self.mapper
         self.ladder = AreaLadderManager(
@@ -419,6 +523,8 @@ class BotBrain:
             trusted_players=self.trusted_players,
             equipment=self.equipment,
             knowledge=self.knowledge,
+            area_readiness=self.area_readiness,
+            world_intel=self.world_intel,
         )
         self.learning = LearningEngine(
             db=self.db,
@@ -438,6 +544,7 @@ class BotBrain:
             bosses=self.bosses,
             quest_priority_min_level=self.config.quest_priority_min_level,
             quest_report_path=self.config.quest_report_path,
+            world_intel=self.world_intel,
             wall_clock=self._wall_clock,
         )
         self.self_improver = SelfImprover(
@@ -556,6 +663,7 @@ class BotBrain:
             mastery=self.mastery,
             bootstrap=self.bootstrap,
             knowledge=self.knowledge,
+            world_intel=self.world_intel,
             enforce_catalogue_phase=True,
             quest_priority_min_level=self.config.quest_priority_min_level,
         )
@@ -586,12 +694,59 @@ class BotBrain:
             self_improver=self.self_improver,
             mastery=self.mastery,
             knowledge=self.knowledge,
+            world_intel=self.world_intel,
             emit_status=self._write_json,
             is_stopped=lambda: self.kill_switch_active,
             diagnostics_provider=self.get_diagnostics,
             clock=self._clock,
             wall_clock=self._wall_clock,
         )
+        from dod_bot_pkg.live_intelligence import LiveIntelligenceEngine
+
+        self.live_intel = LiveIntelligenceEngine(
+            self.db,
+            simulation_isolated=self._simulation_isolated,
+            clock=self._clock,
+            wall_clock=self._wall_clock,
+            capture_id_provider=lambda: getattr(self._capture_recorder, "capture_id", None),
+            capture_seq_provider=lambda: int(getattr(self._capture_recorder, "seq", 0) or 0),
+            active_secrets_provider=self._get_active_secrets,
+        )
+        self.gate.set_live_intelligence(self.live_intel)
+        self.learning.live_intel = self.live_intel
+        self.orchestrator.live_intel = self.live_intel
+        self.verifier = VerificationCoordinator(self)
+
+    def ensure_live_capture_started(self, *, label: str = "live_mud_session", source: str = "mudlet_bridge") -> Optional[str]:
+        """Start an automatic raw incoming stream capture session once for live (non-isolated) runs."""
+        if self._simulation_isolated:
+            return None
+        if self._capture_recorder is not None:
+            return getattr(self._capture_recorder, "capture_id", None)
+        from dod_bot_pkg.replay_sim import TelnetCaptureRecorder
+
+        rec = TelnetCaptureRecorder(
+            self.db,
+            label=label,
+            source=source,
+            provenance="captured_raw",
+            clock=self._clock,
+            extra_secrets=self._get_active_secrets(),
+        )
+        cap_id = rec.start(metadata={"transport": self.active_transport_mode()})
+        self._capture_recorder = rec
+        return cap_id
+
+    def on_raw_telnet_bytes(self, raw_bytes: bytes) -> None:
+        """Record an exact raw incoming Telnet byte chunk once before line framing."""
+        if not raw_bytes:
+            return
+        self.live_intel.observe_raw_bytes_chunk(raw_bytes)
+        if self._capture_recorder is not None:
+            try:
+                self._capture_recorder.record_raw_bytes_chunk(raw_bytes)
+            except Exception:
+                pass
 
     def _get_active_secrets(self) -> list[str]:
         active: list[str] = []
@@ -613,13 +768,133 @@ class BotBrain:
             return False
         return (float(self._clock()) - last_seen) <= self.HTTP_HEARTBEAT_TIMEOUT_SEC
 
+    def is_mudlet_gameplay_locked(self) -> bool:
+        """Return True once Phase 2 (Mudlet-only autonomous gameplay) has locked out direct Telnet."""
+        return bool(self.db.get_kv("mudlet_gameplay_locked", False))
+
+    def attach_dev_research_telnet(
+        self, client: Any, *, research_session: Optional[Any] = None
+    ) -> None:
+        """Attach the development-only direct Telnet client for Phase 1 research exclusively."""
+        if self._simulation_isolated:
+            raise RuntimeError("Cannot attach direct Telnet during simulation isolation")
+        if self.is_mudlet_gameplay_locked():
+            from dod_bot_pkg.dev_research import ResearchTransportDisabledError
+
+            raise ResearchTransportDisabledError(
+                "Direct Telnet research is disabled because Mudlet-only gameplay mode is active."
+            )
+        if (self.writer is not None and not self.writer.is_closing()) or self._is_http_bridge_active():
+            raise RuntimeError("simultaneous_transport_forbidden:mudlet_active")
+        if (
+            self._dev_research_telnet is not None
+            and self._dev_research_telnet is not client
+            and self._dev_research_telnet.is_connected()
+        ):
+            raise RuntimeError("simultaneous_transport_forbidden:dev_telnet_active")
+        if getattr(self, "orchestrator", None) is not None and self.orchestrator.running:
+            raise RuntimeError("simultaneous_transport_forbidden:autonomous_gameplay_running")
+        self._dev_research_telnet = client
+        self._dev_research_session = research_session
+        self.runtime_phase = "dev_research"
+
+    def detach_dev_research_telnet(self, *, reason: str = "detached") -> None:
+        """Detach the development-only direct Telnet client and return phase indicator to mudlet_gameplay."""
+        _ = reason
+        self._dev_research_telnet = None
+        self.runtime_phase = "mudlet_gameplay"
+
+    async def activate_mudlet_gameplay_mode(
+        self, *, reason: str = "autonomous_gameplay_enabled"
+    ) -> dict[str, Any]:
+        """Explicit Phase 1 -> Phase 2 transition: disable direct Telnet for gameplay,
+        close any open research socket, retain all persisted research knowledge, and
+        enforce Mudlet bridge as the exclusive game connection."""
+        prev_phase = self.runtime_phase
+        telnet_disconnected = False
+        if self._dev_research_session is not None:
+            try:
+                telnet_disconnected = bool(
+                    await self._dev_research_session.on_disabled_by_gameplay_mode(reason)
+                )
+            except Exception:
+                telnet_disconnected = False
+        if self._dev_research_telnet is not None:
+            try:
+                telnet_disconnected = telnet_disconnected or bool(self._dev_research_telnet.is_connected())
+                await self._dev_research_telnet.close(
+                    reason=f"transition_to_mudlet_gameplay:{reason}",
+                    notify_disconnect=False,
+                )
+            except Exception:
+                pass
+        self._dev_research_telnet = None
+        self.runtime_phase = "mudlet_gameplay"
+        self.db.set_kv("mudlet_gameplay_locked", True)
+        if self._pending_capture is not None and self.active_transport_mode() not in ("luasocket", "http"):
+            self._pending_capture.done.set()
+            self._pending_capture = None
+        record = self.db.record_transport_phase_transition(
+            from_phase=prev_phase,
+            to_phase="mudlet_gameplay",
+            reason=reason,
+            telnet_disconnected=telnet_disconnected,
+            mudlet_exclusive=True,
+        )
+        self.db.set_kv("gameplay_mode_transition", record)
+        logger.info(
+            "Activated Mudlet-only autonomous gameplay mode (reason=%s, telnet_disconnected=%s).",
+            reason,
+            telnet_disconnected,
+        )
+        return record
+
+    def reset_for_dev_research(
+        self, *, confirm: str, reason: str = "manual_dev_reset"
+    ) -> dict[str, Any]:
+        """Explicit developer-only unlock to re-enter Phase 1 when Mudlet & gameplay are offline."""
+        if confirm != "ENABLE_DEV_RESEARCH_ONLY":
+            raise ValueError("Explicit confirmation token 'ENABLE_DEV_RESEARCH_ONLY' is required.")
+        if (self.writer is not None and not self.writer.is_closing()) or self._is_http_bridge_active():
+            raise RuntimeError("Cannot reset to dev research while Mudlet bridge is connected.")
+        if getattr(self, "orchestrator", None) is not None and self.orchestrator.running:
+            raise RuntimeError("Cannot reset to dev research while autonomous gameplay orchestrator is running.")
+        prev_phase = self.runtime_phase
+        self.db.set_kv("mudlet_gameplay_locked", False)
+        return self.db.record_transport_phase_transition(
+            from_phase=prev_phase,
+            to_phase="dev_research",
+            reason=reason,
+            telnet_disconnected=False,
+            mudlet_exclusive=False,
+        )
+
     def active_transport_mode(self) -> str:
-        """Return the single active operational Mudlet transport ('luasocket'|'http'|'none')."""
+        """Return the single active transport ('luasocket'|'http'|'dev_telnet_research'|'simulation'|'none')."""
+        if self._simulation_isolated:
+            return "simulation" if self._sim_transport_send is not None else "none"
         if self.writer is not None and not self.writer.is_closing():
             return "luasocket"
         if self._is_http_bridge_active():
             return "http"
+        if (
+            self.runtime_phase == "dev_research"
+            and not self.is_mudlet_gameplay_locked()
+            and self._dev_research_telnet is not None
+            and self._dev_research_telnet.is_connected()
+        ):
+            return "dev_telnet_research"
         return "none"
+
+    def set_capture_recorder(self, recorder: Optional[Any]) -> None:
+        """Attach or detach an optional raw Telnet / incoming stream capture recorder."""
+        self._capture_recorder = recorder
+
+    def bind_simulation_transport(self, transport_send: Optional[Any]) -> None:
+        """Bind simulated transport strictly when Brain was created with simulation_isolated=True."""
+        if not self._simulation_isolated:
+            raise RuntimeError("Cannot bind simulation transport on non-isolated BotBrain")
+        self._sim_transport_send = transport_send
 
     def get_diagnostics(self) -> dict[str, Any]:
         mode = self.active_transport_mode()
@@ -627,12 +902,25 @@ class BotBrain:
             "alert": self.panel_alert,
             "transport_mode": mode,
             "connection_mode": "mudlet",
+            "runtime_phase": self.runtime_phase,
+            "mudlet_gameplay_locked": self.is_mudlet_gameplay_locked(),
             "auth_required": bool(self._bridge_token),
             "last_recognised_prompt": self.last_recognised_prompt,
             "capture_timeout_count": self.capture_timeout_count,
             "consecutive_capture_timeouts": self.consecutive_capture_timeouts,
             "last_raw_lines": list(self.last_raw_lines),
+            "live_intelligence": self.live_intel.get_summary() if getattr(self, "live_intel", None) is not None else {},
+            "world_intelligence": self.world_intel.get_summary() if getattr(self, "world_intel", None) is not None else {},
         }
+
+    def record_world_command_response(
+        self, command: str, lines: list[str], *, provenance: str = "live_observation"
+    ) -> bool:
+        """Record an observed command response into WorldIntelligenceEngine without inventing syntax."""
+        wi = getattr(self, "world_intel", None)
+        if wi is None:
+            return False
+        return bool(wi.record_observed_command_response(command, lines, provenance=provenance))
 
     def _on_login_halt(self, reason: str) -> None:
         if "max_reconnect_attempts" in reason:
@@ -704,6 +992,8 @@ class BotBrain:
     # Single Authorized Transport (ONLY callable by CommandGate)
     # ------------------------------------------------------------------
     async def _write_json(self, payload: dict[str, Any]) -> None:
+        if self._simulation_isolated:
+            return
         if self.writer is not None and not self.writer.is_closing():
             data = (json.dumps(payload) + "\n").encode("utf-8")
             self.writer.write(data)
@@ -740,6 +1030,13 @@ class BotBrain:
         return not (room is not None and bool(room.get("visited")) and int(room["vnum"]) == int(vnum))
 
     async def _send_transport_command(self, command: str) -> None:
+        if self._simulation_isolated:
+            if self.writer is not None or self._http_session_active:
+                raise RuntimeError("Isolation breach: live socket/HTTP session active during simulation")
+            if self._sim_transport_send is None:
+                raise ConnectionError("No simulated transport bound")
+            await self._sim_transport_send(command)
+            return
         mode = self.active_transport_mode()
         if mode in ("luasocket", "http"):
             payload: dict[str, Any] = {"cmd": command}
@@ -749,12 +1046,36 @@ class BotBrain:
                 payload["expect_quit"] = True
             await self._write_json(payload)
             return
+        if mode == "dev_telnet_research":
+            if self.runtime_phase != "dev_research" or self.is_mudlet_gameplay_locked():
+                from dod_bot_pkg.dev_research import ResearchTransportDisabledError
+
+                raise ResearchTransportDisabledError(
+                    "Direct Telnet research command blocked: Mudlet-only gameplay mode is active."
+                )
+            if self._dev_research_telnet is None or not self._dev_research_telnet.is_connected():
+                raise ConnectionError("Direct Telnet research transport is not connected")
+            await self._dev_research_telnet.send_command(command)
+            return
         raise ConnectionError("No active Mudlet bridge transport connected")
 
     async def _send_pager_advance(self) -> None:
+        if self._simulation_isolated:
+            if self._sim_transport_send is not None:
+                await self._sim_transport_send("")
+            return
         mode = self.active_transport_mode()
         if mode in ("luasocket", "http"):
             await self._write_json({"cmd": "", "allow_empty": True})
+            return
+        if (
+            mode == "dev_telnet_research"
+            and self.runtime_phase == "dev_research"
+            and not self.is_mudlet_gameplay_locked()
+            and self._dev_research_telnet is not None
+            and self._dev_research_telnet.is_connected()
+        ):
+            await self._dev_research_telnet.send_command("")
 
     async def _transport_send_and_capture(self, command: str) -> list[str]:
         """Private transport invoked exclusively by CommandGate."""
@@ -883,6 +1204,15 @@ class BotBrain:
                     self.capture_timeout_count += 1
                     self.consecutive_capture_timeouts += 1
                     self.run_analyzer.record_timeout()
+                    if getattr(self, "live_intel", None) is not None:
+                        try:
+                            self.live_intel.record_capture_timeout(
+                                command=safe_cmd,
+                                elapsed_sec=max(0.0, self._clock() - start_ts),
+                                consecutive=self.consecutive_capture_timeouts,
+                            )
+                        except Exception:
+                            pass
                     if self.consecutive_capture_timeouts >= 3:
                         await self._pause_on_consecutive_timeouts()
                 elif cap.done.is_set():
@@ -940,6 +1270,13 @@ class BotBrain:
             current = None
         if self._startup_task is not None and not self._startup_task.done() and self._startup_task is not current:
             self._startup_task.cancel()
+        if getattr(self, "verifier", None) is not None and self.verifier.is_running():
+            self.verifier.request_stop(reason)
+        if getattr(self, "_dev_research_session", None) is not None:
+            try:
+                self._dev_research_session.on_botstop(reason)
+            except Exception:
+                pass
         self.db.set_kv("kill_switch_active", True)
         logger.warning("KILL SWITCH ENGAGED (%s) — all bot sending halted.", reason)
 
@@ -1145,6 +1482,8 @@ class BotBrain:
             ):
                 try:
                     await self.combat.sync_affects(force=True)
+                    if getattr(self, "orchestrator", None) is not None:
+                        self.orchestrator._last_affects_sync_ts = self.orchestrator._clock()
                 except Exception as exc:
                     logger.debug("Skipping startup affects sync (%s)", exc)
             if (
@@ -1152,6 +1491,41 @@ class BotBrain:
                 and not self.kill_switch_active
                 and self.consecutive_capture_timeouts == 0
             ):
+                try:
+                    if self.skills.gate is not self.gate:
+                        self.skills.gate = self.gate
+                    await self.skills.sync_practice_status(force=True)
+                except Exception as exc:
+                    logger.debug("Skipping startup practice sync (%s)", exc)
+            if (
+                self.login.is_logged_in
+                and not self.kill_switch_active
+                and self.consecutive_capture_timeouts == 0
+            ):
+                self.empirical_knowledge_seed_summary = seed_empirical_log_knowledge(self.knowledge)
+                if not self.db.conn.execute(
+                    "SELECT 1 FROM knowledge_claims WHERE source_table = 'cartobot_source_bundle' LIMIT 1"
+                ).fetchone():
+                    self.cartobot_knowledge_seed_summary = seed_cartobot_knowledge(self.knowledge)
+                try:
+                    from dod_bot_pkg.cartobot_importer import (
+                        CARTOBOT_IMPORTER_VERSION,
+                        import_cartobot_bundle,
+                        resolve_cartobot_bundle_path,
+                    )
+
+                    _ledger = self.db.get_kv("cartobot_bundle_import_ledger")
+                    _bpath = resolve_cartobot_bundle_path()
+                    if _bpath.exists() and (
+                        not isinstance(_ledger, dict)
+                        or _ledger.get("importer_version") != CARTOBOT_IMPORTER_VERSION
+                    ):
+                        self.cartobot_bundle_import_summary = import_cartobot_bundle(
+                            self.knowledge,
+                            bundle_path=_bpath,
+                        )
+                except Exception as exc:
+                    logger.debug("Skipping Cartobot bundle import (%s)", exc)
                 self.survival.learn_regen_rooms_from_help()
                 self.self_improver.recheck_blocked_goals()
             if self.login.is_logged_in and not self.kill_switch_active:
@@ -1186,6 +1560,8 @@ class BotBrain:
         if not self.kill_switch_active and self.consecutive_capture_timeouts == 0:
             try:
                 aff_res = await self.combat.sync_affects(force=True)
+                if getattr(self, "orchestrator", None) is not None:
+                    self.orchestrator._last_affects_sync_ts = self.orchestrator._clock()
                 if isinstance(aff_res, dict):
                     affects_ok = bool(aff_res.get("synced", True))
                 else:
@@ -1193,6 +1569,15 @@ class BotBrain:
             except Exception as exc:
                 logger.warning("Reconnect affects sync failed (%s)", exc)
         steps["affects"] = affects_ok
+        practice_sync: dict[str, Any] = {"synced": False, "reason": "skipped"}
+        if not self.kill_switch_active and self.consecutive_capture_timeouts == 0:
+            try:
+                if self.skills.gate is not self.gate:
+                    self.skills.gate = self.gate
+                practice_sync = await self.skills.sync_practice_status(force=True)
+            except Exception as exc:
+                logger.warning("Reconnect practice sync failed (%s)", exc)
+                practice_sync = {"synced": False, "reason": str(exc)}
         failed_steps = [name for name, ok_step in steps.items() if not ok_step]
         complete = len(failed_steps) == 0
         partial = (not complete) and any(steps.values())
@@ -1202,6 +1587,7 @@ class BotBrain:
             "partial": partial,
             "steps": steps,
             "failed_steps": failed_steps,
+            "practice_sync": practice_sync,
         }
         self.last_reconnect_sync_status = status
         self.db.set_kv("last_reconnect_sync", status)
@@ -1214,6 +1600,9 @@ class BotBrain:
 
     def start_autonomous_if_ready(self) -> None:
         if self.kill_switch_active or not self.is_bridge_connected():
+            return
+        if self.active_transport_mode() == "dev_telnet_research" or self.runtime_phase == "dev_research":
+            logger.warning("Blocked autonomous gameplay start during development-only direct Telnet research phase.")
             return
         self.consecutive_capture_timeouts = 0
         self.panel_alert = ""
@@ -1256,10 +1645,20 @@ class BotBrain:
             if "hp_max" in d:
                 updates["hp_max"] = d["hp_max"]
             if "resource_type" in d:
-                updates["resource_type"] = d["resource_type"]
-                updates["resource_cur"] = d["resource_cur"]
-                if "resource_max" in d:
-                    updates["resource_max"] = d["resource_max"]
+                if (
+                    d["resource_type"] == "bp"
+                    and not self.survival.uses_blood_points()
+                    and d.get("res1_type")
+                    and d.get("res1_type") != "bp"
+                ):
+                    updates["resource_type"] = d["res1_type"]
+                    updates["resource_cur"] = d["mana_cur"]
+                    updates["resource_max"] = d["mana_max"]
+                else:
+                    updates["resource_type"] = d["resource_type"]
+                    updates["resource_cur"] = d["resource_cur"]
+                    if "resource_max" in d:
+                        updates["resource_max"] = d["resource_max"]
             if "bp_cur" in d and self.survival.uses_blood_points():
                 updates["resource_type"] = "bp"
                 updates["resource_cur"] = d["bp_cur"]
@@ -1270,6 +1669,7 @@ class BotBrain:
                 "mv_max",
                 "room_vnum",
                 "alignment",
+                "alignment_label",
                 "xp_cur",
                 "xp_needed",
                 "time_of_day",
@@ -1281,6 +1681,8 @@ class BotBrain:
                     updates[k] = d[k]
             if "room_vnum" in d:
                 updates["prompt_has_vnum"] = 1
+            if d.get("hp_cur") is not None:
+                self._incapacitated_paused = int(d["hp_cur"]) <= 0
             self.db.update_character_vitals(**updates)
             if "xp_needed" in d and state.get("level") is not None:
                 self.db.upsert_level_xp_curve(
@@ -1316,6 +1718,7 @@ class BotBrain:
                 elif state.get("level") is not None:
                     lvl_updates["level"] = int(state["level"]) + 1
                 self.db.set_kv("last_level_up_ts", self._clock())
+                self.survival.clear_sleep_fever_block()
             for k in ("hp_max", "resource_type", "resource_max", "mv_max"):
                 if k in d and d[k] is not None:
                     lvl_updates[k] = d[k]
@@ -1343,6 +1746,7 @@ class BotBrain:
 
         if evt.kind != "help_text":
             low_satiety = evt.plain.lower()
+            satiety_matched = False
             if any(
                 phrase in low_satiety
                 for phrase in (
@@ -1356,6 +1760,7 @@ class BotBrain:
             ):
                 self.combat.hunger_pending = False
                 self.gate.clear_cooldown("survival:hunger_backoff")
+                satiety_matched = True
             if any(
                 phrase in low_satiety
                 for phrase in (
@@ -1368,6 +1773,9 @@ class BotBrain:
             ):
                 self.combat.thirst_pending = False
                 self.gate.clear_cooldown("survival:thirst_backoff")
+                satiety_matched = True
+            if satiety_matched and evt.kind == "unknown":
+                return
 
         if evt.kind in ("mob_tell", "mob_greeting"):
             ctx_tag = "quest_clerk" if CLERK_MOB_RE.search(evt.plain) else "general"
@@ -1393,11 +1801,15 @@ class BotBrain:
             "spell_affect",
             "command_failure",
         ):
-            self._feed_combat_line(evt.raw_ansi)
+            self._feed_combat_line(
+                evt.raw_ansi,
+                suppress_unknown_log=(evt.kind in ("room_look", "spell_affect", "command_failure")),
+            )
             return
 
         if evt.kind == "combat_death":
             self._feed_combat_line(evt.raw_ansi)
+            self.survival.clear_sleep_fever_block()
             self.halt_with_alert(
                 "PLAYER KILLED: bot stopped",
                 reason="player_killed",
@@ -1420,6 +1832,7 @@ class BotBrain:
             low = evt.plain.lower()
             if "you have been killed" in low:
                 self._feed_combat_line(evt.raw_ansi)
+                self.survival.clear_sleep_fever_block()
                 self.halt_with_alert(
                     "PLAYER KILLED: bot stopped",
                     reason="player_killed",
@@ -1451,12 +1864,97 @@ class BotBrain:
                     safe_plain.strip()[:140],
                 )
 
-    def _feed_combat_line(self, raw_ansi: str) -> None:
-        self.combat.feed_line(raw_ansi)
+    def _feed_combat_line(self, raw_ansi: str, *, suppress_unknown_log: bool = False) -> None:
+        if suppress_unknown_log:
+            self.combat.feed_line(raw_ansi, suppress_unknown_log=True)
+        else:
+            self.combat.feed_line(raw_ansi)
         if self._pending_capture is not None:
             self.combat.mark_streamed_line(raw_ansi)
 
-    def on_incoming_line(self, raw_ansi: str, plain: str, is_prompt_hint: bool = False) -> None:
+    def _is_npc_tell_speaker(self, sender: str, full_line: str) -> bool:
+        """Return True ONLY when *sender* is reliably identified as an NPC/mob rather than a player."""
+        s_low = str(sender or "").strip().lower()
+        if not s_low or s_low == "zeus":
+            return False
+        if s_low in KNOWN_PLAYER_NAMES or s_low in {p.lower() for p in self.online_players}:
+            return False
+        if s_low in _KNOWN_NPC_TELL_NAMES:
+            return True
+        if CLERK_MOB_RE.search(full_line) or EXCLUDED_NPC_ROLE_RE.search(full_line):
+            return True
+        try:
+            row_shop = self.db.conn.execute(
+                "SELECT 1 FROM shops WHERE LOWER(shopkeeper) = ? OR LOWER(shopkeeper) LIKE ? LIMIT 1",
+                (s_low, f"%{s_low}%"),
+            ).fetchone()
+            if row_shop:
+                return True
+            row_qg = self.db.conn.execute(
+                "SELECT 1 FROM quest_givers WHERE LOWER(mob_name) = ? OR LOWER(mob_name) LIKE ? LIMIT 1",
+                (s_low, f"%{s_low}%"),
+            ).fetchone()
+            if row_qg:
+                return True
+            row_kn = self.db.conn.execute(
+                "SELECT 1 FROM knat_entities WHERE LOWER(name) = ? OR LOWER(name) LIKE ? LIMIT 1",
+                (s_low, f"%{s_low}%"),
+            ).fetchone()
+            if row_kn:
+                return True
+            st = self.db.get_character_state()
+            rkey = st.get("room_key")
+            if rkey:
+                rrow = self.db.conn.execute(
+                    "SELECT mobs_seen FROM rooms WHERE room_key = ? LIMIT 1",
+                    (rkey,),
+                ).fetchone()
+                if rrow and rrow["mobs_seen"]:
+                    for m_nm in json.loads(rrow["mobs_seen"]):
+                        m_low = str(m_nm or "").strip().lower()
+                        if m_low and not is_non_mob_entity(m_low) and (
+                            m_low == s_low or re.search(rf"\b{re.escape(s_low)}\b", m_low)
+                        ):
+                            return True
+            if not is_non_mob_entity(sender):
+                row_mob = self.db.conn.execute(
+                    "SELECT name FROM mobs WHERE LOWER(name) = ? OR LOWER(name) LIKE ? LIMIT 1",
+                    (s_low, f"%{s_low}%"),
+                ).fetchone()
+                if row_mob and not is_non_mob_entity(row_mob["name"]):
+                    return True
+        except Exception:
+            pass
+        return False
+
+    def _should_defer_ambient_capture_prompt(self, cap: _PendingCapture, now_ts: float) -> bool:
+        if cap.ambient_prompts_ignored >= 3:
+            return False
+        cmd_raw = (cap.command or "").strip().lower()
+        cmd_tok = cmd_raw.split()[0] if cmd_raw else ""
+        if cmd_tok not in _ROOM_OR_INFO_CAPTURE_CMDS:
+            return False
+        idle_sec = (
+            self.capture_idle_timeout
+            if self.login.is_logged_in
+            else min(self.capture_idle_timeout, 2.5)
+        )
+        grace_limit = min(1.5, max(0.05, float(idle_sec) * 0.5))
+        if (now_ts - cap.send_ts) >= grace_limit:
+            return False
+        plain_lines = [strip_ansi(l).strip() for l in cap.lines if strip_ansi(l).strip()]
+        if not plain_lines:
+            return False
+        return all(bool(_UNSOLICITED_CAPTURE_NOISE_RE.match(line)) for line in plain_lines)
+
+    def on_incoming_line(
+        self,
+        raw_ansi: str,
+        plain: str,
+        is_prompt_hint: bool = False,
+        *,
+        _reentrant_split: bool = False,
+    ) -> None:
         self._last_activity_ts = self._clock()
         secrets = self._get_active_secrets()
         safe_raw_in = redact_secrets(raw_ansi, secrets) if secrets else raw_ansi
@@ -1465,8 +1963,128 @@ class BotBrain:
         _, scrubbed_plain = scrub_sensitive_incoming_line(safe_plain_in)
         clean_plain = strip_ansi(scrubbed_plain)
         stripped_in = clean_plain.strip()
+
+        # Reassemble wrapped 80-col `<BOTF|...` / `[BOT|...` prompt continuations (e.g. `Opp:nasty \nwounds>`).
+        if self._wrapped_prompt_buf is not None:
+            if stripped_in and not (stripped_in.startswith("<BOTF|") or stripped_in.startswith("[BOT|")) and (
+                ">" in stripped_in or "]" in stripped_in
+            ):
+                joined_plain = f"{self._wrapped_prompt_buf} {stripped_in}"
+                joined_raw = f"{self._wrapped_prompt_raw_buf or self._wrapped_prompt_buf} {scrubbed_raw}"
+                self._wrapped_prompt_buf = None
+                self._wrapped_prompt_raw_buf = None
+                if self._capture_recorder is not None and not _reentrant_split:
+                    try:
+                        self._capture_recorder.record_line_event(
+                            db=self.db,
+                            raw_ansi=scrubbed_raw,
+                            plain_text=clean_plain,
+                            is_prompt_hint=False,
+                            parsed_kind="partial_prompt_continuation",
+                            pre_state=None,
+                            pre_room=None,
+                        )
+                    except Exception:
+                        pass
+                self.on_incoming_line(joined_raw, joined_plain, is_prompt_hint=is_prompt_hint, _reentrant_split=True)
+                return
+            self._wrapped_prompt_buf = None
+            self._wrapped_prompt_raw_buf = None
+
+        _incomplete_botf = (
+            bool(stripped_in)
+            and stripped_in.startswith("<BOTF|")
+            and not BOT_FPROMPT_RE.match(stripped_in)
+            and split_fused_prompt_line(clean_plain)[1] is None
+        )
+        _incomplete_bot = (
+            bool(stripped_in)
+            and stripped_in.startswith("[BOT|")
+            and not BOT_PROMPT_RE.match(stripped_in)
+            and split_fused_prompt_line(clean_plain)[1] is None
+        )
+        if _incomplete_botf or _incomplete_bot:
+            self._wrapped_prompt_buf = clean_plain.rstrip()
+            self._wrapped_prompt_raw_buf = scrubbed_raw.rstrip()
+            if self._capture_recorder is not None and not _reentrant_split:
+                try:
+                    self._capture_recorder.record_line_event(
+                        db=self.db,
+                        raw_ansi=scrubbed_raw,
+                        plain_text=clean_plain,
+                        is_prompt_hint=False,
+                        parsed_kind="partial_prompt_head",
+                        pre_state=None,
+                        pre_room=None,
+                    )
+                except Exception:
+                    pass
+            return
+
+        # Split `<prompt>trailing_text` when prompt lacked a trailing newline before the next line.
+        fused_prompt, fused_tail = split_fused_prompt_line(clean_plain)
+        if fused_tail is not None and fused_prompt:
+            if self._capture_recorder is not None and not _reentrant_split:
+                try:
+                    self._capture_recorder.record_line_event(
+                        db=self.db,
+                        raw_ansi=scrubbed_raw,
+                        plain_text=clean_plain,
+                        is_prompt_hint=is_prompt_hint,
+                        parsed_kind="fused_prompt_raw",
+                        pre_state=None,
+                        pre_room=None,
+                    )
+                except Exception:
+                    pass
+            self.on_incoming_line(fused_prompt, fused_prompt, is_prompt_hint=True, _reentrant_split=True)
+            self.on_incoming_line(fused_tail, fused_tail, is_prompt_hint=False, _reentrant_split=True)
+            return
+
+        _passive_output_recognized = False
         if stripped_in:
             self.last_raw_lines.append(stripped_in)
+            m_who = _WHO_ENTRY_RE.match(stripped_in)
+            if m_who:
+                if m_who.group(1):
+                    self.online_players.add(m_who.group(1).strip())
+                if m_who.group(2):
+                    self.online_players.add(m_who.group(2).strip())
+
+            # Passively capture `practice` output blocks whenever emitted.
+            if _PRAC_SECTION_RE.match(stripped_in):
+                self._in_passive_prac = True
+                self._passive_prac_lines.append(stripped_in)
+                _passive_output_recognized = True
+            elif self._in_passive_prac:
+                self._passive_prac_lines.append(stripped_in)
+                _passive_output_recognized = True
+                if "practice sessions left" in stripped_in.lower():
+                    self._in_passive_prac = False
+                    cap_is_prac = (
+                        self._pending_capture is not None
+                        and self._pending_capture.command.strip().lower().startswith("prac")
+                    )
+                    try:
+                        self.skills.parse_practice_output(
+                            self._passive_prac_lines,
+                            authoritative=cap_is_prac,
+                        )
+                    except Exception:
+                        pass
+                    self._passive_prac_lines = []
+                elif len(self._passive_prac_lines) > 80:
+                    self._in_passive_prac = False
+                    self._passive_prac_lines = []
+
+            if "you'll have to practice it on your own" in stripped_in.lower() or "taught you everything i can" in stripped_in.lower():
+                _passive_output_recognized = True
+                if hasattr(self, "skills"):
+                    try:
+                        self.skills.note_trainer_cap_line(stripped_in)
+                    except Exception:
+                        pass
+
             m_tell = _TELL_STOP_RE.match(stripped_in)
             if m_tell:
                 sender = m_tell.group(1).strip()
@@ -1475,7 +2093,10 @@ class BotBrain:
                     if self._pending_capture is not None
                     else ""
                 )
-                if not (cap_cmd_low == "help" or cap_cmd_low.startswith("help ")):
+                if (
+                    not (cap_cmd_low == "help" or cap_cmd_low.startswith("help "))
+                    and not self._is_npc_tell_speaker(sender, stripped_in)
+                ):
                     self.halt_with_alert(
                         f"MESSAGE from {sender}: bot stopped",
                         reason=f"tell_from:{sender}",
@@ -1487,19 +2108,91 @@ class BotBrain:
                 else ""
             )
             low_clean = stripped_in.lower()
-            if (not _is_private_chat_line(clean_plain)) and (
-                cap_low_pre == "score"
-                or low_clean.startswith("score for ")
-                or low_clean
-                in (
-                    "you are standing.",
-                    "you are resting.",
-                    "you are sleeping.",
-                    "you are sitting.",
-                )
-                or bool(_SCORE_LINE_TRIGGER_RE.search(clean_plain))
-            ):
-                self.supplies.parse_score_stats([clean_plain])
+            is_help_capture = cap_low_pre == "help" or cap_low_pre.startswith("help ")
+            if (not _is_private_chat_line(clean_plain)) and (not is_help_capture):
+                if (
+                    cap_low_pre == "score"
+                    or low_clean.startswith("score for ")
+                    or low_clean
+                    in (
+                        "you are standing.",
+                        "you are resting.",
+                        "you are sleeping.",
+                        "you are sitting.",
+                    )
+                    or bool(_SCORE_LINE_TRIGGER_RE.search(clean_plain))
+                ):
+                    self.supplies.parse_score_stats([clean_plain])
+                    _passive_output_recognized = True
+                elif low_clean in (
+                    "you stand up.",
+                    "you gather yourself and stand up.",
+                    "you wake and stand up.",
+                    "you wake, and stand up.",
+                    "you stop resting, and stand up.",
+                    "you stop sitting, and stand up.",
+                    "you stop sleeping, and stand up.",
+                    "you are already standing.",
+                ):
+                    self.db.update_character_vitals(position="standing")
+                    _passive_output_recognized = True
+                elif low_clean in (
+                    "you sit down and rest.",
+                    "you sit down and rest your tired bones.",
+                    "you rest your tired bones.",
+                    "you stop sleeping, and rest.",
+                    "you wake and sit up.",
+                    "you are already resting.",
+                ):
+                    self.db.update_character_vitals(position="resting")
+                    _passive_output_recognized = True
+                elif low_clean in (
+                    "you go to sleep.",
+                    "you lie down and sleep.",
+                    "you drift off to sleep.",
+                    "you are already sleeping.",
+                ) or low_clean.startswith("in your dreams"):
+                    self.db.update_character_vitals(position="sleeping")
+                    _passive_output_recognized = True
+                elif low_clean in (
+                    "you sit down.",
+                    "you are already sitting.",
+                ):
+                    self.db.update_character_vitals(position="sitting")
+                    _passive_output_recognized = True
+                elif (
+                    low_clean.startswith("nah... you feel too relaxed")
+                    or "you must be standing" in low_clean
+                    or "better stand up" in low_clean
+                ):
+                    cur_pos_pre = str(
+                        self.db.get_character_state().get("position") or ""
+                    ).strip().lower()
+                    if cur_pos_pre in ("", "standing"):
+                        self.db.update_character_vitals(position="resting")
+                    _passive_output_recognized = True
+                now_in_wall = float(self._wall_clock()) if self._wall_clock is not None else time.time()
+                if SLEEP_FEVER_RE.search(stripped_in):
+                    self.db.set_kv("sleep_blocked_by_fever", True)
+                    self.db.set_kv("sleep_blocked_by_fever_until", now_in_wall + FEVER_TTL_SEC)
+                if SLEEP_HAZARD_RE.search(stripped_in):
+                    self.db.set_kv("sleep_hazard_pending_wake", True)
+                if LIGHT_OUT_RE.search(stripped_in):
+                    self.db.set_kv("light_needed", True)
+                    self.db.set_kv("light_out_pending", True)
+                if HALLUC_RE.search(stripped_in):
+                    self.db.set_kv("hallucinating_until_utc", now_in_wall + 600.0)
+                    _passive_output_recognized = True
+                if "race trouble" in low_clean or "unwelcome to your race" in low_clean:
+                    self.db.set_kv("race_trouble_active", True)
+                    self.db.set_kv("race_trouble_until", now_in_wall + 900.0)
+                if re.search(
+                    r"\b(?:leav(?:es|ing)\s+you\s+stunned|you\s+are\s+stunned|too\s+stunned\s+to\s+(?:move|do\s+that)|knocked\s+off\s+your\s+feet|you\s+are\s+dazed)\b",
+                    stripped_in,
+                    re.IGNORECASE,
+                ):
+                    self.db.set_kv("stun_hold_until_utc", now_in_wall + STUN_HOLD_SEC)
+                    _passive_output_recognized = True
         self.gate.inspect_incoming_line(clean_plain)
 
         idle_info = self.orchestrator.handle_hallucination_or_idle_text(clean_plain)
@@ -1584,6 +2277,12 @@ class BotBrain:
                     except RuntimeError:
                         pass
             elif is_prompt:
+                if self._should_defer_ambient_capture_prompt(self._pending_capture, now_in):
+                    self._pending_capture.ambient_prompts_ignored += 1
+                else:
+                    self._pending_capture.done.set()
+            elif (not self.login.is_logged_in) and (is_explicit_login_line or bool(UNKNOWN_LOGIN_SCREEN_RE.search(clean_plain))):
+                self._pending_capture.lines.append(scrubbed_raw)
                 self._pending_capture.done.set()
             else:
                 self._pending_capture.lines.append(scrubbed_raw)
@@ -1614,6 +2313,24 @@ class BotBrain:
                 self._pending_capture.done.set()
             self._enqueue_login_line(clean_plain)
             if not is_prompt:
+                if self._capture_recorder is not None and not _reentrant_split:
+                    try:
+                        self._capture_recorder.record_line_event(
+                            db=self.db,
+                            raw_ansi=scrubbed_raw,
+                            plain_text=clean_plain,
+                            is_prompt_hint=False,
+                            parsed_kind="login_stream",
+                            pre_state=None,
+                            pre_room=None,
+                        )
+                    except Exception:
+                        pass
+                if getattr(self, "live_intel", None) is not None:
+                    try:
+                        self.live_intel.observe_processed_line(clean_plain, parsed_kind="login_stream")
+                    except Exception:
+                        pass
                 return
 
         capture_cmd_low = (
@@ -1648,7 +2365,15 @@ class BotBrain:
                 or capture_cmd_low.startswith(tuple(f"{c} " for c in _structured_query_cmds))
             )
         )
+        pre_cap_state = None
+        pre_cap_room = None
+        if self._capture_recorder is not None:
+            try:
+                pre_cap_state, pre_cap_room = self._capture_recorder.snapshot_state(self.db)
+            except Exception:
+                pre_cap_state, pre_cap_room = None, None
         events = self.parser.feed_line(scrubbed_raw, is_prompt_hint=is_prompt)
+        last_kind: Optional[str] = None
         for evt in events:
             if is_help_capture and evt.kind not in (
                 "prompt_standard",
@@ -1675,8 +2400,43 @@ class BotBrain:
                     evt.kind = "spell_affect"
                 elif capture_cmd_low.startswith("consider "):
                     evt.kind = "command_output"
+                elif (
+                    capture_cmd_low in (
+                        "eat", "drink", "quaff", "recite", "hold", "wear", "wield",
+                        "put", "get", "open", "unlock", "buy", "sell", "practice",
+                        "prac", "train", "wake", "stand", "rest", "sleep", "myrlith",
+                        "flee", "recall", "tell",
+                    )
+                    or capture_cmd_low.startswith((
+                        "eat ", "drink ", "quaff ", "recite ", "hold ", "wear ", "wield ",
+                        "put ", "get ", "open ", "unlock ", "buy ", "sell ", "practice ",
+                        "prac ", "train ", "tell ",
+                    ))
+                ):
+                    evt.kind = "command_output"
+            elif evt.kind == "unknown" and _passive_output_recognized:
+                evt.kind = "command_output"
             self.db.log_raw_line(scrubbed_raw, evt.plain, is_prompt, evt.kind)
             self.process_parsed_event(evt)
+            last_kind = evt.kind
+        if self._capture_recorder is not None and not _reentrant_split:
+            try:
+                self._capture_recorder.record_line_event(
+                    db=self.db,
+                    raw_ansi=scrubbed_raw,
+                    plain_text=clean_plain,
+                    is_prompt_hint=is_prompt,
+                    parsed_kind=last_kind,
+                    pre_state=pre_cap_state,
+                    pre_room=pre_cap_room,
+                )
+            except Exception:
+                pass
+        if getattr(self, "live_intel", None) is not None:
+            try:
+                self.live_intel.observe_processed_line(clean_plain, parsed_kind=last_kind)
+            except Exception:
+                pass
 
     async def _drain_login_queue(self) -> None:
         async with self._login_lock:
@@ -1699,13 +2459,28 @@ class BotBrain:
     async def _handle_bridge_message(self, msg: dict[str, Any]) -> None:
         msg_type = msg.get("type")
         if msg_type == "hello":
+            if self._dev_research_telnet is not None or self.runtime_phase == "dev_research":
+                await self.activate_mudlet_gameplay_mode(reason="mudlet_bridge_hello")
             enabled = bool(msg.get("enabled", False))
             ks = bool(msg.get("kill_switch", False))
+            self._mudlet_enabled_flag = enabled
+            self._mudlet_bridge_version = (
+                str(msg.get("bridge_version")) if msg.get("bridge_version") is not None else None
+            )
+            if "supports_verify_mode" in msg:
+                self._mudlet_supports_verify_mode = bool(msg.get("supports_verify_mode"))
+            else:
+                self._mudlet_supports_verify_mode = False
+            self._user_botstop_tripped = ks
             if isinstance(msg.get("existing_mudlet_rooms"), dict):
                 self.mapper.map_builder.register_existing_mudlet_rooms(
                     msg["existing_mudlet_rooms"]
                 )
             self.kill_switch_active = (not enabled) or ks
+            self.ensure_live_capture_started(
+                label="live_mudlet_bridge",
+                source=f"mudlet_{self.active_transport_mode()}",
+            )
             self.orchestrator.start_background_tasks()
             await self.orchestrator.push_status_now()
             asyncio.create_task(self.mapper.sync_full_map_to_mudlet())
@@ -1720,13 +2495,35 @@ class BotBrain:
         elif msg_type == "control":
             action = msg.get("action")
             if action == "botstop":
-                self.engage_botstop(msg.get("reason", "#botstop"))
+                reason = str(msg.get("reason") or "#botstop")
+                explicit_stop = bool(msg.get("explicit_stop", False))
+                is_idle_handshake_stop = (
+                    not explicit_stop
+                    and reason in (
+                        "Waiting for #botstart",
+                        "Connected via Mudlet HTTP bridge (waiting for #botstart)",
+                    )
+                )
+                self._mudlet_enabled_flag = False
+                if not is_idle_handshake_stop:
+                    self._user_botstop_tripped = True
+                self.engage_botstop(reason)
                 await self.orchestrator.push_status_now()
             elif action == "botstart":
+                if getattr(self, "verifier", None) is not None and self.verifier.is_running():
+                    self.verifier.request_stop("switched_to_botstart")
+                self._user_botstop_tripped = False
+                self._mudlet_enabled_flag = True
                 self.kill_switch_active = False
                 self.db.set_kv("kill_switch_active", False)
                 self.start_autonomous_if_ready()
                 await self.orchestrator.push_status_now()
+            elif action == "botverify":
+                if self._user_botstop_tripped:
+                    await self.orchestrator.push_status_now()
+                elif getattr(self, "verifier", None) is not None:
+                    self.verifier.start_run(resume=True)
+                    await self.orchestrator.push_status_now()
             elif action == "botstatus":
                 await self.orchestrator.push_status_now()
             elif action == "botwhy":
@@ -1743,6 +2540,8 @@ class BotBrain:
                 asyncio.create_task(self.mapper.sync_full_map_to_mudlet())
             elif action == "ping":
                 await self._write_json({"type": "control", "action": "pong", "ts": time.time()})
+            elif action == "pong":
+                self._last_pong_rx_ts = self._clock()
         elif msg_type == "mud_event":
             ev_name = msg.get("event")
             if ev_name in ("disconnected", "unexpected_disconnect"):
@@ -1907,17 +2706,12 @@ class BotBrain:
                     or self._is_http_session_token_valid(headers)
                 )
                 if not has_valid_auth:
-                    if (
-                        not self._http_session_active
-                        or self._http_session_id is None
-                        or req_sid != self._http_session_id
-                    ):
-                        await self._write_http_json(
-                            writer,
-                            401,
-                            {"ok": False, "error": "unauthorized", "outbound": [], "connected": False},
-                        )
-                        return
+                    await self._write_http_json(
+                        writer,
+                        401,
+                        {"ok": False, "error": "unauthorized", "outbound": [], "connected": False},
+                    )
+                    return
 
                 if self.writer is not None and not self.writer.is_closing():
                     await self._write_http_json(
@@ -2099,6 +2893,64 @@ class BotBrain:
                 await self._write_http_json(writer, 200, {"ok": True})
                 return
 
+            if path.startswith("/bridge/verify/"):
+                presented_tok = self._extract_http_token(headers, body_obj if isinstance(body_obj, dict) else None)
+                if not (
+                    self._is_bridge_token_valid(presented_tok)
+                    or self._is_http_session_token_valid(headers, body_obj if isinstance(body_obj, dict) else None)
+                ):
+                    await self._write_http_json(writer, 401, {"ok": False, "error": "unauthorized"})
+                    return
+
+                if method == "GET" and path == "/bridge/verify/status":
+                    await self._write_http_json(
+                        writer,
+                        200,
+                        {"ok": True, **self.verifier.get_status()},
+                    )
+                    return
+
+                if method == "POST" and path == "/bridge/verify/start":
+                    opts = body_obj if isinstance(body_obj, dict) else {}
+                    start_res = self.verifier.start_run(
+                        resume=bool(opts.get("resume", True)),
+                        force=bool(opts.get("force", False)),
+                        allow_state_changing=bool(opts.get("allow_state_changing", True)),
+                        allow_combat=bool(opts.get("allow_combat", True)),
+                        max_duration_sec=min(900.0, max(10.0, float(opts.get("max_duration_sec", 300.0)))),
+                    )
+                    await self._write_http_json(
+                        writer,
+                        200 if not start_res.get("blocked") else 409,
+                        {"ok": not bool(start_res.get("blocked")), **start_res},
+                    )
+                    return
+
+                if method == "POST" and path == "/bridge/verify/stop":
+                    self.verifier.request_stop("http_verify_stop")
+                    self.engage_botstop("verify_stop")
+                    await self._write_http_json(
+                        writer,
+                        200,
+                        {"ok": True, "status": self.verifier.get_status()},
+                    )
+                    return
+
+                if method == "GET" and path == "/bridge/verify/report":
+                    rep = self.verifier.generate_and_save_report()
+                    await self._write_http_json(
+                        writer,
+                        200,
+                        {
+                            "ok": True,
+                            "report_path": rep["report_path"],
+                            "latest_report_path": rep["latest_report_path"],
+                            "summary": rep["summary"],
+                            "report_text": rep["report_text"],
+                        },
+                    )
+                    return
+
             await self._write_http_json(writer, 404, {"ok": False, "error": "not_found"})
         except Exception as exc:
             logger.debug("HTTP bridge error: %s", exc)
@@ -2112,6 +2964,9 @@ class BotBrain:
     async def handle_client(
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
     ) -> None:
+        if self._simulation_isolated:
+            writer.close()
+            raise RuntimeError("Live bridge client connections are disabled in simulation_isolated mode")
         addr = writer.get_extra_info("peername")
         try:
             first_bytes = await reader.readline()
@@ -2234,6 +3089,13 @@ class BotBrain:
                 pass
 
     async def run(self) -> None:
+        if self._simulation_isolated:
+            raise RuntimeError("Refusing live bridge server bind in simulation_isolated mode.")
+        is_loopback = str(self._bridge_host).strip().lower() in ("127.0.0.1", "::1", "localhost")
+        if not is_loopback and not self._bridge_token:
+            raise RuntimeError(
+                "Refusing to bind BotBrain to non-loopback host without DOD_BRIDGE_TOKEN."
+            )
         server = await asyncio.start_server(
             self.handle_client, self._bridge_host, self._bridge_port
         )

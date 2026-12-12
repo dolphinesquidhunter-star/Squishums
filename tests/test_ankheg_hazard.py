@@ -232,6 +232,10 @@ class TestGorstalYigosAndAnkhegHazard(unittest.TestCase):
             mob_name="Yigos", danger_score=3.0, max_burst=25, avg_dpr=18.0, special_attacks=[], deaths=0, flees=0, is_boss=False
         )
         self.db.upsert_skill("Mage", "spell", 1, "cure light", 75)
+        self.db.upsert_character_skill(
+            char_name="Moomo", class_name="Mage", skill_type="spell",
+            skill_name="cure light", unlocked_level=1, current_pct=75, adept_pct=75, category="survival",
+        )
         self.db.update_character_vitals(
             level=5, hp_cur=90, hp_max=100, resource_type="mana", resource_cur=140, resource_max=150, practice_points=0, room_key=self.r_yigos
         )
@@ -315,6 +319,10 @@ class TestGorstalYigosAndAnkhegHazard(unittest.TestCase):
             mob_name="Ankheg", danger_score=4.5, max_burst=50, avg_dpr=35.0, special_attacks=[], deaths=0, flees=0, is_boss=False
         )
         self.db.upsert_skill("Mage", "spell", 1, "cure critical", 85)
+        self.db.upsert_character_skill(
+            char_name="Moomo", class_name="Mage", skill_type="spell",
+            skill_name="cure critical", unlocked_level=1, current_pct=85, adept_pct=85, category="survival",
+        )
 
         gate = CommandGate(self.db, lambda _c: asyncio.sleep(0, result=[]))
         surv = SurvivalPlanner(self.db, gate)

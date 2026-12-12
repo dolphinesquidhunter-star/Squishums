@@ -22,11 +22,25 @@ from dod_bot_pkg.parser import strip_ansi
 HELP_EXTRACTOR_PARSER_VERSION = "phase3a_help_v1"
 PLAYER_CLAIM_PARSER_VERSION = "phase3a_player_v1"
 PLAYER_KNOWLEDGE_SEED_VERSION = "phase3b_player_seed_v1"
+EMPIRICAL_KNOWLEDGE_SEED_VERSION = "forensic_2026_12_05_v1"
 EMPIRICAL_OBSERVATION_PARSER_VERSION = "phase4e_empirical_v1"
 EXPERIMENTAL_OBSERVATION_PARSER_VERSION = "phase4e_experimental_v1"
+CARTOBOT_KNOWLEDGE_SEED_VERSION = "cartobot_assimilated_v1"
+CARTOBOT_KNOWLEDGE_PARSER_VERSION = "cartobot_transfer_v1"
 HELP_EXTRACTION_CHECKPOINT_KV = "knowledge_help_extraction_checkpoints"
 
 ALLOWED_SOURCE_TYPES = frozenset({"help", "player", "empirical", "experimental"})
+ALLOWED_KNOWLEDGE_ORIGINS = frozenset(
+    {
+        "cartobot_tested",
+        "documented",
+        "inferred",
+        "unverified",
+        "local_empirical",
+        "local_experimental",
+        "help_file",
+    }
+)
 ALLOWED_VERIFICATION_STATUSES = frozenset(
     {
         "unverified",
@@ -2010,6 +2024,88 @@ class KnowledgeManager:
             observed_at_utc=observed_at_utc,
         )
 
+    def seed_empirical_knowledge(
+        self,
+        *,
+        observed_at_utc: Optional[float] = None,
+    ) -> dict[str, Any]:
+        """Idempotently seed empirical game mechanics verified from live logs."""
+        return seed_empirical_log_knowledge(
+            self,
+            observed_at_utc=observed_at_utc,
+        )
+
+    def seed_cartobot_knowledge(
+        self,
+        *,
+        observed_at_utc: Optional[float] = None,
+    ) -> dict[str, Any]:
+        """Idempotently seed Cartobot knowledge with explicit origin provenance."""
+        return seed_cartobot_knowledge(
+            self,
+            observed_at_utc=observed_at_utc,
+        )
+
+    def get_claims_by_knowledge_origin(
+        self,
+        origin: Optional[str] = None,
+        *,
+        limit: int = 500,
+    ) -> list[dict[str, Any]]:
+        """Query claims filtered by metadata['knowledge_origin'] (cartobot_tested/documented/inferred/unverified)."""
+        claims = self.db.query_knowledge_claims(
+            include_inactive=False,
+            include_evidence=False,
+            limit=max(1, int(limit)),
+        )
+        if not origin:
+            return claims
+        want = origin.strip().lower()
+        return [
+            c for c in claims
+            if str((c.get("metadata") or {}).get("knowledge_origin") or "").strip().lower() == want
+        ]
+
+    def import_cartobot_bundle(
+        self,
+        *,
+        bundle_path: Optional[str | Path] = None,
+        observed_at_utc: Optional[float] = None,
+    ) -> dict[str, Any]:
+        """Parse the Cartobot source bundle and idempotently persist extracted knowledge claims."""
+        from dod_bot_pkg.cartobot_importer import import_cartobot_bundle as _import_bundle
+
+        return _import_bundle(
+            self,
+            bundle_path=bundle_path,
+            observed_at_utc=observed_at_utc,
+        )
+
+    def query_imported_cartobot_knowledge(
+        self,
+        *,
+        category: Optional[str] = None,
+        origin: Optional[str] = None,
+        vnum: Optional[int] = None,
+        limit: int = 500,
+    ) -> list[dict[str, Any]]:
+        """Query persisted Cartobot source-bundle claims by category, provenance origin, or vnum."""
+        from dod_bot_pkg.cartobot_importer import query_imported_cartobot_knowledge as _query_cb
+
+        return _query_cb(
+            self,
+            category=category,
+            origin=origin,
+            vnum=vnum,
+            limit=limit,
+        )
+
+    def get_cartobot_import_summary(self) -> dict[str, Any]:
+        """Return persisted summary of Cartobot source-bundle claims and import ledger."""
+        from dod_bot_pkg.cartobot_importer import get_cartobot_import_summary as _summary_cb
+
+        return _summary_cb(self)
+
     # ------------------------------------------------------------------
     # Empirical & Experimental Feedback, Contradictions & Live Guidance
     # ------------------------------------------------------------------
@@ -3231,18 +3327,798 @@ def seed_player_knowledge(
     }
 
 
+EMPIRICAL_2026_12_05_SEEDS: tuple[dict[str, Any], ...] = (
+    {
+        "seed_key": "emp_20261205_gurg_smithy_safe_room",
+        "subject": "Gurg",
+        "domain": "world_entity",
+        "predicate": "npc_role_and_location",
+        "source_text": (
+            "Gurg works in Hilorex's Smithy (#1732, Hobgoblin Keep), crafts/repairs starter gear, "
+            "and emits NPC tells such as \"I make what can, so only take what need.\" which must not "
+            "trigger the player-tell kill switch."
+        ),
+        "conditions": {"context": "hobgoblin keep"},
+        "effects": {
+            "room_vnum": 1732,
+            "room_title": "Hilorex's Smithy",
+            "area": "Hobgoblin Keep",
+            "role": "blacksmith",
+            "npc_tell_safe": True,
+        },
+        "evidence": (
+            "[2026-12-05 log L660-668] Hilorex's Smithy (#1732): "
+            "\"Gurg looks up from his work momentarily as Loriska enters.\" "
+            "\"Gurg tells you, \\\"I make what can, so only take what need.\\\"\""
+        ),
+    },
+    {
+        "seed_key": "emp_20261205_magical_room_regen_and_fade_pull",
+        "subject": "Magical Room (#1730)",
+        "domain": "death_corpse",
+        "predicate": "room_regen_and_fade_recovery",
+        "source_text": (
+            "Magical Room (#1730) in Hobgoblin Keep rapidly restores HP/mana/MV "
+            "(\"The magical energies of this room are absorbed!\") and receives Loriska resting at 1 HP "
+            "after lethal bleed/fade-to-black (\"...Everything begins to fade to black.\" -> "
+            "\"a strong magical force pulls you into one direction\"); character must stand before moving."
+        ),
+        "conditions": {"context": "hobgoblin keep"},
+        "effects": {
+            "room_vnum": 1730,
+            "room_title": "Magical Room",
+            "exit_ne_to_vnum": 1716,
+            "regen_absorbed_message": "The magical energies of this room are absorbed!",
+            "post_fade_position": "resting",
+            "requires_stand_to_move": True,
+        },
+        "evidence": (
+            "[2026-12-05 log L1518, L3610-3634] \"The magical energies of this room are absorbed!\" "
+            "and \"...Everything begins to fade to black.\" -> wakes resting in <#1730> at 1/44hp; "
+            "\"ne\" -> \"Nah... You feel too relaxed...\" -> \"stand\" -> \"You gather yourself and stand up.\""
+        ),
+    },
+    {
+        "seed_key": "emp_20261205_hilorex_hideout_fire_and_food_gate",
+        "subject": "Avatar of Hilorex",
+        "domain": "survival",
+        "predicate": "hideout_hub_mechanics",
+        "source_text": (
+            "Underground Hideout (#1716) contains a fountain, a magical fire, and the Avatar of Hilorex. "
+            "Cooking a mob heart at the magical fire burns it into an edible burnt heart "
+            "(\"catches on fire burning it to a crisp!\" -> \"eat heart\" -> \"You savagely devour a burnt heart!\"). "
+            "\"say I need food\" fails when short on copper (\"don't have enough copper.\"). "
+            "Hilorex casts reversed-word buffs (e.g. 'yrl' -> fly, 'nyleav', 'erahpas', 'nynredle')."
+        ),
+        "conditions": {"context": "underground hideout"},
+        "effects": {
+            "room_vnum": 1716,
+            "has_fountain": True,
+            "has_magical_fire": True,
+            "cooks_heart_to": "burnt heart",
+            "food_request_requires_copper": True,
+        },
+        "evidence": (
+            "[2026-12-05 log L3645-3667, L9284-9295] \"say I need food\" -> "
+            "\"The Avatar of Hilorex tells you, \\\"I'm sorry Loriska, but you don't have enough copper.\\\"\"; "
+            "\"cook heart\" -> \"the heart of a hobgoblin catches on fire burning it to a crisp!\" -> "
+            "\"eat heart\" -> \"You savagely devour a burnt heart!\""
+        ),
+    },
+    {
+        "seed_key": "emp_20261205_oleidon_single_lesson_cap",
+        "subject": "Oleidon",
+        "domain": "skill",
+        "predicate": "trainer_lesson_cap",
+        "source_text": (
+            "Oleidon, the skills master in Training Room (#1729), grants a single initial practice session "
+            "per unlocked ability (raising 0% to ~15-20%) and immediately warns \"You'll have to practice it "
+            "on your own now...\"; further practice attempts return \"I've taught you everything I can about <skill>.\" "
+            "without increasing percentage. Additional proficiency comes only from live ability use."
+        ),
+        "conditions": {"context": "training room"},
+        "effects": {
+            "room_vnum": 1729,
+            "one_lesson_per_skill": True,
+            "further_gain_method": "ability_use",
+        },
+        "restrictions": {
+            "repeat_trainer_practice_blocked": True,
+        },
+        "evidence": (
+            "[2026-12-05 log L4953-4966] \"prac cure light\" -> \"You practice cure light.\" + "
+            "\"Oleidon, the skills master tells you. 'You'll have to practice it on your own now...'\"; "
+            "\"prac warmup\" -> \"Oleidon, the skills master tells you, 'I've taught you everything I can about warmup.'\""
+        ),
+    },
+    {
+        "seed_key": "emp_20261205_study_ankheg_ambush",
+        "subject": "ankheg",
+        "domain": "combat_encounter",
+        "predicate": "ambush_room_hazard",
+        "source_text": (
+            "Entering Study (#1697, Hobgoblin Keep) can trigger a burrowing ambush "
+            "(\"An ankheg breaks through the floor!\") that immediately initiates dangerous high-damage combat "
+            "(_traumatizes_ / _devastates_)."
+        ),
+        "conditions": {"context": "hobgoblin keep"},
+        "effects": {
+            "room_vnum": 1697,
+            "room_title": "Study",
+            "ambush_message": "An ankheg breaks through the floor!",
+            "recommended_avoid": True,
+            "danger_tier": "dangerous",
+        },
+        "evidence": (
+            "[2026-12-05 log L3195-3235] Study (#1697): "
+            "\"An ankheg breaks through the floor!\" -> \"an ankheg _traumatizes_ you!\" / \"an ankheg _devastates_ you!\""
+        ),
+    },
+    {
+        "seed_key": "emp_20261205_fighting_style_spellcasting_gate",
+        "subject": "evasive style",
+        "domain": "combat_mechanic",
+        "predicate": "style_spellcasting_requirement",
+        "source_text": (
+            "Standard fighting style (Style:S) blocks combat spellcasting with "
+            "\"This fighting style is too demanding for that!\"; Cleric offensive/healing casts in combat "
+            "require switching to evasive style (\"style evasive\" -> Style:E). "
+            "Style switching in combat can fail transiently with \"You nearly trip in a lame attempt to adopt an evasive fighting style.\""
+        ),
+        "conditions": {"class_name": "Cleric"},
+        "effects": {
+            "requires_style": "evasive",
+            "prompt_style_code": "E",
+            "blocked_in_styles": ["standard"],
+            "transient_trip_retryable": True,
+        },
+        "evidence": (
+            "[2026-12-05 log L908, L1373, L3437] \"This fighting style is too demanding for that!\" "
+            "under Style:S; \"You nearly trip in a lame attempt to adopt an evasive fighting style.\" under Style:E transition."
+        ),
+    },
+    {
+        "seed_key": "emp_20261205_stun_incapacitation_thresholds",
+        "subject": "incapacitation",
+        "domain": "combat_mechanic",
+        "predicate": "hp_state_thresholds",
+        "source_text": (
+            "At 0 HP character actions fail with \"You are too stunned to do that.\"; "
+            "at negative HP (e.g. -4/56hp to -10/56hp) character is incapacitated/bleeding and commands fail with "
+            "\"You are hurt far too bad for that.\" and \"You wish that your wounds would stop BLEEDING so much!\""
+        ),
+        "effects": {
+            "stun_hp": 0,
+            "stun_message": "You are too stunned to do that.",
+            "incap_hp_max": -1,
+            "incap_message": "You are hurt far too bad for that.",
+            "negative_hp_possible": True,
+        },
+        "evidence": (
+            "[2026-12-05 log L2436, L2570, L3601] \"You are hurt far too bad for that.\", "
+            "\"You are too stunned to do that.\", prompt \"[BOT|-10/56hp ...]\""
+        ),
+    },
+    {
+        "seed_key": "emp_20261205_warmup_buff_lifecycle",
+        "subject": "warmup",
+        "domain": "skill",
+        "predicate": "buff_lifecycle",
+        "source_text": (
+            "\"warmup\" may fail transiently with \"You launch yourself into a series of warm-up exercises "
+            "but you develop cramps in your side.\" and succeed with \"You launch yourself into a series of "
+            "rigorous warm-up exercises.\", adding \"Affected: warmup\" (+max HP while active) until \"Your muscles have cooled down\"."
+        ),
+        "effects": {
+            "affect_name": "warmup",
+            "fail_phrase": "develop cramps in your side",
+            "success_phrase": "series of rigorous warm-up exercises",
+            "expiry_phrase": "Your muscles have cooled down",
+        },
+        "evidence": (
+            "[2026-12-05 log L4968-4996, L5333] cramps failure x4 -> rigorous success -> Affected: warmup (56->60hp) -> \"Your muscles have cooled down\""
+        ),
+    },
+    {
+        "seed_key": "emp_20261205_golden_liquid_vial",
+        "subject": "a vial filled with golden liquid",
+        "domain": "consumable",
+        "predicate": "quaff_effect",
+        "source_text": (
+            "Looted from a drunken hobgoblin; quaffing mends light wounds (+4 to +5 HP observed) "
+            "and triggers a secondary armor cantrip attempt that can succeed or emit \"You failed.\""
+        ),
+        "effects": {
+            "looted_from": "a drunken hobgoblin",
+            "primary_effect": "heal_light_wounds",
+            "secondary_effect": "armor_cantrip",
+            "secondary_can_fail": True,
+        },
+        "evidence": (
+            "[2026-12-05 log L7005-7021, L8173-8185] \"You quaff a vial filled with golden liquid.\" -> "
+            "\"Your light wounds mend and your pain ebbs slightly.\" + armor glow (9->13hp) or \"You failed.\" (14->19hp)."
+        ),
+    },
+)
+
+
+def seed_empirical_log_knowledge(
+    target: KnowledgeManager | BotDatabase,
+    *,
+    observed_at_utc: Optional[float] = None,
+) -> dict[str, Any]:
+    """Idempotently persist empirical game mechanics verified from 2026-12-05 live logs."""
+    if isinstance(target, KnowledgeManager):
+        km = target
+    elif isinstance(target, BotDatabase):
+        km = KnowledgeManager(target)
+    else:
+        raise TypeError(f"Expected KnowledgeManager or BotDatabase, got {type(target).__name__}")
+
+    now_f = km._now_epoch(observed_at_utc)
+    created = 0
+    unchanged = 0
+    claim_ids: list[int] = []
+    by_seed_key: dict[str, int] = {}
+
+    for spec in EMPIRICAL_2026_12_05_SEEDS:
+        clean_subj = str(spec["subject"]).strip()
+        norm_subj = normalize_subject(clean_subj)
+        clean_dom = str(spec["domain"]).strip().lower()
+        clean_pred = str(spec["predicate"]).strip().lower()
+        norm_cond, scalar = normalize_conditions(spec.get("conditions"))
+        effects = dict(spec.get("effects") or {})
+        restrictions = dict(spec.get("restrictions") or {})
+        src_text = str(spec["source_text"]).strip()
+        ev_text = str(spec["evidence"]).strip()
+
+        ckey, slot, asig = build_claim_identity(
+            domain=clean_dom,
+            subject=clean_subj,
+            predicate=clean_pred,
+            claim_summary=src_text,
+            conditions=norm_cond,
+            effects=effects,
+            restrictions=restrictions,
+            applicable_min_level=scalar["applicable_min_level"],
+            applicable_max_level=scalar["applicable_max_level"],
+        )
+        claim = km.db.upsert_knowledge_claim(
+            claim_key=ckey,
+            conflict_slot_key=slot,
+            assertion_sig=asig,
+            domain=clean_dom,
+            subject=clean_subj,
+            norm_subject=norm_subj,
+            predicate=clean_pred,
+            claim_summary=src_text,
+            source_type="empirical",
+            source_table="live_session_logs",
+            source_topic="2026-12-05#19-35-30.txt",
+            source_entity=clean_subj,
+            source_text=src_text,
+            source_text_hash=sha256_text(src_text),
+            parser_version=EMPIRICAL_OBSERVATION_PARSER_VERSION,
+            applicable_class=scalar["applicable_class"],
+            applicable_race=scalar["applicable_race"],
+            applicable_alignment=scalar["applicable_alignment"],
+            applicable_min_level=scalar["applicable_min_level"],
+            applicable_max_level=scalar["applicable_max_level"],
+            applicable_context=scalar["applicable_context"],
+            conditions=norm_cond,
+            effects=effects,
+            restrictions=restrictions,
+            is_ambiguous=False,
+            metadata={
+                "seed_key": spec["seed_key"],
+                "seed_version": EMPIRICAL_KNOWLEDGE_SEED_VERSION,
+                "log_file": "2026-12-05#19-35-30.txt",
+            },
+            observed_at_utc=now_f,
+            supersede_same_topic_revisions=False,
+        )
+        cid = int(claim["id"])
+        act = claim.get("action")
+        if act == "created":
+            created += 1
+            km.record_corroboration(
+                cid,
+                source_text=ev_text,
+                source_type="empirical",
+                source_topic="2026-12-05#19-35-30.txt",
+                source_entity=clean_subj,
+                conditions=norm_cond,
+                details={
+                    "seed_key": spec["seed_key"],
+                    "seed_version": EMPIRICAL_KNOWLEDGE_SEED_VERSION,
+                },
+                observed_at_utc=now_f,
+            )
+            km._link_conflicts_for_claim(claim, observed_at_utc=now_f)
+        else:
+            unchanged += 1
+        claim_ids.append(cid)
+        by_seed_key[spec["seed_key"]] = cid
+
+    return {
+        "seed_version": EMPIRICAL_KNOWLEDGE_SEED_VERSION,
+        "seed_count": len(EMPIRICAL_2026_12_05_SEEDS),
+        "claims_created": created,
+        "claims_unchanged": unchanged,
+        "claim_ids": claim_ids,
+        "by_seed_key": by_seed_key,
+    }
+
+
+CARTOBOT_KNOWLEDGE_SEEDS: tuple[dict[str, Any], ...] = (
+    # --- Cartobot-tested Coinage, Banking, and Economy ---
+    {
+        "seed_key": "cb_coin_exchange_platinum_vs_local",
+        "knowledge_origin": "cartobot_tested",
+        "subject": "currency exchange",
+        "domain": "economy",
+        "predicate": "coin_conversion_scale",
+        "source_text": (
+            "Cartobot observed Dawn of Demise coinage conversion: 1 gp = 100 cp, 1 sp = 10 cp, "
+            "1 ep = 50 cp, and 1 pp = 500 cp (5 gp). Local DoD baseline assumes platinum=1000 pending live 'worth' verification."
+        ),
+        "effects": {"cp": 1, "sp": 10, "ep": 50, "gp": 100, "cartobot_pp": 500, "local_assumed_pp": 1000},
+        "is_ambiguous": True,
+        "ambiguity_reason": "platinum_ratio_differs_between_cartobot_500_and_local_1000_requires_live_check",
+        "evidence": "[cartobot/dodbot.py COIN_VALUE & worth] Observed coins: CP/SP/EP/GP/PP with ep=50, pp=500.",
+    },
+    {
+        "seed_key": "cb_bank_balance_in_the_bank_section",
+        "knowledge_origin": "cartobot_tested",
+        "subject": "bank balance",
+        "domain": "economy",
+        "predicate": "command_output_parsing",
+        "source_text": (
+            "The 'gold' command prints carried purse and Total lines before 'In the bank :'; "
+            "parsers must extract balances strictly after 'In the bank :' to avoid counting carried coins as banked."
+        ),
+        "effects": {"command": "gold", "section_marker": "In the bank :", "one_account_all_banks": True},
+        "is_ambiguous": False,
+        "evidence": "[cartobot/dodbot.py bank_balance] Purse + Total lines preceded 'In the bank :' causing double-count on 11-11.",
+    },
+    {
+        "seed_key": "cb_coins_corpse_slot_overflow",
+        "knowledge_origin": "cartobot_tested",
+        "subject": "corpse coins",
+        "domain": "death_corpse",
+        "predicate": "inventory_slot_requirement",
+        "source_text": (
+            "Picking up coins requires an inventory slot; when all pack slots are full ('coins: you can't carry that many items'), "
+            "stow scrolls, spare light, or second food (keep one food out) into bag of holding before 'get coins corpse' and 'sacrifice corpse'."
+        ),
+        "effects": {"requires_free_slot": True, "stow_priority": ["scrolls", "spare_light", "second_food"]},
+        "is_ambiguous": False,
+        "evidence": "[cartobot/dodbot.py fight_loop L2415-2436] Avoids losing corpse coins before sacrifice destroys corpse.",
+    },
+    # --- Cartobot-tested Area & Mob Hazards ---
+    {
+        "seed_key": "cb_hazard_draywin_gnoll_burst",
+        "knowledge_origin": "cartobot_tested",
+        "subject": "Draywin gnoll",
+        "domain": "world_hazard",
+        "predicate": "lethal_burst_damage",
+        "source_text": "Gnolls near Draywin were observed dealing ~249 damage in opening rounds.",
+        "effects": {"area": "Draywin", "observed_burst": 249, "recommended_avoid": True},
+        "is_ambiguous": False,
+        "evidence": "[cartobot/dodbot.py] Draywin gnoll opening burst ~249 HP.",
+    },
+    {
+        "seed_key": "cb_hazard_magus_tower_and_scotia_perawindale",
+        "knowledge_origin": "cartobot_tested",
+        "subject": "Scotia grayknight and Perawindale and Magus Tower",
+        "domain": "world_hazard",
+        "predicate": "dangerous_areas",
+        "source_text": (
+            "Cartobot logs flagged Magus Tower checkpoint, Scotia's grayknight, Perawindale, "
+            "Vanisias Vengeance crew (390->202 HP in 4s maul), and #249 shadow guardian as severe maul/death hazards."
+        ),
+        "effects": {"hazards": ["Magus Tower", "Scotia grayknight", "Perawindale", "Vanisias Vengeance crew", "#249 shadow guardian"], "recommended_avoid": True},
+        "is_ambiguous": False,
+        "evidence": "[cartobot/dodbot.py] Observed lethal/maul bursts forcing multi-room quarantine.",
+    },
+    {
+        "seed_key": "cb_hazard_orborlon_cave_fisher_and_bachlanaer_rats",
+        "knowledge_origin": "cartobot_tested",
+        "subject": "Tunnels under Orborlon and Bachla'naer",
+        "domain": "world_hazard",
+        "predicate": "reopening_hazard",
+        "source_text": (
+            "Cave fisher in Tunnels under Orborlon (#1001/#1006/#1008/#1051) and roaming rats in Bachla'naer "
+            "(#4552/#4558/#4559/#4563) caused repeated flees across level-ups, requiring large reopen margin (level + 12)."
+        ),
+        "effects": {"reopen_margin_on_death_or_reflee": 12, "rooms": [1001, 1006, 1008, 1051, 4552, 4558, 4559, 4563]},
+        "is_ambiguous": False,
+        "evidence": "[cartobot/dodbot.py L2362-2377] Two flees at L25 + third at L27 triggered MAULED_SLACK.",
+    },
+    {
+        "seed_key": "cb_hazard_sewer_mischievous_rat_fever",
+        "knowledge_origin": "cartobot_tested",
+        "subject": "mischievous rat",
+        "domain": "survival",
+        "predicate": "coin_theft_and_sleep_fever",
+        "source_text": (
+            "Mischievous rats in lower sewers steal carried coins during sleep and inflict sewer fever "
+            "blocking sleep until cured, healed, rested, or expired."
+        ),
+        "effects": {"steals_coins_while_sleeping": True, "inflicts_sleep_fever": True},
+        "is_ambiguous": False,
+        "evidence": "[cartobot/dodbot.py L5823] Lower sewer mischievous rats drained 2672 cp to 1201 while sleeping.",
+    },
+    {
+        "seed_key": "cb_knat_good_prey_defender_and_bystander",
+        "knowledge_origin": "cartobot_tested",
+        "subject": "older lady and traveling merchant",
+        "domain": "combat_mechanic",
+        "predicate": "defender_and_bystander_rules",
+        "source_text": (
+            "In good-prey alignment rooms (#10552), finishing primary target when a strong defender joins ('older lady', ~90 dmg/rd) "
+            "requires fleeing immediately once the child dies; 'traveling merchant' is a non-hostile bystander rather than active threat."
+        ),
+        "effects": {"defender_mob": "older lady", "harmless_bystander": "traveling merchant", "flee_immediately_after_primary": True},
+        "is_ambiguous": False,
+        "evidence": "[cartobot/dodbot.py L2286-2297, HARMLESS_BYSTANDER] Room #10552 observations.",
+    },
+    {
+        "seed_key": "cb_room_name_mismatch_blackmoor_bouncer",
+        "knowledge_origin": "cartobot_tested",
+        "subject": "room view mismatch",
+        "domain": "navigation",
+        "predicate": "guard_against_bounced_room_overwrite",
+        "source_text": (
+            "Certain portals/bouncers (#1716 vs Blackmoor #16835) bounce movement while prompt/view may mismatch stored room title; "
+            "verify room title consistency before overwriting existing exits/contents."
+        ),
+        "effects": {"check_title_before_overwrite": True, "observed_pair": ["#1716", "#16835"]},
+        "is_ambiguous": False,
+        "evidence": "[cartobot/dodbot.py] Blackmoor bouncer view mismatch.",
+    },
+    # --- Cartobot-tested Combat, SMAUG Internals, and Survival ---
+    {
+        "seed_key": "cb_smaug_pcdata_killed_xp_cap",
+        "knowledge_origin": "documented",
+        "subject": "xp penalty queue",
+        "domain": "combat_mechanic",
+        "predicate": "pcdata_killed_rotation",
+        "source_text": (
+            "SMAUG tracks the last N = (level + 3) * 25 / 50 distinct mob types killed (pcdata->killed) and reduces/zeroes XP for repeats; "
+            "killing other mob types rotates the queue and restores full XP, unlike permanently zero-XP mobs."
+        ),
+        "effects": {"queue_formula": "(level+3)*25/50", "recoverable_via_variety": True},
+        "is_ambiguous": False,
+        "evidence": "[cartobot/dodbot.py L1849, L7789] pcdata->killed circular queue documented in SMAUG.",
+    },
+    {
+        "seed_key": "cb_foe_nearly_dead_finish_saves_favor_xp",
+        "knowledge_origin": "cartobot_tested",
+        "subject": "flee vs finish",
+        "domain": "combat_mechanic",
+        "predicate": "foe_nearly_dead_override",
+        "source_text": (
+            "Fleeing reduces deity favor and costs XP per failed attempt; when foe is 'almost dead|DYING|leaking guts|covered in blood', "
+            "finish the fight if a flee already failed or if HP > 1.5*round_worst and HP > 15%."
+        ),
+        "effects": {"patterns": ["almost dead", "DYING", "leaking guts", "covered in blood"], "finish_on_failed_flee": True},
+        "is_ambiguous": False,
+        "evidence": "[cartobot/dodbot.py L2321-2333] 12 failed flees vs orc captain cost ~150k XP.",
+    },
+    {
+        "seed_key": "cb_stun_hold_and_disarm_recovery",
+        "knowledge_origin": "cartobot_tested",
+        "subject": "combat stun and disarm",
+        "domain": "combat_mechanic",
+        "predicate": "stun_hold_and_rearm",
+        "source_text": (
+            "Stuns keep combat danger active for 12s (STUN_HOLD) even if prompt drops combat flag; "
+            "disarms drop the wielded weapon to room floor requiring immediate 'get <kw>' + 'wield <kw>'."
+        ),
+        "effects": {"stun_hold_sec": 12.0, "rearm_commands": ["get", "wield"]},
+        "is_ambiguous": False,
+        "evidence": "[cartobot/dodbot.py STUN_HOLD, L2394, L2410] #3141 stun 53->9 HP; sewer rat disarm.",
+    },
+    {
+        "seed_key": "cb_shunned_favor_fumble_retry",
+        "knowledge_origin": "cartobot_tested",
+        "subject": "fumble retry",
+        "domain": "survival",
+        "predicate": "shunned_favor_action_retry",
+        "source_text": (
+            "At low/shunned deity favor, actions randomly fumble ('pick your nose instead', 'under a pile of other stuff', "
+            "'beyond your grasp', 'In just a second') or trigger sudden sleep collapse ('In your dreams'); retry up to 4x after 'wake'+'stand'."
+        ),
+        "effects": {"max_retries": 4, "sleep_collapse_recovery": ["wake", "stand"]},
+        "is_ambiguous": False,
+        "evidence": "[cartobot/dodbot.py retry_fumble L4792-4808] Observed from 11-07 at favor shunned.",
+    },
+    {
+        "seed_key": "cb_hallucination_and_mental_state_tending",
+        "knowledge_origin": "cartobot_tested",
+        "subject": "mental state",
+        "domain": "survival",
+        "predicate": "tend_mind_and_hallucination_freeze",
+        "source_text": (
+            "Elevated mental state ('Your mind is racing' .. 'Supreme Entity', -7 hitroll) requires filling BOTH food & water then resting in a haven; "
+            "if racial trouble raises mental state at positive alignment, hunt alignment-lowering mobs instead of resting. "
+            "During hallucination lines, freeze room title/exits/contents overwrites for 10 min and only soft-skip missing food for 10 min."
+        ),
+        "effects": {"halluc_freeze_sec": 600, "stall_backoff_after_sec": 7200, "backoff_sec": 3600, "race_trouble_hunt_align": True},
+        "is_ambiguous": False,
+        "evidence": "[cartobot/dodbot.py tend_mind L3002-3058, L4581-4589] Starvation hallucinations & Supreme Entity hitroll loss.",
+    },
+    {
+        "seed_key": "cb_limbo_myrlith_and_drowning_scroll",
+        "knowledge_origin": "cartobot_tested",
+        "subject": "Limbo #2 and deep water drowning",
+        "domain": "navigation",
+        "predicate": "emergency_escape_sequence",
+        "source_text": (
+            "In Limbo (#2), recover with 'wake', 'stand', and 'myrlith'. When drowning or exhausted in deep water (#9743), "
+            "recite a return/recall scroll before spending deity favor on 'supplicate recall'."
+        ),
+        "effects": {"limbo_vnum": 2, "limbo_cmd": "myrlith", "drowning_prefer_scroll_over_supplicate": True},
+        "is_ambiguous": False,
+        "evidence": "[cartobot/dodbot.py] Observed Limbo #2 escape & drowning #9743 recovery.",
+    },
+    {
+        "seed_key": "cb_dark_room_blind_eat_and_light_spares",
+        "knowledge_origin": "cartobot_tested",
+        "subject": "light source management",
+        "domain": "survival",
+        "predicate": "dark_room_blind_operations",
+        "source_text": (
+            "Torches burn ~20m and lanterns ~30m; carry spare lanterns/lamps in bag of holding. In pitch dark, 'look in bag' shows nothing, "
+            "so pull lights and eat blind by keyword ('get lantern bag', 'eat apple', 'get apple bag')."
+        ),
+        "effects": {"torch_min": 20, "lantern_min": 30, "default_light_spares": 4, "blind_foods_supported": True},
+        "is_ambiguous": False,
+        "evidence": "[cartobot/dodbot.py eat_blind L4492-4549, L7258] Pitch-black inventory/bag limitations.",
+    },
+    {
+        "seed_key": "cb_skills_pummel_vs_kick_and_frenzy",
+        "knowledge_origin": "documented",
+        "subject": "pummel and kick and frenzy",
+        "domain": "skill",
+        "predicate": "expected_damage_and_cooldown",
+        "source_text": (
+            "From L30+, pummel deals flat min(level, 40) vs kick's 1..level; choose by expected damage (skill_pct * avg_dmg) "
+            "giving pummel ~33% training share while catching up. Frenzy grants +5% HP/MV, +3 STR, -1 DEX for level ticks (~20m cooldown, 120s retry). "
+            "Always practice equipped weapon's 'Weapon type:' skill first."
+        ),
+        "effects": {"pummel_min_level": 30, "pummel_cap": 40, "frenzy_cd_ok": 1200, "frenzy_cd_fail": 120},
+        "is_ambiguous": False,
+        "evidence": "[cartobot/dodbot.py combat_skill L4676-4696, weapon_skill L4650-4663]",
+    },
+    # --- Inferred / Unverified Knowledge Explicitly Marked ---
+    {
+        "seed_key": "cb_inferred_smaug_alignment_pull_estimator",
+        "knowledge_origin": "inferred",
+        "subject": "alignment pull",
+        "domain": "combat_mechanic",
+        "predicate": "victim_alignment_estimation",
+        "source_text": (
+            "Cartobot inferred SMAUG alignment shift heuristic: observing alignment delta d from baseline B below 1000 "
+            "estimates victim alignment ~ B - 500 - 20*d (scaled by 1/4 below B=350), predicting future direction of pull."
+        ),
+        "effects": {"formula": "B - 500 - 20*d", "low_align_threshold": 350, "low_align_scale": 0.25},
+        "is_ambiguous": True,
+        "ambiguity_reason": "inferred_heuristic_requires_live_DoD_calibration",
+        "evidence": "[cartobot/dodbot.py L7517-7523] Inferred from Knat/sprite alignment steps.",
+    },
+    {
+        "seed_key": "cb_unverified_bank_branch_fees_and_syntax",
+        "knowledge_origin": "unverified",
+        "subject": "bank transaction syntax",
+        "domain": "economy",
+        "predicate": "deposit_withdraw_tax_unknown",
+        "source_text": (
+            "Exact deposit/withdraw coin-unit syntax and whether regional banks charge transaction taxes/fees remain unverified across all DoD towns."
+        ),
+        "effects": {"requires_live_verification": True},
+        "is_ambiguous": True,
+        "ambiguity_reason": "unverified_regional_bank_syntax_and_fee_rates",
+        "evidence": "[cartobot/dodbot.py L5806-5816, L7647] Multiple syntaxes tried adaptively.",
+    },
+)
+
+
+def seed_cartobot_knowledge(
+    target: KnowledgeManager | BotDatabase,
+    *,
+    observed_at_utc: Optional[float] = None,
+) -> dict[str, Any]:
+    """Idempotently assimilate Cartobot knowledge while strictly preserving origin & confidence provenance."""
+    if isinstance(target, KnowledgeManager):
+        km = target
+    elif isinstance(target, BotDatabase):
+        km = KnowledgeManager(target)
+    else:
+        raise TypeError(f"Expected KnowledgeManager or BotDatabase, got {type(target).__name__}")
+
+    now_f = km._now_epoch(observed_at_utc)
+    created = 0
+    unchanged = 0
+    claim_ids: list[int] = []
+    by_origin: dict[str, int] = {}
+    by_seed_key: dict[str, int] = {}
+
+    for spec in CARTOBOT_KNOWLEDGE_SEEDS:
+        origin = str(spec.get("knowledge_origin") or "unverified").strip().lower()
+        if origin not in ALLOWED_KNOWLEDGE_ORIGINS:
+            origin = "unverified"
+        clean_subj = str(spec["subject"]).strip()
+        norm_subj = normalize_subject(clean_subj)
+        clean_dom = str(spec["domain"]).strip().lower()
+        clean_pred = str(spec["predicate"]).strip().lower()
+        norm_cond, scalar = normalize_conditions(spec.get("conditions"))
+        effects = dict(spec.get("effects") or {})
+        restrictions = dict(spec.get("restrictions") or {})
+        src_text = str(spec["source_text"]).strip()
+        ev_text = str(spec.get("evidence") or src_text).strip()
+        is_amb = bool(spec.get("is_ambiguous", origin in ("inferred", "unverified")))
+        amb_reason = spec.get("ambiguity_reason")
+        if is_amb and not amb_reason:
+            amb_reason = f"cartobot_{origin}_pending_local_verification"
+
+        # Preserve external Cartobot provenance without falsely masquerading as locally verified live DoD data
+        src_type = "help" if origin == "documented" else "player"
+        ckey, slot, asig = build_claim_identity(
+            domain=clean_dom,
+            subject=clean_subj,
+            predicate=clean_pred,
+            claim_summary=src_text,
+            conditions=norm_cond,
+            effects=effects,
+            restrictions=restrictions,
+            applicable_min_level=scalar["applicable_min_level"],
+            applicable_max_level=scalar["applicable_max_level"],
+        )
+        claim = km.db.upsert_knowledge_claim(
+            claim_key=ckey,
+            conflict_slot_key=slot,
+            assertion_sig=asig,
+            domain=clean_dom,
+            subject=clean_subj,
+            norm_subject=norm_subj,
+            predicate=clean_pred,
+            claim_summary=src_text,
+            source_type=src_type,
+            source_table="cartobot_source_bundle",
+            source_topic=f"cartobot:{origin}",
+            source_entity=clean_subj,
+            source_text=src_text,
+            source_text_hash=sha256_text(src_text),
+            parser_version=CARTOBOT_KNOWLEDGE_PARSER_VERSION,
+            applicable_class=scalar["applicable_class"],
+            applicable_race=scalar["applicable_race"],
+            applicable_alignment=scalar["applicable_alignment"],
+            applicable_min_level=scalar["applicable_min_level"],
+            applicable_max_level=scalar["applicable_max_level"],
+            applicable_context=scalar["applicable_context"],
+            conditions=norm_cond,
+            effects=effects,
+            restrictions=restrictions,
+            is_ambiguous=is_amb,
+            ambiguity_reason=amb_reason,
+            metadata={
+                "seed_key": spec["seed_key"],
+                "seed_version": CARTOBOT_KNOWLEDGE_SEED_VERSION,
+                "knowledge_origin": origin,
+                "verified_locally": False,
+                "cartobot_evidence": ev_text,
+            },
+            observed_at_utc=now_f,
+            supersede_same_topic_revisions=False,
+        )
+        cid = int(claim["id"])
+        act = claim.get("action")
+        if act == "created":
+            created += 1
+            km._link_conflicts_for_claim(claim, observed_at_utc=now_f)
+        else:
+            unchanged += 1
+        claim_ids.append(cid)
+        by_seed_key[spec["seed_key"]] = cid
+        by_origin[origin] = by_origin.get(origin, 0) + 1
+
+    return {
+        "seed_version": CARTOBOT_KNOWLEDGE_SEED_VERSION,
+        "seed_count": len(CARTOBOT_KNOWLEDGE_SEEDS),
+        "claims_created": created,
+        "claims_unchanged": unchanged,
+        "claim_ids": claim_ids,
+        "by_origin": by_origin,
+        "by_seed_key": by_seed_key,
+    }
+
+
+def get_claims_by_knowledge_origin(
+    target: KnowledgeManager | BotDatabase,
+    origin: Optional[str] = None,
+    *,
+    limit: int = 500,
+) -> list[dict[str, Any]]:
+    """Query active knowledge claims filtered by provenance origin tag."""
+    km = target if isinstance(target, KnowledgeManager) else KnowledgeManager(target)
+    return km.get_claims_by_knowledge_origin(origin, limit=limit)
+
+
+def import_cartobot_bundle(
+    target: KnowledgeManager | BotDatabase,
+    *,
+    bundle_path: Optional[str | Path] = None,
+    observed_at_utc: Optional[float] = None,
+) -> dict[str, Any]:
+    """Parse Cartobot source bundle and idempotently persist claims into `target`."""
+    from dod_bot_pkg.cartobot_importer import import_cartobot_bundle as _import_bundle
+
+    return _import_bundle(
+        target,
+        bundle_path=bundle_path,
+        observed_at_utc=observed_at_utc,
+    )
+
+
+def query_imported_cartobot_knowledge(
+    target: KnowledgeManager | BotDatabase,
+    *,
+    category: Optional[str] = None,
+    origin: Optional[str] = None,
+    vnum: Optional[int] = None,
+    limit: int = 500,
+) -> list[dict[str, Any]]:
+    """Query persisted Cartobot source-bundle claims."""
+    from dod_bot_pkg.cartobot_importer import query_imported_cartobot_knowledge as _query_cb
+
+    return _query_cb(
+        target,
+        category=category,
+        origin=origin,
+        vnum=vnum,
+        limit=limit,
+    )
+
+
+def get_cartobot_import_summary(target: KnowledgeManager | BotDatabase) -> dict[str, Any]:
+    """Return persisted summary of Cartobot source-bundle claims and import ledger."""
+    from dod_bot_pkg.cartobot_importer import get_cartobot_import_summary as _summary_cb
+
+    return _summary_cb(target)
+
+
 if __name__ == "__main__":
     import argparse
 
     ap = argparse.ArgumentParser(description="Seed Phase 3B player-supplied DoD knowledge claims.")
     ap.add_argument("--db", default="dod_master.db", help="Path to SQLite database")
     ap.add_argument("--player", default="player_brief", help="Speaker label for seeded claims")
+    ap.add_argument("--empirical", action="store_true", help="Also seed verified empirical log mechanics")
+    ap.add_argument("--cartobot", action="store_true", help="Also seed provenance-tagged Cartobot knowledge")
+    ap.add_argument("--bundle", default=None, help="Optional Cartobot source bundle path")
     args = ap.parse_args()
 
     _db = BotDatabase(args.db)
     try:
-        res = seed_player_knowledge(_db, player_name=args.player)
+        res: dict[str, Any] = seed_player_knowledge(_db, player_name=args.player)
+        if args.empirical:
+            res = {
+                "player_seed": res,
+                "empirical_seed": seed_empirical_log_knowledge(_db),
+            }
+        if args.cartobot:
+            if not isinstance(res, dict) or "player_seed" not in res:
+                res = {"player_seed": res}
+            res["cartobot_seed"] = seed_cartobot_knowledge(_db)
+            from dod_bot_pkg.cartobot_importer import resolve_cartobot_bundle_path
+
+            _bpath = resolve_cartobot_bundle_path(args.bundle)
+            if _bpath.exists():
+                res["cartobot_bundle_import"] = import_cartobot_bundle(_db, bundle_path=_bpath)
         print(json.dumps(res, indent=2, sort_keys=True))
     finally:
         _db.close()
+
 

@@ -301,6 +301,15 @@ class TestPromptAutoSetupAndCombatStyles(unittest.IsolatedAsyncioTestCase):
         self.db.upsert_skill("Warrior", "Skill", 10, "aggressive style", 85)
         self.db.upsert_skill("Warrior", "Skill", 10, "defensive style", 85)
         self.db.upsert_skill("Warrior", "Skill", 20, "evasive style", 80)
+        for sk_l, sk_n, pct in (
+            (10, "aggressive style", 85),
+            (10, "defensive style", 85),
+            (20, "evasive style", 80),
+        ):
+            self.db.upsert_character_skill(
+                char_name="Kael", class_name="Warrior", skill_type="Skill",
+                skill_name=sk_n, unlocked_level=sk_l, current_pct=pct, adept_pct=pct, category="combat",
+            )
 
         sent: list[str] = []
 
@@ -360,6 +369,10 @@ class TestPromptAutoSetupAndCombatStyles(unittest.IsolatedAsyncioTestCase):
 
         # Drop HP slightly (160/200) and verify BotOrchestrator casts OOC heal + switches to defensive style before pull
         self.db.upsert_skill("Warrior", "Spell", 1, "cure light", 90)
+        self.db.upsert_character_skill(
+            char_name="Kael", class_name="Warrior", skill_type="Spell",
+            skill_name="cure light", unlocked_level=1, current_pct=90, adept_pct=90, category="survival",
+        )
         self.db.update_character_vitals(hp_cur=160, hp_max=200, in_combat=0, practice_points=0)
         self.db.set_kv("active_hunt_target", "dire wolf")
 

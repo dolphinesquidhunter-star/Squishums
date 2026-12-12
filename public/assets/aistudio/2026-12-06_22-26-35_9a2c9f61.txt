@@ -1,0 +1,473 @@
+Log session starting at 22:26:35 on Sunday, 6 December 2026.
+
+The sound of a hammer against metal, comes from the northeast.
+The Avatar of Hilorex utters the word 'hamkohc'.
+Your light wounds mend and your pain ebbs slightly.
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 48724/45026 dusk Room:<#1716>  Style:E Flags:] >
+
+The Avatar of Hilorex utters the word 'areparcs'.
+Your serious wounds mend and your pain ebbs away.
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 48724/45026 dusk Room:<#1716>  Style:E Flags:] >
+
+[DoD-Bot] Bot sending ENABLED. Type #botstop or click STOP at any moment to halt.
+Name         : Loriska the Missionary.
+Class        : Cleric
+Race         : Drow
+-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-
+Level        : 5          Alignment    : fiendish
+Age          : 134        Played       : 11 hours
+-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-
+Strength     : 16
+Dexterity    : 14
+Constitution : 12         Armor        : threadbare armor quality
+Intelligence : 17
+Wisdom       : 16         Hitpoints    : 64    /    64
+Charisma     : 12         Mana         : 146   /   146
+Luck         : 15         Move         : 240   /   240
+-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-
+Experience   : 48,724     Total Copper : 2,699      Glory : 0(0)
+-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-
+MDeaths      : 00001
+Mkills       : 00047
+-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-
+Your body is moving at a normal rate.
+You feel great.
+You are resting.
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 48724/45026 dusk Room:<#1716>  Style:E Flags:] >
+Ok.
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 48724/45026 dusk Room:<#1716>  Style:E Flags:] >
+
+The Avatar of Hilorex utters the word 'reibteiw'.
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 48724/45026 dusk Room:<#1716>  Style:E Flags:] >
+Ok.
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 48724/45026 dusk Room:<#1716>  Style:E Flags:] >
+Ok.
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 48724/45026 dusk Room:<#1716>  Style:E Flags:] >
+
+The Avatar of Hilorex utters the word 'erahpas'.
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 48724/45026 dusk Room:<#1716>  Style:E Flags:] >You are 
+using:
+<used as light>     (in superb condition)     The eye of Hilorex
+<worn on finger>    (in superb condition)     an orc's ring
+<worn on finger>    (in superb condition)     an orc's ring
+<worn around neck>  (in superb condition)     a necklace of protection
+<worn around neck>  (in superb condition)     a medallion of defense
+<worn on body>      (in superb condition)     an iron breastplate
+<worn on head>      (in superb condition)     a plain basinet
+<worn on legs>      (in superb condition)     leather leggings
+<worn on feet>      (in superb condition)     a pair of soft leather boots
+<worn on hands>     (in superb condition)     a pair of leather gloves
+<worn about body>   (in superb condition)     a dirty brown tunic
+<worn around wrist> (in superb condition)     an iron bracer
+<worn around wrist> (in superb condition)     an iron bracer
+<wielded>           (in superb condition)     a bone dagger
+<worn on eyes>      (in superb condition)     The Visor of Hilorex
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 48724/45026 dusk Room:<#1716>  Style:E Flags:] >
+You are carrying(3/5):
+     a wooden buckler
+     an orc's ring (2)
+
+Weight: 00030 (max 0000195)
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 48724/45026 dusk Room:<#1716>  Style:E Flags:] >
+Underground Hideout
+This room is fairly cramped, about ten feet wide on all sides.  The walls,
+floors, and ceiling are made up of rough rock.  It is fairly dim here, but
+a few cracks and crevices can be seen in the rock walls, all very small.  On
+the eastern wall, there is a ladder leading both up and down, while small 
+corridors exit in various directions.  
+Exits: south west up down northeast southwest
+A fancy stone fountain spouts water here.
+A magical fire burns brightly.
+A delicious piece of haggis is here.
+The Avatar of the ancient mage, Hilorex, overlooks the events of the Keep.
+The Avatar of Hilorex glows with an aura of divine radiance.
+The Avatar of Hilorex is engulfed within a blaze of mystical flame.
+The Avatar of Hilorex is surrounded by cascading torrents of energy.
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 48724/45026 dusk Room:<#1716>  Style:E Flags:] >
+
+Affected:  fly               
+Affected:  bless             
+Affected:  bless             
+Affected:  armor             
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 48724/45026 dusk Room:<#1716>  Style:E Flags:] >
+[SPELLS]
+armor                 0% bless                19% blindness             0% 
+cause light          24% cause serious         0% continual light       0% 
+create food          21% create water         19% cure blindness        0% 
+cure light           21% cure serious         19% detect evil           0% 
+detect invis          0% detect magic          0% detect poison         0% 
+faerie fire          24% know alignment        0% refresh               0% 
+
+[SKILLS]
+aid                   0% cook                  0% defensive style       0% 
+dig                   0% evasive style        19% standard style        0% 
+warmup               21% 
+
+[WEAPONS]
+axes                  0% bludgeons             0% flexible arms         0% 
+long blades           0% piercing arms         0% pugilism              0% 
+short blades         19% talonous arms         0% 
+
+[TRAPS]
+
+[TONGUES]
+common              100% drow                100% dwarven               0% 
+elvish                0% gith                  0% goblin                0% 
+halfling              0% ogre                  0% orcish                0% 
+pixie                 0% 
+
+You have 1 practice sessions left.
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 48724/45026 dusk Room:<#1716>  Style:E Flags:] >
+No help on that word.
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 48724/45026 dusk Room:<#1716>  Style:E Flags:] >
+
+The Avatar of Hilorex utters the word 'erahpas'.
+
+
+[DoD-Bot] KILL SWITCH ENGAGED (#botstop). All bot sending HALTED.
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 48724/45026 dusk Room:<#1716>  Style:E Flags:] >
+
+The Avatar of Hilorex utters the word 'nyleav'.
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 48724/45026 dusk Room:<#1716>  Style:E Flags:] >
+
+The Avatar of Hilorex utters the word 'reibteiw'.
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 48724/45026 dusk Room:<#1716>  Style:E Flags:] >
+
+The Avatar of Hilorex utters the word 'areparcs'.
+Your serious wounds mend and your pain ebbs away.
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 48724/45026 dusk Room:<#1716>  Style:E Flags:] >
+
+The Avatar of Hilorex utters the word 'areparcs'.
+Your serious wounds mend and your pain ebbs away.
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 48724/45026 dusk Room:<#1716>  Style:E Flags:] >
+
+The Avatar of Hilorex utters the word 'areparcs'.
+Your serious wounds mend and your pain ebbs away.
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 48724/45026 dusk Room:<#1716>  Style:E Flags:] >
+
+The Avatar of Hilorex utters the word 'nyleav'.
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 48724/45026 dusk Room:<#1716>  Style:E Flags:] >
+#botcheck
+
+[DoD-Bot] --- DoD-Bot Bridge Diagnostics ---
+
+[DoD-Bot] Bridge: connected=true | transport=http | http_fallback_ready=true | yajl=true
+
+[DoD-Bot] Prompt: last_recognised=[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 48724/45026 dusk 
+Room:<#1716>  Style:E Flags:] > | capture_timeouts=0
+
+[DoD-Bot] Decision: Task=STOPPED | Reason=Kill switch engaged (#botstop) | Blocked= | 
+LastDecision=none
+
+[DoD-Bot] Last 10 raw lines received:
+
+[DoD-Bot]   [1] Your serious wounds mend and your pain ebbs away.
+
+[DoD-Bot]   [2] [BOT|64/64hp 146/146m 0/15bp 240/240mv evil 48724/45026 dusk Room:<#1716>  Style:E 
+Flags:] >
+
+[DoD-Bot]   [3] The Avatar of Hilorex utters the word 'areparcs'.
+
+[DoD-Bot]   [4] Your serious wounds mend and your pain ebbs away.
+
+[DoD-Bot]   [5] [BOT|64/64hp 146/146m 0/15bp 240/240mv evil 48724/45026 dusk Room:<#1716>  Style:E 
+Flags:] >
+
+[DoD-Bot]   [6] The Avatar of Hilorex utters the word 'areparcs'.
+
+[DoD-Bot]   [7] Your serious wounds mend and your pain ebbs away.
+
+[DoD-Bot]   [8] [BOT|64/64hp 146/146m 0/15bp 240/240mv evil 48724/45026 dusk Room:<#1716>  Style:E 
+Flags:] >
+
+[DoD-Bot]   [9] The Avatar of Hilorex utters the word 'nyleav'.
+
+[DoD-Bot]   [10] [BOT|64/64hp 146/146m 0/15bp 240/240mv evil 48724/45026 dusk Room:<#1716>  Style:E 
+Flags:] >
+
+[DoD-Bot] LuaSocket: UNAVAILABLE (reason=missing_socket_lua_and_core_dll | err=[string 
+"-------------------------------------------..."]:286: module 'socket' not found:
+	no field package.preload['socket']
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\socket.lua'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\socket\init.lua'
+	no file '.\socket.lua'
+	no file 'C:\Users\shotu\AppData\Local\Mudlet_64_\app-5.0.2\..\share\lua\5.1\socket.lua'
+	no file 'C:\Users\shotu\AppData\Local\Mudlet_64_\app-5.0.2\..\share\lua\5.1\socket\init.lua'
+	no file 'C:\Users\shotu\AppData\Local\Mudlet_64_\app-5.0.2\..\lib\lua\5.1\socket.lua'
+	no file 'C:\Users\shotu\AppData\Local\Mudlet_64_\app-5.0.2\..\lib\lua\5.1\socket\init.lua'
+	no file '!\socket.lua'
+	no file '!\lua\socket.lua'
+	no file '!\lua\socket\init.lua'
+	no file '!\luasocket\socket.lua'
+	no file '!\luasocket\lua\socket.lua'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\luasocket\socket.lua'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\luasocket\socket\init.lua'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\luasocket\lua\socket.lua'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\luasocket\lua\socket\init.lua'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\luasocket\clibs\socket.lua'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\luasocket\clibs\socket\init.lua'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\lua\socket.lua'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\lua\socket\init.lua'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\clibs\socket.lua'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\clibs\socket\init.lua'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\lib\socket.lua'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\lib\socket\init.lua'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\..\socket.lua'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\..\socket\init.lua'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\..\luasocket\socket.lua'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\..\luasocket\socket\init.lua'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\..\..\luasocket\socket.lua'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\..\..\luasocket\socket\init.lua'
+	no file 'C:\Users\shotu\AppData\Roaming\LuaRocks\share\lua\5.1\socket.lua'
+	no file 'C:\Users\shotu\AppData\Roaming\LuaRocks\share\lua\5.1\socket\init.lua'
+	no file 'C:\Users\shotu\AppData\Roaming\LuaRocks\lib\lua\5.1\socket.lua'
+	no file 'C:\Users\shotu\AppData\Roaming\LuaRocks\lib\lua\5.1\socket\init.lua'
+	no file 'C:\Users\shotu\AppData\Roaming\Mudlet\luasocket\socket.lua'
+	no file 'C:\Users\shotu\AppData\Roaming\Mudlet\luasocket\socket\init.lua'
+	no file 'C:\Users\shotu\AppData\Local\Mudlet\socket.lua'
+	no file 'C:\Users\shotu\AppData\Local\Mudlet\socket\init.lua'
+	no file 'C:\Users\shotu\AppData\Local\Mudlet\luasocket\socket.lua'
+	no file 'C:\Users\shotu\AppData\Local\Mudlet\luasocket\socket\init.lua'
+	no file 'C:\Users\shotu\AppData\Local\Programs\Mudlet\socket.lua'
+	no file 'C:\Users\shotu\AppData\Local\Programs\Mudlet\socket\init.lua'
+	no file 'C:\Users\shotu\AppData\Local\Programs\Mudlet\luasocket\socket.lua'
+	no file 'C:\Users\shotu\AppData\Local\Programs\Mudlet\luasocket\socket\init.lua'
+	no file 'C:\Users\shotu\.config\mudlet\luasocket\socket.lua'
+	no file 'C:\Users\shotu\.config\mudlet\luasocket\socket\init.lua'
+	no file 'C:\Users\shotu\.luarocks\share\lua\5.1\socket.lua'
+	no file 'C:\Users\shotu\.luarocks\share\lua\5.1\socket\init.lua'
+	no file 'C:\Users\shotu\.luarocks\lib\lua\5.1\socket.lua'
+	no file 'C:\Users\shotu\.luarocks\lib\lua\5.1\socket\init.lua'
+	no file 'C:\Program Files\Mudlet\socket.lua'
+	no file 'C:\Program Files\Mudlet\socket\init.lua'
+	no file 'C:\Program Files\Mudlet\luasocket\socket.lua'
+	no file 'C:\Program Files\Mudlet\luasocket\socket\init.lua'
+	no file 'C:\Program Files\Mudlet\lua\socket.lua'
+	no file 'C:\Program Files\Mudlet\lua\socket\init.lua'
+	no file 'C:\Program Files\LuaRocks\share\lua\5.1\socket.lua'
+	no file 'C:\Program Files\LuaRocks\share\lua\5.1\socket\init.lua'
+	no file 'C:\Program Files\LuaRocks\lib\lua\5.1\socket.lua'
+	no file 'C:\Program Files\LuaRocks\lib\lua\5.1\socket\init.lua'
+	no file 'C:\Program Files (x86)\Mudlet\socket.lua'
+	no file 'C:\Program Files (x86)\Mudlet\socket\init.lua'
+	no file 'C:\Program Files (x86)\Mudlet\luasocket\socket.lua'
+	no file 'C:\Program Files (x86)\Mudlet\luasocket\socket\init.lua'
+	no file 'C:\Program Files (x86)\Mudlet\lua\socket.lua'
+	no file 'C:\Program Files (x86)\Mudlet\lua\socket\init.lua'
+	no file 'C:\Program Files (x86)\LuaRocks\share\lua\5.1\socket.lua'
+	no file 'C:\Program Files (x86)\LuaRocks\share\lua\5.1\socket\init.lua'
+	no file 'C:\Program Files (x86)\LuaRocks\lib\lua\5.1\socket.lua'
+	no file 'C:\Program Files (x86)\LuaRocks\lib\lua\5.1\socket\init.lua'
+	no file 'C:\LuaRocks\share\lua\5.1\socket.lua'
+	no file 'C:\LuaRocks\share\lua\5.1\socket\init.lua'
+	no file 'C:\LuaRocks\lib\lua\5.1\socket.lua'
+	no file 'C:\LuaRocks\lib\lua\5.1\socket\init.lua'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\socket.dll'
+	no file 'C:\Users\shotu\AppData\Local\Mudlet_64_\app-5.0.2\socket.dll'
+	no file '.\socket.dll'
+	no file 'C:\Users\shotu\AppData\Local\Mudlet_64_\app-5.0.2\..\lib\lua\5.1\socket.dll'
+	no file 'C:\Users\shotu\AppData\Local\Mudlet_64_\app-5.0.2\..\lib\lua\5.1\loadall.dll'
+	no file '!\socket.dll'
+	no file '!\clibs\socket.dll'
+	no file '!\luasocket\socket.dll'
+	no file '!\luasocket\clibs\socket.dll'
+	no file '!\lib\lua\5.1\socket.dll'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\luasocket\socket.dll'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\luasocket\lua\socket.dll'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\luasocket\clibs\socket.dll'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\lua\socket.dll'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\clibs\socket.dll'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\lib\socket.dll'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\..\socket.dll'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\..\luasocket\socket.dll'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\..\..\luasocket\socket.dll'
+	no file 'C:\Users\shotu\AppData\Roaming\LuaRocks\share\lua\5.1\socket.dll'
+	no file 'C:\Users\shotu\AppData\Roaming\LuaRocks\lib\lua\5.1\socket.dll'
+	no file 'C:\Users\shotu\AppData\Roaming\Mudlet\luasocket\socket.dll'
+	no file 'C:\Users\shotu\AppData\Local\Mudlet\socket.dll'
+	no file 'C:\Users\shotu\AppData\Local\Mudlet\luasocket\socket.dll'
+	no file 'C:\Users\shotu\AppData\Local\Programs\Mudlet\socket.dll'
+	no file 'C:\Users\shotu\AppData\Local\Programs\Mudlet\luasocket\socket.dll'
+	no file 'C:\Users\shotu\.config\mudlet\luasocket\socket.dll'
+	no file 'C:\Users\shotu\.luarocks\share\lua\5.1\socket.dll'
+	no file 'C:\Users\shotu\.luarocks\lib\lua\5.1\socket.dll'
+	no file 'C:\Program Files\Mudlet\socket.dll'
+	no file 'C:\Program Files\Mudlet\luasocket\socket.dll'
+	no file 'C:\Program Files\Mudlet\lua\socket.dll'
+	no file 'C:\Program Files\LuaRocks\share\lua\5.1\socket.dll'
+	no file 'C:\Program Files\LuaRocks\lib\lua\5.1\socket.dll'
+	no file 'C:\Program Files (x86)\Mudlet\socket.dll'
+	no file 'C:\Program Files (x86)\Mudlet\luasocket\socket.dll'
+	no file 'C:\Program Files (x86)\Mudlet\lua\socket.dll'
+	no file 'C:\Program Files (x86)\LuaRocks\share\lua\5.1\socket.dll'
+	no file 'C:\Program Files (x86)\LuaRocks\lib\lua\5.1\socket.dll'
+	no file 'C:\LuaRocks\share\lua\5.1\socket.dll'
+	no file 'C:\LuaRocks\lib\lua\5.1\socket.dll')
+
+[DoD-Bot] Discovered files: socket.lua=0, socket/core=0
+
+[DoD-Bot] package.path=C:\Users\shotu\.config\mudlet\profiles\Loriska\?.lua;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\?\init.lua;.\?.lua;C:
+\Users\shotu\AppData\Local\Mudlet_64_\app-5.0.2\..\share\lua\5.1\?.lua;C:
+\Users\shotu\AppData\Local\Mudlet_64_\app-5.0.2\..\share\lua\5.1\?\init.lua;C:
+\Users\shotu\AppData\Local\Mudlet_64_\app-5.0.2\..\lib\lua\5.1\?.lua;C:
+\Users\shotu\AppData\Local\Mudlet_64_\app-5.0.2\..\lib\lua\5.1\?\init.lua;!\?.lua;!\lua\?.lua;!
+\lua\?\init.lua;!\luasocket\?.lua;!\luasocket\lua\?.lua;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\luasocket\?.lua;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\luasocket\?\init.lua;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\luasocket\lua\?.lua;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\luasocket\lua\?\init.lua;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\luasocket\clibs\?.lua;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\luasocket\clibs\?\init.lua;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\lua\?.lua;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\lua\?\init.lua;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\clibs\?.lua;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\clibs\?\init.lua;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\lib\?.lua;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\lib\?\init.lua;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\..\?.lua;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\..\?\init.lua;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\..\luasocket\?.lua;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\..\luasocket\?\init.lua;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\..\..\luasocket\?.lua;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\..\..\luasocket\?\init.lua;C:
+\Users\shotu\AppData\Roaming\LuaRocks\share\lua\5.1\?.lua;C:
+\Users\shotu\AppData\Roaming\LuaRocks\share\lua\5.1\?\init.lua;C:
+\Users\shotu\AppData\Roaming\LuaRocks\lib\lua\5.1\?.lua;C:
+\Users\shotu\AppData\Roaming\LuaRocks\lib\lua\5.1\?\init.lua;C:
+\Users\shotu\AppData\Roaming\Mudlet\luasocket\?.lua;C:
+\Users\shotu\AppData\Roaming\Mudlet\luasocket\?\init.lua;C:
+\Users\shotu\AppData\Local\Mudlet\?.lua;C:\Users\shotu\AppData\Local\Mudlet\?\init.lua;C:
+\Users\shotu\AppData\Local\Mudlet\luasocket\?.lua;C:\Users\shotu\AppData\Local\Mudlet\luasocket\?
+\init.lua;C:\Users\shotu\AppData\Local\Programs\Mudlet\?.lua;C:
+\Users\shotu\AppData\Local\Programs\Mudlet\?\init.lua;C:
+\Users\shotu\AppData\Local\Programs\Mudlet\luasocket\?.lua;C:
+\Users\shotu\AppData\Local\Programs\Mudlet\luasocket\?\init.lua;C:
+\Users\shotu\.config\mudlet\luasocket\?.lua;C:\Users\shotu\.config\mudlet\luasocket\?\init.lua;C:
+\Users\shotu\.luarocks\share\lua\5.1\?.lua;C:\Users\shotu\.luarocks\share\lua\5.1\?\init.lua;C:
+\Users\shotu\.luarocks\lib\lua\5.1\?.lua;C:\Users\shotu\.luarocks\lib\lua\5.1\?\init.lua;C:\Program 
+Files\Mudlet\?.lua;C:\Program Files\Mudlet\?\init.lua;C:\Program Files\Mudlet\luasocket\?.lua;C:
+\Program Files\Mudlet\luasocket\?\init.lua;C:\Program Files\Mudlet\lua\?.lua;C:\Program 
+Files\Mudlet\lua\?\init.lua;C:\Program Files\LuaRocks\share\lua\5.1\?.lua;C:\Program 
+Files\LuaRocks\share\lua\5.1\?\init.lua;C:\Program Files\LuaRocks\lib\lua\5.1\?.lua;C:\Program 
+Files\LuaRocks\lib\lua\5.1\?\init.lua;C:\Program Files (x86)\Mudlet\?.lua;C:\Program Files (x86)
+\Mudlet\?\init.lua;C:\Program Files (x86)\Mudlet\luasocket\?.lua;C:\Program Files (x86)
+\Mudlet\luasocket\?\init.lua;C:\Program Files (x86)\Mudlet\lua\?.lua;C:\Program Files (x86)
+\Mudlet\lua\?\init.lua;C:\Program Files (x86)\LuaRocks\share\lua\5.1\?.lua;C:\Program Files (x86)
+\LuaRocks\share\lua\5.1\?\init.lua;C:\Program Files (x86)\LuaRocks\lib\lua\5.1\?.lua;C:\Program 
+Files (x86)\LuaRocks\lib\lua\5.1\?\init.lua;C:\LuaRocks\share\lua\5.1\?.lua;C:
+\LuaRocks\share\lua\5.1\?\init.lua;C:\LuaRocks\lib\lua\5.1\?.lua;C:\LuaRocks\lib\lua\5.1\?\init.lua
+
+[DoD-Bot] package.cpath=C:\Users\shotu\.config\mudlet\profiles\Loriska\?.dll;C:
+\Users\shotu\AppData\Local\Mudlet_64_\app-5.0.2\?.dll;.\?.dll;C:
+\Users\shotu\AppData\Local\Mudlet_64_\app-5.0.2\..\lib\lua\5.1\?.dll;C:
+\Users\shotu\AppData\Local\Mudlet_64_\app-5.0.2\..\lib\lua\5.1\loadall.dll;!\?.dll;!\clibs\?.dll;!
+\luasocket\?.dll;!\luasocket\clibs\?.dll;!\lib\lua\5.1\?.dll;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\luasocket\?.dll;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\luasocket\lua\?.dll;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\luasocket\clibs\?.dll;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\lua\?.dll;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\clibs\?.dll;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\lib\?.dll;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\..\?.dll;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\..\luasocket\?.dll;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\..\..\luasocket\?.dll;C:
+\Users\shotu\AppData\Roaming\LuaRocks\share\lua\5.1\?.dll;C:
+\Users\shotu\AppData\Roaming\LuaRocks\lib\lua\5.1\?.dll;C:
+\Users\shotu\AppData\Roaming\Mudlet\luasocket\?.dll;C:\Users\shotu\AppData\Local\Mudlet\?.dll;C:
+\Users\shotu\AppData\Local\Mudlet\luasocket\?.dll;C:
+\Users\shotu\AppData\Local\Programs\Mudlet\?.dll;C:
+\Users\shotu\AppData\Local\Programs\Mudlet\luasocket\?.dll;C:
+\Users\shotu\.config\mudlet\luasocket\?.dll;C:\Users\shotu\.luarocks\share\lua\5.1\?.dll;C:
+\Users\shotu\.luarocks\lib\lua\5.1\?.dll;C:\Program Files\Mudlet\?.dll;C:\Program 
+Files\Mudlet\luasocket\?.dll;C:\Program Files\Mudlet\lua\?.dll;C:\Program 
+Files\LuaRocks\share\lua\5.1\?.dll;C:\Program Files\LuaRocks\lib\lua\5.1\?.dll;C:\Program Files 
+(x86)\Mudlet\?.dll;C:\Program Files (x86)\Mudlet\luasocket\?.dll;C:\Program Files (x86)
+\Mudlet\lua\?.dll;C:\Program Files (x86)\LuaRocks\share\lua\5.1\?.dll;C:\Program Files (x86)
+\LuaRocks\lib\lua\5.1\?.dll;C:\LuaRocks\share\lua\5.1\?.dll;C:\LuaRocks\lib\lua\5.1\?.dll
+
+[DoD-Bot] Stats: linesForwarded=180 | cmdsExecuted=10 | cmdsBlocked=0
+
+[DoD-Bot] Probing Python brain health endpoint at http://127.0.0.1:4765/bridge/health...
+
+[DoD-Bot] BRIDGE CHECK OK: Python brain reachable at http://127.0.0.1:4765 (local_transport=http, 
+server_mode=http, connected=true, auth_required=false, kill_switch=true)
+
+[DoD-Bot] BRIDGE CHECK OK: Python brain answered ping/pong via http.
+
+The Avatar of Hilorex utters the word 'erahpas'.
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 48724/45026 dusk Room:<#1716>  Style:E Flags:] >
+
+The Avatar of Hilorex utters the word 'nyleav'.
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 48724/45026 dusk Room:<#1716>  Style:E Flags:] >
+#botwhy
+
+[DoD-Bot] MODE=ACTIVE | activity=travelling | ladder=L0 | stalled_count=0
+Needs: lack=[low_heals, low_bp, pending_training] ok=[weapon, armor, vitals_ok]
+Last decision/lesson: none | Last fix: none
+Last 0 decisions:
+Last 10 lessons:
+  1. travel|area hobgoblin keep (by minex/tank)|1716::a plain underground room, before the 
+smithy::area hobgoblin keep (by minex/tank)|cleric|1-5 :: travel:1716::Underground Hideout::area 
+Hobgoblin Keep (By Minex/Tank) -> ok (ok=1, fail=0)
+  2. travel|area hobgoblin keep (by minex/tank)|1716::underground hideout::area hobgoblin keep (by 
+minex/tank)|cleric|1-5 :: travel:1716::The Reading Room::area Hobgoblin Keep (By Minex/Tank) -> ok 
+(ok=1, fail=0)
+  3. travel|area hobgoblin keep (by minex/tank)|1716::the reading room::area hobgoblin keep (by 
+minex/tank)|cleric|1-5 :: travel:1716::Underground Hideout::area Hobgoblin Keep (By Minex/Tank) -> 
+ok (ok=1, fail=0)
+  4. travel|area hobgoblin keep (by minex/tank)|1716::underground hideout::area hobgoblin keep (by 
+minex/tank)|cleric|1-5 :: travel:1716::Hidden Tunnel::area Hobgoblin Keep (By Minex/Tank) -> ok 
+(ok=1, fail=0)
+  5. travel|area hobgoblin keep (by minex/tank)|1716::hidden tunnel::area hobgoblin keep (by minex/
+tank)|cleric|1-5 :: travel:1716::Southeast Outer Courtyard::area Hobgoblin Keep (By Minex/Tank) -> 
+ok (ok=1, fail=0)
+  6. travel|area hobgoblin keep (by minex/tank)|1716::southeast outer courtyard::area hobgoblin keep
+(by minex/tank)|cleric|1-5 :: travel:1716::Northeast Outer Courtyard::area Hobgoblin Keep (By Minex/
+Tank) -> ok (ok=1, fail=0)
+  7. travel|area hobgoblin keep (by minex/tank)|1716::northeast outer courtyard::area hobgoblin keep
+(by minex/tank)|cleric|1-5 :: travel:1716::Southeast Outer Courtyard::area Hobgoblin Keep (By Minex/
+Tank) -> ok (ok=1, fail=0)
+  8. travel|area hobgoblin keep (by minex/tank)|1716::southeast outer courtyard::area hobgoblin keep
+(by minex/tank)|cleric|1-5 :: travel:1716::Hidden Tunnel::area Hobgoblin Keep (By Minex/Tank) -> ok 
+(ok=1, fail=0)
+  9. travel|area hobgoblin keep (by minex/tank)|1716::hidden tunnel::area hobgoblin keep (by minex/
+tank)|cleric|1-5 :: travel:1716::Underground Hideout::area Hobgoblin Keep (By Minex/Tank) -> ok 
+(ok=1, fail=0)
+  10. travel|hobgoblin keep|1716::training room::hobgoblin keep|cleric|1-5 :: 
+travel:1716::Underground Hideout::area Hobgoblin Keep (By Minex/Tank) -> ok (ok=1, fail=0)
+
+The Avatar of Hilorex utters the word 'neignag'.
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 48724/45026 dusk Room:<#1716>  Style:E Flags:] >
+
+The Avatar of Hilorex utters the word 'piyart'.
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 48724/45026 dusk Room:<#1716>  Style:E Flags:] >
+
+The sound of a hammer against metal, comes from the northeast.
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 48724/45026 dusk Room:<#1716>  Style:E Flags:] >
+Log session ending at 22:28:12 on Sunday, 6 December 2026.

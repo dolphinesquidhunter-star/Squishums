@@ -1,0 +1,569 @@
+
+[DoD-Bot] KILL SWITCH ENGAGED (#botstop). All bot sending HALTED.
+
+The Avatar of Hilorex utters the word 'hamkohc'.
+Your light wounds mend and your pain ebbs slightly.
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 48724/45026 night Room:<#1716>  Style:E Flags:] >
+score
+Name         : Loriska the Missionary.
+Class        : Cleric
+Race         : Drow
+-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-
+Level        : 5          Alignment    : fiendish
+Age          : 134        Played       : 11 hours
+-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-
+Strength     : 16
+Dexterity    : 14
+Constitution : 12         Armor        : threadbare armor quality
+Intelligence : 17
+Wisdom       : 16         Hitpoints    : 64    /    64
+Charisma     : 12         Mana         : 146   /   146
+Luck         : 15         Move         : 240   /   240
+-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-
+Experience   : 48,724     Total Copper : 2,699      Glory : 0(0)
+-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-
+MDeaths      : 00001
+Mkills       : 00047
+-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-
+Your body is moving at a normal rate.
+You feel great.
+You are resting.
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 48724/45026 night Room:<#1716>  Style:E Flags:] >
+
+The Avatar of Hilorex utters the word 'areparcs'.
+Your serious wounds mend and your pain ebbs away.
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 48724/45026 night Room:<#1716>  Style:E Flags:] >
+look
+Underground Hideout
+This room is fairly cramped, about ten feet wide on all sides.  The walls,
+floors, and ceiling are made up of rough rock.  It is fairly dim here, but
+a few cracks and crevices can be seen in the rock walls, all very small.  On
+the eastern wall, there is a ladder leading both up and down, while small 
+corridors exit in various directions.  
+Exits: south west up down northeast southwest
+A fancy stone fountain spouts water here.
+A magical fire burns brightly.
+A delicious piece of haggis is here.
+The Avatar of the ancient mage, Hilorex, overlooks the events of the Keep.
+The Avatar of Hilorex glows with an aura of divine radiance.
+The Avatar of Hilorex is engulfed within a blaze of mystical flame.
+The Avatar of Hilorex is surrounded by cascading torrents of energy.
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 48724/45026 night Room:<#1716>  Style:E Flags:] >
+
+The Avatar of Hilorex utters the word 'erahpas'.
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 48724/45026 night Room:<#1716>  Style:E Flags:] >
+
+The Avatar of Hilorex utters the word 'erahpas'.
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 48724/45026 night Room:<#1716>  Style:E Flags:] >
+
+The Avatar of Hilorex utters the word 'neignag'.
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 48724/45026 night Room:<#1716>  Style:E Flags:] >
+
+The Avatar of Hilorex utters the word 'areparcs'.
+Your serious wounds mend and your pain ebbs away.
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 48724/45026 night Room:<#1716>  Style:E Flags:] >
+
+The Avatar of Hilorex utters the word 'erahpas'.
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 48724/45026 night Room:<#1716>  Style:E Flags:] >
+#botcheck
+
+[DoD-Bot] --- DoD-Bot Bridge Diagnostics ---
+
+[DoD-Bot] Bridge: connected=true | transport=http | http_fallback_ready=true | yajl=true
+
+[DoD-Bot] Prompt: last_recognised=[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 48724/45026 night 
+Room:<#1716>  Style:E Flags:] > | capture_timeouts=0
+
+[DoD-Bot] Decision: Task=STOPPED | Reason=Kill switch engaged (#botstop) | Blocked= | 
+LastDecision=none
+
+[DoD-Bot] Last 10 raw lines received:
+
+[DoD-Bot]   [1] [BOT|64/64hp 146/146m 0/15bp 240/240mv evil 48724/45026 night Room:<#1716>  Style:E 
+Flags:] >
+
+[DoD-Bot]   [2] The Avatar of Hilorex utters the word 'erahpas'.
+
+[DoD-Bot]   [3] [BOT|64/64hp 146/146m 0/15bp 240/240mv evil 48724/45026 night Room:<#1716>  Style:E 
+Flags:] >
+
+[DoD-Bot]   [4] The Avatar of Hilorex utters the word 'neignag'.
+
+[DoD-Bot]   [5] [BOT|64/64hp 146/146m 0/15bp 240/240mv evil 48724/45026 night Room:<#1716>  Style:E 
+Flags:] >
+
+[DoD-Bot]   [6] The Avatar of Hilorex utters the word 'areparcs'.
+
+[DoD-Bot]   [7] Your serious wounds mend and your pain ebbs away.
+
+[DoD-Bot]   [8] [BOT|64/64hp 146/146m 0/15bp 240/240mv evil 48724/45026 night Room:<#1716>  Style:E 
+Flags:] >
+
+[DoD-Bot]   [9] The Avatar of Hilorex utters the word 'erahpas'.
+
+[DoD-Bot]   [10] [BOT|64/64hp 146/146m 0/15bp 240/240mv evil 48724/45026 night Room:<#1716>  Style:E
+Flags:] >
+
+[DoD-Bot] LuaSocket: UNAVAILABLE (reason=missing_socket_lua_and_core_dll | err=[string 
+"-------------------------------------------..."]:286: module 'socket' not found:
+	no field package.preload['socket']
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\socket.lua'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\socket\init.lua'
+	no file '.\socket.lua'
+	no file 'C:\Users\shotu\AppData\Local\Mudlet_64_\app-5.0.2\..\share\lua\5.1\socket.lua'
+	no file 'C:\Users\shotu\AppData\Local\Mudlet_64_\app-5.0.2\..\share\lua\5.1\socket\init.lua'
+	no file 'C:\Users\shotu\AppData\Local\Mudlet_64_\app-5.0.2\..\lib\lua\5.1\socket.lua'
+	no file 'C:\Users\shotu\AppData\Local\Mudlet_64_\app-5.0.2\..\lib\lua\5.1\socket\init.lua'
+	no file '!\socket.lua'
+	no file '!\lua\socket.lua'
+	no file '!\lua\socket\init.lua'
+	no file '!\luasocket\socket.lua'
+	no file '!\luasocket\lua\socket.lua'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\luasocket\socket.lua'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\luasocket\socket\init.lua'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\luasocket\lua\socket.lua'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\luasocket\lua\socket\init.lua'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\luasocket\clibs\socket.lua'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\luasocket\clibs\socket\init.lua'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\lua\socket.lua'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\lua\socket\init.lua'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\clibs\socket.lua'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\clibs\socket\init.lua'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\lib\socket.lua'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\lib\socket\init.lua'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\..\socket.lua'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\..\socket\init.lua'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\..\luasocket\socket.lua'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\..\luasocket\socket\init.lua'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\..\..\luasocket\socket.lua'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\..\..\luasocket\socket\init.lua'
+	no file 'C:\Users\shotu\AppData\Roaming\LuaRocks\share\lua\5.1\socket.lua'
+	no file 'C:\Users\shotu\AppData\Roaming\LuaRocks\share\lua\5.1\socket\init.lua'
+	no file 'C:\Users\shotu\AppData\Roaming\LuaRocks\lib\lua\5.1\socket.lua'
+	no file 'C:\Users\shotu\AppData\Roaming\LuaRocks\lib\lua\5.1\socket\init.lua'
+	no file 'C:\Users\shotu\AppData\Roaming\Mudlet\luasocket\socket.lua'
+	no file 'C:\Users\shotu\AppData\Roaming\Mudlet\luasocket\socket\init.lua'
+	no file 'C:\Users\shotu\AppData\Local\Mudlet\socket.lua'
+	no file 'C:\Users\shotu\AppData\Local\Mudlet\socket\init.lua'
+	no file 'C:\Users\shotu\AppData\Local\Mudlet\luasocket\socket.lua'
+	no file 'C:\Users\shotu\AppData\Local\Mudlet\luasocket\socket\init.lua'
+	no file 'C:\Users\shotu\AppData\Local\Programs\Mudlet\socket.lua'
+	no file 'C:\Users\shotu\AppData\Local\Programs\Mudlet\socket\init.lua'
+	no file 'C:\Users\shotu\AppData\Local\Programs\Mudlet\luasocket\socket.lua'
+	no file 'C:\Users\shotu\AppData\Local\Programs\Mudlet\luasocket\socket\init.lua'
+	no file 'C:\Users\shotu\.config\mudlet\luasocket\socket.lua'
+	no file 'C:\Users\shotu\.config\mudlet\luasocket\socket\init.lua'
+	no file 'C:\Users\shotu\.luarocks\share\lua\5.1\socket.lua'
+	no file 'C:\Users\shotu\.luarocks\share\lua\5.1\socket\init.lua'
+	no file 'C:\Users\shotu\.luarocks\lib\lua\5.1\socket.lua'
+	no file 'C:\Users\shotu\.luarocks\lib\lua\5.1\socket\init.lua'
+	no file 'C:\Program Files\Mudlet\socket.lua'
+	no file 'C:\Program Files\Mudlet\socket\init.lua'
+	no file 'C:\Program Files\Mudlet\luasocket\socket.lua'
+	no file 'C:\Program Files\Mudlet\luasocket\socket\init.lua'
+	no file 'C:\Program Files\Mudlet\lua\socket.lua'
+	no file 'C:\Program Files\Mudlet\lua\socket\init.lua'
+	no file 'C:\Program Files\LuaRocks\share\lua\5.1\socket.lua'
+	no file 'C:\Program Files\LuaRocks\share\lua\5.1\socket\init.lua'
+	no file 'C:\Program Files\LuaRocks\lib\lua\5.1\socket.lua'
+	no file 'C:\Program Files\LuaRocks\lib\lua\5.1\socket\init.lua'
+	no file 'C:\Program Files (x86)\Mudlet\socket.lua'
+	no file 'C:\Program Files (x86)\Mudlet\socket\init.lua'
+	no file 'C:\Program Files (x86)\Mudlet\luasocket\socket.lua'
+	no file 'C:\Program Files (x86)\Mudlet\luasocket\socket\init.lua'
+	no file 'C:\Program Files (x86)\Mudlet\lua\socket.lua'
+	no file 'C:\Program Files (x86)\Mudlet\lua\socket\init.lua'
+	no file 'C:\Program Files (x86)\LuaRocks\share\lua\5.1\socket.lua'
+	no file 'C:\Program Files (x86)\LuaRocks\share\lua\5.1\socket\init.lua'
+	no file 'C:\Program Files (x86)\LuaRocks\lib\lua\5.1\socket.lua'
+	no file 'C:\Program Files (x86)\LuaRocks\lib\lua\5.1\socket\init.lua'
+	no file 'C:\LuaRocks\share\lua\5.1\socket.lua'
+	no file 'C:\LuaRocks\share\lua\5.1\socket\init.lua'
+	no file 'C:\LuaRocks\lib\lua\5.1\socket.lua'
+	no file 'C:\LuaRocks\lib\lua\5.1\socket\init.lua'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\socket.dll'
+	no file 'C:\Users\shotu\AppData\Local\Mudlet_64_\app-5.0.2\socket.dll'
+	no file '.\socket.dll'
+	no file 'C:\Users\shotu\AppData\Local\Mudlet_64_\app-5.0.2\..\lib\lua\5.1\socket.dll'
+	no file 'C:\Users\shotu\AppData\Local\Mudlet_64_\app-5.0.2\..\lib\lua\5.1\loadall.dll'
+	no file '!\socket.dll'
+	no file '!\clibs\socket.dll'
+	no file '!\luasocket\socket.dll'
+	no file '!\luasocket\clibs\socket.dll'
+	no file '!\lib\lua\5.1\socket.dll'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\luasocket\socket.dll'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\luasocket\lua\socket.dll'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\luasocket\clibs\socket.dll'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\lua\socket.dll'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\clibs\socket.dll'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\lib\socket.dll'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\..\socket.dll'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\..\luasocket\socket.dll'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\..\..\luasocket\socket.dll'
+	no file 'C:\Users\shotu\AppData\Roaming\LuaRocks\share\lua\5.1\socket.dll'
+	no file 'C:\Users\shotu\AppData\Roaming\LuaRocks\lib\lua\5.1\socket.dll'
+	no file 'C:\Users\shotu\AppData\Roaming\Mudlet\luasocket\socket.dll'
+	no file 'C:\Users\shotu\AppData\Local\Mudlet\socket.dll'
+	no file 'C:\Users\shotu\AppData\Local\Mudlet\luasocket\socket.dll'
+	no file 'C:\Users\shotu\AppData\Local\Programs\Mudlet\socket.dll'
+	no file 'C:\Users\shotu\AppData\Local\Programs\Mudlet\luasocket\socket.dll'
+	no file 'C:\Users\shotu\.config\mudlet\luasocket\socket.dll'
+	no file 'C:\Users\shotu\.luarocks\share\lua\5.1\socket.dll'
+	no file 'C:\Users\shotu\.luarocks\lib\lua\5.1\socket.dll'
+	no file 'C:\Program Files\Mudlet\socket.dll'
+	no file 'C:\Program Files\Mudlet\luasocket\socket.dll'
+	no file 'C:\Program Files\Mudlet\lua\socket.dll'
+	no file 'C:\Program Files\LuaRocks\share\lua\5.1\socket.dll'
+	no file 'C:\Program Files\LuaRocks\lib\lua\5.1\socket.dll'
+	no file 'C:\Program Files (x86)\Mudlet\socket.dll'
+	no file 'C:\Program Files (x86)\Mudlet\luasocket\socket.dll'
+	no file 'C:\Program Files (x86)\Mudlet\lua\socket.dll'
+	no file 'C:\Program Files (x86)\LuaRocks\share\lua\5.1\socket.dll'
+	no file 'C:\Program Files (x86)\LuaRocks\lib\lua\5.1\socket.dll'
+	no file 'C:\LuaRocks\share\lua\5.1\socket.dll'
+	no file 'C:\LuaRocks\lib\lua\5.1\socket.dll')
+
+[DoD-Bot] Discovered files: socket.lua=0, socket/core=0
+
+[DoD-Bot] package.path=C:\Users\shotu\.config\mudlet\profiles\Loriska\?.lua;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\?\init.lua;.\?.lua;C:
+\Users\shotu\AppData\Local\Mudlet_64_\app-5.0.2\..\share\lua\5.1\?.lua;C:
+\Users\shotu\AppData\Local\Mudlet_64_\app-5.0.2\..\share\lua\5.1\?\init.lua;C:
+\Users\shotu\AppData\Local\Mudlet_64_\app-5.0.2\..\lib\lua\5.1\?.lua;C:
+\Users\shotu\AppData\Local\Mudlet_64_\app-5.0.2\..\lib\lua\5.1\?\init.lua;!\?.lua;!\lua\?.lua;!
+\lua\?\init.lua;!\luasocket\?.lua;!\luasocket\lua\?.lua;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\luasocket\?.lua;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\luasocket\?\init.lua;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\luasocket\lua\?.lua;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\luasocket\lua\?\init.lua;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\luasocket\clibs\?.lua;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\luasocket\clibs\?\init.lua;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\lua\?.lua;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\lua\?\init.lua;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\clibs\?.lua;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\clibs\?\init.lua;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\lib\?.lua;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\lib\?\init.lua;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\..\?.lua;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\..\?\init.lua;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\..\luasocket\?.lua;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\..\luasocket\?\init.lua;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\..\..\luasocket\?.lua;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\..\..\luasocket\?\init.lua;C:
+\Users\shotu\AppData\Roaming\LuaRocks\share\lua\5.1\?.lua;C:
+\Users\shotu\AppData\Roaming\LuaRocks\share\lua\5.1\?\init.lua;C:
+\Users\shotu\AppData\Roaming\LuaRocks\lib\lua\5.1\?.lua;C:
+\Users\shotu\AppData\Roaming\LuaRocks\lib\lua\5.1\?\init.lua;C:
+\Users\shotu\AppData\Roaming\Mudlet\luasocket\?.lua;C:
+\Users\shotu\AppData\Roaming\Mudlet\luasocket\?\init.lua;C:
+\Users\shotu\AppData\Local\Mudlet\?.lua;C:\Users\shotu\AppData\Local\Mudlet\?\init.lua;C:
+\Users\shotu\AppData\Local\Mudlet\luasocket\?.lua;C:\Users\shotu\AppData\Local\Mudlet\luasocket\?
+\init.lua;C:\Users\shotu\AppData\Local\Programs\Mudlet\?.lua;C:
+\Users\shotu\AppData\Local\Programs\Mudlet\?\init.lua;C:
+\Users\shotu\AppData\Local\Programs\Mudlet\luasocket\?.lua;C:
+\Users\shotu\AppData\Local\Programs\Mudlet\luasocket\?\init.lua;C:
+\Users\shotu\.config\mudlet\luasocket\?.lua;C:\Users\shotu\.config\mudlet\luasocket\?\init.lua;C:
+\Users\shotu\.luarocks\share\lua\5.1\?.lua;C:\Users\shotu\.luarocks\share\lua\5.1\?\init.lua;C:
+\Users\shotu\.luarocks\lib\lua\5.1\?.lua;C:\Users\shotu\.luarocks\lib\lua\5.1\?\init.lua;C:\Program 
+Files\Mudlet\?.lua;C:\Program Files\Mudlet\?\init.lua;C:\Program Files\Mudlet\luasocket\?.lua;C:
+\Program Files\Mudlet\luasocket\?\init.lua;C:\Program Files\Mudlet\lua\?.lua;C:\Program 
+Files\Mudlet\lua\?\init.lua;C:\Program Files\LuaRocks\share\lua\5.1\?.lua;C:\Program 
+Files\LuaRocks\share\lua\5.1\?\init.lua;C:\Program Files\LuaRocks\lib\lua\5.1\?.lua;C:\Program 
+Files\LuaRocks\lib\lua\5.1\?\init.lua;C:\Program Files (x86)\Mudlet\?.lua;C:\Program Files (x86)
+\Mudlet\?\init.lua;C:\Program Files (x86)\Mudlet\luasocket\?.lua;C:\Program Files (x86)
+\Mudlet\luasocket\?\init.lua;C:\Program Files (x86)\Mudlet\lua\?.lua;C:\Program Files (x86)
+\Mudlet\lua\?\init.lua;C:\Program Files (x86)\LuaRocks\share\lua\5.1\?.lua;C:\Program Files (x86)
+\LuaRocks\share\lua\5.1\?\init.lua;C:\Program Files (x86)\LuaRocks\lib\lua\5.1\?.lua;C:\Program 
+Files (x86)\LuaRocks\lib\lua\5.1\?\init.lua;C:\LuaRocks\share\lua\5.1\?.lua;C:
+\LuaRocks\share\lua\5.1\?\init.lua;C:\LuaRocks\lib\lua\5.1\?.lua;C:\LuaRocks\lib\lua\5.1\?\init.lua
+
+[DoD-Bot] package.cpath=C:\Users\shotu\.config\mudlet\profiles\Loriska\?.dll;C:
+\Users\shotu\AppData\Local\Mudlet_64_\app-5.0.2\?.dll;.\?.dll;C:
+\Users\shotu\AppData\Local\Mudlet_64_\app-5.0.2\..\lib\lua\5.1\?.dll;C:
+\Users\shotu\AppData\Local\Mudlet_64_\app-5.0.2\..\lib\lua\5.1\loadall.dll;!\?.dll;!\clibs\?.dll;!
+\luasocket\?.dll;!\luasocket\clibs\?.dll;!\lib\lua\5.1\?.dll;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\luasocket\?.dll;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\luasocket\lua\?.dll;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\luasocket\clibs\?.dll;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\lua\?.dll;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\clibs\?.dll;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\lib\?.dll;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\..\?.dll;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\..\luasocket\?.dll;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\..\..\luasocket\?.dll;C:
+\Users\shotu\AppData\Roaming\LuaRocks\share\lua\5.1\?.dll;C:
+\Users\shotu\AppData\Roaming\LuaRocks\lib\lua\5.1\?.dll;C:
+\Users\shotu\AppData\Roaming\Mudlet\luasocket\?.dll;C:\Users\shotu\AppData\Local\Mudlet\?.dll;C:
+\Users\shotu\AppData\Local\Mudlet\luasocket\?.dll;C:
+\Users\shotu\AppData\Local\Programs\Mudlet\?.dll;C:
+\Users\shotu\AppData\Local\Programs\Mudlet\luasocket\?.dll;C:
+\Users\shotu\.config\mudlet\luasocket\?.dll;C:\Users\shotu\.luarocks\share\lua\5.1\?.dll;C:
+\Users\shotu\.luarocks\lib\lua\5.1\?.dll;C:\Program Files\Mudlet\?.dll;C:\Program 
+Files\Mudlet\luasocket\?.dll;C:\Program Files\Mudlet\lua\?.dll;C:\Program 
+Files\LuaRocks\share\lua\5.1\?.dll;C:\Program Files\LuaRocks\lib\lua\5.1\?.dll;C:\Program Files 
+(x86)\Mudlet\?.dll;C:\Program Files (x86)\Mudlet\luasocket\?.dll;C:\Program Files (x86)
+\Mudlet\lua\?.dll;C:\Program Files (x86)\LuaRocks\share\lua\5.1\?.dll;C:\Program Files (x86)
+\LuaRocks\lib\lua\5.1\?.dll;C:\LuaRocks\share\lua\5.1\?.dll;C:\LuaRocks\lib\lua\5.1\?.dll
+
+[DoD-Bot] Stats: linesForwarded=317 | cmdsExecuted=0 | cmdsBlocked=0
+
+[DoD-Bot] Probing Python brain health endpoint at http://127.0.0.1:4765/bridge/health...
+
+[DoD-Bot] BRIDGE CHECK OK: Python brain reachable at http://127.0.0.1:4765 (local_transport=http, 
+server_mode=http, connected=true, auth_required=false, kill_switch=true)
+
+[DoD-Bot] BRIDGE CHECK OK: Python brain answered ping/pong via http.
+
+The Avatar of Hilorex utters the word 'hamkohc'.
+Your light wounds mend and your pain ebbs slightly.
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 48724/45026 night Room:<#1716>  Style:E Flags:] >
+#botdiag
+
+[DoD-Bot] --- DoD-Bot Bridge Diagnostics ---
+
+[DoD-Bot] Bridge: connected=true | transport=http | http_fallback_ready=true | yajl=true
+
+[DoD-Bot] Prompt: last_recognised=[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 48724/45026 night 
+Room:<#1716>  Style:E Flags:] > | capture_timeouts=0
+
+[DoD-Bot] Decision: Task=STOPPED | Reason=Kill switch engaged (#botstop) | Blocked= | 
+LastDecision=none
+
+[DoD-Bot] Last 10 raw lines received:
+
+[DoD-Bot]   [1] The Avatar of Hilorex utters the word 'neignag'.
+
+[DoD-Bot]   [2] [BOT|64/64hp 146/146m 0/15bp 240/240mv evil 48724/45026 night Room:<#1716>  Style:E 
+Flags:] >
+
+[DoD-Bot]   [3] The Avatar of Hilorex utters the word 'areparcs'.
+
+[DoD-Bot]   [4] Your serious wounds mend and your pain ebbs away.
+
+[DoD-Bot]   [5] [BOT|64/64hp 146/146m 0/15bp 240/240mv evil 48724/45026 night Room:<#1716>  Style:E 
+Flags:] >
+
+[DoD-Bot]   [6] The Avatar of Hilorex utters the word 'erahpas'.
+
+[DoD-Bot]   [7] [BOT|64/64hp 146/146m 0/15bp 240/240mv evil 48724/45026 night Room:<#1716>  Style:E 
+Flags:] >
+
+[DoD-Bot]   [8] The Avatar of Hilorex utters the word 'hamkohc'.
+
+[DoD-Bot]   [9] Your light wounds mend and your pain ebbs slightly.
+
+[DoD-Bot]   [10] [BOT|64/64hp 146/146m 0/15bp 240/240mv evil 48724/45026 night Room:<#1716>  Style:E
+Flags:] >
+
+[DoD-Bot] LuaSocket: UNAVAILABLE (reason=missing_socket_lua_and_core_dll | err=[string 
+"-------------------------------------------..."]:286: module 'socket' not found:
+	no field package.preload['socket']
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\socket.lua'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\socket\init.lua'
+	no file '.\socket.lua'
+	no file 'C:\Users\shotu\AppData\Local\Mudlet_64_\app-5.0.2\..\share\lua\5.1\socket.lua'
+	no file 'C:\Users\shotu\AppData\Local\Mudlet_64_\app-5.0.2\..\share\lua\5.1\socket\init.lua'
+	no file 'C:\Users\shotu\AppData\Local\Mudlet_64_\app-5.0.2\..\lib\lua\5.1\socket.lua'
+	no file 'C:\Users\shotu\AppData\Local\Mudlet_64_\app-5.0.2\..\lib\lua\5.1\socket\init.lua'
+	no file '!\socket.lua'
+	no file '!\lua\socket.lua'
+	no file '!\lua\socket\init.lua'
+	no file '!\luasocket\socket.lua'
+	no file '!\luasocket\lua\socket.lua'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\luasocket\socket.lua'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\luasocket\socket\init.lua'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\luasocket\lua\socket.lua'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\luasocket\lua\socket\init.lua'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\luasocket\clibs\socket.lua'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\luasocket\clibs\socket\init.lua'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\lua\socket.lua'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\lua\socket\init.lua'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\clibs\socket.lua'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\clibs\socket\init.lua'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\lib\socket.lua'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\lib\socket\init.lua'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\..\socket.lua'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\..\socket\init.lua'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\..\luasocket\socket.lua'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\..\luasocket\socket\init.lua'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\..\..\luasocket\socket.lua'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\..\..\luasocket\socket\init.lua'
+	no file 'C:\Users\shotu\AppData\Roaming\LuaRocks\share\lua\5.1\socket.lua'
+	no file 'C:\Users\shotu\AppData\Roaming\LuaRocks\share\lua\5.1\socket\init.lua'
+	no file 'C:\Users\shotu\AppData\Roaming\LuaRocks\lib\lua\5.1\socket.lua'
+	no file 'C:\Users\shotu\AppData\Roaming\LuaRocks\lib\lua\5.1\socket\init.lua'
+	no file 'C:\Users\shotu\AppData\Roaming\Mudlet\luasocket\socket.lua'
+	no file 'C:\Users\shotu\AppData\Roaming\Mudlet\luasocket\socket\init.lua'
+	no file 'C:\Users\shotu\AppData\Local\Mudlet\socket.lua'
+	no file 'C:\Users\shotu\AppData\Local\Mudlet\socket\init.lua'
+	no file 'C:\Users\shotu\AppData\Local\Mudlet\luasocket\socket.lua'
+	no file 'C:\Users\shotu\AppData\Local\Mudlet\luasocket\socket\init.lua'
+	no file 'C:\Users\shotu\AppData\Local\Programs\Mudlet\socket.lua'
+	no file 'C:\Users\shotu\AppData\Local\Programs\Mudlet\socket\init.lua'
+	no file 'C:\Users\shotu\AppData\Local\Programs\Mudlet\luasocket\socket.lua'
+	no file 'C:\Users\shotu\AppData\Local\Programs\Mudlet\luasocket\socket\init.lua'
+	no file 'C:\Users\shotu\.config\mudlet\luasocket\socket.lua'
+	no file 'C:\Users\shotu\.config\mudlet\luasocket\socket\init.lua'
+	no file 'C:\Users\shotu\.luarocks\share\lua\5.1\socket.lua'
+	no file 'C:\Users\shotu\.luarocks\share\lua\5.1\socket\init.lua'
+	no file 'C:\Users\shotu\.luarocks\lib\lua\5.1\socket.lua'
+	no file 'C:\Users\shotu\.luarocks\lib\lua\5.1\socket\init.lua'
+	no file 'C:\Program Files\Mudlet\socket.lua'
+	no file 'C:\Program Files\Mudlet\socket\init.lua'
+	no file 'C:\Program Files\Mudlet\luasocket\socket.lua'
+	no file 'C:\Program Files\Mudlet\luasocket\socket\init.lua'
+	no file 'C:\Program Files\Mudlet\lua\socket.lua'
+	no file 'C:\Program Files\Mudlet\lua\socket\init.lua'
+	no file 'C:\Program Files\LuaRocks\share\lua\5.1\socket.lua'
+	no file 'C:\Program Files\LuaRocks\share\lua\5.1\socket\init.lua'
+	no file 'C:\Program Files\LuaRocks\lib\lua\5.1\socket.lua'
+	no file 'C:\Program Files\LuaRocks\lib\lua\5.1\socket\init.lua'
+	no file 'C:\Program Files (x86)\Mudlet\socket.lua'
+	no file 'C:\Program Files (x86)\Mudlet\socket\init.lua'
+	no file 'C:\Program Files (x86)\Mudlet\luasocket\socket.lua'
+	no file 'C:\Program Files (x86)\Mudlet\luasocket\socket\init.lua'
+	no file 'C:\Program Files (x86)\Mudlet\lua\socket.lua'
+	no file 'C:\Program Files (x86)\Mudlet\lua\socket\init.lua'
+	no file 'C:\Program Files (x86)\LuaRocks\share\lua\5.1\socket.lua'
+	no file 'C:\Program Files (x86)\LuaRocks\share\lua\5.1\socket\init.lua'
+	no file 'C:\Program Files (x86)\LuaRocks\lib\lua\5.1\socket.lua'
+	no file 'C:\Program Files (x86)\LuaRocks\lib\lua\5.1\socket\init.lua'
+	no file 'C:\LuaRocks\share\lua\5.1\socket.lua'
+	no file 'C:\LuaRocks\share\lua\5.1\socket\init.lua'
+	no file 'C:\LuaRocks\lib\lua\5.1\socket.lua'
+	no file 'C:\LuaRocks\lib\lua\5.1\socket\init.lua'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\socket.dll'
+	no file 'C:\Users\shotu\AppData\Local\Mudlet_64_\app-5.0.2\socket.dll'
+	no file '.\socket.dll'
+	no file 'C:\Users\shotu\AppData\Local\Mudlet_64_\app-5.0.2\..\lib\lua\5.1\socket.dll'
+	no file 'C:\Users\shotu\AppData\Local\Mudlet_64_\app-5.0.2\..\lib\lua\5.1\loadall.dll'
+	no file '!\socket.dll'
+	no file '!\clibs\socket.dll'
+	no file '!\luasocket\socket.dll'
+	no file '!\luasocket\clibs\socket.dll'
+	no file '!\lib\lua\5.1\socket.dll'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\luasocket\socket.dll'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\luasocket\lua\socket.dll'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\luasocket\clibs\socket.dll'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\lua\socket.dll'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\clibs\socket.dll'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\lib\socket.dll'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\..\socket.dll'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\..\luasocket\socket.dll'
+	no file 'C:\Users\shotu\.config\mudlet\profiles\Loriska\..\..\luasocket\socket.dll'
+	no file 'C:\Users\shotu\AppData\Roaming\LuaRocks\share\lua\5.1\socket.dll'
+	no file 'C:\Users\shotu\AppData\Roaming\LuaRocks\lib\lua\5.1\socket.dll'
+	no file 'C:\Users\shotu\AppData\Roaming\Mudlet\luasocket\socket.dll'
+	no file 'C:\Users\shotu\AppData\Local\Mudlet\socket.dll'
+	no file 'C:\Users\shotu\AppData\Local\Mudlet\luasocket\socket.dll'
+	no file 'C:\Users\shotu\AppData\Local\Programs\Mudlet\socket.dll'
+	no file 'C:\Users\shotu\AppData\Local\Programs\Mudlet\luasocket\socket.dll'
+	no file 'C:\Users\shotu\.config\mudlet\luasocket\socket.dll'
+	no file 'C:\Users\shotu\.luarocks\share\lua\5.1\socket.dll'
+	no file 'C:\Users\shotu\.luarocks\lib\lua\5.1\socket.dll'
+	no file 'C:\Program Files\Mudlet\socket.dll'
+	no file 'C:\Program Files\Mudlet\luasocket\socket.dll'
+	no file 'C:\Program Files\Mudlet\lua\socket.dll'
+	no file 'C:\Program Files\LuaRocks\share\lua\5.1\socket.dll'
+	no file 'C:\Program Files\LuaRocks\lib\lua\5.1\socket.dll'
+	no file 'C:\Program Files (x86)\Mudlet\socket.dll'
+	no file 'C:\Program Files (x86)\Mudlet\luasocket\socket.dll'
+	no file 'C:\Program Files (x86)\Mudlet\lua\socket.dll'
+	no file 'C:\Program Files (x86)\LuaRocks\share\lua\5.1\socket.dll'
+	no file 'C:\Program Files (x86)\LuaRocks\lib\lua\5.1\socket.dll'
+	no file 'C:\LuaRocks\share\lua\5.1\socket.dll'
+	no file 'C:\LuaRocks\lib\lua\5.1\socket.dll')
+
+[DoD-Bot] Discovered files: socket.lua=0, socket/core=0
+
+[DoD-Bot] package.path=C:\Users\shotu\.config\mudlet\profiles\Loriska\?.lua;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\?\init.lua;.\?.lua;C:
+\Users\shotu\AppData\Local\Mudlet_64_\app-5.0.2\..\share\lua\5.1\?.lua;C:
+\Users\shotu\AppData\Local\Mudlet_64_\app-5.0.2\..\share\lua\5.1\?\init.lua;C:
+\Users\shotu\AppData\Local\Mudlet_64_\app-5.0.2\..\lib\lua\5.1\?.lua;C:
+\Users\shotu\AppData\Local\Mudlet_64_\app-5.0.2\..\lib\lua\5.1\?\init.lua;!\?.lua;!\lua\?.lua;!
+\lua\?\init.lua;!\luasocket\?.lua;!\luasocket\lua\?.lua;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\luasocket\?.lua;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\luasocket\?\init.lua;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\luasocket\lua\?.lua;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\luasocket\lua\?\init.lua;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\luasocket\clibs\?.lua;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\luasocket\clibs\?\init.lua;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\lua\?.lua;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\lua\?\init.lua;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\clibs\?.lua;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\clibs\?\init.lua;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\lib\?.lua;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\lib\?\init.lua;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\..\?.lua;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\..\?\init.lua;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\..\luasocket\?.lua;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\..\luasocket\?\init.lua;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\..\..\luasocket\?.lua;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\..\..\luasocket\?\init.lua;C:
+\Users\shotu\AppData\Roaming\LuaRocks\share\lua\5.1\?.lua;C:
+\Users\shotu\AppData\Roaming\LuaRocks\share\lua\5.1\?\init.lua;C:
+\Users\shotu\AppData\Roaming\LuaRocks\lib\lua\5.1\?.lua;C:
+\Users\shotu\AppData\Roaming\LuaRocks\lib\lua\5.1\?\init.lua;C:
+\Users\shotu\AppData\Roaming\Mudlet\luasocket\?.lua;C:
+\Users\shotu\AppData\Roaming\Mudlet\luasocket\?\init.lua;C:
+\Users\shotu\AppData\Local\Mudlet\?.lua;C:\Users\shotu\AppData\Local\Mudlet\?\init.lua;C:
+\Users\shotu\AppData\Local\Mudlet\luasocket\?.lua;C:\Users\shotu\AppData\Local\Mudlet\luasocket\?
+\init.lua;C:\Users\shotu\AppData\Local\Programs\Mudlet\?.lua;C:
+\Users\shotu\AppData\Local\Programs\Mudlet\?\init.lua;C:
+\Users\shotu\AppData\Local\Programs\Mudlet\luasocket\?.lua;C:
+\Users\shotu\AppData\Local\Programs\Mudlet\luasocket\?\init.lua;C:
+\Users\shotu\.config\mudlet\luasocket\?.lua;C:\Users\shotu\.config\mudlet\luasocket\?\init.lua;C:
+\Users\shotu\.luarocks\share\lua\5.1\?.lua;C:\Users\shotu\.luarocks\share\lua\5.1\?\init.lua;C:
+\Users\shotu\.luarocks\lib\lua\5.1\?.lua;C:\Users\shotu\.luarocks\lib\lua\5.1\?\init.lua;C:\Program 
+Files\Mudlet\?.lua;C:\Program Files\Mudlet\?\init.lua;C:\Program Files\Mudlet\luasocket\?.lua;C:
+\Program Files\Mudlet\luasocket\?\init.lua;C:\Program Files\Mudlet\lua\?.lua;C:\Program 
+Files\Mudlet\lua\?\init.lua;C:\Program Files\LuaRocks\share\lua\5.1\?.lua;C:\Program 
+Files\LuaRocks\share\lua\5.1\?\init.lua;C:\Program Files\LuaRocks\lib\lua\5.1\?.lua;C:\Program 
+Files\LuaRocks\lib\lua\5.1\?\init.lua;C:\Program Files (x86)\Mudlet\?.lua;C:\Program Files (x86)
+\Mudlet\?\init.lua;C:\Program Files (x86)\Mudlet\luasocket\?.lua;C:\Program Files (x86)
+\Mudlet\luasocket\?\init.lua;C:\Program Files (x86)\Mudlet\lua\?.lua;C:\Program Files (x86)
+\Mudlet\lua\?\init.lua;C:\Program Files (x86)\LuaRocks\share\lua\5.1\?.lua;C:\Program Files (x86)
+\LuaRocks\share\lua\5.1\?\init.lua;C:\Program Files (x86)\LuaRocks\lib\lua\5.1\?.lua;C:\Program 
+Files (x86)\LuaRocks\lib\lua\5.1\?\init.lua;C:\LuaRocks\share\lua\5.1\?.lua;C:
+\LuaRocks\share\lua\5.1\?\init.lua;C:\LuaRocks\lib\lua\5.1\?.lua;C:\LuaRocks\lib\lua\5.1\?\init.lua
+
+[DoD-Bot] package.cpath=C:\Users\shotu\.config\mudlet\profiles\Loriska\?.dll;C:
+\Users\shotu\AppData\Local\Mudlet_64_\app-5.0.2\?.dll;.\?.dll;C:
+\Users\shotu\AppData\Local\Mudlet_64_\app-5.0.2\..\lib\lua\5.1\?.dll;C:
+\Users\shotu\AppData\Local\Mudlet_64_\app-5.0.2\..\lib\lua\5.1\loadall.dll;!\?.dll;!\clibs\?.dll;!
+\luasocket\?.dll;!\luasocket\clibs\?.dll;!\lib\lua\5.1\?.dll;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\luasocket\?.dll;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\luasocket\lua\?.dll;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\luasocket\clibs\?.dll;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\lua\?.dll;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\clibs\?.dll;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\lib\?.dll;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\..\?.dll;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\..\luasocket\?.dll;C:
+\Users\shotu\.config\mudlet\profiles\Loriska\..\..\luasocket\?.dll;C:
+\Users\shotu\AppData\Roaming\LuaRocks\share\lua\5.1\?.dll;C:
+\Users\shotu\AppData\Roaming\LuaRocks\lib\lua\5.1\?.dll;C:
+\Users\shotu\AppData\Roaming\Mudlet\luasocket\?.dll;C:\Users\shotu\AppData\Local\Mudlet\?.dll;C:
+\Users\shotu\AppData\Local\Mudlet\luasocket\?.dll;C:
+\Users\shotu\AppData\Local\Programs\Mudlet\?.dll;C:
+\Users\shotu\AppData\Local\Programs\Mudlet\luasocket\?.dll;C:
+\Users\shotu\.config\mudlet\luasocket\?.dll;C:\Users\shotu\.luarocks\share\lua\5.1\?.dll;C:
+\Users\shotu\.luarocks\lib\lua\5.1\?.dll;C:\Program Files\Mudlet\?.dll;C:\Program 
+Files\Mudlet\luasocket\?.dll;C:\Program Files\Mudlet\lua\?.dll;C:\Program 
+Files\LuaRocks\share\lua\5.1\?.dll;C:\Program Files\LuaRocks\lib\lua\5.1\?.dll;C:\Program Files 
+(x86)\Mudlet\?.dll;C:\Program Files (x86)\Mudlet\luasocket\?.dll;C:\Program Files (x86)
+\Mudlet\lua\?.dll;C:\Program Files (x86)\LuaRocks\share\lua\5.1\?.dll;C:\Program Files (x86)
+\LuaRocks\lib\lua\5.1\?.dll;C:\LuaRocks\share\lua\5.1\?.dll;C:\LuaRocks\lib\lua\5.1\?.dll
+
+[DoD-Bot] Stats: linesForwarded=322 | cmdsExecuted=0 | cmdsBlocked=0

@@ -207,6 +207,104 @@ class TestBotBrain(unittest.TestCase):
             1,
         )
 
+    def test_startup_and_reconnect_sync_and_persist_practice_percentages(self) -> None:
+        from dod_bot_pkg.command_gate import CommandGate
+        from dod_bot_pkg.login import LoginState
+
+        self.brain.db.upsert_skill("Cleric", "Spell", 1, "cure light", 95)
+        self.brain.db.upsert_skill("Cleric", "Spell", 2, "armor", 95)
+
+        practice_phase = {"pct_armor": 0, "pct_cure": 40, "pts": 2}
+        sent: list[str] = []
+
+        async def transport(cmd: str) -> list[str]:
+            sent.append(cmd)
+            low = cmd.strip().lower()
+            if low == "score":
+                return [
+                    "Name : Loriska   Class : Cleric   Race : Human",
+                    "Level : 3       Alignment : Good (350)",
+                    "Hitpoints : 41 of 41   Mana : 129 of 129   Move : 220 of 220",
+                ]
+            if low == "equipment":
+                return ["You are using:", "<wielded> a wooden mace"]
+            if low == "inventory":
+                return ["You are carrying:", "  Nothing."]
+            if low == "look":
+                return ["Temple Square", "A marble plaza.", "[Exits: north]"]
+            if low == "affects":
+                return ["You have no affects."]
+            if low == "help cleric":
+                return ["Cleric spells."]
+            if low == "areas":
+                return ["Minex | Temple of Knat | 3 | 1 - 5 |"]
+            if low == "practice":
+                return [
+                    f"cure light           {practice_phase['pct_cure']}%   armor                {practice_phase['pct_armor']}%",
+                    f"You have {practice_phase['pts']} practice points left.",
+                ]
+            return ["Ok."]
+
+        gate = CommandGate(
+            self.brain.db,
+            transport,
+            is_stopped=lambda: self.brain.kill_switch_active,
+            clock=self.clock,
+        )
+        self.brain.gate = gate
+        self.brain.supplies.gate = gate
+        self.brain.equipment.gate = gate
+        self.brain.mapper.gate = gate
+        self.brain.combat.gate = gate
+        self.brain.skills.gate = gate
+        self.brain.prompt_manager.gate = gate
+        self.brain.crawler.gate = gate
+        self.brain.orchestrator.gate = gate
+        self.brain.db.update_character_vitals(prompt_verified=1)
+        self.brain.prompt_manager.apply_verified_bot_config = lambda: asyncio.sleep(0, result=[])  # type: ignore[method-assign]
+        self.brain.orchestrator.run_loop = lambda: asyncio.sleep(0)  # type: ignore[method-assign]
+        self.brain.orchestrator.start_background_tasks = lambda: None  # type: ignore[method-assign]
+        self.brain.login.state = LoginState.LOGGED_IN
+        self.brain.kill_switch_active = False
+
+        asyncio.run(self.brain._startup_sequence())
+        self.assertIn("practice", sent)
+        self.assertTrue(self.brain.db.character_has_usable_skill("Cleric", "cure light", 3, char_name="Loriska"))
+        self.assertFalse(self.brain.db.character_has_usable_skill("Cleric", "armor", 3, char_name="Loriska"))
+
+        # Re-open persisted DB and verify reconnect re-checks and updates practice percentages
+        self.brain.db.close()
+        brain2 = BotBrain(self.cfg, clock=self.clock)
+        try:
+            self.assertTrue(brain2.db.character_has_usable_skill("Cleric", "cure light", 3, char_name="Loriska"))
+            self.assertFalse(brain2.db.character_has_usable_skill("Cleric", "armor", 3, char_name="Loriska"))
+
+            practice_phase["pct_armor"] = 35
+            practice_phase["pts"] = 1
+            gate2 = CommandGate(brain2.db, transport, is_stopped=lambda: brain2.kill_switch_active, clock=self.clock)
+            brain2.gate = gate2
+            brain2.supplies.gate = gate2
+            brain2.equipment.gate = gate2
+            brain2.mapper.gate = gate2
+            brain2.combat.gate = gate2
+            brain2.skills.gate = gate2
+            brain2.kill_switch_active = False
+
+            async def fake_login() -> bool:
+                brain2.login.state = LoginState.LOGGED_IN
+                return True
+
+            brain2.login.ensure_logged_in = fake_login  # type: ignore[method-assign]
+            sync_res = asyncio.run(brain2._reconnect_and_sync_affects())
+            self.assertTrue(sync_res["complete"])
+            self.assertTrue(sync_res["practice_sync"]["synced"])
+            self.assertTrue(brain2.db.character_has_usable_skill("Cleric", "armor", 3, char_name="Loriska"))
+            self.assertEqual(brain2.db.get_character_skill_pct("Loriska", "Cleric", "armor"), 35)
+        finally:
+            brain2.db.close()
+            # Keep outer tearDown happy
+            self.brain.db = BotBrain(self.cfg, clock=self.clock).db
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -19,18 +19,29 @@ from dod_bot_pkg.command_gate import CommandGate, FailedActionError
 from dod_bot_pkg.db import BotDatabase
 from dod_bot_pkg.parser import strip_ansi
 
-BOT_STANDARD_PROMPT = "[BOT|%h/%Hhp %m/%Mm %b/%Bbp %v/%Vmv %a %x/%X %d Room:<#%r>] >"
-BOT_COMBAT_FPROMPT = "<BOTF|%h/%Hhp %m/%Mm %b/%Bbp %v/%Vmv %a %x/%X %d Room:<#%r> Opp:%c>"
+BOT_STANDARD_PROMPT = "[BOT|%h/%Hhp %m/%Mm %b/%Bbp %v/%Vmv %a %x/%X %d Room:%R] >"
+BOT_COMBAT_FPROMPT = "<BOTF|%h/%Hhp %m/%Mm %b/%Bbp %v/%Vmv %a %x/%X %d Room:%R Opp:%c>"
 BOT_MORTAL_PROMPT = "[BOT|%h/%Hhp %m/%Mm %b/%Bbp %v/%Vmv %a %x/%X %d] >"
 BOT_MORTAL_FPROMPT = "<BOTF|%h/%Hhp %m/%Mm %b/%Bbp %v/%Vmv %a %x/%X %d Opp:%c>"
 PROMPT_TOKEN_RE = re.compile(r"(%[A-Za-z])")
 
 PROMPT_DISPLAY_RE = re.compile(
-    r"^(?:Current\s+(?:f)?prompt(?:\s+is)?|Your\s+(?:fighting\s+)?(?:f)?prompt(?:\s+is)?(?:\s+currently)?|F?Prompt)\s*:\s*(.+)$",
+    r"^(?:Current\s+(?:fighting\s+)?(?:f)?prompt(?:\s+string)?(?:\s+(?:is(?:\s+currently)?|currently))?(?:\s+set(?:\s+to)?)?|"
+    r"Your\s+(?:current\s+)?(?:fighting\s+)?(?:f)?prompt(?:\s+string)?(?:\s+(?:is(?:\s+currently)?|currently))?(?:\s+set(?:\s+to)?)?|"
+    r"F?Prompt(?:\s+string)?(?:\s+(?:is(?:\s+currently)?|currently))?(?:\s+set(?:\s+to)?)?)\s*:\s*(.+)$",
     re.IGNORECASE,
 )
 PROMPT_MULTI_LINE_HEADER_RE = re.compile(
-    r"^(?:Your\s+(?:current\s+)?(?:fighting\s+)?(?:f)?prompt(?:\s+string)?|Current\s+(?:fighting\s+)?(?:f)?prompt(?:\s+string)?)\s*:\s*$",
+    r"^(?:Your\s+(?:current\s+)?(?:fighting\s+)?(?:f)?prompt(?:\s+string)?(?:\s+(?:is(?:\s+currently)?|currently))?(?:\s+set(?:\s+to)?)?|"
+    r"Current\s+(?:fighting\s+)?(?:f)?prompt(?:\s+string)?(?:\s+(?:is(?:\s+currently)?|currently))?(?:\s+set(?:\s+to)?)?)\s*:\s*$",
+    re.IGNORECASE,
+)
+PROMPT_UNSET_RE = re.compile(
+    r"^(?:You\s+(?:do\s+not|don't)\s+have\s+a\s+(?:fighting\s+)?(?:f)?prompt(?:\s+set)?|"
+    r"You\s+have\s+no\s+(?:fighting\s+)?(?:f)?prompt(?:\s+set)?|"
+    r"No\s+(?:fighting\s+)?(?:f)?prompt(?:\s+is)?\s+(?:currently\s+)?set|"
+    r"(?:Current\s+)?(?:fighting\s+)?(?:f)?prompt\s+(?:is\s+)?(?:currently\s+)?(?:not\s+set|unset|none|default)|"
+    r"\(?\s*(?:default(?:\s+prompt)?|none|unset|not\s+set)\s*\)?)[.!]?$",
     re.IGNORECASE,
 )
 PROMPT_HELP_TIP_RE = re.compile(
@@ -193,12 +204,21 @@ class PromptManager:
                 continue
             m = PROMPT_DISPLAY_RE.match(clean)
             if m:
-                return cls._strip_prompt_quotes(m.group(1))
+                val = cls._strip_prompt_quotes(m.group(1))
+                if PROMPT_UNSET_RE.match(val):
+                    return "(default prompt)"
+                return val
             if PROMPT_MULTI_LINE_HEADER_RE.match(clean):
                 for nxt in cleaned[idx + 1 :]:
                     if PROMPT_HELP_TIP_RE.match(nxt):
                         continue
-                    return cls._strip_prompt_quotes(nxt)
+                    val = cls._strip_prompt_quotes(nxt)
+                    if PROMPT_UNSET_RE.match(val):
+                        return "(default prompt)"
+                    return val
+                return "(default prompt)"
+            if PROMPT_UNSET_RE.match(clean):
+                return "(default prompt)"
         # Fallback: single non-empty non-tip line returned by `prompt` / `fprompt`
         non_empty = [
             c
@@ -231,6 +251,8 @@ class PromptManager:
             res_p = await self.gate.send("prompt", cooldown_key="prompt_mgr:inspect_prompt")
             if res_p.outcome == "ok":
                 orig_p = self._extract_prompt_value(res_p.lines)
+                if not orig_p and len([l for l in (res_p.lines or []) if strip_ansi(l).strip()]) == 0:
+                    orig_p = "(default prompt)"
                 if orig_p:
                     self.db.update_character_vitals(prompt_original=orig_p)
 
@@ -238,6 +260,8 @@ class PromptManager:
             res_fp = await self.gate.send("fprompt", cooldown_key="prompt_mgr:inspect_fprompt")
             if res_fp.outcome == "ok":
                 orig_fp = self._extract_prompt_value(res_fp.lines)
+                if not orig_fp and len([l for l in (res_fp.lines or []) if strip_ansi(l).strip()]) == 0:
+                    orig_fp = "(default prompt)"
                 if orig_fp:
                     self.db.update_character_vitals(fprompt_original=orig_fp)
 
@@ -311,12 +335,12 @@ class PromptManager:
         help_info: Optional[dict[str, Any]] = None,
         include_r: Optional[bool] = None,
     ) -> tuple[str, str]:
-        """Build bot prompts including Room:<#%r> for mortals unless explicitly disabled."""
+        """Build bot prompts including Room:%R (or Room:<#%r> when only %r is documented)."""
         info = help_info
         if info is None:
             txt = self.get_help_prompt_text()
             info = self.parse_help_prompt(txt) if txt else {
-                "tokens": ["%h", "%H", "%m", "%M", "%b", "%B", "%v", "%V", "%a", "%x", "%X", "%d", "%c"],
+                "tokens": ["%h", "%H", "%m", "%M", "%b", "%B", "%v", "%V", "%a", "%x", "%X", "%d", "%c", "%R"],
                 "r_immortal_only": True,
                 "supports_r": False,
                 "supports_style": False,
@@ -330,7 +354,12 @@ class PromptManager:
         core = "%h/%Hhp %m/%Mm %b/%Bbp %v/%Vmv %a %x/%X %d"
         extras: list[str] = []
         if should_include_r:
-            extras.append("Room:<#%r>")
+            if "%R" in tokens:
+                extras.append("Room:%R")
+            elif "%r" in tokens:
+                extras.append("Room:<#%r>")
+            else:
+                extras.append("Room:%R")
         if include_style:
             extras.append("Style:%S")
         if include_flags:
@@ -343,24 +372,27 @@ class PromptManager:
 
     @staticmethod
     def _inspect_r_resolution(lines: list[str], last_prompt: str = "") -> Optional[int | str]:
-        """Return resolved integer room vnum, 'unresolved' if %r echoed literally, or None."""
+        """Return resolved integer room vnum, 'unresolved' if %r/%R echoed literally or broke line, or None."""
         candidates = [strip_ansi(l).strip() for l in lines if strip_ansi(l).strip()]
         lp = strip_ansi(last_prompt or "").strip()
         if lp and (lp.upper().startswith("[BOT|") or lp.upper().startswith("<BOTF|")):
             candidates.append(lp)
         for line in candidates:
-            m_ok = re.search(r"\bRoom:\s*<#(\d+)>", line, re.IGNORECASE)
-            if m_ok:
-                return int(m_ok.group(1))
-        for line in candidates:
-            if re.search(r"\bRoom:\s*(?:<#(?!\d+>)(?:%[rR])?\s*>|%[rR]\b)", line, re.IGNORECASE):
+            if re.search(r"\bRoom:\s*(?:<#(?!-?\d+>)(?:%[rR])?\s*>?|%[rR]\b)", line, re.IGNORECASE):
                 return "unresolved"
+            if re.search(r"\bRoom:\s*(?:<#)?\s*$", line, re.IGNORECASE):
+                return "unresolved"
+        for line in candidates:
+            m_ok = re.search(r"\bRoom:\s*(?:<#(-?\d+)>|(-?\d+)\b)", line, re.IGNORECASE)
+            if m_ok:
+                rv_raw = m_ok.group(1) if m_ok.group(1) is not None else m_ok.group(2)
+                return int(rv_raw)
         return None
 
     async def verify_and_enable_bot_prompts(
         self, char_level: Optional[int] = None
     ) -> bool:
-        """Verify `help prompt`, save original prompt/fprompt, enable %r prompts, and verify live echo."""
+        """Verify `help prompt`, save original prompt/fprompt, enable %R/%r prompts, and verify live echo."""
         st = self.db.get_character_state()
         lvl = int(char_level) if char_level is not None else int(st.get("level") or 1)
         info = await self.load_and_verify_prompt_help()
@@ -385,7 +417,7 @@ class PromptManager:
         fallback_prompt_fmt: Optional[str] = None,
         fallback_fprompt_fmt: Optional[str] = None,
     ) -> bool:
-        """Store original prompts first, then apply bot prompts and live-verify %r via CommandGate."""
+        """Store original prompts first, then apply bot prompts and live-verify %R/%r via CommandGate."""
         orig_p, orig_fp = await self.capture_original_prompts()
         if not orig_p or not orig_fp:
             raise FailedActionError(
@@ -397,7 +429,8 @@ class PromptManager:
         if res_p.outcome != "ok" or res_fp.outcome != "ok":
             return False
 
-        if "%r" in prompt_fmt or "%r" in fprompt_fmt:
+        uses_room_token = any(tok in prompt_fmt or tok in fprompt_fmt for tok in ("%r", "%R"))
+        if uses_room_token:
             all_lines = list(res_p.lines or []) + list(res_fp.lines or [])
             st_after = self.db.get_character_state()
             r_status = self._inspect_r_resolution(all_lines, str(st_after.get("last_prompt") or ""))
@@ -416,9 +449,9 @@ class PromptManager:
                     or "%R" in str(orig_p or "")
                     or "%R" in str(orig_fp or "")
                 )
-                if supports_upper_r and "%r" in prompt_fmt:
-                    r_p = re.sub(r"Room:<#%r>", "Room:%R", prompt_fmt)
-                    r_fp = re.sub(r"Room:<#%r>", "Room:%R", fprompt_fmt)
+                if supports_upper_r and ("%r" in prompt_fmt or "%r" in fprompt_fmt):
+                    r_p = re.sub(r"Room:<#%r>", "Room:%R", prompt_fmt).replace("%r", "%R")
+                    r_fp = re.sub(r"Room:<#%r>", "Room:%R", fprompt_fmt).replace("%r", "%R")
                     res_rp = await self.gate.send(
                         f"prompt {r_p}", cooldown_key="prompt_mgr:set_prompt_upper_r"
                     )
@@ -441,8 +474,8 @@ class PromptManager:
                             )
                             self.db.set_kv("bot_prompt_r_verified", True)
                             return True
-                fb_p = fallback_prompt_fmt or re.sub(r"\s*Room:<#%r>", "", prompt_fmt).strip()
-                fb_fp = fallback_fprompt_fmt or re.sub(r"\s*Room:<#%r>", "", fprompt_fmt).strip()
+                fb_p = fallback_prompt_fmt or re.sub(r"\s*Room:(?:<#%r>|%R)", "", prompt_fmt).strip()
+                fb_fp = fallback_fprompt_fmt or re.sub(r"\s*Room:(?:<#%r>|%R)", "", fprompt_fmt).strip()
                 res_fb_p = await self.gate.send(
                     f"prompt {fb_p}", cooldown_key="prompt_mgr:set_prompt_fallback"
                 )

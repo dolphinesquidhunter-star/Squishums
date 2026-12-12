@@ -20,24 +20,68 @@ import zlib
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable, Optional
 
-from dod_bot_pkg.command_gate import CommandGate, FailedActionError
-from dod_bot_pkg.db import BotDatabase
+from dod_bot_pkg.command_gate import CANON_DIR, CommandGate, FailedActionError
+from dod_bot_pkg.db import (
+    BotDatabase,
+    classify_exit_failure,
+    clean_mob_presence_name,
+    normalize_mob_identity,
+)
 from dod_bot_pkg.mudlet_map import MudletMapBuilder
 from dod_bot_pkg.parser import (
+    AFFECT_APPLIED_RE,
+    AFFECT_REMOVED_RE,
     AMBIENT_ROOM_RE,
+    COMBAT_DOT_RE,
+    COMBAT_HEAL_RE,
+    COMBAT_REGEN_RE,
     COMMAND_FAILURE_LINE_RE,
     HUNGER_LINES,
+    HUNGER_RE,
     MOB_ARRIVAL_RE,
     MOB_BENIGN_PRESENCE_RE,
+    MOB_DEAD_RE,
     MOB_DEPARTURE_RE,
     MOB_GREETING_RE,
     MOB_TELL_RE,
+    PLAYER_DEATH_RE,
     SPELL_AFFECT_RE,
     THIRST_LINES,
+    THIRST_RE,
+    TRANSPORT_DOCK_RE,
+    TRANSPORT_WAIT_RE,
+    XP_RE,
+    extract_special_triggers,
+    is_non_mob_entity,
+    looks_like_prompt,
+    parse_fare_copper,
     strip_ansi,
 )
 
 logger = logging.getLogger("dod_mapper")
+
+MIN_REBOARD_INTERVAL: float = 180.0
+BARRIER_NOUNS: tuple[str, ...] = (
+    "gate",
+    "portcullis",
+    "hatch",
+    "grate",
+    "barricade",
+    "door",
+)
+_BARRIER_EXTRACT_RE = re.compile(
+    r"\b(?:heavy|iron|oak|wooden|stone|steel|rusted|barred)?\s*(gate|portcullis|hatch|grate|barricade|door)\b",
+    re.IGNORECASE,
+)
+_PORTAL_NOUN_RE = re.compile(
+    r"\b(?:shimmering|glowing|swirling|magic(?:al)?|dark|ancient|stone|golden)?\s*(portal|archway|gateway|vortex|rift|mirror)\b",
+    re.IGNORECASE,
+)
+_PORTAL_LVL_RE = re.compile(r"\blevel\s*(\d+)\b", re.IGNORECASE)
+_TRANSPORT_TYPE_RE = re.compile(
+    r"\b(airship|ferry|ship|boat|barge|vessel|skiff|galleon)\b",
+    re.IGNORECASE,
+)
 
 HIDDEN_KEYWORDS = (
     "secret",
@@ -48,6 +92,8 @@ HIDDEN_KEYWORDS = (
     "recess",
     "wall",
 )
+SEARCH_GAP_SEC: float = 600.0
+SEARCH_MAX_PASSES: int = 3
 
 AREA_LEVEL_BANNER_RE = re.compile(
     r"\(avg mob level (\d+),\s*recommended (\d+)-(\d+)\)", re.IGNORECASE
@@ -283,18 +329,59 @@ def parse_exits_text(exits_inner: str) -> list[ParsedExit]:
     return parsed
 
 
+_INTERLEAVED_EMOTE_RE = re.compile(
+    r"^[A-Z][A-Za-z0-9'-]{1,24}\s+(?:"
+    r"nods(?:\s+solemnly)?|smiles|grins|laughs|giggles|chuckles|sighs|shrugs|"
+    r"bows|waves|winks|frowns|glances|looks\s+at\s+you|points\s+at\s+you|"
+    r"shimmers\s+beneath.+|heals\s+you.+|says(?:,|\s+to\s+you,)|"
+    r"gives\s+you\s+.+|hands\s+you\s+.+|quaffs?\s+.+|recites?\s+.+"
+    r")[.!]*$",
+    re.IGNORECASE,
+)
+
+_INVENTORY_HEADER_OR_NOISE_RE = re.compile(
+    r"^(?:"
+    r"You are carrying(?:\s*\(\s*\d+\s*/\s*\d+\s*\))?:|"
+    r"You are wearing:|"
+    r"\[(?:BOT|HP|\d+/\d+hp)|<BOTF\||"
+    r"\.\.\.Everything begins to fade to black\."
+    r")",
+    re.IGNORECASE,
+)
+
+
+_UTTERANCE_NOISE_RE = re.compile(
+    r"^(?:You utter|.+?\s+utters?)\s+the\s+words?,?\s*['\"].+?['\"]\.?$",
+    re.IGNORECASE,
+)
+
+
 def _is_non_room_interleaved_line(line: str) -> bool:
     s = line.strip()
     if not s:
         return True
     if (
-        MOB_ARRIVAL_RE.match(s)
+        looks_like_prompt(s)
+        or _INVENTORY_HEADER_OR_NOISE_RE.match(s)
+        or _INTERLEAVED_EMOTE_RE.match(s)
+        or _UTTERANCE_NOISE_RE.match(s)
+        or PLAYER_DEATH_RE.match(s)
+        or MOB_ARRIVAL_RE.match(s)
         or MOB_DEPARTURE_RE.match(s)
         or AMBIENT_ROOM_RE.match(s)
         or MOB_GREETING_RE.match(s)
         or MOB_TELL_RE.match(s)
         or COMMAND_FAILURE_LINE_RE.match(s)
         or SPELL_AFFECT_RE.match(s)
+        or COMBAT_HEAL_RE.match(s)
+        or COMBAT_REGEN_RE.match(s)
+        or COMBAT_DOT_RE.match(s)
+        or AFFECT_APPLIED_RE.match(s)
+        or AFFECT_REMOVED_RE.match(s)
+        or HUNGER_RE.match(s)
+        or THIRST_RE.match(s)
+        or XP_RE.match(s)
+        or MOB_DEAD_RE.match(s)
         or s in HUNGER_LINES
         or s in THIRST_LINES
     ):
@@ -346,34 +433,62 @@ def parse_look_block(lines: list[str], fallback_area: str = "Unknown Area") -> P
         exits = parse_exits_text(m_ex0.group(1)) if m_ex0 else []
 
     if exits_idx is not None:
-        desc_lines = [l.strip() for l in filtered[1:exits_idx]]
+        raw_desc_lines = [l.strip() for l in filtered[1:exits_idx]]
         tail_lines = [l.strip() for l in filtered[exits_idx + 1 :]]
     else:
-        desc_lines = [l.strip() for l in filtered[1:]]
+        raw_desc_lines = [l.strip() for l in filtered[1:]]
         tail_lines = []
 
+    desc_lines: list[str] = []
     items_seen: list[str] = []
     mobs_seen: list[str] = []
     unknown: list[str] = []
+
+    _pre_exit_mob_re = re.compile(
+        r"^.+?\s+(?:is standing here|is resting here|is sleeping here|floats here|"
+        r"is hovering here|hovers here|is sneaking around here|is patrolling here|"
+        r"stands proudly before you|stands here,?\s+ready to attack|is here forging weapons and armor)\.?$",
+        re.IGNORECASE,
+    )
+    for dline in raw_desc_lines:
+        if MOB_BENIGN_PRESENCE_RE.match(dline) or _pre_exit_mob_re.match(dline):
+            clean_m = clean_mob_presence_name(dline) or dline
+            if is_non_mob_entity(clean_m):
+                items_seen.append(dline)
+            else:
+                mobs_seen.append(dline)
+        else:
+            desc_lines.append(dline)
+
     for t in tail_lines:
         low = t.lower()
-        if AMBIENT_ROOM_RE.match(t):
+        if AMBIENT_ROOM_RE.match(t) or looks_like_prompt(t):
             continue
-        if any(w in low for w in ("lies here", "is here on the ground", "floating here", "glowing")):
+        if any(w in low for w in ("lies here", "is here on the ground", "floating here", "glowing", "burns brightly", "message board")):
             items_seen.append(t)
         elif MOB_BENIGN_PRESENCE_RE.match(t) or any(
             w in low
             for w in (
                 "is standing here",
                 "is resting here",
+                "is sleeping here",
                 "floats here",
+                "hovers here",
+                "is hovering here",
+                "stands proudly before you",
                 "is here",
                 "stands here",
+                "sneaking around here",
+                "patrolling here",
                 "ready to attack",
                 "forging weapons",
             )
         ):
-            mobs_seen.append(t)
+            clean_m = clean_mob_presence_name(t) or t
+            if is_non_mob_entity(clean_m):
+                items_seen.append(t)
+            else:
+                mobs_seen.append(t)
         else:
             unknown.append(t)
 
@@ -403,23 +518,81 @@ def find_shortest_path(
     now_utc: Optional[float] = None,
     allow_conditional_reprobe: bool = True,
     reprobe_cost: int = 500,
+    escape: bool = False,
+    allow_survival_transit: bool = False,
+    allow_loose_reverse: bool = False,
+    can_climb: Optional[bool] = None,
+    is_flying: Optional[bool] = None,
 ) -> Optional[list[tuple[str, str]]]:
     """Dijkstra shortest path over edge-cached verified exits.
 
-    Excludes permanently blocked exits unconditionally, allows openable closed
-    doors at cost 2, and prefers verified open routes (`cost 1`) over conditional
-    reprobe routes (`reprobe_cost`) when both exist.
+    Supports normal safe routing, `escape=True` (allows exiting dangerous/trap rooms),
+    `allow_survival_transit=True` (SURVIVAL_TRIPS corridor override when healthy),
+    and `allow_loose_reverse=True` (reverse edge fallback when forward return edge is unmapped).
     """
     if start_room_key == goal_room_key:
         return []
 
-    eff_level = char_level
-    if eff_level is None:
-        eff_level = db.get_character_state().get("level")
+    st_cur = db.get_character_state()
+    eff_level = char_level if char_level is not None else st_cur.get("level")
+    if now_utc is None:
+        import time as _time
+        eff_now = _time.time()
+    else:
+        eff_now = float(now_utc)
+
+    hp_cur = st_cur.get("hp_cur")
+    hp_max = st_cur.get("hp_max")
+    healthy_for_transit = bool(
+        hp_cur is None
+        or not hp_max
+        or int(hp_max) <= 0
+        or (int(hp_cur) / int(hp_max)) >= 0.65
+    )
 
     adj_raw, room_meta = db.get_verified_adjacency()
     below_ankheg = eff_level is None or int(eff_level) < int(ankheg_min_level)
     eval_ctx: Optional[dict[str, Any]] = None
+
+    # Optionally build synthetic reverse edges for unmapped return corridors (never across one_way/permanent)
+    loose_adj: dict[str, list[dict[str, Any]]] = {}
+    if allow_loose_reverse:
+        existing_pairs: set[tuple[str, str]] = set()
+        for fk, edges in adj_raw.items():
+            for e in edges:
+                existing_pairs.add((fk, str(e.get("direction") or "").lower()))
+        for fk, edges in adj_raw.items():
+            for e in edges:
+                if e.get("is_permanent") or e.get("one_way"):
+                    continue
+                d_low = str(e.get("direction") or "").lower()
+                rev_dir = OPPOSITE_DIR.get(d_low)
+                tk = str(e.get("to_room_key") or "")
+                if not rev_dir or not tk or (tk, rev_dir) in existing_pairs:
+                    continue
+                from_meta = room_meta.get(fk) or {}
+                loose_adj.setdefault(tk, []).append(
+                    {
+                        "from_room_key": tk,
+                        "direction": rev_dir,
+                        "to_room_key": fk,
+                        "is_closed": e.get("is_closed", 0),
+                        "is_locked": e.get("is_locked", 0),
+                        "blocked_reason": None,
+                        "failure_category": None,
+                        "is_permanent": 0,
+                        "one_way": 0,
+                        "to_area": from_meta.get("area"),
+                        "to_dangerous": from_meta.get("dangerous", 0),
+                        "to_aggro_on_entry": from_meta.get("aggro_on_entry", 0),
+                        "to_is_trap_pocket": from_meta.get("is_trap_pocket", 0),
+                        "to_room_quarantined_until_utc": from_meta.get("room_quarantined_until_utc"),
+                        "to_area_quarantined_until_utc": from_meta.get("area_quarantined_until_utc"),
+                        "to_rec_min_level": from_meta.get("rec_min_level"),
+                        "to_avg_mob_level": from_meta.get("avg_mob_level"),
+                        "_loose_reverse": True,
+                    }
+                )
 
     dist: dict[str, int] = {start_room_key: 0}
     prev: dict[str, tuple[str, str]] = {}
@@ -439,7 +612,11 @@ def find_shortest_path(
         if cost > dist.get(cur, 10**9):
             continue
         cur_is_yigos = bool((room_meta.get(cur) or {}).get("is_yigos"))
-        for edge in adj_raw.get(cur, ()):
+        candidates = list(adj_raw.get(cur, ()))
+        if allow_loose_reverse and cur in loose_adj:
+            candidates.extend(loose_adj[cur])
+
+        for edge in candidates:
             has_block = bool(
                 edge.get("is_permanent")
                 or edge.get("is_locked")
@@ -447,7 +624,7 @@ def find_shortest_path(
                 or edge.get("failure_category")
             )
             if not has_block:
-                step_cost = 2 if edge.get("is_closed") else 1
+                step_cost = 20 if edge.get("_loose_reverse") else (2 if edge.get("is_closed") else 1)
             else:
                 if edge.get("is_permanent"):
                     continue
@@ -465,7 +642,7 @@ def find_shortest_path(
                         eval_ctx = dict(db.get_exit_evaluation_context())
                         if eff_level is not None:
                             eval_ctx["level"] = int(eff_level)
-                    rep = db.evaluate_exit_reprobe(edge, context=eval_ctx, now_utc=now_utc)
+                    rep = db.evaluate_exit_reprobe(edge, context=eval_ctx, now_utc=eff_now)
                     if not rep["should_reprobe"]:
                         continue
                     if rep.get("trigger") == "closed_door":
@@ -476,16 +653,61 @@ def find_shortest_path(
                         step_cost = max(2, int(reprobe_cost))
 
             nxt = edge["to_room_key"]
+            needs_fly = bool(edge.get("requires_fly"))
+            needs_climb = bool(edge.get("climb_skill"))
+            if needs_fly or needs_climb:
+                if eval_ctx is None:
+                    eval_ctx = dict(db.get_exit_evaluation_context())
+                    if eff_level is not None:
+                        eval_ctx["level"] = int(eff_level)
+                abilities = set(str(a).lower() for a in (eval_ctx.get("abilities") or []))
+                eff_flying = (
+                    bool(is_flying)
+                    if is_flying is not None
+                    else bool(abilities & {"fly", "flight", "levitate", "levitation"})
+                )
+                eff_climb = (
+                    bool(can_climb)
+                    if can_climb is not None
+                    else bool(abilities & {"climb", "climbing"})
+                )
+                if needs_fly and not eff_flying:
+                    continue
+                if needs_climb and not (eff_climb or eff_flying):
+                    continue
+            rq_until = edge.get("to_room_quarantined_until_utc")
+            aq_until = edge.get("to_area_quarantined_until_utc")
+            is_quarantined = bool(
+                (rq_until is not None and eff_now < float(rq_until))
+                or (aq_until is not None and eff_now < float(aq_until))
+            )
+            is_trap = bool(edge.get("to_is_trap_pocket"))
+            is_dang = bool(edge.get("to_dangerous") or edge.get("to_aggro_on_entry"))
+
+            if cur_is_yigos and below_ankheg and str(edge.get("direction") or "").lower() == "east":
+                if room_safety_fn is None or not room_safety_fn(nxt):
+                    continue
+
             if avoid_dangerous:
-                if cur_is_yigos and below_ankheg and str(edge.get("direction") or "").lower() == "east":
+                if is_trap and not escape:
                     if room_safety_fn is None or not room_safety_fn(nxt):
                         continue
-                if edge.get("to_dangerous") or edge.get("to_aggro_on_entry"):
-                    if room_safety_fn is None or not room_safety_fn(nxt):
+                if is_dang or is_quarantined:
+                    if escape:
+                        # Prefer safe rooms strongly during escape, but do not fail if crossing danger is only way out
+                        step_cost += 120
+                    elif room_safety_fn is None or not room_safety_fn(nxt):
                         continue
+
             rec_min = edge.get("to_rec_min_level")
             if max_safe_level is not None and rec_min is not None and rec_min > max_safe_level:
-                continue
+                if escape:
+                    step_cost += 60
+                elif allow_survival_transit and healthy_for_transit and not edge.get("to_aggro_on_entry") and not is_trap:
+                    step_cost += 15
+                else:
+                    continue
+
             new_cost = cost + step_cost
             if new_cost < dist.get(nxt, 10**9):
                 dist[nxt] = new_cost
@@ -514,24 +736,57 @@ class WorldMapper:
         ankheg_min_level: int = 25,
         catalogue: Optional[Any] = None,
         area_readiness: Optional[Any] = None,
+        world_intel: Optional[Any] = None,
     ) -> None:
         self.db = db
         self.gate = gate
-        self.is_stopped = is_stopped or (lambda: False)
+        _user_stopped = is_stopped or (lambda: False)
+        self.is_stopped = lambda: bool(
+            _user_stopped() or (hasattr(self.gate, "is_stopped") and self.gate.is_stopped())
+        )
         self.emit_mudlet = emit_mudlet
         self.mirror_to_mudlet = mirror_to_mudlet
         self.bosses = bosses
         self.ankheg_min_level = int(ankheg_min_level)
         self.catalogue = catalogue
         self.area_readiness = area_readiness
+        self.world_intel = world_intel
         import time as _time
         self._clock = clock or _time.monotonic
         self._wall_clock = wall_clock
         self.map_builder = MudletMapBuilder(self.db)
-
         self.backtrack_stack: list[str] = self.db.get_kv("mapper_backtrack_stack", [])
         self.current_room_key: Optional[str] = self.db.get_character_state().get("room_key")
         self.last_stop_reason: Optional[str] = None
+        # (room_key, room_vnum) -> (monotonic_ts, resolved_area_or_none)
+        self._where_area_cache: dict[tuple[str, Any], tuple[float, Optional[str]]] = {}
+        self._where_cache_ttl_sec: float = 60.0
+        self._where_miss_cooldown_sec: float = 45.0
+
+    def get_area_travel_hints(self, target_area: str) -> list[dict[str, Any]]:
+        if self.world_intel is None:
+            return []
+        return list(self.world_intel.find_travel_methods(target_area))
+
+    def get_unexplored_map_targets(self, area_name: str) -> dict[str, Any]:
+        """Return confirmed live exits strictly separate from unverified inferred ASCII map edges."""
+        if self.world_intel is None:
+            return {
+                "area_name": area_name,
+                "map_count": 0,
+                "associated_room_vnums": [],
+                "confirmed_live_exits": [],
+                "inferred_map_connections": [],
+            }
+        hints = dict(self.world_intel.get_map_navigation_hints(area_name))
+        for edge in hints.get("inferred_map_connections", []):
+            edge["requires_live_probe"] = True
+        return hints
+
+    def reconcile_ascii_maps(self) -> dict[str, int]:
+        if self.world_intel is None:
+            return {"maps_updated": 0, "rooms_linked": 0, "exits_confirmed": 0}
+        return dict(self.world_intel.reconcile_maps_with_live_rooms())
 
     def _now_utc(self) -> float:
         import time as _time
@@ -563,11 +818,55 @@ class WorldMapper:
                 )
 
     def _is_room_enterable(self, room_key: str) -> bool:
+        if self.db.is_room_quarantined(room_key, now_utc=self._now_utc()):
+            return False
         if self.bosses is not None and hasattr(self.bosses, "is_room_safe_to_enter"):
             ok, _ = self.bosses.is_room_safe_to_enter(room_key)
             return ok
         room = self.db.get_room(room_key)
-        return not (room and (room.get("dangerous") or room.get("aggro_on_entry")))
+        if not room:
+            return True
+        if room.get("dangerous") or room.get("aggro_on_entry") or room.get("is_trap_pocket"):
+            return False
+        return True
+
+    def check_provision_below(self, room_key: str, direction: str) -> tuple[bool, str]:
+        """Pre-drop safety check before descending or crossing a one-way exit."""
+        dir_low = direction.strip().lower()
+        ex = self.db.get_room_exit(room_key, dir_low)
+        is_one_way = bool(ex and ex.get("one_way"))
+        if not is_one_way and dir_low != "down":
+            return True, "not_one_way_drop"
+        if not is_one_way and dir_low == "down" and ex and ex.get("to_room_key"):
+            rev_ex = self.db.get_room_exit(ex["to_room_key"], "up")
+            if rev_ex and rev_ex.get("verified") and not rev_ex.get("is_permanent"):
+                return True, "verified_return_up"
+
+        st = self.db.get_character_state()
+        cls = st.get("class_name")
+        lvl = int(st.get("level") or 1)
+        has_wor = bool(
+            cls and self.db.character_has_usable_skill(cls, "word of recall", lvl, char_name=st.get("char_name"))
+        )
+        has_recall_book = any(
+            str(r.get("role") or "").lower() == "recall" and int(r.get("count") or 0) > 0
+            for r in self.db.get_consumables(identified_only=True)
+        )
+        cur_room = self.db.get_room(room_key)
+        cur_area = cur_room.get("area") if cur_room else st.get("room_area")
+        area_row = self.db.get_area(str(cur_area)) if cur_area else None
+        area_norecall = bool(area_row and str(area_row.get("recall_policy") or "").lower() == "restricted")
+
+        if is_one_way and area_norecall:
+            return False, "one_way_in_norecall_area"
+        if is_one_way and not (has_wor or has_recall_book or lvl >= 1):
+            return False, "one_way_without_recall"
+
+        hp_cur = st.get("hp_cur")
+        hp_max = st.get("hp_max")
+        if is_one_way and hp_cur is not None and hp_max and int(hp_max) > 0 and (int(hp_cur) / int(hp_max)) < 0.70:
+            return False, "low_hp_before_one_way_drop"
+        return True, "provisioned"
 
     def _save_stack(self) -> None:
         self.db.set_kv("mapper_backtrack_stack", self.backtrack_stack)
@@ -593,12 +892,20 @@ class WorldMapper:
         return False
 
     async def _run_via_gate(
-        self, cmd: str, cooldown_key: Optional[str] = None
+        self,
+        cmd: str,
+        cooldown_key: Optional[str] = None,
+        *,
+        respect_cooldown: bool = True,
     ) -> tuple[bool, str, list[str], Optional[int]]:
         if self.is_stopped():
             return False, "stopped", [], self.db.get_character_state().get("room_vnum")
         try:
-            res = await self.gate.send(cmd, cooldown_key=cooldown_key)
+            res = await self.gate.send(
+                cmd,
+                cooldown_key=cooldown_key,
+                respect_cooldown=respect_cooldown,
+            )
         except FailedActionError as exc:
             vnum = self.db.get_character_state().get("room_vnum")
             return False, str(exc), [], vnum
@@ -606,16 +913,51 @@ class WorldMapper:
         return res.outcome == "ok", res.outcome, res.lines, vnum
 
     async def _resolve_area_via_where(self, fallback_area: str) -> str:
-        """Query `where` via CommandGate only when verified in command_registry."""
+        """Query `where` via CommandGate only when verified and no fresh cached area exists for this room."""
         if not self.db.is_command_verified("where"):
             return fallback_area
+        st = self.db.get_character_state()
+        cache_key = (str(st.get("room_key") or self.current_room_key or ""), st.get("room_vnum"))
+        now = float(self._clock())
+        cached = self._where_area_cache.get(cache_key)
+        if cached is not None:
+            c_ts, c_area = cached
+            ttl = self._where_cache_ttl_sec if c_area else self._where_miss_cooldown_sec
+            if (now - c_ts) < ttl:
+                return c_area or fallback_area
         ok_w, _, w_lines, _ = await self._run_via_gate(
             "where", cooldown_key="mapper:where"
         )
         if not ok_w or not w_lines:
+            self._where_area_cache[cache_key] = (float(self._clock()), None)
             return fallback_area
         found = parse_where_area(w_lines, self.db)
+        self._where_area_cache[cache_key] = (float(self._clock()), found)
         return found or fallback_area
+
+    @staticmethod
+    def _is_usable_look_parse(parsed: ParsedRoomLook, joined_look_low: str) -> bool:
+        title = str(parsed.title or "").strip()
+        if not title or title == "Unknown Room" or _is_non_room_interleaved_line(title):
+            return False
+        is_obscured = (
+            "pitch black" in joined_look_low
+            or "too dark" in joined_look_low
+            or "can't see a thing" in joined_look_low
+        )
+        if not parsed.exits_raw and not (parsed.description or "").strip() and not is_obscured:
+            return False
+        return True
+
+    def _is_corrupted_phantom_room(self, room_row: Optional[dict[str, Any]]) -> bool:
+        if not room_row:
+            return False
+        title = str(room_row.get("title") or "").strip()
+        if not title or title == "Unknown Room":
+            return True
+        if _is_non_room_interleaved_line(title) and not str(room_row.get("exits_raw") or "").strip():
+            return True
+        return False
 
     async def sync_current_room(
         self, current_area: str = "Unknown Area", *, skip_if_known: bool = False
@@ -626,11 +968,20 @@ class WorldMapper:
             p_key = st.get("room_key")
             if p_vnum is not None and p_key:
                 existing = self.db.get_room(p_key)
-                if existing and existing.get("visited") and int(existing["vnum"]) == int(p_vnum):
+                if (
+                    existing
+                    and existing.get("visited")
+                    and int(existing["vnum"]) == int(p_vnum)
+                    and not self._is_corrupted_phantom_room(existing)
+                ):
                     self.current_room_key = p_key
                     return p_key
             if p_vnum is not None:
-                matches = [r for r in self.db.get_rooms_by_vnum(int(p_vnum)) if r.get("visited")]
+                matches = [
+                    r
+                    for r in self.db.get_rooms_by_vnum(int(p_vnum))
+                    if r.get("visited") and not self._is_corrupted_phantom_room(r)
+                ]
                 if len(matches) == 1:
                     self.current_room_key = matches[0]["room_key"]
                     self.db.update_character_vitals(
@@ -655,6 +1006,54 @@ class WorldMapper:
             return self.current_room_key
 
         parsed = parse_look_block(lines, fallback_area=current_area)
+        if not self._is_usable_look_parse(parsed, joined_look_low):
+            # Retry look once in case an unsolicited ambient/NPC cast + prompt split the first look capture
+            if not self.is_stopped():
+                try:
+                    res2 = await self.gate.send("look", cooldown_key="mapper:look_retry", respect_cooldown=False)
+                    if res2.outcome == "ok" and res2.lines:
+                        joined2 = "\n".join(strip_ansi(l).strip().lower() for l in res2.lines)
+                        parsed2 = parse_look_block(res2.lines, fallback_area=current_area)
+                        if self._is_usable_look_parse(parsed2, joined2):
+                            lines = res2.lines
+                            joined_look_low = joined2
+                            parsed = parsed2
+                            vnum = self.db.get_character_state().get("room_vnum")
+                except FailedActionError:
+                    pass
+
+        if not self._is_usable_look_parse(parsed, joined_look_low):
+            logger.warning(
+                "Skipping room upsert from unusable look output (title=%r, exits=%r)",
+                parsed.title,
+                parsed.exits_raw,
+            )
+            if vnum is not None:
+                valid_existing = [
+                    r
+                    for r in self.db.get_rooms_by_vnum(int(vnum))
+                    if not self._is_corrupted_phantom_room(r)
+                ]
+                valid_existing.sort(
+                    key=lambda r: (
+                        1 if str(r.get("exits_raw") or "").strip() else 0,
+                        1 if str(r.get("area") or "") != "Unknown Area" else 0,
+                        1 if r.get("visited") else 0,
+                    ),
+                    reverse=True,
+                )
+                if valid_existing:
+                    best = valid_existing[0]
+                    self.current_room_key = best["room_key"]
+                    self.db.update_character_vitals(
+                        room_vnum=int(vnum),
+                        room_title=best["title"],
+                        room_area=best["area"],
+                        room_key=best["room_key"],
+                    )
+                    return best["room_key"]
+            return self.current_room_key
+
         st_after = self.db.get_character_state()
         cur_room_row = self.db.get_room(self.current_room_key) if self.current_room_key else None
         is_synthetic = (vnum is None) or (
@@ -707,8 +1106,36 @@ class WorldMapper:
         provisional_key = f"{eff_vnum}::{parsed.title}::Unknown Area"
         target_key = f"{eff_vnum}::{parsed.title}::{area}"
 
+        halluc_until = self.db.get_kv("hallucinating_until_utc")
+        is_hallucinating = bool(halluc_until is not None and self._now_utc() < float(halluc_until))
+
         for unk in parsed.unknown_lines:
             self.db.log_unknown_line(unk, unk, "mapper_look", room_vnum=eff_vnum)
+
+        room_is_obscured = (
+            parsed.title == "Unknown Room"
+            or "pitch black" in (parsed.description or "").lower()
+            or "too dark" in (parsed.description or "").lower()
+        )
+        if is_hallucinating and cur_room_row is not None and cur_room_row.get("visited"):
+            # Freeze existing room title/description/exits during hallucination; only refresh mobs if title matches
+            preserved_key = str(cur_room_row["room_key"])
+            if parsed.title == cur_room_row.get("title"):
+                self.db.upsert_room(
+                    vnum=int(cur_room_row["vnum"]),
+                    title=str(cur_room_row["title"]),
+                    area=str(cur_room_row["area"]),
+                    description=cur_room_row.get("description") or parsed.description,
+                    exits_raw=cur_room_row.get("exits_raw") or parsed.exits_raw,
+                    sector=cur_room_row.get("sector") or parsed.sector,
+                    items_seen=parsed.items_seen,
+                    mobs_seen=parsed.mobs_seen,
+                    visited=True,
+                    is_synthetic_vnum=bool(cur_room_row.get("is_synthetic_vnum")),
+                    replace_mobs_seen=not room_is_obscured,
+                )
+            self.current_room_key = preserved_key
+            return preserved_key
 
         room_key = self.db.upsert_room(
             vnum=eff_vnum,
@@ -722,6 +1149,7 @@ class WorldMapper:
             raw_ansi_look="\n".join(lines),
             visited=True,
             is_synthetic_vnum=is_synthetic,
+            replace_mobs_seen=not room_is_obscured,
         )
 
         if area and area != "Unknown Area" and provisional_key != room_key and self.db.get_room(provisional_key) is not None:
@@ -764,6 +1192,33 @@ class WorldMapper:
         self.db.update_character_vitals(
             room_vnum=eff_vnum, room_title=parsed.title, room_area=area, room_key=room_key
         )
+        # Purge any previously captured corrupted phantom room on this vnum (0 exits, 0 desc, interleaved/ambient title)
+        if not is_synthetic:
+            for cand_row in self.db.get_rooms_by_vnum(eff_vnum):
+                cand_key = cand_row.get("room_key")
+                if (
+                    cand_key
+                    and cand_key != room_key
+                    and not str(cand_row.get("description") or "").strip()
+                    and self._is_corrupted_phantom_room(cand_row)
+                ):
+                    for tbl, col in (
+                        ("room_exits", "from_room_key"),
+                        ("room_exits", "to_room_key"),
+                        ("floor_items", "room_key"),
+                        ("quest_givers", "room_key"),
+                        ("regeneration_rooms", "room_key"),
+                    ):
+                        try:
+                            self.db.conn.execute(f"DELETE FROM {tbl} WHERE {col} = ?", (cand_key,))
+                        except Exception:
+                            pass
+                    try:
+                        self.db.conn.execute("DELETE FROM rooms WHERE room_key = ?", (cand_key,))
+                        self.db.conn.commit()
+                        self.db.invalidate_edges_cache()
+                    except Exception:
+                        pass
 
         for ex in parsed.exits:
             self.db.upsert_room_exit(
@@ -775,7 +1230,23 @@ class WorldMapper:
             )
 
         self._log_floor_items(parsed.items_seen, room_key)
+        self._record_room_mob_observations(
+            room_key,
+            eff_vnum,
+            area,
+            parsed.mobs_seen,
+            reconcile_absences=not room_is_obscured,
+            source="room_look",
+        )
         await self._scan_hidden_content(room_key, parsed.description)
+        self.discover_room_mechanics(
+            room_key,
+            parsed.description,
+            parsed.items_seen,
+            parsed.mobs_seen,
+            lines,
+            area=area,
+        )
         self._record_clerk_if_present(room_key, area, lines, parsed, vnum=eff_vnum)
         await self._mirror_mudlet_room(room_key, eff_vnum, parsed.title, area)
         return room_key
@@ -840,8 +1311,15 @@ class WorldMapper:
     async def _scan_hidden_content(self, room_key: str, description: str) -> None:
         desc_norm = re.sub(r"\s+", " ", (description or "").strip())
         desc_sig = hashlib.sha1(desc_norm.encode("utf-8")).hexdigest()[:16]
+        now_utc = self._now_utc()
         scanned_rooms = dict(self.db.get_kv("mapper_hidden_scanned_rooms", {}) or {})
-        if scanned_rooms.get(room_key) == desc_sig:
+        prev_entry = scanned_rooms.get(room_key)
+        if isinstance(prev_entry, dict):
+            prev_sig = prev_entry.get("sig")
+            prev_ts = float(prev_entry.get("ts") or 0.0)
+            if prev_sig == desc_sig and (now_utc - prev_ts) < SEARCH_GAP_SEC:
+                return
+        elif isinstance(prev_entry, str) and prev_entry == desc_sig:
             return
 
         invalid_cmds = {
@@ -854,10 +1332,14 @@ class WorldMapper:
         matched_keywords = [kw for kw in HIDDEN_KEYWORDS if kw in desc_low]
         state = self.db.get_character_state()
         char_class = state.get("class_name")
+        char_lvl = int(state.get("level") or 1)
+        char_name = state.get("char_name")
 
         skill_cmds: list[str] = []
         for sk in ("detect hidden", "detect traps", "search"):
-            if self.db.character_has_skill(char_class, sk):
+            if self.db.character_has_usable_skill(
+                char_class, sk, char_lvl, char_name=char_name
+            ):
                 skill_cmds.append(sk)
 
         probe_cmds: list[str] = []
@@ -877,75 +1359,111 @@ class WorldMapper:
             if cmd_low in seen or cmd_low in invalid_cmds or self.is_stopped():
                 continue
             seen.add(cmd_low)
-            ok, outcome_str, lines, _ = await self._run_via_gate(
-                cmd, cooldown_key=f"mapper:hidden:{room_key}:{cmd}"
-            )
-            joined = "\n".join(strip_ansi(l) for l in lines).strip()
-            joined_low = joined.lower()
-            if not ok:
-                if outcome_str == "failed" and (
-                    not cmd_low.startswith("examine ")
-                ) and any(
-                    tok in joined_low
-                    for tok in (
+            max_passes = SEARCH_MAX_PASSES if (cmd_low == "search" and matched_keywords) else 1
+            for pass_idx in range(max_passes):
+                if self.is_stopped():
+                    break
+                cd_key = (
+                    f"mapper:hidden:{room_key}:{cmd}"
+                    if pass_idx == 0
+                    else f"mapper:hidden:{room_key}:{cmd}:p{pass_idx}"
+                )
+                ok, outcome_str, lines, _ = await self._run_via_gate(
+                    cmd, cooldown_key=cd_key, respect_cooldown=(pass_idx == 0)
+                )
+                joined = "\n".join(strip_ansi(l) for l in lines).strip()
+                joined_low = joined.lower()
+                if not ok:
+                    if outcome_str == "failed" and (
+                        not cmd_low.startswith("examine ")
+                    ) and any(
+                        tok in joined_low
+                        for tok in (
+                            "invalid command",
+                            "what?",
+                            "huh?",
+                            "don't know",
+                            "do not know",
+                        )
+                    ):
+                        invalid_cmds.add(cmd_low)
+                        self.db.set_kv("mapper_invalid_hidden_cmds", sorted(invalid_cmds))
+                    break
+                if not joined:
+                    break
+                if CommandGate.match_failure_phrase(lines) is not None or any(
+                    err in joined_low
+                    for err in (
                         "invalid command",
                         "what?",
                         "huh?",
-                        "don't know",
-                        "do not know",
+                        "you do not see",
+                        "you don't see",
+                        "you find nothing",
+                        "nothing unusual",
                     )
                 ):
-                    invalid_cmds.add(cmd_low)
-                    self.db.set_kv("mapper_invalid_hidden_cmds", sorted(invalid_cmds))
-                continue
-            if not joined:
-                continue
-            if CommandGate.match_failure_phrase(lines) is not None or any(
-                err in joined_low
-                for err in (
-                    "invalid command",
-                    "what?",
-                    "huh?",
-                    "you do not see",
-                    "you don't see",
-                    "you find nothing",
-                    "nothing unusual",
-                )
-            ):
-                if (not cmd_low.startswith("examine ")) and any(
-                    tok in joined_low for tok in ("invalid command", "what?", "huh?")
-                ):
-                    invalid_cmds.add(cmd_low)
-                    self.db.set_kv("mapper_invalid_hidden_cmds", sorted(invalid_cmds))
-                continue
-
-            discovered_dir: Optional[str] = None
-            for d_word in OPPOSITE_DIR:
-                if re.search(rf"\b{d_word}\b", joined_low) and any(
-                    hint in joined_low
-                    for hint in ("secret", "hidden", "door", "passage", "exit", "opens")
-                ):
-                    discovered_dir = d_word
-                    self.db.upsert_room_exit(
-                        from_room_key=room_key,
-                        direction=d_word,
-                        is_secret=True,
-                        discover_command=cmd,
-                        verified=False,
-                    )
+                    if (not cmd_low.startswith("examine ")) and any(
+                        tok in joined_low for tok in ("invalid command", "what?", "huh?")
+                    ):
+                        invalid_cmds.add(cmd_low)
+                        self.db.set_kv("mapper_invalid_hidden_cmds", sorted(invalid_cmds))
+                        break
+                    if cmd_low == "search" and ("nothing unusual" in joined_low or "you find nothing" in joined_low):
+                        continue
                     break
 
-            for kw in (matched_keywords or ["skill"]):
-                self.db.record_secret_discovery(
-                    room_key=room_key,
-                    keyword_matched=kw,
-                    command_used=cmd,
-                    result_plain=joined,
-                    discovered_exit_dir=discovered_dir,
-                )
+                discovered_dir: Optional[str] = None
+                for d_word in OPPOSITE_DIR:
+                    if re.search(rf"\b{d_word}\b", joined_low) and any(
+                        hint in joined_low
+                        for hint in ("secret", "hidden", "door", "passage", "exit", "opens")
+                    ):
+                        discovered_dir = d_word
+                        self.db.upsert_room_exit(
+                            from_room_key=room_key,
+                            direction=d_word,
+                            is_secret=True,
+                            discover_command=cmd,
+                            verified=False,
+                        )
+                        break
 
-        scanned_rooms[room_key] = desc_sig
+                for kw in (matched_keywords or ["skill"]):
+                    self.db.record_secret_discovery(
+                        room_key=room_key,
+                        keyword_matched=kw,
+                        command_used=cmd,
+                        result_plain=joined,
+                        discovered_exit_dir=discovered_dir,
+                    )
+                if discovered_dir is not None or joined:
+                    break
+
+        scanned_rooms[room_key] = {"sig": desc_sig, "ts": now_utc}
         self.db.set_kv("mapper_hidden_scanned_rooms", scanned_rooms)
+
+    def _candidate_barrier_nouns(
+        self,
+        room_key: str,
+        direction: str,
+        exit_row: dict[str, Any],
+        extra_text: str = "",
+    ) -> list[str]:
+        candidates: list[str] = []
+        door_nm = str(exit_row.get("door_name") or "").strip().lower()
+        if door_nm:
+            candidates.append(door_nm)
+        rm = self.db.get_room(room_key)
+        desc_pool = f"{extra_text} {(rm or {}).get('description') or ''}"
+        for m in _BARRIER_EXTRACT_RE.finditer(desc_pool):
+            noun = m.group(1).strip().lower()
+            if noun and noun not in candidates:
+                candidates.append(noun)
+        for noun in ("gate", "portcullis", "hatch", "grate", "door"):
+            if noun not in candidates and noun in desc_pool.lower():
+                candidates.append(noun)
+        return candidates
 
     async def _handle_door(
         self,
@@ -956,12 +1474,15 @@ class WorldMapper:
         max_unlock_tries: int = 3,
         preferred_key: Optional[str] = None,
     ) -> bool:
-        direction = exit_row["direction"]
+        direction = str(exit_row["direction"])
         if not exit_row.get("is_closed") and not exit_row.get("is_locked"):
             return True
 
+        preferred_noun = str(exit_row.get("door_name") or "").strip().lower() or None
+        target_cmd_token = direction
+
         ok, _, open_lines, _ = await self._run_via_gate(
-            f"open {direction}", cooldown_key=f"mapper:open:{room_key}:{direction}"
+            f"open {target_cmd_token}", cooldown_key=f"mapper:open:{room_key}:{target_cmd_token}"
         )
         if not ok:
             return False
@@ -975,6 +1496,38 @@ class WorldMapper:
             )
             return False
 
+        # Fallback: try named barrier nouns (gate, portcullis, hatch, grate, door) if direction had no door
+        if any(
+            miss in open_text
+            for miss in ("you see no", "no door", "i see no", "don't see", "do not see", "can't open")
+        ) or ("locked" not in open_text and "open" not in open_text and open_text):
+            for cand_noun in self._candidate_barrier_nouns(room_key, direction, exit_row, open_text):
+                if cand_noun == target_cmd_token or self.is_stopped():
+                    continue
+                ok_n, _, lines_n, _ = await self._run_via_gate(
+                    f"open {cand_noun}",
+                    cooldown_key=f"mapper:open_noun:{room_key}:{cand_noun}",
+                )
+                txt_n = " ".join(strip_ansi(l) for l in (lines_n or [])).lower()
+                if ok_n and (
+                    "locked" in txt_n
+                    or "you open" in txt_n
+                    or "already open" in txt_n
+                    or f"the {cand_noun}" in txt_n
+                ):
+                    target_cmd_token = cand_noun
+                    preferred_noun = cand_noun
+                    open_lines = lines_n
+                    open_text = txt_n
+                    self.db.upsert_room_exit(
+                        from_room_key=room_key,
+                        direction=direction,
+                        door_name=cand_noun,
+                        is_closed=bool(exit_row.get("is_closed")),
+                        is_locked=bool(exit_row.get("is_locked") or ("locked" in txt_n)),
+                    )
+                    break
+
         if "locked" in open_text or exit_row.get("is_locked"):
             attempts_map = self.db.get_kv("door_unlock_attempts", {}) or {}
             door_id = f"{room_key}::{direction.lower()}"
@@ -982,14 +1535,33 @@ class WorldMapper:
             unlocked = False
             key_label = preferred_key or ("inventory_key" if inventory_items else "auto")
 
+            unlock_targets = [target_cmd_token]
+            if direction.lower() not in unlock_targets:
+                unlock_targets.append(direction.lower())
+            for cand_n in self._candidate_barrier_nouns(room_key, direction, exit_row, open_text):
+                if cand_n not in unlock_targets:
+                    unlock_targets.append(cand_n)
+
             while tries_so_far < max_unlock_tries and not self.is_stopped():
                 tries_so_far += 1
                 attempts_map[door_id] = tries_so_far
                 self.db.set_kv("door_unlock_attempts", attempts_map)
-                ok_u, _, unlock_lines, _ = await self._run_via_gate(
-                    f"unlock {direction}",
-                    cooldown_key=f"mapper:unlock:{room_key}:{direction}:{tries_so_far}",
-                )
+                used_token = unlock_targets[0]
+                unlock_lines: list[str] = []
+                ok_u = False
+                for utok in unlock_targets:
+                    if self.is_stopped():
+                        break
+                    ok_u, _, unlock_lines, _ = await self._run_via_gate(
+                        f"unlock {utok}",
+                        cooldown_key=f"mapper:unlock:{room_key}:{utok}:{tries_so_far}",
+                    )
+                    utxt = " ".join(strip_ansi(l) for l in (unlock_lines or [])).lower()
+                    if any(miss in utxt for miss in ("you see no", "don't see", "do not see")):
+                        continue
+                    used_token = utok
+                    break
+
                 unlock_text = " ".join(strip_ansi(l) for l in unlock_lines).lower()
                 if ok_u and (
                     "click" in unlock_text
@@ -1001,22 +1573,25 @@ class WorldMapper:
                         and "lack the key" not in unlock_text
                     )
                 ):
+                    target_cmd_token = used_token
                     unlocked = True
                     break
 
             if unlocked:
                 ok_o2, _, open_lines2, _ = await self._run_via_gate(
-                    f"open {direction}", cooldown_key=f"mapper:open2:{room_key}:{direction}"
+                    f"open {target_cmd_token}",
+                    cooldown_key=f"mapper:open2:{room_key}:{target_cmd_token}",
                 )
                 open_text2 = " ".join(strip_ansi(l) for l in open_lines2).lower()
                 if ok_o2 and (
-                    "you open the door" in open_text2
+                    "you open" in open_text2
                     or "open" in open_text2
                     or not open_text2
                 ):
                     self.db.upsert_room_exit(
                         from_room_key=room_key,
                         direction=direction,
+                        door_name=preferred_noun,
                         is_closed=False,
                         is_locked=False,
                         key_used=key_label,
@@ -1045,6 +1620,7 @@ class WorldMapper:
             self.db.upsert_room_exit(
                 from_room_key=room_key,
                 direction=direction,
+                door_name=preferred_noun,
                 is_closed=False,
                 is_locked=False,
                 clear_failure=True,
@@ -1136,20 +1712,138 @@ class WorldMapper:
 
         return {"opened": False, "reason": "no_door_unlocked"}
 
+    _NON_STANDING_POSITIONS = frozenset({"resting", "sleeping", "sitting"})
+    _POSITION_MOVE_REFUSALS = (
+        "nah... you feel too relaxed",
+        "you must be standing",
+        "better stand up",
+        "in your dreams",
+    )
+
+    async def _ensure_standing_before_move(
+        self, *, sleeping_hint: bool = False
+    ) -> bool:
+        """Stand (and wake first if sleeping) via CommandGate before attempting movement."""
+        if self.is_stopped():
+            return False
+        woke = False
+        if sleeping_hint:
+            try:
+                wake_res = await self.gate.send("wake", cooldown_key="mapper:wake")
+            except FailedActionError:
+                return False
+            if self.is_stopped():
+                return False
+            wake_joined = " ".join(
+                strip_ansi(l).strip().lower() for l in (wake_res.lines or [])
+            )
+            if "stand up" in wake_joined and wake_res.outcome == "ok":
+                self.db.update_character_vitals(position="standing")
+                return True
+            if wake_res.outcome != "ok" and "already awake" not in wake_joined and "aren't sleeping" not in wake_joined:
+                return False
+            woke = True
+
+        for attempt in range(2):
+            if self.is_stopped():
+                return False
+            try:
+                stand_res = await self.gate.send("stand", cooldown_key="mapper:stand")
+            except FailedActionError:
+                return False
+            if self.is_stopped():
+                return False
+            stand_joined = " ".join(
+                strip_ansi(l).strip().lower() for l in (stand_res.lines or [])
+            )
+            if "in your dreams" in stand_joined and not woke and attempt == 0:
+                try:
+                    wake_res = await self.gate.send("wake", cooldown_key="mapper:wake")
+                except FailedActionError:
+                    return False
+                if self.is_stopped():
+                    return False
+                wake_joined = " ".join(
+                    strip_ansi(l).strip().lower() for l in (wake_res.lines or [])
+                )
+                woke = True
+                if "stand up" in wake_joined and wake_res.outcome == "ok":
+                    self.db.update_character_vitals(position="standing")
+                    return True
+                continue
+            if stand_res.outcome != "ok":
+                return False
+            if any(
+                blk in stand_joined
+                for blk in ("too stunned", "paralyzed", "hurt far too bad", "you can't", "cannot")
+            ):
+                return False
+            self.db.update_character_vitals(position="standing")
+            return True
+        return False
+
     async def step_move(
-        self, direction: str, expected_to_key: Optional[str] = None
+        self,
+        direction: str,
+        expected_to_key: Optional[str] = None,
     ) -> tuple[bool, Optional[str]]:
         """Execute one directional move strictly through CommandGate."""
         move_start = self._clock()
+        if self.is_stopped():
+            return False, None
         prev_key = self.current_room_key
         prev_room = self.db.get_room(prev_key) if prev_key else None
         prev_vnum = prev_room["vnum"] if prev_room else None
 
+        # Stand up proactively if character is known to be resting/sleeping/sitting
+        st_pre = self.db.get_character_state()
+        pre_pos = str(st_pre.get("position") or "").strip().lower()
+        if pre_pos in self._NON_STANDING_POSITIONS:
+            stood = await self._ensure_standing_before_move(
+                sleeping_hint=(pre_pos == "sleeping"),
+            )
+            if not stood:
+                return False, (None if self.is_stopped() else prev_key)
+
+        move_cd_key = f"mapper:move:{prev_key}:{direction}"
         ok, outcome, lines, new_vnum = await self._run_via_gate(
-            direction, cooldown_key=f"mapper:move:{prev_key}:{direction}"
+            direction, cooldown_key=move_cd_key
         )
         if self.is_stopped():
             return False, None
+
+        # Reactive recovery if move was refused solely because character was not standing
+        if (not ok or outcome in ("refused_move", "failed")) and lines:
+            joined_fail_low = " ".join(strip_ansi(l).strip().lower() for l in lines)
+            if any(pat in joined_fail_low for pat in self._POSITION_MOVE_REFUSALS):
+                sleeping_hint = "in your dreams" in joined_fail_low
+                self.db.update_character_vitals(
+                    position="sleeping" if sleeping_hint else "resting"
+                )
+                stood = await self._ensure_standing_before_move(
+                    sleeping_hint=sleeping_hint,
+                )
+                if stood and not self.is_stopped():
+                    if hasattr(self.gate, "clear_cooldown"):
+                        self.gate.clear_cooldown(move_cd_key.lower())
+                    if prev_key:
+                        canon_dir = CANON_DIR.get(
+                            direction.strip().lower(), direction.strip().lower()
+                        )
+                        ex_tmp = self.db.get_room_exit(prev_key, canon_dir)
+                        if (
+                            ex_tmp
+                            and ex_tmp.get("failure_category") == "temporary_failure"
+                            and ex_tmp.get("failure_reason") == "not_standing"
+                            and not ex_tmp.get("blocked_reason")
+                        ):
+                            self.db.clear_exit_failure(prev_key, canon_dir)
+                    ok, outcome, lines, new_vnum = await self._run_via_gate(
+                        direction, cooldown_key=move_cd_key
+                    )
+                    if self.is_stopped():
+                        return False, None
+
         has_exits_line = any(EXITS_LINE_RE.match(strip_ansi(l).strip()) for l in lines)
         non_exit_lines = [
             strip_ansi(l) for l in lines if not EXITS_LINE_RE.match(strip_ansi(l).strip())
@@ -1165,12 +1859,34 @@ class WorldMapper:
         stayed_same_vnum = (not synthetic_mode) and (prev_vnum is not None and new_vnum == prev_vnum)
 
         if not ok or outcome in ("refused_move", "failed"):
-            if prev_key and outcome == "refused_move":
+            if prev_key and outcome in ("refused_move", "failed"):
                 ex_cur = self.db.get_room_exit(prev_key, direction)
+                cls_fail = classify_exit_failure(lines or ["unknown_failure"], fallback_outcome="unknown_failure")
+                if cls_fail.get("reason") == "climb_slip":
+                    self.db.mark_exit_climb_or_fly(prev_key, direction, climb_skill=True)
+                    self.db.upsert_process_lesson(
+                        domain="navigation",
+                        scope=f"exit:{prev_key}:{direction}",
+                        lesson_key=f"climb_slip::{prev_key}::{direction}",
+                        trigger_condition="climb_slip_or_grip_lost",
+                        action={"type": "temporary_cooldown_or_fly_bypass", "direction": direction},
+                        wins_delta=1,
+                        evidence={"room_key": prev_key, "direction": direction},
+                    )
+                elif (
+                    ex_cur
+                    and ex_cur.get("to_room_key")
+                    and cls_fail.get("category") == "permanent_blocked"
+                ):
+                    # Opposite direction refused permanently -> mark reverse edge one-way
+                    opp = OPPOSITE_DIR.get(direction.strip().lower())
+                    if opp:
+                        self.db.mark_exit_one_way(ex_cur["to_room_key"], opp)
+
                 already_recorded = bool(
                     ex_cur and (ex_cur.get("failure_category") or ex_cur.get("blocked_reason"))
                 )
-                if not already_recorded:
+                if outcome == "refused_move" and not already_recorded:
                     self.db.record_exit_failure(
                         prev_key,
                         direction,
@@ -1180,6 +1896,21 @@ class WorldMapper:
                     )
             return False, prev_key
 
+        # Silent no-response detection: no exits line, no descriptive failure line, stayed in same vnum
+        if (
+            prev_key
+            and not has_exits_line
+            and (stayed_same_vnum or synthetic_mode)
+            and not non_exit_text
+        ):
+            self.db.record_silent_exit_refusal(
+                prev_key,
+                direction,
+                max_silent_refusals=3,
+                now_utc=self._now_utc(),
+            )
+            return False, prev_key
+
         if (
             prev_key
             and not has_exits_line
@@ -1187,17 +1918,29 @@ class WorldMapper:
             and non_exit_text
             and non_exit_low not in ("ok", "ok.", "done")
         ):
-            self.db.record_exit_failure(
+            cls_non = self.db.record_exit_failure(
                 prev_key,
                 direction,
                 lines,
                 fallback_outcome="unknown_failure",
                 now_utc=self._now_utc(),
             )
+            if cls_non.get("reason") == "climb_slip":
+                self.db.mark_exit_climb_or_fly(prev_key, direction, climb_skill=True)
             return False, prev_key
 
         area_hint = prev_room["area"] if prev_room else "Unknown Area"
         parsed = parse_look_block(lines, fallback_area=area_hint)
+        joined_move_low = "\n".join(strip_ansi(l).strip().lower() for l in (lines or []))
+        if not self._is_usable_look_parse(parsed, joined_move_low):
+            logger.warning(
+                "Unusable look parse after move '%s' (title=%r, exits=%r); re-syncing via look.",
+                direction,
+                parsed.title,
+                parsed.exits_raw,
+            )
+            synced_key = await self.sync_current_room(current_area=area_hint)
+            return False, (synced_key or prev_key)
         if parsed.area_banner:
             avg_lvl, rec_min, rec_max = parsed.area_banner
             self.db.upsert_area(
@@ -1213,16 +1956,21 @@ class WorldMapper:
         resolved_area = parsed.area_hint or area_hint
         matched_known_room = False
 
+        exp_matched_room: Optional[dict[str, Any]] = None
         if synthetic_mode:
             if expected_to_key:
                 exp_room = self.db.get_room(expected_to_key)
                 if (
                     exp_room
                     and exp_room["title"] == parsed.title
-                    and (exp_room.get("exits_raw") or "") == (parsed.exits_raw or "")
+                    and (
+                        not (exp_room.get("exits_raw") or "")
+                        or (exp_room.get("exits_raw") or "") == (parsed.exits_raw or "")
+                    )
                 ):
                     resolved_area = exp_room["area"]
                     matched_known_room = True
+                    exp_matched_room = exp_room
             if not matched_known_room and parsed.area_banner is None:
                 syn_row = self.db.conn.execute(
                     """
@@ -1237,8 +1985,14 @@ class WorldMapper:
                     matched_known_room = True
             if not matched_known_room and parsed.area_banner is None:
                 resolved_area = await self._resolve_area_via_where(resolved_area)
-            eff_vnum = synthetic_room_vnum(resolved_area, parsed.title, parsed.exits_raw)
+            if exp_matched_room is not None and not exp_matched_room.get("is_synthetic_vnum"):
+                eff_vnum = int(exp_matched_room["vnum"])
+                effective_is_synthetic = False
+            else:
+                eff_vnum = synthetic_room_vnum(resolved_area, parsed.title, parsed.exits_raw)
+                effective_is_synthetic = True
         else:
+            effective_is_synthetic = False
             if new_vnum is None:
                 return False, prev_key
             eff_vnum = int(new_vnum)
@@ -1256,33 +2010,50 @@ class WorldMapper:
             if not matched_known_room and parsed.area_banner is None:
                 resolved_area = await self._resolve_area_via_where(resolved_area)
 
-        new_key = self.db.upsert_room(
-            vnum=eff_vnum,
-            title=parsed.title,
-            area=resolved_area,
-            description=parsed.description,
-            exits_raw=parsed.exits_raw,
-            items_seen=parsed.items_seen,
-            mobs_seen=parsed.mobs_seen,
-            raw_ansi_look="\n".join(lines),
-            visited=True,
-            is_synthetic_vnum=synthetic_mode,
+        halluc_until = self.db.get_kv("hallucinating_until_utc")
+        is_hallucinating = bool(halluc_until is not None and self._now_utc() < float(halluc_until))
+
+        room_is_obscured = (
+            parsed.title == "Unknown Room"
+            or "pitch black" in (parsed.description or "").lower()
+            or "too dark" in (parsed.description or "").lower()
         )
+        if not is_hallucinating:
+            new_key = self.db.upsert_room(
+                vnum=eff_vnum,
+                title=parsed.title,
+                area=resolved_area,
+                description=parsed.description,
+                exits_raw=parsed.exits_raw,
+                items_seen=parsed.items_seen,
+                mobs_seen=parsed.mobs_seen,
+                raw_ansi_look="\n".join(lines),
+                visited=True,
+                is_synthetic_vnum=effective_is_synthetic,
+                replace_mobs_seen=not room_is_obscured,
+            )
+        else:
+            new_key = target_key if "target_key" in locals() else f"{eff_vnum}::{parsed.title}::{resolved_area}"
 
         desynced = False
         if expected_to_key is not None:
-            if synthetic_mode:
+            if synthetic_mode and exp_matched_room is None:
                 exp_room = self.db.get_room(expected_to_key)
                 if exp_room is not None:
                     desynced = (
                         parsed.title != exp_room["title"]
-                        or (parsed.exits_raw or "") != (exp_room.get("exits_raw") or "")
+                        or (bool(exp_room.get("exits_raw")) and (parsed.exits_raw or "") != (exp_room.get("exits_raw") or ""))
                         or new_key != expected_to_key
                     )
                 else:
                     desynced = new_key != expected_to_key
             else:
                 desynced = new_key != expected_to_key
+
+        if is_hallucinating:
+            logger.warning("Hallucination active during move '%s'; skipping map/edge mutation.", direction)
+            self.current_room_key = expected_to_key or new_key
+            return True, self.current_room_key
 
         if desynced:
             logger.warning(
@@ -1305,14 +2076,27 @@ class WorldMapper:
         )
 
         if prev_key and prev_key != new_key:
-            self.db.upsert_room_exit(
-                from_room_key=prev_key,
-                direction=direction,
-                to_room_key=new_key,
+            walk_res = self.db.record_exit_walked(
+                prev_key,
+                direction,
+                new_key,
                 to_vnum=eff_vnum,
-                verified=True,
-                clear_failure=True,
             )
+            if walk_res.get("pending_mismatch"):
+                self.db.upsert_process_lesson(
+                    domain="navigation",
+                    scope=f"exit:{prev_key}:{direction}",
+                    lesson_key=f"lag_mismatch::{prev_key}::{direction}",
+                    trigger_condition="walked_exit_dest_mismatch_single_sample",
+                    action={"type": "require_2_confirmations_before_rewire", "candidate": new_key},
+                    wins_delta=1,
+                    evidence=walk_res,
+                )
+            # Detect one-way drop if destination has no exit back in opposite direction
+            opp_dir = OPPOSITE_DIR.get(direction.strip().lower())
+            parsed_dirs = {ex.direction.lower() for ex in parsed.exits}
+            if opp_dir and parsed_dirs and opp_dir not in parsed_dirs:
+                self.db.mark_exit_one_way(prev_key, direction)
 
         for ex in parsed.exits:
             self.db.upsert_room_exit(
@@ -1324,7 +2108,23 @@ class WorldMapper:
             )
 
         self._log_floor_items(parsed.items_seen, new_key)
+        self._record_room_mob_observations(
+            new_key,
+            eff_vnum,
+            resolved_area,
+            parsed.mobs_seen,
+            reconcile_absences=not room_is_obscured,
+            source="room_move",
+        )
         await self._scan_hidden_content(new_key, parsed.description)
+        self.discover_room_mechanics(
+            new_key,
+            parsed.description,
+            parsed.items_seen,
+            parsed.mobs_seen,
+            lines,
+            area=resolved_area,
+        )
         self._record_clerk_if_present(new_key, resolved_area, lines, parsed, vnum=eff_vnum)
         await self._mirror_mudlet_room(new_key, eff_vnum, parsed.title, resolved_area)
 
@@ -1359,11 +2159,72 @@ class WorldMapper:
         )
         return True, new_key
 
+    def _record_room_mob_observations(
+        self,
+        room_key: str,
+        room_vnum: Optional[int],
+        area: str,
+        mobs_seen: list[str],
+        *,
+        reconcile_absences: bool = True,
+        source: str = "room_look",
+    ) -> None:
+        """Persist confirmed room mob sightings and mark previously present mobs absent when missing."""
+        if not room_key:
+            return
+        seen_norms: set[str] = set()
+        seen_clean: list[str] = []
+        for raw_m in (mobs_seen or []):
+            clean = clean_mob_presence_name(str(raw_m)) or str(raw_m).strip()
+            if not clean or is_non_mob_entity(clean) or is_non_mob_entity(str(raw_m)):
+                continue
+            norm_m, _, _ = normalize_mob_identity(clean)
+            eff_norm = norm_m or clean.lower()
+            if eff_norm not in seen_norms:
+                seen_norms.add(eff_norm)
+                seen_clean.append(clean)
+            if self.catalogue is not None and hasattr(self.catalogue, "record_mob_sighting"):
+                self.catalogue.record_mob_sighting(
+                    clean, room_key, room_vnum, area, source=source, state="confirmed_present"
+                )
+            else:
+                self.db.upsert_mob(name=clean)
+                self.db.record_mob_spawn(
+                    clean, room_key, room_vnum, area, source=source, state="confirmed_present"
+                )
+
+        if reconcile_absences and hasattr(self.db, "get_mob_spawns") and hasattr(self.db, "record_mob_absent_or_killed"):
+            for sp in self.db.get_mob_spawns(room_key=room_key):
+                sp_state = str(sp.get("state") or "")
+                if sp_state not in ("confirmed_present", "respawn_confirmed", "observed_in_room"):
+                    continue
+                sp_norm = str(sp.get("norm_mob_name") or "").strip().lower()
+                if not sp_norm:
+                    sp_norm, _, _ = normalize_mob_identity(str(sp.get("mob_name") or ""))
+                if sp_norm and sp_norm not in seen_norms:
+                    self.db.record_mob_absent_or_killed(
+                        str(sp["mob_name"]), room_key, reason="absent", area=area
+                    )
+
     def _is_yigos_east_forbidden(self, room_key: str) -> bool:
         if not self.db.is_yigos_room(room_key):
             return False
         lvl = self.db.get_character_state().get("level")
         return lvl is None or int(lvl) < self.ankheg_min_level
+
+    @staticmethod
+    def _report_blocks_mapping(rep: Any) -> bool:
+        if getattr(rep, "ready", False) or getattr(rep, "recommended_action", "") == "proceed":
+            return False
+        eff_lvl = int((getattr(rep, "details", None) or {}).get("area_level") or 1)
+        if (
+            getattr(rep, "safe", False)
+            and getattr(rep, "resources_ok", False)
+            and getattr(rep, "recommended_action", "") in ("restock_heals", "gear_up")
+            and eff_lvl <= 4
+        ):
+            return False
+        return True
 
     async def explore(self, max_steps: int = 200, inventory_items: Optional[list[str]] = None) -> int:
         if inventory_items is not None:
@@ -1390,7 +2251,7 @@ class WorldMapper:
                 cur_area = cur_room.get("area") if cur_room else st_cur.get("room_area")
                 if cur_area:
                     rep_cur = self.area_readiness.evaluate_area_for_mapping(str(cur_area))
-                    if rep_cur.recommended_action != "proceed":
+                    if self._report_blocks_mapping(rep_cur):
                         self.last_stop_reason = rep_cur.recommended_action
                         break
 
@@ -1463,13 +2324,17 @@ class WorldMapper:
                     break
                 if ex.get("direction", "").lower() == "east" and self._is_yigos_east_forbidden(cur_key):
                     continue
+                ok_prov, _ = self.check_provision_below(cur_key, str(ex["direction"]))
+                if not ok_prov:
+                    continue
                 if ex.get("to_room_key"):
                     if not self._is_room_enterable(ex["to_room_key"]):
                         continue
                     if self.area_readiness is not None:
                         known_dest = self.db.get_room(ex["to_room_key"])
                         if known_dest and known_dest.get("area"):
-                            if not self.area_readiness.evaluate_area_for_mapping(known_dest["area"]).ready:
+                            rep_kd = self.area_readiness.evaluate_area_for_mapping(known_dest["area"])
+                            if self._report_blocks_mapping(rep_kd):
                                 continue
                 if ex.get("is_closed") or ex.get("is_locked") or ex.get("failure_category") in ("closed_door", "locked_door"):
                     opened = await self._handle_door(cur_key, ex, inv)
@@ -1490,7 +2355,7 @@ class WorldMapper:
                     area_unready = False
                     if self.area_readiness is not None and dest_room and dest_room.get("area"):
                         dest_rep = self.area_readiness.evaluate_area_for_mapping(dest_room["area"])
-                        if not dest_rep.ready:
+                        if self._report_blocks_mapping(dest_rep):
                             area_unready = True
                     if dest_room and (
                         ((dest_room.get("dangerous") or dest_room.get("aggro_on_entry")) and not self._is_room_enterable(dest_key))
@@ -1498,7 +2363,7 @@ class WorldMapper:
                         or area_unready
                     ):
                         back_path = find_shortest_path(
-                            self.db, dest_key, cur_key, avoid_dangerous=False, now_utc=self._now_utc()
+                            self.db, dest_key, cur_key, avoid_dangerous=False, escape=True, allow_loose_reverse=True, now_utc=self._now_utc()
                         )
                         if back_path:
                             for d, nxt in back_path:
@@ -1525,6 +2390,7 @@ class WorldMapper:
                     room_safety_fn=self._is_room_enterable if self.bosses is not None else None,
                     ankheg_min_level=self.ankheg_min_level,
                     now_utc=self._now_utc(),
+                    allow_loose_reverse=True,
                 )
                 if path:
                     for d, dest in path:
@@ -1545,25 +2411,8 @@ class WorldMapper:
                 )
                 if frontier and frontier.get("path"):
                     best_path = frontier["path"]
-            else:
-                candidates = self.db.find_rooms_with_unexplored_exits(
-                    now_utc=self._now_utc(), include_reprobable=True
-                )
-                for cand in candidates:
-                    if cand == cur_key or self._is_yigos_east_forbidden(cand):
-                        continue
-                    p = find_shortest_path(
-                        self.db,
-                        cur_key,
-                        cand,
-                        max_safe_level=self._safe_level_limit(),
-                        avoid_dangerous=True,
-                        room_safety_fn=self._is_room_enterable if self.bosses is not None else None,
-                        ankheg_min_level=self.ankheg_min_level,
-                        now_utc=self._now_utc(),
-                    )
-                    if p is not None and (best_path is None or len(p) < len(best_path)):
-                        best_path = p
+            if not best_path:
+                best_path = self.find_flood_fill_frontier(cur_key)
 
             if not best_path:
                 break
@@ -1577,6 +2426,606 @@ class WorldMapper:
                     break
 
         return steps_taken
+
+    def find_flood_fill_frontier(
+        self,
+        start_room_key: Optional[str] = None,
+        *,
+        max_rooms: int = 250,
+    ) -> Optional[list[tuple[str, str]]]:
+        """BFS flood-fill across verified safe exits to reach the nearest room with unexplored exits."""
+        start = start_room_key or self.current_room_key or self.db.get_character_state().get("room_key")
+        if not start:
+            return None
+        now_utc = self._now_utc()
+        unexplored_rooms = set(
+            self.db.find_rooms_with_unexplored_exits(now_utc=now_utc, include_reprobable=True)
+        )
+        unexplored_rooms.discard(start)
+        if not unexplored_rooms:
+            return None
+
+        adj, room_meta = self.db.get_verified_adjacency()
+        safe_lvl = self._safe_level_limit()
+        from collections import deque as _deque
+
+        q: _deque[str] = _deque([start])
+        prev: dict[str, tuple[str, str]] = {}
+        visited: set[str] = {start}
+        explored_count = 0
+
+        while q and explored_count < max_rooms:
+            cur = q.popleft()
+            explored_count += 1
+            if cur in unexplored_rooms and cur != start:
+                path: list[tuple[str, str]] = []
+                node = cur
+                while node != start:
+                    p_node, d = prev[node]
+                    path.append((d, node))
+                    node = p_node
+                path.reverse()
+                return path
+            for edge in adj.get(cur, ()):
+                if edge.get("is_permanent") or edge.get("is_locked") or edge.get("blocked_reason"):
+                    continue
+                nxt = str(edge.get("to_room_key") or "")
+                if not nxt or nxt in visited:
+                    continue
+                if edge.get("direction", "").lower() == "east" and self._is_yigos_east_forbidden(cur):
+                    continue
+                if not self._is_room_enterable(nxt):
+                    continue
+                rec_min = edge.get("to_rec_min_level")
+                if safe_lvl is not None and rec_min is not None and rec_min > safe_lvl:
+                    continue
+                if self.area_readiness is not None:
+                    to_area = (room_meta.get(nxt) or {}).get("area")
+                    if to_area:
+                        rep = self.area_readiness.evaluate_area_for_mapping(str(to_area))
+                        if self._report_blocks_mapping(rep):
+                            continue
+                visited.add(nxt)
+                prev[nxt] = (cur, str(edge["direction"]))
+                q.append(nxt)
+        return None
+
+    def find_escape_path(
+        self,
+        start_room_key: Optional[str] = None,
+    ) -> Optional[list[tuple[str, str]]]:
+        """Find an escape path (`escape=True`, `allow_loose_reverse=True`) to nearest safe/hub room."""
+        start = start_room_key or self.current_room_key or self.db.get_character_state().get("room_key")
+        if not start:
+            return None
+        _, room_meta = self.db.get_verified_adjacency()
+        hub_key = self.db.get_kv("recall_room_key")
+        targets: list[str] = []
+        if hub_key and hub_key != start:
+            targets.append(str(hub_key))
+        for rk, meta in room_meta.items():
+            if rk == start or rk == hub_key:
+                continue
+            if meta.get("dangerous") or meta.get("aggro_on_entry") or meta.get("is_trap_pocket"):
+                continue
+            if self.db.is_room_quarantined(rk, now_utc=self._now_utc()):
+                continue
+            targets.append(rk)
+
+        best: Optional[list[tuple[str, str]]] = None
+        now_utc = self._now_utc()
+        for tgt in targets[:40]:
+            p = find_shortest_path(
+                self.db,
+                start,
+                tgt,
+                avoid_dangerous=True,
+                escape=True,
+                allow_loose_reverse=True,
+                now_utc=now_utc,
+            )
+            if p is not None and (best is None or len(p) < len(best)):
+                best = p
+        return best
+
+    async def escape_pocket(self, *, max_steps: int = 8) -> dict[str, Any]:
+        """Escape from a trap/pocket room (or Limbo #2) via special triggers, escape BFS, or safe exits."""
+        if self.is_stopped():
+            return {"escaped": False, "reason": "stopped"}
+        st_cur = self.db.get_character_state()
+        cur_key = self.current_room_key or st_cur.get("room_key")
+        if not cur_key:
+            return {"escaped": False, "reason": "no_current_room"}
+        rm = self.db.get_room(cur_key)
+        cur_vnum = (rm or {}).get("vnum") if rm else st_cur.get("room_vnum")
+        cur_title_low = str((rm or {}).get("title") or "").strip().lower()
+        cur_area = (rm or {}).get("area") or st_cur.get("room_area")
+
+        # Special Limbo (#2) void recovery: wake + stand + myrlith
+        if cur_vnum == 2 or st_cur.get("room_vnum") == 2 or cur_title_low == "limbo":
+            for lcmd in ("wake", "stand", "myrlith"):
+                if self.is_stopped():
+                    return {"escaped": False, "reason": "stopped"}
+                try:
+                    await self._run_via_gate(
+                        lcmd, cooldown_key=f"mapper:limbo:{lcmd}", respect_cooldown=False
+                    )
+                except Exception:
+                    pass
+            synced_limbo = await self.sync_current_room()
+            st_after = self.db.get_character_state()
+            after_vnum = st_after.get("room_vnum")
+            after_title_low = str(st_after.get("room_title") or "").strip().lower()
+            left_limbo = (
+                bool(synced_limbo)
+                and after_vnum != 2
+                and after_title_low != "limbo"
+                and (synced_limbo != cur_key or st_cur.get("room_vnum") == 2)
+            )
+            if left_limbo:
+                if self.area_readiness is not None and cur_area:
+                    self.area_readiness.record_verified_area_escape(str(cur_area), method="limbo_myrlith")
+                return {"escaped": True, "method": "limbo_myrlith", "room_key": synced_limbo}
+
+        self.db.mark_room_trap_pocket(cur_key)
+
+        trig_cmds: list[str] = []
+        if rm and rm.get("trap_escape_cmd"):
+            trig_cmds.append(str(rm["trap_escape_cmd"]))
+        for tr in self.db.get_room_special_triggers(cur_key):
+            cmd = str(tr.get("trigger_command") or "").strip()
+            if cmd and cmd not in trig_cmds:
+                trig_cmds.append(cmd)
+
+        for cmd in trig_cmds:
+            if self.is_stopped():
+                return {"escaped": False, "reason": "stopped"}
+            ok_t, _, _, _ = await self._run_via_gate(cmd, cooldown_key=f"mapper:trap_esc:{cur_key}:{cmd}")
+            if ok_t:
+                synced = await self.sync_current_room()
+                if synced and synced != cur_key:
+                    self.db.upsert_room_special_trigger(
+                        room_key=cur_key,
+                        trigger_command=cmd,
+                        trigger_type="trap_escape",
+                        dest_room_key=synced,
+                        success=True,
+                        last_used_ts=self._now_utc(),
+                    )
+                    if self.area_readiness is not None and cur_area:
+                        self.area_readiness.record_verified_area_escape(str(cur_area), method=f"trigger:{cmd}")
+                    return {"escaped": True, "method": "trigger_command", "command": cmd, "room_key": synced}
+
+        esc_path = self.find_escape_path(cur_key)
+        if esc_path:
+            steps = 0
+            for d, dest in esc_path[:max_steps]:
+                if self.is_stopped():
+                    break
+                ok_m, new_k = await self.step_move(d, expected_to_key=dest)
+                if ok_m:
+                    steps += 1
+                else:
+                    break
+            if self.current_room_key and self.current_room_key != cur_key:
+                if self.area_readiness is not None and cur_area:
+                    self.area_readiness.record_verified_area_escape(str(cur_area), method="escape_bfs")
+                return {"escaped": True, "method": "escape_bfs", "steps": steps, "room_key": self.current_room_key}
+
+        # Last-resort directional probe of unblocked exits in pocket room
+        for ex in self.db.get_room_exits(cur_key):
+            if self.is_stopped():
+                break
+            if ex.get("is_permanent") or ex.get("is_locked"):
+                continue
+            ok_m, new_k = await self.step_move(str(ex["direction"]))
+            if ok_m and new_k and new_k != cur_key:
+                if self.area_readiness is not None and cur_area:
+                    self.area_readiness.record_verified_area_escape(str(cur_area), method=f"probe_exit:{ex['direction']}")
+                return {"escaped": True, "method": "probe_exit", "direction": ex["direction"], "room_key": new_k}
+
+        return {"escaped": False, "reason": "trapped_no_exit_found"}
+
+    async def navigate_for_survival(
+        self,
+        goal_room_key: str,
+        *,
+        max_steps: int = 40,
+    ) -> dict[str, Any]:
+        """Navigate urgent survival/bank/fountain/corpse trips (`SURVIVAL_TRIPS` transit)."""
+        start = self.current_room_key or self.db.get_character_state().get("room_key")
+        if not start:
+            return {"arrived": False, "reason": "no_current_room", "steps": 0}
+        if start == goal_room_key:
+            return {"arrived": True, "reason": "already_there", "steps": 0}
+        st = self.db.get_character_state()
+        char_lvl = int(st["level"]) if st.get("level") is not None else None
+        path = find_shortest_path(
+            self.db,
+            start,
+            goal_room_key,
+            max_safe_level=(char_lvl + 2) if char_lvl is not None else None,
+            avoid_dangerous=True,
+            char_level=char_lvl,
+            ankheg_min_level=self.ankheg_min_level,
+            now_utc=self._now_utc(),
+            allow_survival_transit=True,
+        )
+        if not path:
+            return {"arrived": False, "reason": "no_path", "steps": 0}
+        steps = 0
+        for d, nxt in path[:max_steps]:
+            if self.is_stopped():
+                return {"arrived": False, "reason": "stopped", "steps": steps}
+            ok_m, _ = await self.step_move(d, expected_to_key=nxt)
+            if not ok_m:
+                return {"arrived": False, "reason": f"move_failed:{d}", "steps": steps}
+            steps += 1
+        return {
+            "arrived": self.current_room_key == goal_room_key,
+            "reason": "ok" if self.current_room_key == goal_room_key else "incomplete",
+            "steps": steps,
+        }
+
+    def discover_room_mechanics(
+        self,
+        room_key: str,
+        description: str,
+        items_seen: Optional[list[str]] = None,
+        mobs_seen: Optional[list[str]] = None,
+        raw_lines: Optional[list[str]] = None,
+        *,
+        area: Optional[str] = None,
+    ) -> dict[str, Any]:
+        """Extract and persist special 'Type <CMD>' triggers, portals, and ships/ferries/airships from room look."""
+        if not room_key:
+            return {"triggers": [], "portals": [], "transports": []}
+        combined_lines: list[str] = []
+        if description:
+            combined_lines.extend(str(description).splitlines())
+        for item in (items_seen or []):
+            combined_lines.append(str(item))
+        for mob in (mobs_seen or []):
+            combined_lines.append(str(mob))
+        for raw in (raw_lines or []):
+            combined_lines.append(strip_ansi(str(raw)))
+        combined_text = "\n".join(combined_lines)
+
+        triggers_found = extract_special_triggers(combined_lines)
+        for tr in triggers_found:
+            self.db.upsert_room_special_trigger(
+                room_key=room_key,
+                trigger_command=tr["command"],
+                trigger_type="type_prompt",
+                hint_text=tr["hint_text"],
+            )
+
+        portals_found: list[str] = []
+        portal_pool = list(items_seen or [])
+        if description:
+            portal_pool.append(description)
+        for snippet in portal_pool:
+            low_sn = str(snippet or "").lower()
+            if "message board" in low_sn or "chest of" in low_sn:
+                continue
+            m_p = _PORTAL_NOUN_RE.search(str(snippet or ""))
+            if not m_p:
+                continue
+            kw = m_p.group(1).strip().lower()
+            enter_cmd = f"enter {kw}"
+            m_lvl = _PORTAL_LVL_RE.search(str(snippet or ""))
+            min_lvl = int(m_lvl.group(1)) if m_lvl else None
+            if enter_cmd not in portals_found:
+                portals_found.append(enter_cmd)
+            self.db.upsert_discovered_portal(
+                room_key=room_key,
+                keyword=kw,
+                enter_command=enter_cmd,
+                min_level=min_lvl,
+                notes=str(snippet)[:180],
+            )
+
+        transports_found: list[str] = []
+        fare_copper = parse_fare_copper(combined_text)
+        transport_sources = list(items_seen or []) + list(mobs_seen or []) + ([description] if description else [])
+        for snippet in transport_sources:
+            m_tr = _TRANSPORT_TYPE_RE.search(str(snippet or ""))
+            if not m_tr:
+                continue
+            ttype = m_tr.group(1).strip().lower()
+            # Prefer explicit Type <CMD> board/sail trigger if present alongside transport
+            board_cmd = f"board {ttype}"
+            for tr in triggers_found:
+                if any(v in tr["command"] for v in ("board", "sail", "embark", "ride", ttype)):
+                    board_cmd = tr["command"]
+                    break
+            if board_cmd not in transports_found:
+                transports_found.append(board_cmd)
+            self.db.upsert_discovered_transport(
+                room_key=room_key,
+                transport_type=ttype,
+                transport_name=str(snippet).strip()[:120],
+                board_command=board_cmd,
+                fare_copper=fare_copper,
+                wait_cue="In just a second" if TRANSPORT_WAIT_RE.search(combined_text) else None,
+                dock_cue="We have docked" if TRANSPORT_DOCK_RE.search(combined_text) else None,
+            )
+
+        return {
+            "triggers": [t["command"] for t in triggers_found],
+            "portals": portals_found,
+            "transports": transports_found,
+            "area": area,
+        }
+
+    async def execute_room_special_trigger(
+        self,
+        room_key: Optional[str] = None,
+        trigger_cmd: Optional[str] = None,
+    ) -> dict[str, Any]:
+        """Execute a discovered 'Type <CMD> to ...' special trigger strictly through CommandGate."""
+        if self.is_stopped():
+            return {"executed": False, "reason": "stopped"}
+        cur_key = room_key or self.current_room_key or self.db.get_character_state().get("room_key")
+        if not cur_key:
+            return {"executed": False, "reason": "no_current_room"}
+        triggers = self.db.get_room_special_triggers(cur_key)
+        cmd = str(trigger_cmd or "").strip()
+        if not cmd and triggers:
+            cmd = str(triggers[0]["trigger_command"] or "").strip()
+        if not cmd:
+            return {"executed": False, "reason": "no_trigger_command"}
+
+        ok_t, outcome_t, lines_t, _ = await self._run_via_gate(
+            cmd, cooldown_key=f"mapper:special:{cur_key}:{cmd}"
+        )
+        if self.is_stopped():
+            return {"executed": False, "reason": "stopped"}
+        txt_low = " ".join(strip_ansi(l) for l in (lines_t or [])).lower()
+        failed_phrase = CommandGate.match_failure_phrase(lines_t or [])
+        if not ok_t or failed_phrase is not None or "huh?" in txt_low:
+            self.db.upsert_room_special_trigger(
+                room_key=cur_key,
+                trigger_command=cmd,
+                success=False,
+                last_used_ts=self._now_utc(),
+            )
+            return {"executed": False, "reason": outcome_t or "command_failed", "command": cmd}
+
+        new_key = await self.sync_current_room()
+        moved = bool(new_key and new_key != cur_key)
+        self.db.upsert_room_special_trigger(
+            room_key=cur_key,
+            trigger_command=cmd,
+            dest_room_key=new_key if moved else None,
+            success=True,
+            last_used_ts=self._now_utc(),
+        )
+        return {
+            "executed": True,
+            "moved": moved,
+            "command": cmd,
+            "from_room_key": cur_key,
+            "room_key": new_key,
+        }
+
+    async def traverse_portal(
+        self,
+        portal_or_cmd: Optional[str | dict[str, Any]] = None,
+        *,
+        cooldown_sec: float = 120.0,
+    ) -> dict[str, Any]:
+        """Safely enter a discovered portal with loop cooldown, level check, and area safety gate."""
+        if self.is_stopped():
+            return {"traversed": False, "reason": "stopped"}
+        cur_key = self.current_room_key or self.db.get_character_state().get("room_key")
+        if not cur_key:
+            return {"traversed": False, "reason": "no_current_room"}
+
+        portals = self.db.get_portals_from(cur_key)
+        chosen: Optional[dict[str, Any]] = None
+        if isinstance(portal_or_cmd, dict):
+            chosen = portal_or_cmd
+        elif isinstance(portal_or_cmd, str) and portal_or_cmd.strip():
+            needle = portal_or_cmd.strip().lower()
+            for p in portals:
+                if needle in (str(p.get("enter_command") or "").lower(), str(p.get("keyword") or "").lower()):
+                    chosen = p
+                    break
+            if chosen is None:
+                chosen = {"room_key": cur_key, "keyword": needle.replace("enter ", ""), "enter_command": portal_or_cmd.strip()}
+        elif portals:
+            chosen = portals[0]
+
+        if not chosen:
+            return {"traversed": False, "reason": "no_portal_in_room"}
+
+        now_utc = self._now_utc()
+        last_used = chosen.get("last_used_ts")
+        if last_used is not None and (now_utc - float(last_used)) < float(cooldown_sec):
+            return {"traversed": False, "reason": "portal_loop_cooldown"}
+
+        st = self.db.get_character_state()
+        char_lvl = int(st["level"]) if st.get("level") is not None else None
+        min_lvl = chosen.get("min_level")
+        if min_lvl is not None and char_lvl is not None and char_lvl < int(min_lvl):
+            return {"traversed": False, "reason": f"level_too_low:{char_lvl}<{min_lvl}"}
+
+        dest_area = chosen.get("dest_area")
+        if dest_area and self.area_readiness is not None and hasattr(self.area_readiness, "can_enter_area"):
+            allowed, reasons, _ = self.area_readiness.can_enter_area(str(dest_area))
+            if not allowed:
+                return {"traversed": False, "reason": f"unsafe_dest_area:{', '.join(reasons or ['blocked'])}"}
+
+        enter_cmd = str(chosen.get("enter_command") or f"enter {chosen.get('keyword') or 'portal'}").strip()
+        ok_p, _, lines_p, _ = await self._run_via_gate(
+            enter_cmd,
+            cooldown_key=f"mapper:portal:{cur_key}:{enter_cmd}",
+        )
+        if self.is_stopped():
+            return {"traversed": False, "reason": "stopped"}
+        if not ok_p or CommandGate.match_failure_phrase(lines_p or []) is not None:
+            return {"traversed": False, "reason": "portal_enter_failed", "command": enter_cmd}
+
+        new_key = await self.sync_current_room()
+        if not new_key or new_key == cur_key:
+            return {"traversed": False, "reason": "no_room_change", "command": enter_cmd}
+
+        dest_room = self.db.get_room(new_key)
+        self.db.upsert_discovered_portal(
+            room_key=cur_key,
+            keyword=str(chosen.get("keyword") or enter_cmd.replace("enter ", "")),
+            enter_command=enter_cmd,
+            dest_room_key=new_key,
+            dest_area=(dest_room or {}).get("area"),
+            verified=True,
+            last_used_ts=now_utc,
+        )
+        return {
+            "traversed": True,
+            "command": enter_cmd,
+            "from_room_key": cur_key,
+            "room_key": new_key,
+            "dest_area": (dest_room or {}).get("area"),
+        }
+
+    async def board_transport(
+        self,
+        transport_or_cmd: Optional[str | dict[str, Any]] = None,
+        *,
+        min_reboard_interval: float = MIN_REBOARD_INTERVAL,
+        max_wait_polls: int = 5,
+        wait_poll_delay_sec: float = 0.05,
+    ) -> dict[str, Any]:
+        """Board a ship/ferry/airship with duplicate-trip cooldown, fare check, wait state, and dock resync."""
+        if self.is_stopped():
+            return {"boarded": False, "reason": "stopped"}
+        cur_key = self.current_room_key or self.db.get_character_state().get("room_key")
+        if not cur_key:
+            return {"boarded": False, "reason": "no_current_room"}
+
+        transports = self.db.get_transports_from(cur_key)
+        chosen: Optional[dict[str, Any]] = None
+        if isinstance(transport_or_cmd, dict):
+            chosen = transport_or_cmd
+        elif isinstance(transport_or_cmd, str) and transport_or_cmd.strip():
+            needle = transport_or_cmd.strip().lower()
+            for tr in transports:
+                if needle in (
+                    str(tr.get("board_command") or "").lower(),
+                    str(tr.get("transport_type") or "").lower(),
+                ):
+                    chosen = tr
+                    break
+            if chosen is None:
+                chosen = {
+                    "room_key": cur_key,
+                    "transport_type": "ship",
+                    "board_command": transport_or_cmd.strip(),
+                    "fare_copper": 0,
+                }
+        elif transports:
+            chosen = transports[0]
+
+        if not chosen:
+            return {"boarded": False, "reason": "no_transport_in_room"}
+
+        now_utc = self._now_utc()
+        board_cmd = str(chosen.get("board_command") or f"board {chosen.get('transport_type') or 'ship'}").strip()
+        last_used = chosen.get("last_used_ts")
+        if last_used is None:
+            trip_kv = self.db.get_kv("last_transport_trip") or {}
+            if (
+                isinstance(trip_kv, dict)
+                and trip_kv.get("room_key") == cur_key
+                and trip_kv.get("board_command") == board_cmd
+            ):
+                last_used = trip_kv.get("ts")
+
+        if last_used is not None and (now_utc - float(last_used)) < float(min_reboard_interval):
+            self.db.upsert_process_lesson(
+                domain="navigation",
+                scope=f"transport:{cur_key}:{board_cmd}",
+                lesson_key=f"duplicate_trip_blocked::{cur_key}::{board_cmd}",
+                trigger_condition="duplicate_trip_blocked",
+                action={"type": "enforce_min_reboard_interval", "min_reboard_interval": min_reboard_interval},
+                wins_delta=1,
+                evidence={"room_key": cur_key, "board_command": board_cmd},
+            )
+            return {"boarded": False, "reason": "duplicate_trip_blocked"}
+
+        st = self.db.get_character_state()
+        fare_copper = int(chosen.get("fare_copper") or 0)
+        avail_copper = int(st.get("total_copper") or 0)
+        if avail_copper <= 0 and int(st.get("gold") or 0) > 0:
+            avail_copper = int(st.get("gold") or 0) * 100
+        if fare_copper > 0 and avail_copper < fare_copper:
+            return {
+                "boarded": False,
+                "reason": "insufficient_fare",
+                "fare_copper": fare_copper,
+                "available_copper": avail_copper,
+            }
+
+        ok_b, outcome_b, lines_b, _ = await self._run_via_gate(
+            board_cmd,
+            cooldown_key=f"mapper:board:{cur_key}:{board_cmd}",
+        )
+        if self.is_stopped() or outcome_b == "stopped":
+            return {"boarded": False, "reason": "stopped"}
+        if not ok_b or CommandGate.match_failure_phrase(lines_b or []) is not None:
+            return {"boarded": False, "reason": "board_command_failed", "command": board_cmd}
+
+        joined_b = "\n".join(strip_ansi(l) for l in (lines_b or []))
+        waiting = bool(TRANSPORT_WAIT_RE.search(joined_b))
+        docked = bool(TRANSPORT_DOCK_RE.search(joined_b))
+
+        polls = 0
+        while waiting and not docked and polls < max(0, int(max_wait_polls)) and not self.is_stopped():
+            polls += 1
+            if wait_poll_delay_sec > 0:
+                import asyncio as _asyncio
+                await _asyncio.sleep(float(wait_poll_delay_sec))
+            if self.is_stopped():
+                return {"boarded": False, "reason": "stopped"}
+            ok_l, _, lines_l, _ = await self._run_via_gate(
+                "look",
+                cooldown_key=f"mapper:dock_wait:{cur_key}:{polls}",
+                respect_cooldown=False,
+            )
+            joined_l = "\n".join(strip_ansi(l) for l in (lines_l or []))
+            if ok_l and TRANSPORT_DOCK_RE.search(joined_l):
+                docked = True
+                break
+
+        new_key = await self.sync_current_room()
+        dest_room = self.db.get_room(new_key) if new_key else None
+        completed = bool(docked or (new_key and new_key != cur_key))
+        if completed:
+            self.db.upsert_discovered_transport(
+                room_key=cur_key,
+                transport_type=str(chosen.get("transport_type") or "ship"),
+                transport_name=chosen.get("transport_name"),
+                board_command=board_cmd,
+                dest_room_key=new_key if new_key != cur_key else None,
+                dest_area=(dest_room or {}).get("area"),
+                fare_copper=fare_copper,
+                dock_cue="We have docked" if docked else None,
+                verified=True,
+                last_used_ts=now_utc,
+            )
+            self.db.set_kv(
+                "last_transport_trip",
+                {"room_key": cur_key, "board_command": board_cmd, "ts": now_utc},
+            )
+        return {
+            "boarded": True,
+            "waiting_seen": waiting,
+            "docked": completed,
+            "from_room_key": cur_key,
+            "room_key": new_key,
+            "dest_area": (dest_room or {}).get("area"),
+        }
 
     async def _mirror_mudlet_room(
         self, room_key: str, vnum: int, title: str, area: str

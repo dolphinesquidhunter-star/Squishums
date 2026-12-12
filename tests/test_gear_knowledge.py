@@ -62,6 +62,10 @@ class TestGearAndKnowledgePart3(unittest.TestCase):
             in_combat=0,
         )
         self.db.upsert_skill("Warrior", "Spell", 1, "identify", 95)
+        self.db.upsert_character_skill(
+            char_name="Kael", class_name="Warrior", skill_type="Spell",
+            skill_name="identify", unlocked_level=1, current_pct=95, adept_pct=95, category="utility",
+        )
 
         # Current weak weapon
         self.db.upsert_equipped_gear(
@@ -513,6 +517,10 @@ class TestGearAndKnowledgePart3(unittest.TestCase):
             in_combat=0,
         )
         self.db.upsert_skill("Mage", "Spell", 5, "identify", 95)
+        self.db.upsert_character_skill(
+            char_name="Kael", class_name="Mage", skill_type="Spell",
+            skill_name="identify", unlocked_level=5, current_pct=95, adept_pct=95, category="utility",
+        )
 
         sent: list[str] = []
 
@@ -560,6 +568,14 @@ class TestGearAndKnowledgePart3(unittest.TestCase):
         self.db.upsert_room_exit(from_room_key=r_lair, direction="south", to_room_key=r_lair, to_vnum=300, verified=True)
         self.db.upsert_skill("Mage", "Skill", 1, "slash", 90)
         self.db.upsert_skill("Mage", "Spell", 5, "identify", 95)
+        self.db.upsert_character_skill(
+            char_name="Dorn", class_name="Mage", skill_type="Skill",
+            skill_name="slash", unlocked_level=1, current_pct=90, adept_pct=90, category="combat",
+        )
+        self.db.upsert_character_skill(
+            char_name="Dorn", class_name="Mage", skill_type="Spell",
+            skill_name="identify", unlocked_level=5, current_pct=95, adept_pct=95, category="utility",
+        )
         self.db.update_character_vitals(
             char_name="Dorn",
             class_name="Mage",

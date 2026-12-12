@@ -319,6 +319,10 @@ class TestItemCatalogueAndCoverageFeatureSetB(unittest.TestCase):
         # Meet ALL conditions for "planning" phase:
         # 1) identify_capable = True
         self.db.upsert_skill("Mage", "spell", 5, "identify", 80)
+        self.db.upsert_character_skill(
+            char_name="Aria", class_name="Mage", skill_type="spell",
+            skill_name="identify", unlocked_level=5, current_pct=80, adept_pct=80, category="utility",
+        )
         # 2) every known shop is listed
         self.db.upsert_shop("Bob", self.r_shop, 101, "Midgaard", raw_list_text="[1 10] dagger")
         # 3) >= 80% of known mobs in bracket killed >= 3 times

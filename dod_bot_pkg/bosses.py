@@ -37,7 +37,7 @@ from dod_bot_pkg.db import (
     valid_utc_epoch as _valid_utc_epoch,
 )
 from dod_bot_pkg.mapper import find_shortest_path
-from dod_bot_pkg.parser import strip_ansi
+from dod_bot_pkg.parser import is_non_mob_entity, strip_ansi
 from dod_bot_pkg.skills import HEAL_RECOVERY_SKILLS, PRE_COMBAT_BUFF_SKILLS
 from dod_bot_pkg.survival import SurvivalPlanner
 
@@ -188,6 +188,31 @@ BUFF_EFFECT_KEYWORDS = (
 )
 
 
+def compute_historical_kill_level(
+    consider_base: Optional[int],
+    *,
+    wins: int = 0,
+    flees: int = 0,
+    deaths: int = 0,
+    hitroll: Optional[int] = None,
+    weapon_ratio: float = 1.0,
+) -> Optional[int]:
+    """Compute effective mob kill_level from baseline consider/mob level plus combat history and gear handicap."""
+    if consider_base is None:
+        return None
+    base = int(consider_base)
+    w = max(0, int(wins))
+    f = max(0, int(flees))
+    d = max(0, int(deaths))
+    win_adj = -min(2, w // 3)
+    flee_adj = 1 if (f > 0 and w < 2 * f) else 0
+    death_adj = 2 * min(3, d)
+    weak_hitroll = hitroll is not None and int(hitroll) < 5
+    weak_weapon = float(weapon_ratio) < 0.60
+    handicap = 2 if (weak_hitroll or weak_weapon) else 0
+    return max(1, base + win_adj + flee_adj + death_adj + handicap)
+
+
 @dataclass
 class MobDangerAssessment:
     mob_name: str
@@ -216,6 +241,8 @@ class MobDangerAssessment:
     clean_rounds_count: int = 0
     confounded_rounds_count: int = 0
     burst_measurement_confidence: str = "unmeasured"
+    historical_kill_level: Optional[int] = None
+    weak_gear_handicap: int = 0
 
 
 class BossEngine:
@@ -286,47 +313,76 @@ class BossEngine:
         low = strip_ansi(consider_text).lower()
 
         exp_rules: tuple[tuple[str, int], ...] = (
+            ("you are far more experienced", -3),
             ("extremely inexperienced", -3),
+            ("very inexperienced", -3),
             ("far less experienced", -3),
             ("much less experienced", -3),
+            ("is not nearly as experienced", -3),
+            ("naked and weaponless", -3),
             ("no match for you", -3),
             ("slightly less experienced", -1),
+            ("somewhat less experienced", -1),
+            ("you are more experienced", -2),
+            ("not nearly as experienced as you", -2),
             ("less experienced", -2),
+            ("easy kill", -2),
+            ("you are not nearly as experienced", 2),
             ("about as experienced", 0),
+            ("just about as experienced", 0),
+            ("equally experienced", 0),
             ("same experience", 0),
             ("as experienced as you", 0),
+            ("perfect match", 0),
             ("extremely experienced", 5),
+            ("incredibly", 5),
+            ("vastly", 5),
+            ("great teacher", 5),
+            ("godlike", 5),
+            ("death will thank", 5),
             ("far more experienced", 3),
             ("much more experienced", 3),
             ("you are no match", 3),
             ("slightly more experienced", 1),
+            ("somewhat more experienced", 1),
             ("more experienced", 2),
         )
         str_rules: tuple[tuple[str, int], ...] = (
+            ("lot of luck and equipment", 4),
             ("built like a fortress", 4),
             ("towering", 4),
             ("like a mountain", 4),
             ("immortal", 4),
-            ("with a needle", -2),
-            ("like an ant", -2),
-            ("pathetic", -2),
-            ("far weaker", -2),
-            ("much weaker", -2),
-            ("puny", -2),
-            ("twig", -2),
-            ("frail", -2),
-            ("weak", -2),
+            ("towers over", 3),
+            ("crush you", 3),
+            ("extremely strong", 3),
+            ("vastly stronger", 3),
+            ("with a needle", -3),
+            ("like an ant", -3),
+            ("pathetic", -3),
+            ("far weaker", -3),
+            ("much weaker", -3),
+            ("feeble", -3),
+            ("puny", -3),
+            ("twig", -3),
+            ("frail", -3),
+            ("feather", -3),
             ("slightly weaker", -1),
+            ("somewhat weaker", -1),
+            ("weaker", -2),
+            ("weak", -2),
             ("evenly matched", 0),
             ("fair fight", 0),
             ("about as strong", 0),
+            ("bit of luck", 2),
             ("far stronger", 2),
             ("much stronger", 2),
             ("much tougher", 2),
             ("lot tougher", 2),
             ("slightly stronger", 1),
+            ("somewhat stronger", 1),
             ("bit tough", 1),
-            ("stronger", 1),
+            ("stronger", 2),
             ("tougher", 1),
         )
 
@@ -463,6 +519,80 @@ class BossEngine:
             return int(raw_cur)
         return None
 
+    def compute_weak_gear_handicap(
+        self,
+        state: Optional[dict[str, Any]] = None,
+    ) -> dict[str, Any]:
+        """Detect weak hitroll (<5) or under-leveled weapon (<60% expected average damage)."""
+        st = state if state is not None else self.db.get_character_state()
+        char_lvl = max(1, int(st.get("level") or 1))
+        raw_hr = st.get("hitroll")
+        hitroll: Optional[int] = int(raw_hr) if raw_hr is not None else None
+        weapon_ratio = 1.0
+        reasons: list[str] = []
+
+        if hitroll is not None and hitroll < 5:
+            reasons.append(f"low_hitroll:{hitroll}<5")
+
+        equipped = self.db.get_equipped_gear() if hasattr(self.db, "get_equipped_gear") else []
+        for g in equipped:
+            slot_low = str(g.get("slot") or "").lower()
+            if slot_low not in ("wield", "wielded", "main_hand", "weapon"):
+                continue
+            avg_dmg = g.get("avg_damage")
+            if avg_dmg is None:
+                mn_d = g.get("min_damage")
+                mx_d = g.get("max_damage")
+                if mn_d is not None and mx_d is not None and float(mx_d) > 0:
+                    avg_dmg = (float(mn_d) + float(mx_d)) / 2.0
+            if avg_dmg is not None and float(avg_dmg) > 0:
+                expected_avg = max(3.0, char_lvl * 0.65)
+                weapon_ratio = round(float(avg_dmg) / expected_avg, 3)
+                if weapon_ratio < 0.60:
+                    reasons.append(f"weak_weapon_ratio:{weapon_ratio:.2f}<0.60")
+            break
+
+        weak = bool((hitroll is not None and hitroll < 5) or weapon_ratio < 0.60)
+        return {
+            "hitroll": hitroll,
+            "weapon_ratio": weapon_ratio,
+            "handicap": 2 if weak else 0,
+            "weak_gear": weak,
+            "reasons": reasons,
+        }
+
+    def compute_effective_mob_kill_level(
+        self,
+        mob_name: str,
+        *,
+        player_state: Optional[dict[str, Any]] = None,
+    ) -> Optional[int]:
+        """Combine mob base level/consider with persistent wins/flees/deaths and weak-gear handicap."""
+        st = player_state if player_state is not None else self.db.get_character_state()
+        mob_row = self.db.conn.execute(
+            "SELECT * FROM mobs WHERE LOWER(name) = LOWER(?)", (mob_name.strip(),)
+        ).fetchone()
+        mob_dict = dict(mob_row) if mob_row else {}
+        consider_text = mob_dict.get("consider_text")
+        _, _, _, parsed_lvl = self.evaluate_consider(consider_text)
+        base_lvl = mob_dict.get("mob_level")
+        if base_lvl is None:
+            base_lvl = parsed_lvl
+        if base_lvl is None:
+            base_lvl = mob_dict.get("kill_level")
+        if base_lvl is None:
+            return None
+
+        weak_info = self.compute_weak_gear_handicap(st)
+        return compute_historical_kill_level(
+            int(base_lvl),
+            wins=int(mob_dict.get("wins_count") or 0),
+            flees=int(mob_dict.get("flees_count") or 0),
+            deaths=int(mob_dict.get("deaths_count") or 0),
+            hitroll=weak_info["hitroll"],
+            weapon_ratio=float(weak_info["weapon_ratio"]),
+        )
+
     def compute_mob_danger(
         self,
         mob_name: str,
@@ -474,6 +604,8 @@ class BossEngine:
         char_lvl = int(st.get("level") or 1)
         hp_scale = self._effective_hp_scale(st)
         cur_gear_score = self.db.get_gear_metrics().get("gear_score")
+        weak_info = self.compute_weak_gear_handicap(st)
+        weak_handicap = int(weak_info["handicap"])
 
         mob_row = self.db.conn.execute(
             "SELECT * FROM mobs WHERE LOWER(name) = LOWER(?)", (mob_name.strip(),)
@@ -489,6 +621,11 @@ class BossEngine:
         reasons: list[str] = []
         if consider_text:
             reasons.append(f"consider={tier}")
+
+        base_kill_lvl = mob_level if mob_level is not None else mob_dict.get("kill_level")
+        mob_wins = int(mob_dict.get("wins_count") or 0)
+        mob_flees = int(mob_dict.get("flees_count") or 0)
+        mob_deaths = int(mob_dict.get("deaths_count") or 0)
 
         level_diff = (int(mob_level) - char_lvl) if mob_level is not None else 0
         if level_diff >= 5:
@@ -645,10 +782,29 @@ class BossEngine:
             else:
                 expected_burst = 15
 
+        eff_wins = max(victories, mob_wins)
+        eff_flees = max(flees, mob_flees)
+        eff_deaths = max(deaths, mob_deaths)
+        hist_kill_lvl = compute_historical_kill_level(
+            int(base_kill_lvl) if base_kill_lvl is not None else None,
+            wins=eff_wins,
+            flees=eff_flees,
+            deaths=eff_deaths,
+            hitroll=weak_info["hitroll"],
+            weapon_ratio=float(weak_info["weapon_ratio"]),
+        )
+        if weak_handicap > 0:
+            reasons.append(f"weak_gear_handicap=+{weak_handicap}")
+        if hist_kill_lvl is not None:
+            reasons.append(f"kill_level={hist_kill_lvl}")
+            if hist_kill_lvl >= char_lvl + 8:
+                far_stronger = True
+
         burst_ratio = (max_burst / float(hp_scale)) * 8.0 if hp_scale else (8.0 if max_burst >= 15 else 0.0)
         danger_score = (
             consider_weight * 2.0
             + max(0, level_diff) * 0.45
+            + (weak_handicap * 0.5)
             + area_bonus
             + burst_ratio
             + len(special_attacks) * 1.2
@@ -662,6 +818,7 @@ class BossEngine:
             or burst_hard
             or danger_score >= 4.5
             or (mob_level is not None and mob_level >= char_lvl + 5)
+            or (hist_kill_lvl is not None and hist_kill_lvl >= char_lvl + 5)
         )
 
         assessment = MobDangerAssessment(
@@ -691,20 +848,23 @@ class BossEngine:
             clean_rounds_count=clean_rounds_count,
             confounded_rounds_count=confounded_rounds_count,
             burst_measurement_confidence=burst_measurement_confidence,
+            historical_kill_level=hist_kill_lvl,
+            weak_gear_handicap=weak_handicap,
         )
-        self.db.upsert_mob_danger_stats(
-            mob_name=mob_name,
-            danger_score=assessment.danger_score,
-            max_burst=max_burst,
-            avg_dpr=avg_dpr,
-            special_attacks=special_attacks,
-            deaths=deaths,
-            flees=flees,
-            victories=victories,
-            is_boss=is_boss_or_hard,
-            notes=", ".join(reasons[:6]) if reasons else None,
-            replace_counts=has_encounters,
-        )
+        if not is_non_mob_entity(mob_name):
+            self.db.upsert_mob_danger_stats(
+                mob_name=mob_name,
+                danger_score=assessment.danger_score,
+                max_burst=max_burst,
+                avg_dpr=avg_dpr,
+                special_attacks=special_attacks,
+                deaths=deaths,
+                flees=flees,
+                victories=victories,
+                is_boss=is_boss_or_hard,
+                notes=", ".join(reasons[:6]) if reasons else None,
+                replace_counts=has_encounters,
+            )
         return assessment
 
     # ------------------------------------------------------------------
@@ -774,13 +934,20 @@ class BossEngine:
         res_cur = st.get("resource_cur")
         uses_bp = self.survival.uses_blood_points()
 
-        # Check character's unlocked heal spells/skills first
+        # Check character's unlocked AND practised (>0%) heal spells/skills first
         if cls:
             char_name = st.get("char_name") or "Player"
-            skills = self.db.get_unlocked_skills(cls, int(st.get("level") or 100))
+            eff_lvl = int(st.get("level") or 100)
+            skills = self.db.get_unlocked_skills(cls, eff_lvl)
             # Prefer strongest heal first
             preferred_order = ("restoration", "heal", "cure critical", "cure serious", "cure light", "regenerate", "refresh")
-            skill_names = {s["name"].strip().lower(): s for s in skills}
+            skill_names = {
+                s["name"].strip().lower(): s
+                for s in skills
+                if self.db.character_has_usable_skill(
+                    cls, s["name"], eff_lvl, char_name=char_name
+                )
+            }
             for hname in preferred_order:
                 if hname in skill_names:
                     if (
@@ -1002,7 +1169,9 @@ class BossEngine:
         st = self.db.get_character_state()
         cls = st.get("class_name")
         eff_lvl = int(st.get("level") or 1)
-        if self.db.character_has_unlocked_skill(cls, "identify", eff_lvl):
+        if self.db.character_has_usable_skill(
+            cls, "identify", eff_lvl, char_name=st.get("char_name")
+        ):
             return True
         if bool(self.db.get_kv("book_of_the_lands_verified")):
             return True
@@ -1242,6 +1411,15 @@ class BossEngine:
         target_room_key: Optional[str] = None,
     ) -> dict[str, Any]:
         """Always `consider` an unknown/strong mob first via CommandGate; block unready far-stronger fights."""
+        if is_non_mob_entity(mob_name):
+            return {
+                "scouted": False,
+                "consider_text": None,
+                "allow_engage": False,
+                "block_reason": "non_mob_entity",
+                "danger": None,
+                "readiness": {"ready": False, "reasons": ["non_mob_entity"]},
+            }
         mob_row = self.db.conn.execute(
             "SELECT * FROM mobs WHERE LOWER(name) = LOWER(?)", (mob_name.strip(),)
         ).fetchone()

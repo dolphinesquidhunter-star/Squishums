@@ -63,6 +63,11 @@ STRUCTURAL_MOVE_FAILURE_PATTERNS: tuple[str, ...] = (
 
 TRANSIENT_CONCENTRATION_OR_LAG_PATTERNS: tuple[str, ...] = (
     "lost your concentration",
+    "something distracts you, and you lose your concentration",
+    "this round of battle is too hectic to concentrate properly",
+    "there wasn't enough time this round to complete the casting",
+    "you get a mental block mid-way through the casting",
+    "nearly trip in a lame attempt",
     "wait state",
     "wait a moment",
     "still recovering",
@@ -74,11 +79,16 @@ MAX_TRANSIENT_POPS_IN_WINDOW = 8
 
 FAILURE_REGISTRY: tuple[str, ...] = (
     "You do not have that item",
+    "You are not using that item",
     "You can't",
     "You cannot wear",
     "You cannot wield",
     "You cannot hold",
     "You cannot use",
+    "You must be level",
+    "won't fit overtop",
+    "can't carry that many items",
+    "don't have enough copper",
     "You don't see",
     "You do not see",
     "Alas, you cannot go that way",
@@ -88,7 +98,7 @@ FAILURE_REGISTRY: tuple[str, ...] = (
     "Invalid Command",
     "Nothing happens",
     "You failed",
-    # Combat-specific refusals/failures: resource, position, target, unknown skill
+    # Combat-specific refusals/failures: resource, position, target, style, stun, unknown skill
     "You don't have enough mana",
     "Not enough mana",
     "You don't have enough blood",
@@ -101,7 +111,12 @@ FAILURE_REGISTRY: tuple[str, ...] = (
     "You must be standing",
     "Nah... You feel too relaxed",
     "better stand up",
+    "You are hurt far too bad for that",
+    "You are too stunned to do that",
+    "This fighting style is too demanding for that",
     "They aren't here",
+    "They're not here",
+    "Cast the spell on whom",
     "Nobody here by that name",
     "Nobody here",
     "Kill whom",
@@ -203,6 +218,51 @@ class CommandGate:
         self._lockout_until: float = 0.0
         # Total actual wire transmissions attempted via _transport_send
         self.transmit_count: int = 0
+        # Optional LiveIntelligenceEngine for semantic anti-loop & decision tracing
+        self.live_intel: Optional[Any] = None
+
+    def set_live_intelligence(self, live_intel: Optional[Any]) -> None:
+        self.live_intel = live_intel
+
+    def _emit_live_trace(
+        self,
+        *,
+        display_cmd: str,
+        cd_key: str,
+        outcome: str,
+        lines: list[str],
+        pre_state: Optional[dict[str, Any]],
+        started_ts: float,
+        failure_reason: Optional[str] = None,
+        raw_seq_start: Optional[int] = None,
+        redundancy: Optional[Any] = None,
+        unknown_before: Optional[int] = None,
+    ) -> None:
+        intel = self.live_intel
+        if intel is None or pre_state is None:
+            return
+        try:
+            unk_delta = 0
+            if unknown_before is not None and hasattr(self.db, "get_unknown_lines_distinct_count"):
+                unk_after = int(self.db.get_unknown_lines_distinct_count(unresolved_only=True))
+                unk_delta = max(0, unk_after - unknown_before)
+            dur_ms = max(0.0, (self._clock() - started_ts) * 1000.0)
+            raw_seq_end = intel.current_capture_seq() if hasattr(intel, "current_capture_seq") else None
+            intel.record_command_trace(
+                command=display_cmd,
+                cooldown_key=cd_key,
+                outcome=outcome,
+                lines=lines,
+                pre_state=pre_state,
+                failure_reason=failure_reason,
+                duration_ms=dur_ms,
+                raw_seq_start=raw_seq_start,
+                raw_seq_end=raw_seq_end,
+                redundancy=redundancy,
+                unknown_lines_delta=unk_delta,
+            )
+        except Exception as exc:
+            logger.debug("live_intel trace recording skipped: %s", exc)
 
     def _now_utc(self) -> float:
         if self._wall_clock is not None:
@@ -213,10 +273,11 @@ class CommandGate:
         return time.time()
 
     def current_fingerprint(self) -> tuple[Any, ...]:
-        """State fingerprint = (room vnum, hp, resource, inventory count, last prompt)."""
+        """State fingerprint = (room vnum, room key, hp, resource, inventory count, last prompt)."""
         st = self.db.get_character_state()
         return (
             st.get("room_vnum"),
+            st.get("room_key"),
             st.get("hp_cur"),
             st.get("resource_cur"),
             st.get("inventory_count", 0),
@@ -233,6 +294,9 @@ class CommandGate:
                 "SPAM WARNING RECEIVED (%s) — engaging 5-minute CommandGate lockout.",
                 SPAM_WARNING_TEXT,
             )
+
+    def is_stopped(self) -> bool:
+        return bool(self._is_stopped())
 
     def is_locked_out(self) -> bool:
         return self._clock() < self._lockout_until
@@ -359,17 +423,36 @@ class CommandGate:
         cd_key = (cooldown_key or cmd_norm).lower()
         now = self._clock()
         fp = self.current_fingerprint()
+        intel = self.live_intel
+        pre_state = intel.snapshot_state() if intel is not None else None
+        raw_seq_start = intel.current_capture_seq() if intel is not None else None
+        unknown_before = (
+            int(self.db.get_unknown_lines_distinct_count(unresolved_only=True))
+            if (intel is not None and hasattr(self.db, "get_unknown_lines_distinct_count"))
+            else None
+        )
 
         if self._is_stopped():
             self.db.log_command_outcome(
                 display_cmd, fp, "blocked_killswitch", error_detail="Kill switch active"
             )
+            self._emit_live_trace(
+                display_cmd=display_cmd, cd_key=cd_key, outcome="blocked_killswitch",
+                lines=[], pre_state=pre_state, started_ts=now, failure_reason="Kill switch active",
+                raw_seq_start=raw_seq_start,
+            )
             raise FailedActionError("failed_action: kill switch active")
 
         if self.is_locked_out():
             rem = round(self._lockout_until - now, 1)
+            msg = f"Spam lockout ({rem}s remaining)"
             self.db.log_command_outcome(
-                display_cmd, fp, "blocked_lockout", error_detail=f"Spam lockout ({rem}s remaining)"
+                display_cmd, fp, "blocked_lockout", error_detail=msg
+            )
+            self._emit_live_trace(
+                display_cmd=display_cmd, cd_key=cd_key, outcome="blocked_lockout",
+                lines=[], pre_state=pre_state, started_ts=now, failure_reason=msg,
+                raw_seq_start=raw_seq_start,
             )
             raise SpamLockoutError(f"failed_action: 5-minute spam lockout active ({rem}s left)")
 
@@ -380,12 +463,23 @@ class CommandGate:
             self.db.log_command_outcome(
                 display_cmd, fp, "refused_move", error_detail=f"Exit blocked: {blocked_reason}"
             )
+            self._emit_live_trace(
+                display_cmd=display_cmd, cd_key=cd_key, outcome="refused_move",
+                lines=[], pre_state=pre_state, started_ts=now, failure_reason=f"Exit blocked: {blocked_reason}",
+                raw_seq_start=raw_seq_start,
+            )
             raise FailedActionError(f"failed_action: refused move on blocked exit ({blocked_reason})")
 
         if respect_cooldown and not reprobe_unlocked and self.is_on_cooldown(cd_key):
             rem = round(self.get_cooldown_remaining(cd_key), 1)
+            msg = f"Cooldown active ({rem}s left)"
             self.db.log_command_outcome(
-                display_cmd, fp, "blocked_cooldown", error_detail=f"Cooldown active ({rem}s left)"
+                display_cmd, fp, "blocked_cooldown", error_detail=msg
+            )
+            self._emit_live_trace(
+                display_cmd=display_cmd, cd_key=cd_key, outcome="blocked_cooldown",
+                lines=[], pre_state=pre_state, started_ts=now, failure_reason=msg,
+                raw_seq_start=raw_seq_start,
             )
             raise FailedActionError(f"failed_action: cooldown active for '{cd_key}' ({rem}s left)")
 
@@ -406,16 +500,53 @@ class CommandGate:
 
         if same_fp_count >= MAX_SAME_FINGERPRINT_IN_WINDOW:
             cd_sec = self._apply_failure_cooldown(cd_key, now)
+            msg = "Blocked 4th identical command in 30s without state change"
             self.db.log_command_outcome(
                 display_cmd,
                 fp,
                 "blocked_repeat",
                 cooldown_seconds=cd_sec,
-                error_detail="Blocked 4th identical command in 30s without state change",
+                error_detail=msg,
+            )
+            self._emit_live_trace(
+                display_cmd=display_cmd, cd_key=cd_key, outcome="blocked_repeat",
+                lines=[], pre_state=pre_state, started_ts=now, failure_reason=msg,
+                raw_seq_start=raw_seq_start,
             )
             raise FailedActionError(
                 f"failed_action: '{display_cmd}' sent 3 times in 30s without state change"
             )
+
+        redundancy_dec = None
+        if intel is not None and not reprobe_unlocked and log_as is None:
+            redundancy_dec = intel.evaluate_command_redundancy(
+                cmd_clean,
+                cooldown_key=cd_key,
+                respect_cooldown=respect_cooldown,
+                state=pre_state,
+            )
+            if redundancy_dec.redundant:
+                self.db.log_command_outcome(
+                    display_cmd,
+                    fp,
+                    "blocked_redundant",
+                    error_detail=redundancy_dec.reason[:200],
+                )
+                self._emit_live_trace(
+                    display_cmd=display_cmd,
+                    cd_key=cd_key,
+                    outcome="blocked_redundant",
+                    lines=[],
+                    pre_state=pre_state,
+                    started_ts=now,
+                    failure_reason=redundancy_dec.reason,
+                    raw_seq_start=raw_seq_start,
+                    redundancy=redundancy_dec,
+                )
+                raise FailedActionError(
+                    f"failed_action: redundant '{display_cmd}' suppressed ({redundancy_dec.reason}) "
+                    f"[alternative={redundancy_dec.alternative_action}]"
+                )
 
         history.append((now, fp))
         self._recent_sends[cmd_norm] = history
@@ -470,6 +601,11 @@ class CommandGate:
                         cooldown_seconds=cd_sec,
                         error_detail=failure_phrase,
                     )
+                    self._emit_live_trace(
+                        display_cmd=display_cmd, cd_key=cd_key, outcome="failed",
+                        lines=lines, pre_state=pre_state, started_ts=now, failure_reason=failure_phrase,
+                        raw_seq_start=raw_seq_start, redundancy=redundancy_dec, unknown_before=unknown_before,
+                    )
                     return GateResult(
                         command=display_cmd,
                         outcome="failed",
@@ -495,6 +631,11 @@ class CommandGate:
                     cooldown_seconds=cd_sec,
                     error_detail=str(cls_info["reason"]),
                 )
+                self._emit_live_trace(
+                    display_cmd=display_cmd, cd_key=cd_key, outcome="refused_move",
+                    lines=lines, pre_state=pre_state, started_ts=now, failure_reason=failure_phrase,
+                    raw_seq_start=raw_seq_start, redundancy=redundancy_dec, unknown_before=unknown_before,
+                )
                 return GateResult(
                     command=display_cmd,
                     outcome="refused_move",
@@ -510,6 +651,11 @@ class CommandGate:
                 response_excerpt=excerpt,
                 cooldown_seconds=cd_sec,
                 error_detail=failure_phrase,
+            )
+            self._emit_live_trace(
+                display_cmd=display_cmd, cd_key=cd_key, outcome="failed",
+                lines=lines, pre_state=pre_state, started_ts=now, failure_reason=failure_phrase,
+                raw_seq_start=raw_seq_start, redundancy=redundancy_dec, unknown_before=unknown_before,
             )
             return GateResult(
                 command=display_cmd,
@@ -558,11 +704,17 @@ class CommandGate:
                         cooldown_seconds=cd_sec,
                         error_detail=str(cls_info["reason"]),
                     )
+                    f_reason = str(cls_info["evidence"] or cls_info["reason"])
+                    self._emit_live_trace(
+                        display_cmd=display_cmd, cd_key=cd_key, outcome="failed",
+                        lines=lines, pre_state=pre_state, started_ts=now, failure_reason=f_reason,
+                        raw_seq_start=raw_seq_start, redundancy=redundancy_dec, unknown_before=unknown_before,
+                    )
                     return GateResult(
                         command=display_cmd,
                         outcome="failed",
                         lines=lines,
-                        failure_reason=str(cls_info["evidence"] or cls_info["reason"]),
+                        failure_reason=f_reason,
                         cooldown_seconds=cd_sec,
                     )
 
@@ -582,15 +734,21 @@ class CommandGate:
                     response_excerpt=excerpt,
                     error_detail=reason,
                 )
+                ref_reason = (
+                    "Alas, you cannot go that way."
+                    if reason == "cannot_go_that_way"
+                    else str(cls_info["evidence"] or reason)
+                )
+                self._emit_live_trace(
+                    display_cmd=display_cmd, cd_key=cd_key, outcome="refused_move",
+                    lines=lines, pre_state=pre_state, started_ts=now, failure_reason=ref_reason,
+                    raw_seq_start=raw_seq_start, redundancy=redundancy_dec, unknown_before=unknown_before,
+                )
                 return GateResult(
                     command=display_cmd,
                     outcome="refused_move",
                     lines=lines,
-                    failure_reason=(
-                        "Alas, you cannot go that way."
-                        if reason == "cannot_go_that_way"
-                        else str(cls_info["evidence"] or reason)
-                    ),
+                    failure_reason=ref_reason,
                 )
 
         # Check transient concentration loss / combat wait-state / lag lines:
@@ -612,7 +770,7 @@ class CommandGate:
                     self._recent_sends[cmd_norm].pop()
                 pops.append(now_trans)
                 self._transient_pops[cmd_norm] = pops
-            is_conc = "concentration" in matched_transient
+            is_conc = ("concentration" in matched_transient) or ("concentrate" in matched_transient)
             is_lag = not is_conc
             self.db.log_command_outcome(
                 display_cmd,
@@ -620,6 +778,11 @@ class CommandGate:
                 "ok",
                 response_excerpt=excerpt,
                 error_detail=f"transient:{matched_transient}",
+            )
+            self._emit_live_trace(
+                display_cmd=display_cmd, cd_key=cd_key, outcome="ok",
+                lines=lines, pre_state=pre_state, started_ts=now, failure_reason=f"transient:{matched_transient}",
+                raw_seq_start=raw_seq_start, redundancy=redundancy_dec, unknown_before=unknown_before,
             )
             return GateResult(
                 command=display_cmd,
@@ -684,4 +847,9 @@ class CommandGate:
         # Success resets cooldown tier for cd_key
         self._cooldowns.pop(cd_key, None)
         self.db.log_command_outcome(display_cmd, fp, "ok", response_excerpt=excerpt)
+        self._emit_live_trace(
+            display_cmd=display_cmd, cd_key=cd_key, outcome="ok",
+            lines=lines, pre_state=pre_state, started_ts=now,
+            raw_seq_start=raw_seq_start, redundancy=redundancy_dec, unknown_before=unknown_before,
+        )
         return GateResult(command=display_cmd, outcome="ok", lines=lines)

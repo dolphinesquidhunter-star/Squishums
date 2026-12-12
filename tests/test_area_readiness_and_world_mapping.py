@@ -139,6 +139,14 @@ class TestAreaReadinessGatesAndFrontiers(unittest.TestCase):
         )
         self.db.upsert_skill("Cleric", "Spell", 5, "cure serious", 85)
         self.db.upsert_skill("Cleric", "Spell", 10, "word of recall", 80)
+        self.db.upsert_character_skill(
+            char_name="Vera", class_name="Cleric", skill_type="Spell",
+            skill_name="cure serious", unlocked_level=5, current_pct=85, adept_pct=85, category="survival",
+        )
+        self.db.upsert_character_skill(
+            char_name="Vera", class_name="Cleric", skill_type="Spell",
+            skill_name="word of recall", unlocked_level=10, current_pct=80, adept_pct=80, category="survival",
+        )
         for slot, name in (
             ("wield", "a silver mace"),
             ("body", "chain mail"),
@@ -178,6 +186,7 @@ class TestAreaReadinessGatesAndFrontiers(unittest.TestCase):
         # Restore gear; Gate 3: missing recall in Lv>=10 area -> restock_heals
         self._setup_equipped_lv12_cleric()
         self.db.conn.execute("DELETE FROM skills WHERE LOWER(name) = 'word of recall'")
+        self.db.conn.execute("DELETE FROM character_skills WHERE LOWER(skill_name) = 'word of recall'")
         self.db.conn.commit()
         rep_recall = self.mgr.evaluate_area_for_mapping("Green Valley")
         self.assertTrue(rep_recall.safe)

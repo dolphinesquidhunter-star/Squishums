@@ -280,6 +280,10 @@ class TestPhaseAcceptanceGameplay(unittest.TestCase):
 
             # Seed known safe heal spell so BossEngine never blocks safe starter fights
             brain.db.upsert_skill("Cleric", "Spell", 1, "cure light", 95)
+            brain.db.upsert_character_skill(
+                char_name="Loriska", class_name="Cleric", skill_type="Spell",
+                skill_name="cure light", unlocked_level=1, current_pct=95, adept_pct=95, category="survival",
+            )
 
             brain.orchestrator.start("#botstart")
             for _ in range(90):
@@ -445,6 +449,10 @@ class TestPhaseAcceptanceGameplay(unittest.TestCase):
             # Still avoided at level 3; cleared upon leveling to level 4 (once 15m lockout/readiness also clears)
             self.clock.advance(905.0)
             brain.db.upsert_skill("Cleric", "Spell", 1, "cure light", 95)
+            brain.db.upsert_character_skill(
+                char_name="Loriska", class_name="Cleric", skill_type="Spell",
+                skill_name="cure light", unlocked_level=1, current_pct=95, adept_pct=95, category="survival",
+            )
             brain.db.update_character_vitals(level=4, hp_cur=70, hp_max=70)
             excl_next_lvl, why_next_lvl = brain.hunting.is_excluded_mob("An angry orc", brain.db.get_character_state(), room_key=r2)
             self.assertFalse(excl_next_lvl, f"Expected safe at level 4 after recovery, got {why_next_lvl}")

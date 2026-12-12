@@ -1,0 +1,69 @@
+========================================================================
+DAWN OF DEMISE BOT — STAGE 0 READ-ONLY VERIFICATION REPORT
+========================================================================
+Generated          : 2026-12-06 22:18:05 (2026-12-07 04:18:05 UTC)
+Utility Directory  : C:\Users\shotu\Desktop\DodBot
+Working Directory  : C:\Users\shotu\Desktop\DodBot
+Bot Directory Used : C:\Users\shotu\Desktop\DodBot
+Database Path      : C:\Users\shotu\Desktop\DodBot\dod_master.db
+SQLite Open Mode   : uri_mode_ro
+WAL Notice         : Active WAL file detected (dod_master.db-wal: 8,668,512 bytes). Close Python Brain before running if you want uncheckpointed writes flushed.
+Report Output File : C:\Users\shotu\Desktop\DodBot\Stage0_Verification_Report.txt
+
+OVERALL VERDICT    : STAGE 0 INCOMPLETE — ACTION OR REVIEW REQUIRED
+------------------------------------------------------------------------
+CRITERIA SUMMARY:
+  1. Active profile (loriska, non-placeholder) : PASS
+  2. Pre-Stage-1 DB backup exists (read-only)  : FAIL
+  3. character_state (score + prompt)          : PASS
+  4. raw_logs (score, prompt, look persisted)  : PASS
+  5. Secret/credential absence check           : PASS
+  6. CommandGate kill switch & command_log     : FAIL
+
+OUTSTANDING ITEMS:
+  - No pre-Stage-1 database backup file found (not created automatically).
+  - `command_log` shows 313 executed command(s) (expected 0 for Stage 0).
+
+------------------------------------------------------------------------
+[1] ACTIVE PROFILE CHECK
+  File: C:\Users\shotu\Desktop\DodBot\dod_profiles.json | active_character=loriska | name=Loriska | placeholder=False | prompt_style=bot
+
+[2] PRE-STAGE-1 DATABASE BACKUP CHECK (NO BACKUP CREATED)
+  No existing pre-Stage-1 database backup file found in bot directory or backup subfolders.
+
+[3] CHARACTER_STATE INSPECTION
+  char_name='Loriska', race='Drow', class_name='Cleric', level=5
+  hp=64/64, resource(bp)=0/15, mv=240/240
+  xp=48724/45026, total_copper=2699, gold=26, position='resting', alignment='evil'
+  room_vnum=1716, room_key='1716::A Plain Underground Room, before the Smithy::area Hobgoblin Keep (By Minex/Tank)', room_title='A Plain Underground Room, before the Smithy', room_area='area Hobgoblin Keep (By Minex/Tank)'
+  in_combat=0, prompt_has_vnum=1, prompt_verified=1, updated_at='2026-12-07T03:47:50.060867+00:00'
+  last_prompt='[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 48724/45026 day Room:<#1716> Style:E Flags:] >'
+  Score fields persisted: True | Prompt fields persisted: True
+
+[4] RAW_LOGS & ROOM PERSISTENCE
+  total_rows=23872 | earliest_ts='2026-11-19T06:49:47.046328+00:00' | latest_ts='2026-12-07T03:47:50.058932+00:00'
+  parsed_kind breakdown (top 12): unknown=11575, prompt_standard=3438, command_output=1154, help_text=972, mob_tell=928, spell_affect=905, room_exits=800, combat_outgoing=787, room_look=664, combat_miss=454, combat_incoming=452, combat_heal=378
+  Persisted markers -> score_lines=127, prompt_lines=312, look_lines=4072 (title=90, exits=818)
+  rooms table: total_rooms=14, room_1716_rows=5, room_1716_exits=6
+
+[5] CREDENTIAL & SECRET EXPOSURE SCAN (COUNTS & PASS/FAIL ONLY)
+  Configured local secret sources checked (in-memory only, never printed): none_found
+  raw_logs (23872 rows): pattern_hits=0, configured_secret_hits=0 -> PASS
+  dod_bot_live.log (1 file(s), 1576 lines): pattern_hits=0, configured_secret_hits=0 -> PASS
+
+[6] COMMAND_GATE / KILL SWITCH & COMMAND_LOG
+  bot_kv.kill_switch_active: row_found=True, value=True, updated_at='2026-12-07T03:36:40.997850+00:00'
+  command_log: total_rows=5000, executed_ok_count=313
+  command_log outcomes: blocked_cooldown=4574, ok=313, failed=61, blocked_repeat=28, blocked_killswitch=24
+  Most recent command_log entries (up to 10, redacted):
+    - id=37069 ts='2026-12-06T01:35:45.794822+00:00' cmd='where' outcome='blocked_cooldown' err='Cooldown active (21.0s left)'
+    - id=37068 ts='2026-12-06T01:35:45.793392+00:00' cmd='northeast' outcome='ok' err=''
+    - id=37067 ts='2026-12-06T01:35:45.143227+00:00' cmd='up' outcome='ok' err=''
+    - id=37066 ts='2026-12-06T01:35:44.438357+00:00' cmd='east' outcome='blocked_repeat' err='Blocked 4th identical command in 30s without state change'
+    - id=37065 ts='2026-12-06T01:35:44.301721+00:00' cmd='where' outcome='blocked_cooldown' err='Cooldown active (22.5s left)'
+    - id=37064 ts='2026-12-06T01:35:44.300690+00:00' cmd='down' outcome='ok' err=''
+    - id=37063 ts='2026-12-06T01:35:43.591595+00:00' cmd='down' outcome='ok' err=''
+    - id=37062 ts='2026-12-06T01:35:42.756909+00:00' cmd='east' outcome='ok' err=''
+    - id=37061 ts='2026-12-06T01:35:42.040711+00:00' cmd='south' outcome='ok' err=''
+    - id=37060 ts='2026-12-06T01:35:41.317320+00:00' cmd='examine wall' outcome='ok' err=''
+========================================================================

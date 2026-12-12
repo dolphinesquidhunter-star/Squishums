@@ -22,6 +22,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Optional
 
+from dod_bot_pkg.parser import is_non_mob_entity
+
 UNKNOWN_LINES_MAX_PATTERNS = 5000
 _ANSI_STRIP_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07")
 _UTC_EPOCH_FLOOR: float = 1_000_000_000.0
@@ -30,6 +32,7 @@ _FAKE_UTC_OFFSET: float = 1_700_000_000.0
 _MOB_PRESENCE_SUFFIX_RE = re.compile(
     r"\s+(?:is\s+sneaking\s+around\s+here|is\s+standing\s+here|is\s+resting\s+here|"
     r"is\s+sleeping\s+here|is\s+sitting\s+here|is\s+waiting\s+here|waits\s+here|"
+    r"is\s+hovering\s+here|stands\s+proudly\s+before\s+you|"
     r"is\s+ready\s+to\s+attack|is\s+forging\s+weapons(?:\s+and\s+armor)?|"
     r"wanders\s+around\s+here|hops\s+around\s+here|floats\s+here|"
     r"hovers\s+here|stands\s+here|is\s+here(?:\s+forging\s+weapons)?)\b.*$",
@@ -365,6 +368,26 @@ def classify_exit_failure(
             "required_condition": {"kind": "recovery", "need": "wait"},
             "default_cooldown_sec": 15.0,
         }
+    if any(p in low_sp for p in (
+        "lose your grip",
+        "you slip",
+        "too steep to climb",
+        "fail to climb",
+        "failed to climb",
+        "can't climb",
+        "cannot climb",
+        "slip and fall",
+    )):
+        return {
+            "category": "temporary_failure",
+            "reason": "climb_slip",
+            "evidence": evidence_excerpt or "climb_slip",
+            "is_permanent": False,
+            "is_closed": False,
+            "is_locked": False,
+            "required_condition": {"kind": "ability", "ability_hint": "fly", "need": "climb_or_fly"},
+            "default_cooldown_sec": 20.0,
+        }
 
     # 2. Locked doors (extract optional key hint if named alongside lock text)
     if any(p in low_sp for p in (
@@ -391,7 +414,7 @@ def classify_exit_failure(
         if m_key:
             item_hint = re.sub(r"^(?:a|an|the)\s+", "", m_key.group(1).strip())
         door_name: Optional[str] = None
-        m_door = re.search(r"\bthe\s+([a-z][a-z0-9' -]{1,35}?\b(?:door|gate|hatch|grate|portal))\b", low_sp)
+        m_door = re.search(r"\bthe\s+([a-z][a-z0-9' -]{1,35}?\b(?:door|gate|hatch|grate|portal|portcullis|barricade))\b", low_sp)
         if m_door:
             door_name = m_door.group(1).strip()
         cond: dict[str, Any] = {"kind": "lock"}
@@ -436,12 +459,14 @@ def classify_exit_failure(
             "it's closed",
             "door is closed",
             "gate is closed",
+            "portcullis is closed",
+            "hatch is closed",
             "appears to be closed",
             "closed door",
         ))
     ):
         door_name = None
-        m_door = re.search(r"\bthe\s+([a-z][a-z0-9' -]{1,35}?\b(?:door|gate|hatch|grate|portal))\b", low_sp)
+        m_door = re.search(r"\bthe\s+([a-z][a-z0-9' -]{1,35}?\b(?:door|gate|hatch|grate|portal|portcullis|barricade))\b", low_sp)
         if m_door:
             door_name = m_door.group(1).strip()
         return {
@@ -642,6 +667,7 @@ def classify_exit_failure(
         "solid stone wall blocks",
         "solid rock wall blocks",
         "impassable wall",
+        "seems to be quite impenetrable",
         "collapsed and impassable",
     )):
         return {
@@ -685,6 +711,7 @@ SEED_FOOD_ITEMS: tuple[tuple[str, str, str], ...] = (
     ("delicious fig", "fig", "seed"),
     ("honeycomb", "honeycomb", "seed"),
     ("magic mushroom", "mushroom", "seed"),
+    ("burnt heart", "heart", "empirical"),
 )
 
 
@@ -979,6 +1006,7 @@ CREATE TABLE IF NOT EXISTS character_state (
     glory INTEGER NOT NULL DEFAULT 0,
     position TEXT,
     train_points INTEGER NOT NULL DEFAULT 0,
+    mental_state INTEGER,
     updated_at TEXT NOT NULL
 );
 
@@ -1021,7 +1049,33 @@ CREATE TABLE IF NOT EXISTS mob_spawns (
     area TEXT NOT NULL,
     seen_count INTEGER NOT NULL DEFAULT 1,
     last_seen TEXT NOT NULL,
+    norm_mob_name TEXT,
+    state TEXT NOT NULL DEFAULT 'observed_in_room',
+    source TEXT,
+    confidence REAL NOT NULL DEFAULT 0.5,
+    absent_count INTEGER NOT NULL DEFAULT 0,
+    kill_count INTEGER NOT NULL DEFAULT 0,
+    first_seen TEXT,
+    last_confirmed_sighting_ts REAL,
+    last_confirmed_kill_ts REAL,
+    last_absent_at_ts REAL,
+    first_subsequent_respawn_ts REAL,
+    observed_respawn_interval_sec REAL,
+    respawn_sample_count INTEGER NOT NULL DEFAULT 0,
+    respawn_confidence REAL NOT NULL DEFAULT 0.0,
     PRIMARY KEY(mob_name, room_key)
+);
+
+CREATE TABLE IF NOT EXISTS mob_areas (
+    norm_mob_name TEXT NOT NULL,
+    mob_name TEXT NOT NULL,
+    area TEXT NOT NULL,
+    source TEXT NOT NULL DEFAULT 'where',
+    confidence REAL NOT NULL DEFAULT 0.4,
+    seen_count INTEGER NOT NULL DEFAULT 1,
+    first_seen TEXT NOT NULL,
+    last_seen TEXT NOT NULL,
+    PRIMARY KEY(norm_mob_name, area)
 );
 
 CREATE TABLE IF NOT EXISTS items (
@@ -1177,6 +1231,13 @@ CREATE TABLE IF NOT EXISTS character_skills (
     current_pct INTEGER NOT NULL DEFAULT 0,
     adept_pct INTEGER NOT NULL DEFAULT 100,
     category TEXT NOT NULL DEFAULT 'utility',
+    trainer_capped INTEGER NOT NULL DEFAULT 0,
+    trainer_cap_pct INTEGER,
+    practice_verified INTEGER NOT NULL DEFAULT 0,
+    last_practiced_at TEXT,
+    last_verified_at TEXT,
+    practice_failed_reason TEXT,
+    deferred_until_utc REAL,
     updated_at TEXT NOT NULL,
     PRIMARY KEY(char_name, class_name, skill_name)
 );
@@ -2107,8 +2168,800 @@ CREATE TABLE IF NOT EXISTS knowledge_unparsed_segments (
 
 CREATE INDEX IF NOT EXISTS idx_kus_topic ON knowledge_unparsed_segments(source_topic, resolved);
 CREATE INDEX IF NOT EXISTS idx_kus_reason ON knowledge_unparsed_segments(reason, resolved);
+
+CREATE TABLE IF NOT EXISTS discovered_portals (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    room_key TEXT NOT NULL,
+    keyword TEXT NOT NULL,
+    enter_command TEXT NOT NULL,
+    dest_room_key TEXT,
+    dest_area TEXT,
+    min_level INTEGER,
+    notes TEXT,
+    verified INTEGER NOT NULL DEFAULT 0,
+    last_used_ts REAL,
+    created_at TEXT NOT NULL,
+    UNIQUE(room_key, enter_command)
+);
+
+CREATE TABLE IF NOT EXISTS discovered_transports (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    room_key TEXT NOT NULL,
+    transport_type TEXT NOT NULL DEFAULT 'ship',
+    transport_name TEXT,
+    board_command TEXT NOT NULL,
+    dest_room_key TEXT,
+    dest_area TEXT,
+    fare_copper INTEGER NOT NULL DEFAULT 0,
+    wait_cue TEXT,
+    dock_cue TEXT,
+    verified INTEGER NOT NULL DEFAULT 0,
+    last_used_ts REAL,
+    created_at TEXT NOT NULL,
+    UNIQUE(room_key, board_command)
+);
+
+CREATE TABLE IF NOT EXISTS room_special_triggers (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    room_key TEXT NOT NULL,
+    trigger_command TEXT NOT NULL,
+    trigger_type TEXT NOT NULL DEFAULT 'special',
+    hint_text TEXT,
+    dest_room_key TEXT,
+    success_count INTEGER NOT NULL DEFAULT 0,
+    fail_count INTEGER NOT NULL DEFAULT 0,
+    last_used_ts REAL,
+    created_at TEXT NOT NULL,
+    UNIQUE(room_key, trigger_command)
+);
+
+CREATE TABLE IF NOT EXISTS gear_swap_history (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    slot TEXT NOT NULL,
+    old_item_key TEXT,
+    new_item_key TEXT,
+    old_item_name TEXT,
+    new_item_name TEXT,
+    outcome TEXT NOT NULL DEFAULT 'applied',
+    reason TEXT,
+    hitroll_delta INTEGER NOT NULL DEFAULT 0,
+    damroll_delta INTEGER NOT NULL DEFAULT 0,
+    ts_utc REAL NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_gear_swap_slot_ts ON gear_swap_history(slot, ts_utc);
+
+CREATE TABLE IF NOT EXISTS damage_verb_observations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    encounter_id INTEGER,
+    encounter_uid TEXT,
+    round_id INTEGER,
+    round_num INTEGER,
+    utc_epoch REAL NOT NULL,
+    direction TEXT NOT NULL DEFAULT 'incoming',
+    raw_line TEXT NOT NULL,
+    plain_text TEXT NOT NULL,
+    verb TEXT NOT NULL,
+    attack TEXT,
+    severity_tier INTEGER,
+    explicit_amount INTEGER,
+    attributed_hp_loss INTEGER,
+    hp_before INTEGER,
+    hp_after INTEGER,
+    hp_max INTEGER,
+    attributable INTEGER NOT NULL DEFAULT 0,
+    attribution_source TEXT NOT NULL DEFAULT 'confounded',
+    confounded INTEGER NOT NULL DEFAULT 0,
+    confound_reason TEXT,
+    mob_name TEXT,
+    norm_mob_name TEXT,
+    mob_level INTEGER,
+    player_level INTEGER,
+    player_class TEXT,
+    armor INTEGER,
+    weapon_type TEXT,
+    provenance TEXT NOT NULL DEFAULT 'live_mud',
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_dvo_verb_dir_attr ON damage_verb_observations(verb, direction, attributable);
+CREATE INDEX IF NOT EXISTS idx_dvo_mob ON damage_verb_observations(norm_mob_name, direction);
+
+CREATE TABLE IF NOT EXISTS damage_verb_stats (
+    verb_key TEXT PRIMARY KEY,
+    direction TEXT NOT NULL DEFAULT 'incoming',
+    verb TEXT NOT NULL,
+    severity_tier INTEGER,
+    sample_count INTEGER NOT NULL DEFAULT 0,
+    clean_sample_count INTEGER NOT NULL DEFAULT 0,
+    confounded_sample_count INTEGER NOT NULL DEFAULT 0,
+    min_dmg INTEGER,
+    max_dmg INTEGER,
+    mean_dmg REAL NOT NULL DEFAULT 0.0,
+    m2_dmg REAL NOT NULL DEFAULT 0.0,
+    variance_dmg REAL NOT NULL DEFAULT 0.0,
+    stddev_dmg REAL NOT NULL DEFAULT 0.0,
+    confidence REAL NOT NULL DEFAULT 0.0,
+    provenance TEXT NOT NULL DEFAULT 'empirical',
+    last_seen_utc REAL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS verification_runs (
+    run_id TEXT PRIMARY KEY,
+    status TEXT NOT NULL DEFAULT 'running',
+    mode TEXT NOT NULL DEFAULT 'autonomous_live',
+    started_at TEXT NOT NULL,
+    ended_at TEXT,
+    char_name TEXT,
+    char_level INTEGER,
+    transport_mode TEXT,
+    current_test_id TEXT,
+    summary_json TEXT NOT NULL DEFAULT '{}',
+    report_path TEXT,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS verification_ledger (
+    test_id TEXT PRIMARY KEY,
+    suite TEXT NOT NULL,
+    title TEXT NOT NULL,
+    risk_level TEXT NOT NULL,
+    execution_mode TEXT NOT NULL DEFAULT 'live_mud',
+    status TEXT NOT NULL DEFAULT 'NOT_TESTED',
+    last_run_id TEXT,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    pass_count INTEGER NOT NULL DEFAULT 0,
+    fail_count INTEGER NOT NULL DEFAULT 0,
+    confidence REAL NOT NULL DEFAULT 0.0,
+    evidence_summary TEXT,
+    evidence_json TEXT NOT NULL DEFAULT '{}',
+    missing_requirement TEXT,
+    prerequisites_json TEXT NOT NULL DEFAULT '[]',
+    last_char_name TEXT,
+    last_char_level INTEGER,
+    last_room_key TEXT,
+    last_started_at TEXT,
+    last_completed_at TEXT,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_verification_ledger_suite ON verification_ledger(suite, status);
+
+CREATE TABLE IF NOT EXISTS telnet_capture_sessions (
+    capture_id TEXT PRIMARY KEY,
+    label TEXT NOT NULL,
+    source TEXT NOT NULL DEFAULT 'live_stream',
+    provenance TEXT NOT NULL DEFAULT 'captured_raw',
+    seed INTEGER,
+    timing_mode TEXT NOT NULL DEFAULT 'realtime',
+    initial_state_json TEXT NOT NULL DEFAULT '{}',
+    initial_room_json TEXT NOT NULL DEFAULT '{}',
+    metadata_json TEXT NOT NULL DEFAULT '{}',
+    event_count INTEGER NOT NULL DEFAULT 0,
+    started_at TEXT NOT NULL,
+    ended_at TEXT,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS telnet_capture_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    capture_id TEXT NOT NULL REFERENCES telnet_capture_sessions(capture_id) ON DELETE CASCADE,
+    seq INTEGER NOT NULL,
+    rel_ts_sec REAL NOT NULL DEFAULT 0.0,
+    wall_ts_utc TEXT NOT NULL,
+    direction TEXT NOT NULL DEFAULT 'inbound',
+    raw_ansi TEXT NOT NULL,
+    plain_text TEXT NOT NULL,
+    raw_b64 TEXT,
+    is_prompt_hint INTEGER NOT NULL DEFAULT 0,
+    parsed_kind TEXT,
+    pre_state_json TEXT,
+    post_state_json TEXT,
+    pre_room_json TEXT,
+    post_room_json TEXT,
+    UNIQUE(capture_id, seq)
+);
+CREATE INDEX IF NOT EXISTS idx_telnet_capture_events_sess_seq ON telnet_capture_events(capture_id, seq);
+
+CREATE TABLE IF NOT EXISTS sim_verification_runs (
+    sim_run_id TEXT PRIMARY KEY,
+    mode TEXT NOT NULL,
+    scenario_name TEXT NOT NULL,
+    capture_id TEXT,
+    seed INTEGER,
+    provenance TEXT NOT NULL DEFAULT 'simulated',
+    status TEXT NOT NULL DEFAULT 'RUNNING',
+    steps_executed INTEGER NOT NULL DEFAULT 0,
+    commands_issued INTEGER NOT NULL DEFAULT 0,
+    checks_passed INTEGER NOT NULL DEFAULT 0,
+    checks_failed INTEGER NOT NULL DEFAULT 0,
+    expected_json TEXT NOT NULL DEFAULT '{}',
+    actual_json TEXT NOT NULL DEFAULT '{}',
+    defects_json TEXT NOT NULL DEFAULT '[]',
+    started_at TEXT NOT NULL,
+    ended_at TEXT,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_sim_verification_runs_scenario ON sim_verification_runs(scenario_name, started_at);
+
+CREATE TABLE IF NOT EXISTS sim_verification_steps (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    sim_run_id TEXT NOT NULL REFERENCES sim_verification_runs(sim_run_id) ON DELETE CASCADE,
+    seq INTEGER NOT NULL,
+    sim_ts_sec REAL NOT NULL DEFAULT 0.0,
+    input_line TEXT,
+    parsed_events_json TEXT NOT NULL DEFAULT '[]',
+    decision_task TEXT,
+    decision_reason TEXT,
+    attempted_cmd TEXT,
+    gate_outcome TEXT,
+    sim_response_json TEXT NOT NULL DEFAULT '[]',
+    pre_state_json TEXT NOT NULL DEFAULT '{}',
+    post_state_json TEXT NOT NULL DEFAULT '{}',
+    anomalies_json TEXT NOT NULL DEFAULT '[]'
+);
+CREATE INDEX IF NOT EXISTS idx_sim_verification_steps_run_seq ON sim_verification_steps(sim_run_id, seq);
+
+CREATE TABLE IF NOT EXISTS decision_traces (
+    trace_id TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL,
+    capture_id TEXT,
+    seq INTEGER NOT NULL,
+    started_at TEXT NOT NULL,
+    ended_at TEXT NOT NULL,
+    duration_ms REAL NOT NULL DEFAULT 0.0,
+    originating_objective TEXT NOT NULL DEFAULT 'direct_or_reactive',
+    planner_task TEXT NOT NULL DEFAULT 'direct',
+    planner_reason TEXT NOT NULL DEFAULT '',
+    planner_target TEXT,
+    modules_involved_json TEXT NOT NULL DEFAULT '[]',
+    active_method TEXT NOT NULL DEFAULT '',
+    command TEXT NOT NULL,
+    command_norm TEXT NOT NULL,
+    cooldown_key TEXT NOT NULL DEFAULT '',
+    gate_outcome TEXT NOT NULL,
+    failure_reason TEXT,
+    redundant_blocked INTEGER NOT NULL DEFAULT 0,
+    new_info_expected INTEGER NOT NULL DEFAULT 1,
+    new_info_reason TEXT NOT NULL DEFAULT '',
+    pre_state_json TEXT NOT NULL DEFAULT '{}',
+    post_state_json TEXT NOT NULL DEFAULT '{}',
+    state_changed INTEGER NOT NULL DEFAULT 0,
+    response_lines_json TEXT NOT NULL DEFAULT '[]',
+    response_hash TEXT NOT NULL DEFAULT '',
+    raw_event_seq_start INTEGER,
+    raw_event_seq_end INTEGER,
+    provenance TEXT NOT NULL DEFAULT 'observed'
+);
+CREATE INDEX IF NOT EXISTS idx_decision_traces_sess_seq ON decision_traces(session_id, seq);
+CREATE INDEX IF NOT EXISTS idx_decision_traces_cmd_outcome ON decision_traces(command_norm, gate_outcome);
+CREATE INDEX IF NOT EXISTS idx_decision_traces_prov ON decision_traces(provenance);
+
+CREATE TABLE IF NOT EXISTS autonomous_diagnoses (
+    diagnosis_id TEXT PRIMARY KEY,
+    fingerprint TEXT NOT NULL UNIQUE,
+    category TEXT NOT NULL,
+    severity TEXT NOT NULL DEFAULT 'medium',
+    status TEXT NOT NULL DEFAULT 'open',
+    provenance TEXT NOT NULL DEFAULT 'observed',
+    summary TEXT NOT NULL,
+    decision_reconstruction TEXT NOT NULL,
+    root_cause TEXT NOT NULL,
+    responsible_module TEXT NOT NULL,
+    responsible_symbol TEXT NOT NULL,
+    responsible_line_hint INTEGER,
+    recommended_action TEXT NOT NULL,
+    alternative_action TEXT NOT NULL DEFAULT 'replan',
+    recurrence_count INTEGER NOT NULL DEFAULT 1,
+    first_seen_at TEXT NOT NULL,
+    last_seen_at TEXT NOT NULL,
+    last_trace_id TEXT,
+    sample_trace_ids_json TEXT NOT NULL DEFAULT '[]',
+    evidence_json TEXT NOT NULL DEFAULT '{}',
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_autonomous_diagnoses_cat_status ON autonomous_diagnoses(category, status);
+CREATE INDEX IF NOT EXISTS idx_autonomous_diagnoses_mod ON autonomous_diagnoses(responsible_module);
+
+CREATE TABLE IF NOT EXISTS remediation_records (
+    remediation_id TEXT PRIMARY KEY,
+    diagnosis_id TEXT NOT NULL REFERENCES autonomous_diagnoses(diagnosis_id) ON DELETE CASCADE,
+    fingerprint TEXT NOT NULL,
+    target_module TEXT NOT NULL,
+    target_symbol TEXT NOT NULL DEFAULT '',
+    change_kind TEXT NOT NULL DEFAULT 'code_patch',
+    description TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'proposed',
+    authorized_by TEXT,
+    authorization_scope TEXT,
+    active_paths_snapshot_json TEXT NOT NULL DEFAULT '[]',
+    backup_path TEXT,
+    patch_summary TEXT NOT NULL DEFAULT '',
+    diff_sha256 TEXT,
+    restart_required INTEGER NOT NULL DEFAULT 1,
+    restart_completed_at TEXT,
+    regression_result_json TEXT NOT NULL DEFAULT '{}',
+    live_verification_result_json TEXT NOT NULL DEFAULT '{}',
+    provenance TEXT NOT NULL DEFAULT 'inferred',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_remediation_records_diag ON remediation_records(diagnosis_id, status);
+
+CREATE TABLE IF NOT EXISTS diagnosis_verification_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    diagnosis_id TEXT NOT NULL REFERENCES autonomous_diagnoses(diagnosis_id) ON DELETE CASCADE,
+    remediation_id TEXT REFERENCES remediation_records(remediation_id) ON DELETE SET NULL,
+    evidence_source TEXT NOT NULL,
+    provenance TEXT NOT NULL,
+    outcome TEXT NOT NULL,
+    reason TEXT NOT NULL DEFAULT '',
+    trace_id TEXT,
+    capture_id TEXT,
+    evidence_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_diag_verif_diag ON diagnosis_verification_log(diagnosis_id, created_at);
+
+-- Exhaustive HLIST manifest, immutable verbatim archive, and world intelligence tables
+CREATE TABLE IF NOT EXISTS hlist_crawl_runs (
+    run_id TEXT PRIMARY KEY,
+    source_command TEXT NOT NULL DEFAULT 'hlist 0 100',
+    expected_total INTEGER NOT NULL DEFAULT 0,
+    captured_count INTEGER NOT NULL DEFAULT 0,
+    refused_count INTEGER NOT NULL DEFAULT 0,
+    immortal_only_count INTEGER NOT NULL DEFAULT 0,
+    failed_count INTEGER NOT NULL DEFAULT 0,
+    pending_count INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'running',
+    char_name TEXT,
+    char_level INTEGER,
+    started_at TEXT NOT NULL,
+    completed_at TEXT,
+    notes TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS hlist_manifest (
+    primary_keyword TEXT PRIMARY KEY,
+    min_level INTEGER NOT NULL DEFAULT 0,
+    hlist_level_seen INTEGER,
+    aliases_json TEXT NOT NULL DEFAULT '[]',
+    keywords_raw TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'pending',
+    attempts INTEGER NOT NULL DEFAULT 0,
+    max_attempts INTEGER NOT NULL DEFAULT 4,
+    last_error TEXT,
+    next_retry_at REAL,
+    body_sha256 TEXT,
+    first_seen_at TEXT NOT NULL,
+    last_attempt_at TEXT,
+    captured_at TEXT,
+    hlist_run_id TEXT,
+    source_command TEXT NOT NULL DEFAULT 'hlist 0 100'
+);
+CREATE INDEX IF NOT EXISTS idx_hlist_manifest_status ON hlist_manifest(status, next_retry_at, min_level);
+
+CREATE TABLE IF NOT EXISTS help_entry_archive (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    primary_keyword TEXT NOT NULL,
+    body_sha256 TEXT NOT NULL,
+    body_raw_ansi TEXT NOT NULL,
+    body_plain TEXT NOT NULL,
+    byte_length INTEGER NOT NULL,
+    line_count INTEGER NOT NULL,
+    captured_by_char TEXT,
+    source_command TEXT NOT NULL DEFAULT '',
+    captured_at TEXT NOT NULL,
+    UNIQUE(primary_keyword, body_sha256)
+);
+CREATE INDEX IF NOT EXISTS idx_help_archive_kw ON help_entry_archive(primary_keyword, captured_at);
+
+CREATE TABLE IF NOT EXISTS world_knowledge_entries (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    entry_key TEXT NOT NULL,
+    category TEXT NOT NULL,
+    name TEXT NOT NULL,
+    source_topic TEXT NOT NULL DEFAULT '',
+    source_sha256 TEXT NOT NULL DEFAULT '',
+    summary TEXT NOT NULL DEFAULT '',
+    structured_json TEXT NOT NULL DEFAULT '{}',
+    provenance TEXT NOT NULL DEFAULT 'documented',
+    confidence REAL NOT NULL DEFAULT 0.75,
+    updated_at TEXT NOT NULL,
+    UNIQUE(entry_key, provenance)
+);
+CREATE INDEX IF NOT EXISTS idx_wke_cat_name ON world_knowledge_entries(category, name);
+CREATE INDEX IF NOT EXISTS idx_wke_topic ON world_knowledge_entries(source_topic, source_sha256);
+
+CREATE TABLE IF NOT EXISTS ascii_maps (
+    map_id TEXT PRIMARY KEY,
+    source_topic TEXT NOT NULL,
+    source_sha256 TEXT NOT NULL,
+    area_name TEXT,
+    title TEXT NOT NULL DEFAULT '',
+    raw_map_ansi TEXT NOT NULL,
+    raw_map_plain TEXT NOT NULL,
+    nodes_json TEXT NOT NULL DEFAULT '[]',
+    edges_json TEXT NOT NULL DEFAULT '[]',
+    associated_room_vnums_json TEXT NOT NULL DEFAULT '[]',
+    provenance TEXT NOT NULL DEFAULT 'documented',
+    confidence REAL NOT NULL DEFAULT 0.75,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_ascii_maps_area ON ascii_maps(area_name);
+CREATE INDEX IF NOT EXISTS idx_ascii_maps_topic ON ascii_maps(source_topic);
+
+CREATE TABLE IF NOT EXISTS ascii_map_connections (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    map_id TEXT NOT NULL REFERENCES ascii_maps(map_id) ON DELETE CASCADE,
+    from_label TEXT NOT NULL,
+    to_label TEXT NOT NULL,
+    direction TEXT NOT NULL,
+    connector_symbol TEXT NOT NULL DEFAULT '',
+    from_area TEXT,
+    to_area TEXT,
+    from_room_vnum INTEGER,
+    to_room_vnum INTEGER,
+    connection_status TEXT NOT NULL DEFAULT 'inferred_map_connection',
+    provenance TEXT NOT NULL DEFAULT 'map_inferred',
+    confidence REAL NOT NULL DEFAULT 0.45,
+    UNIQUE(map_id, from_label, to_label, direction)
+);
+CREATE INDEX IF NOT EXISTS idx_ascii_conn_map_status ON ascii_map_connections(map_id, connection_status);
+
+CREATE TABLE IF NOT EXISTS world_relationships (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    src_type TEXT NOT NULL,
+    src_name TEXT NOT NULL,
+    relation TEXT NOT NULL,
+    dst_type TEXT NOT NULL,
+    dst_name TEXT NOT NULL,
+    conditions_json TEXT NOT NULL DEFAULT '{}',
+    source_topic TEXT NOT NULL DEFAULT '',
+    provenance TEXT NOT NULL DEFAULT 'documented',
+    confidence REAL NOT NULL DEFAULT 0.75,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE(src_type, src_name, relation, dst_type, dst_name, provenance)
+);
+CREATE INDEX IF NOT EXISTS idx_wrel_src ON world_relationships(LOWER(src_name), relation);
+CREATE INDEX IF NOT EXISTS idx_wrel_dst ON world_relationships(LOWER(dst_name), relation);
+
+CREATE TABLE IF NOT EXISTS command_capabilities (
+    command_name TEXT PRIMARY KEY,
+    syntax_json TEXT NOT NULL DEFAULT '[]',
+    arguments_json TEXT NOT NULL DEFAULT '[]',
+    requirements_json TEXT NOT NULL DEFAULT '[]',
+    restrictions_json TEXT NOT NULL DEFAULT '[]',
+    aliases_json TEXT NOT NULL DEFAULT '[]',
+    known_responses_json TEXT NOT NULL DEFAULT '[]',
+    help_keyword TEXT,
+    help_sha256 TEXT,
+    provenance TEXT NOT NULL DEFAULT 'documented',
+    confidence REAL NOT NULL DEFAULT 0.75,
+    verified_live INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS knowledge_contradictions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    entity_type TEXT NOT NULL,
+    entity_name TEXT NOT NULL,
+    field_name TEXT NOT NULL,
+    claim_a_value TEXT NOT NULL,
+    claim_a_provenance TEXT NOT NULL,
+    claim_a_source TEXT NOT NULL DEFAULT '',
+    claim_a_confidence REAL NOT NULL DEFAULT 0.5,
+    claim_b_value TEXT NOT NULL,
+    claim_b_provenance TEXT NOT NULL,
+    claim_b_source TEXT NOT NULL DEFAULT '',
+    claim_b_confidence REAL NOT NULL DEFAULT 0.5,
+    status TEXT NOT NULL DEFAULT 'open',
+    resolution_note TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE(entity_type, entity_name, field_name, claim_a_value, claim_b_value)
+);
+CREATE INDEX IF NOT EXISTS idx_kcontra_entity ON knowledge_contradictions(entity_type, LOWER(entity_name), status);
+
+-- Development-only direct Telnet research sessions, experiments, and phase transitions
+CREATE TABLE IF NOT EXISTS research_sessions (
+    session_id TEXT PRIMARY KEY,
+    host TEXT NOT NULL,
+    port INTEGER NOT NULL,
+    char_name TEXT,
+    phase TEXT NOT NULL DEFAULT 'dev_research',
+    status TEXT NOT NULL DEFAULT 'connecting',
+    disconnect_count INTEGER NOT NULL DEFAULT 0,
+    reconnect_count INTEGER NOT NULL DEFAULT 0,
+    commands_sent INTEGER NOT NULL DEFAULT 0,
+    lines_received INTEGER NOT NULL DEFAULT 0,
+    bytes_received INTEGER NOT NULL DEFAULT 0,
+    hlist_acquired_count INTEGER NOT NULL DEFAULT 0,
+    hlist_expected_total INTEGER NOT NULL DEFAULT 0,
+    capture_id TEXT,
+    last_error TEXT,
+    started_at TEXT NOT NULL,
+    authenticated_at TEXT,
+    ended_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_research_sessions_status ON research_sessions(status, started_at);
+
+CREATE TABLE IF NOT EXISTS research_experiments (
+    experiment_id TEXT PRIMARY KEY,
+    session_id TEXT REFERENCES research_sessions(session_id) ON DELETE SET NULL,
+    title TEXT NOT NULL,
+    hypothesis TEXT NOT NULL DEFAULT '',
+    protocol_json TEXT NOT NULL DEFAULT '{}',
+    variables_json TEXT NOT NULL DEFAULT '{}',
+    commands_json TEXT NOT NULL DEFAULT '[]',
+    raw_observations_json TEXT NOT NULL DEFAULT '[]',
+    result_summary TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'running',
+    provenance TEXT NOT NULL DEFAULT 'unverified',
+    confidence REAL NOT NULL DEFAULT 0.0,
+    uncertainty_notes TEXT NOT NULL DEFAULT '',
+    validated_discoveries_json TEXT NOT NULL DEFAULT '[]',
+    created_at TEXT NOT NULL,
+    completed_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_research_exp_session ON research_experiments(session_id, status);
+
+CREATE TABLE IF NOT EXISTS transport_phase_transitions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    from_phase TEXT NOT NULL,
+    to_phase TEXT NOT NULL,
+    reason TEXT NOT NULL DEFAULT '',
+    telnet_disconnected INTEGER NOT NULL DEFAULT 0,
+    mudlet_exclusive INTEGER NOT NULL DEFAULT 1,
+    retained_help_topics INTEGER NOT NULL DEFAULT 0,
+    retained_archive_rows INTEGER NOT NULL DEFAULT 0,
+    retained_rooms INTEGER NOT NULL DEFAULT 0,
+    retained_relationships INTEGER NOT NULL DEFAULT 0,
+    retained_experiments INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+);
+
+-- Autonomous development-only research progression (isolated per character; shared world knowledge stays in rooms/world_*)
+CREATE TABLE IF NOT EXISTS research_characters (
+    char_key TEXT PRIMARY KEY,
+    char_name TEXT NOT NULL,
+    class_name TEXT NOT NULL DEFAULT '',
+    race TEXT NOT NULL DEFAULT '',
+    deity TEXT NOT NULL DEFAULT '',
+    level INTEGER NOT NULL DEFAULT 1,
+    target_level INTEGER NOT NULL DEFAULT 100,
+    xp_cur INTEGER NOT NULL DEFAULT 0,
+    xp_needed INTEGER NOT NULL DEFAULT 0,
+    total_xp_gained INTEGER NOT NULL DEFAULT 0,
+    total_kills INTEGER NOT NULL DEFAULT 0,
+    total_deaths INTEGER NOT NULL DEFAULT 0,
+    total_quests_completed INTEGER NOT NULL DEFAULT 0,
+    rooms_discovered INTEGER NOT NULL DEFAULT 0,
+    gear_score REAL NOT NULL DEFAULT 0.0,
+    current_area TEXT NOT NULL DEFAULT '',
+    current_room_key TEXT NOT NULL DEFAULT '',
+    current_room_vnum INTEGER,
+    current_objective TEXT NOT NULL DEFAULT '',
+    hp_cur INTEGER,
+    hp_max INTEGER,
+    resource_cur INTEGER,
+    resource_max INTEGER,
+    resource_type TEXT NOT NULL DEFAULT 'mana',
+    mv_cur INTEGER,
+    mv_max INTEGER,
+    train_points INTEGER NOT NULL DEFAULT 0,
+    practice_points INTEGER NOT NULL DEFAULT 0,
+    total_copper INTEGER NOT NULL DEFAULT 0,
+    stats_json TEXT NOT NULL DEFAULT '{}',
+    skills_json TEXT NOT NULL DEFAULT '{}',
+    equipment_json TEXT NOT NULL DEFAULT '[]',
+    inventory_json TEXT NOT NULL DEFAULT '[]',
+    active_quests_json TEXT NOT NULL DEFAULT '[]',
+    affects_json TEXT NOT NULL DEFAULT '[]',
+    explored_rooms_json TEXT NOT NULL DEFAULT '[]',
+    capabilities_json TEXT NOT NULL DEFAULT '{}',
+    lessons_json TEXT NOT NULL DEFAULT '[]',
+    status TEXT NOT NULL DEFAULT 'initialized',
+    cycles_completed INTEGER NOT NULL DEFAULT 0,
+    total_commands_sent INTEGER NOT NULL DEFAULT 0,
+    last_session_id TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_res_chars_class_race ON research_characters(LOWER(class_name), LOWER(race), level DESC);
+
+CREATE TABLE IF NOT EXISTS research_progression_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    char_key TEXT NOT NULL REFERENCES research_characters(char_key) ON DELETE CASCADE,
+    session_id TEXT,
+    cycle_num INTEGER NOT NULL,
+    objective_kind TEXT NOT NULL,
+    objective_target TEXT NOT NULL DEFAULT '',
+    score REAL NOT NULL DEFAULT 0.0,
+    rationale TEXT NOT NULL DEFAULT '',
+    strategy_key TEXT NOT NULL DEFAULT '',
+    level_before INTEGER,
+    level_after INTEGER,
+    xp_before INTEGER,
+    xp_after INTEGER,
+    xp_delta INTEGER NOT NULL DEFAULT 0,
+    room_before TEXT,
+    room_after TEXT,
+    area_name TEXT NOT NULL DEFAULT '',
+    commands_json TEXT NOT NULL DEFAULT '[]',
+    outcome TEXT NOT NULL DEFAULT 'attempted',
+    duration_sec REAL NOT NULL DEFAULT 0.0,
+    state_diff_json TEXT NOT NULL DEFAULT '{}',
+    raw_excerpt TEXT NOT NULL DEFAULT '',
+    provenance TEXT NOT NULL DEFAULT 'unverified',
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_res_prog_char_cycle ON research_progression_log(char_key, cycle_num DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_res_prog_strategy ON research_progression_log(char_key, strategy_key);
+
+CREATE TABLE IF NOT EXISTS research_hypotheses (
+    hypothesis_id TEXT PRIMARY KEY,
+    char_key TEXT,
+    entity_type TEXT NOT NULL,
+    entity_name TEXT NOT NULL,
+    field_name TEXT NOT NULL,
+    statement TEXT NOT NULL,
+    expected_value TEXT NOT NULL DEFAULT '',
+    documented_value TEXT NOT NULL DEFAULT '',
+    documented_source TEXT NOT NULL DEFAULT '',
+    test_commands_json TEXT NOT NULL DEFAULT '[]',
+    evidence_tier TEXT NOT NULL DEFAULT 'hypothesis',
+    supporting_count INTEGER NOT NULL DEFAULT 0,
+    contradicting_count INTEGER NOT NULL DEFAULT 0,
+    inconclusive_count INTEGER NOT NULL DEFAULT 0,
+    min_confirmations INTEGER NOT NULL DEFAULT 3,
+    confidence REAL NOT NULL DEFAULT 0.0,
+    observations_json TEXT NOT NULL DEFAULT '[]',
+    contradiction_id INTEGER,
+    uncertainty_notes TEXT NOT NULL DEFAULT '',
+    resolution_note TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'open',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_res_hyp_status ON research_hypotheses(status, evidence_tier, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_res_hyp_entity ON research_hypotheses(entity_type, LOWER(entity_name), field_name);
+
+CREATE TABLE IF NOT EXISTS research_strategy_stats (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    char_key TEXT NOT NULL REFERENCES research_characters(char_key) ON DELETE CASCADE,
+    class_race_key TEXT NOT NULL DEFAULT '',
+    level_band TEXT NOT NULL DEFAULT '1-5',
+    strategy_key TEXT NOT NULL,
+    objective_kind TEXT NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    successes INTEGER NOT NULL DEFAULT 0,
+    failures INTEGER NOT NULL DEFAULT 0,
+    deaths INTEGER NOT NULL DEFAULT 0,
+    total_xp_gained INTEGER NOT NULL DEFAULT 0,
+    total_duration_sec REAL NOT NULL DEFAULT 0.0,
+    avg_xp_per_min REAL NOT NULL DEFAULT 0.0,
+    success_rate REAL NOT NULL DEFAULT 0.0,
+    adaptive_score REAL NOT NULL DEFAULT 0.5,
+    last_outcome TEXT NOT NULL DEFAULT '',
+    last_lesson TEXT NOT NULL DEFAULT '',
+    cooldown_until_iso TEXT,
+    updated_at TEXT NOT NULL,
+    UNIQUE(char_key, level_band, strategy_key)
+);
+CREATE INDEX IF NOT EXISTS idx_res_strat_char_band ON research_strategy_stats(char_key, level_band, adaptive_score DESC);
+
+CREATE TABLE IF NOT EXISTS research_raw_observations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    char_key TEXT NOT NULL,
+    session_id TEXT,
+    category TEXT NOT NULL DEFAULT 'unclassified',
+    command TEXT NOT NULL,
+    room_key TEXT NOT NULL DEFAULT '',
+    room_vnum INTEGER,
+    area_name TEXT NOT NULL DEFAULT '',
+    raw_ansi TEXT NOT NULL,
+    plain_text TEXT NOT NULL,
+    parsed_summary_json TEXT NOT NULL DEFAULT '{}',
+    used_for_decision INTEGER NOT NULL DEFAULT 0,
+    provenance TEXT NOT NULL DEFAULT 'live_observation',
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_res_raw_char_cat ON research_raw_observations(char_key, category, id DESC);
 """
 
+VALID_RUNTIME_PHASES: frozenset[str] = frozenset({"dev_research", "mudlet_gameplay"})
+VALID_RESEARCH_EVIDENCE_PROVENANCES: frozenset[str] = frozenset(
+    {"live_observation", "verified_mechanic", "unverified"}
+)
+VALID_EVIDENCE_TIERS: frozenset[str] = frozenset(
+    {
+        "hypothesis",
+        "single_observation",
+        "repeated_observation",
+        "verified_mechanic",
+        "contradicted",
+        "inconclusive",
+        "refuted",
+    }
+)
+VALID_HYPOTHESIS_STATUSES: frozenset[str] = frozenset(
+    {"open", "testing", "verified", "contradicted", "refuted", "inconclusive"}
+)
+VALID_PROGRESSION_OUTCOMES: frozenset[str] = frozenset(
+    {"attempted", "succeeded", "partial", "no_change", "failed", "blocked", "aborted"}
+)
+_VALID_RESEARCH_CHAR_STATUSES: frozenset[str] = frozenset(
+    {"initialized", "active", "paused", "botstop", "completed_target", "transitioned_to_mudlet"}
+)
+_VALID_RESEARCH_SESSION_STATUSES: frozenset[str] = frozenset(
+    {
+        "connecting",
+        "authenticating",
+        "active",
+        "reconnecting",
+        "disconnected",
+        "auth_failed",
+        "config_missing",
+        "network_unreachable",
+        "botstop",
+        "closed",
+        "disabled_by_gameplay_mode",
+    }
+)
+_VALID_RESEARCH_EXPERIMENT_STATUSES: frozenset[str] = frozenset(
+    {"running", "completed", "aborted", "blocked", "failed"}
+)
+
+WORLD_INTEL_PROVENANCE_RANK: dict[str, int] = {
+    "map_inferred": 1,
+    "documented": 2,
+    "player_observation": 3,
+    "live_observation": 4,
+    "verified_mechanic": 5,
+}
+WORLD_INTEL_CATEGORIES: frozenset[str] = frozenset(
+    {
+        "command",
+        "syntax",
+        "class",
+        "race",
+        "spell",
+        "skill",
+        "rule",
+        "quest",
+        "area",
+        "map",
+        "mob",
+        "item",
+        "shop",
+        "travel_method",
+        "mechanic",
+    }
+)
+_VALID_HLIST_STATUSES: frozenset[str] = frozenset(
+    {"pending", "captured", "refused", "immortal_only", "failed", "retry_scheduled"}
+)
+
+LIVE_DIAG_PROVENANCES: frozenset[str] = frozenset(
+    {"documented", "observed", "inferred", "simulated", "locally_verified"}
+)
+LIVE_DIAG_EVIDENCE_SOURCES: frozenset[str] = frozenset(
+    {
+        "live_mud_response",
+        "live_production_behavior",
+        "captured_raw_replay",
+        "offline_simulation",
+        "unit_test",
+    }
+)
+LIVE_EVIDENCE_SOURCES: frozenset[str] = frozenset(
+    {"live_mud_response", "live_production_behavior"}
+)
+_VALID_DIAG_VERIF_OUTCOMES: frozenset[str] = frozenset(
+    {"live_verified", "locally_verified", "unverified", "failed", "recurred"}
+)
 
 
 class BotDatabase:
@@ -2137,6 +2990,7 @@ class BotDatabase:
         self._migrate_character_state_columns()
         self._migrate_character_skills_columns()
         self._migrate_unknown_lines_columns()
+        self._migrate_areas_columns()
         self._migrate_rooms_columns()
         self._migrate_room_exits_columns()
         self._migrate_quests_columns()
@@ -2145,6 +2999,7 @@ class BotDatabase:
         self._migrate_consumables_columns()
         self._migrate_shop_items_columns()
         self._migrate_mob_encounters_columns()
+        self._migrate_mob_spawns_columns()
         self._migrate_knowledge_tables()
         self._ensure_singleton_state()
         self._seed_food_items()
@@ -2152,6 +3007,240 @@ class BotDatabase:
         if pre_existing_tables and not had_mob_encounters:
             self._migrate_legacy_combat_to_encounters()
         self.conn.commit()
+
+    def record_damage_verb_observation(
+        self,
+        *,
+        raw_line: str,
+        plain_text: str,
+        verb: str,
+        direction: str = "incoming",
+        attack: Optional[str] = None,
+        severity_tier: Optional[int] = None,
+        explicit_amount: Optional[int] = None,
+        attributed_hp_loss: Optional[int] = None,
+        hp_before: Optional[int] = None,
+        hp_after: Optional[int] = None,
+        hp_max: Optional[int] = None,
+        attributable: bool = False,
+        attribution_source: str = "confounded",
+        confounded: bool = False,
+        confound_reason: Optional[str] = None,
+        mob_name: Optional[str] = None,
+        mob_level: Optional[int] = None,
+        player_level: Optional[int] = None,
+        player_class: Optional[str] = None,
+        armor: Optional[int] = None,
+        weapon_type: Optional[str] = None,
+        encounter_id: Optional[int] = None,
+        encounter_uid: Optional[str] = None,
+        round_id: Optional[int] = None,
+        round_num: Optional[int] = None,
+        provenance: str = "live_mud",
+        utc_epoch: Optional[float] = None,
+        commit: bool = True,
+    ) -> int:
+        """Persist raw damage-verb observation and update empirical stats ONLY on clean attribution."""
+        import math as _math
+
+        eff_epoch = valid_utc_epoch(utc_epoch) or self._now_utc()
+        dir_clean = str(direction or "incoming").strip().lower()
+        if dir_clean not in ("incoming", "outgoing"):
+            dir_clean = "incoming"
+        verb_clean = str(verb or "unknown").strip().lower() or "unknown"
+        norm_mob: Optional[str] = None
+        if mob_name and str(mob_name).strip():
+            norm_mob, _, _ = normalize_mob_identity(mob_name)
+        is_attr = bool(
+            attributable
+            and not confounded
+            and attributed_hp_loss is not None
+            and int(attributed_hp_loss) >= 0
+        )
+        attr_val = int(attributed_hp_loss) if (attributed_hp_loss is not None) else None
+        now_iso = utc_now_iso()
+        cur = self.conn.execute(
+            """
+            INSERT INTO damage_verb_observations (
+                encounter_id, encounter_uid, round_id, round_num, utc_epoch,
+                direction, raw_line, plain_text, verb, attack, severity_tier,
+                explicit_amount, attributed_hp_loss, hp_before, hp_after, hp_max,
+                attributable, attribution_source, confounded, confound_reason,
+                mob_name, norm_mob_name, mob_level, player_level, player_class,
+                armor, weapon_type, provenance, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                int(encounter_id) if encounter_id is not None else None,
+                str(encounter_uid) if encounter_uid else None,
+                int(round_id) if round_id is not None else None,
+                int(round_num) if round_num is not None else None,
+                float(eff_epoch),
+                dir_clean,
+                str(raw_line or ""),
+                str(plain_text or ""),
+                verb_clean,
+                str(attack).strip() if attack else None,
+                int(severity_tier) if severity_tier is not None else None,
+                int(explicit_amount) if explicit_amount is not None else None,
+                attr_val if is_attr else None,
+                int(hp_before) if hp_before is not None else None,
+                int(hp_after) if hp_after is not None else None,
+                int(hp_max) if hp_max is not None else None,
+                1 if is_attr else 0,
+                str(attribution_source or ("unconfounded" if is_attr else "confounded")),
+                1 if confounded else 0,
+                str(confound_reason).strip() if confound_reason else None,
+                str(mob_name).strip() if mob_name else None,
+                norm_mob,
+                int(mob_level) if mob_level is not None else None,
+                int(player_level) if player_level is not None else None,
+                str(player_class).strip() if player_class else None,
+                int(armor) if armor is not None else None,
+                str(weapon_type).strip() if weapon_type else None,
+                str(provenance or "live_mud").strip().lower(),
+                now_iso,
+            ),
+        )
+
+        verb_key = f"{dir_clean}::{verb_clean}"
+        prev = self.conn.execute(
+            "SELECT * FROM damage_verb_stats WHERE verb_key = ?",
+            (verb_key,),
+        ).fetchone()
+        if prev is None:
+            sample_cnt = 1
+            clean_cnt = 1 if is_attr else 0
+            conf_cnt = 0 if is_attr else 1
+            min_d = attr_val if is_attr else None
+            max_d = attr_val if is_attr else None
+            mean_d = float(attr_val) if is_attr and attr_val is not None else 0.0
+            m2_d = 0.0
+            var_d = 0.0
+            std_d = 0.0
+            sev_val = int(severity_tier) if severity_tier is not None else None
+        else:
+            sample_cnt = int(prev["sample_count"] or 0) + 1
+            clean_cnt = int(prev["clean_sample_count"] or 0) + (1 if is_attr else 0)
+            conf_cnt = int(prev["confounded_sample_count"] or 0) + (0 if is_attr else 1)
+            min_d = prev["min_dmg"]
+            max_d = prev["max_dmg"]
+            mean_d = float(prev["mean_dmg"] or 0.0)
+            m2_d = float(prev["m2_dmg"] or 0.0)
+            var_d = float(prev["variance_dmg"] or 0.0)
+            std_d = float(prev["stddev_dmg"] or 0.0)
+            sev_val = prev["severity_tier"] if prev["severity_tier"] is not None else (
+                int(severity_tier) if severity_tier is not None else None
+            )
+            if is_attr and attr_val is not None:
+                min_d = attr_val if min_d is None else min(int(min_d), attr_val)
+                max_d = attr_val if max_d is None else max(int(max_d), attr_val)
+                delta = float(attr_val) - mean_d
+                mean_d = mean_d + (delta / float(clean_cnt))
+                delta2 = float(attr_val) - mean_d
+                m2_d = m2_d + delta * delta2
+                var_d = (m2_d / float(clean_cnt - 1)) if clean_cnt > 1 else 0.0
+                std_d = _math.sqrt(max(0.0, var_d))
+
+        conf = min(0.99, round(clean_cnt / float(clean_cnt + 4), 4)) if clean_cnt > 0 else 0.0
+        self.conn.execute(
+            """
+            INSERT INTO damage_verb_stats (
+                verb_key, direction, verb, severity_tier,
+                sample_count, clean_sample_count, confounded_sample_count,
+                min_dmg, max_dmg, mean_dmg, m2_dmg, variance_dmg, stddev_dmg,
+                confidence, provenance, last_seen_utc, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(verb_key) DO UPDATE SET
+                severity_tier = COALESCE(damage_verb_stats.severity_tier, excluded.severity_tier),
+                sample_count = excluded.sample_count,
+                clean_sample_count = excluded.clean_sample_count,
+                confounded_sample_count = excluded.confounded_sample_count,
+                min_dmg = excluded.min_dmg,
+                max_dmg = excluded.max_dmg,
+                mean_dmg = excluded.mean_dmg,
+                m2_dmg = excluded.m2_dmg,
+                variance_dmg = excluded.variance_dmg,
+                stddev_dmg = excluded.stddev_dmg,
+                confidence = excluded.confidence,
+                provenance = excluded.provenance,
+                last_seen_utc = excluded.last_seen_utc,
+                updated_at = excluded.updated_at
+            """,
+            (
+                verb_key,
+                dir_clean,
+                verb_clean,
+                sev_val,
+                sample_cnt,
+                clean_cnt,
+                conf_cnt,
+                min_d,
+                max_d,
+                round(mean_d, 4),
+                round(m2_d, 4),
+                round(var_d, 4),
+                round(std_d, 4),
+                conf,
+                "empirical" if clean_cnt > 0 else str(provenance or "unverified"),
+                float(eff_epoch),
+                now_iso,
+            ),
+        )
+        if commit:
+            self.conn.commit()
+        return int(cur.lastrowid)
+
+    def get_damage_verb_stats(
+        self,
+        verb: Optional[str] = None,
+        *,
+        direction: Optional[str] = None,
+    ) -> list[dict[str, Any]]:
+        clauses: list[str] = []
+        params: list[Any] = []
+        if verb:
+            clauses.append("LOWER(verb) = LOWER(?)")
+            params.append(verb.strip())
+        if direction:
+            clauses.append("LOWER(direction) = LOWER(?)")
+            params.append(direction.strip())
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        rows = self.conn.execute(
+            f"SELECT * FROM damage_verb_stats {where} ORDER BY clean_sample_count DESC, sample_count DESC, verb ASC",
+            tuple(params),
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+    def get_damage_verb_observations(
+        self,
+        verb: Optional[str] = None,
+        *,
+        direction: Optional[str] = None,
+        attributable_only: bool = False,
+        mob_name: Optional[str] = None,
+        limit: int = 100,
+    ) -> list[dict[str, Any]]:
+        clauses: list[str] = []
+        params: list[Any] = []
+        if verb:
+            clauses.append("LOWER(verb) = LOWER(?)")
+            params.append(verb.strip())
+        if direction:
+            clauses.append("LOWER(direction) = LOWER(?)")
+            params.append(direction.strip())
+        if attributable_only:
+            clauses.append("attributable = 1")
+        if mob_name:
+            norm_m, _, _ = normalize_mob_identity(mob_name)
+            clauses.append("norm_mob_name = ?")
+            params.append(norm_m)
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        rows = self.conn.execute(
+            f"SELECT * FROM damage_verb_observations {where} ORDER BY utc_epoch DESC, id DESC LIMIT ?",
+            tuple(params + [max(1, int(limit))]),
+        ).fetchall()
+        return [dict(r) for r in rows]
 
     def _now_utc(self) -> float:
         if self._wall_clock is not None:
@@ -2170,6 +3259,26 @@ class BotDatabase:
         if "trainer_cap_pct" not in existing:
             self.conn.execute(
                 "ALTER TABLE character_skills ADD COLUMN trainer_cap_pct INTEGER"
+            )
+        if "practice_verified" not in existing:
+            self.conn.execute(
+                "ALTER TABLE character_skills ADD COLUMN practice_verified INTEGER NOT NULL DEFAULT 0"
+            )
+        if "last_practiced_at" not in existing:
+            self.conn.execute(
+                "ALTER TABLE character_skills ADD COLUMN last_practiced_at TEXT"
+            )
+        if "last_verified_at" not in existing:
+            self.conn.execute(
+                "ALTER TABLE character_skills ADD COLUMN last_verified_at TEXT"
+            )
+        if "practice_failed_reason" not in existing:
+            self.conn.execute(
+                "ALTER TABLE character_skills ADD COLUMN practice_failed_reason TEXT"
+            )
+        if "deferred_until_utc" not in existing:
+            self.conn.execute(
+                "ALTER TABLE character_skills ADD COLUMN deferred_until_utc REAL"
             )
 
     def _migrate_shop_items_columns(self) -> None:
@@ -2254,34 +3363,63 @@ class BotDatabase:
             row["name"]
             for row in self.conn.execute("PRAGMA table_info(mobs)").fetchall()
         }
-        if "mob_level" not in existing:
-            self.conn.execute("ALTER TABLE mobs ADD COLUMN mob_level INTEGER")
-        if "equipment_inspected" not in existing:
-            self.conn.execute(
-                "ALTER TABLE mobs ADD COLUMN equipment_inspected INTEGER NOT NULL DEFAULT 0"
-            )
+        migrations = (
+            ("mob_level", "INTEGER"),
+            ("equipment_inspected", "INTEGER NOT NULL DEFAULT 0"),
+            ("kill_level", "INTEGER"),
+            ("mauled_count", "INTEGER NOT NULL DEFAULT 0"),
+            ("last_mauled_ts", "REAL"),
+            ("wins_count", "INTEGER NOT NULL DEFAULT 0"),
+            ("flees_count", "INTEGER NOT NULL DEFAULT 0"),
+            ("deaths_count", "INTEGER NOT NULL DEFAULT 0"),
+        )
+        for col, col_def in migrations:
+            if col not in existing:
+                self.conn.execute(f"ALTER TABLE mobs ADD COLUMN {col} {col_def}")
+
+    def _migrate_areas_columns(self) -> None:
+        existing = {
+            row["name"]
+            for row in self.conn.execute("PRAGMA table_info(areas)").fetchall()
+        }
+        migrations = (
+            ("aggression_risk", "TEXT NOT NULL DEFAULT 'unknown'"),
+            ("recall_policy", "TEXT NOT NULL DEFAULT 'unknown'"),
+            ("escape_behavior", "TEXT NOT NULL DEFAULT 'unknown'"),
+            ("verified_escape_methods_json", "TEXT NOT NULL DEFAULT '[]'"),
+            ("safe_return_route_json", "TEXT NOT NULL DEFAULT '[]'"),
+            ("entry_restrictions_json", "TEXT NOT NULL DEFAULT '{}'"),
+            ("exploration_status", "TEXT NOT NULL DEFAULT 'unexplored'"),
+            ("quarantined_until_utc", "REAL"),
+            ("quarantine_reason", "TEXT"),
+            ("deaths_recent_count", "INTEGER NOT NULL DEFAULT 0"),
+            ("profitability_score", "REAL NOT NULL DEFAULT 0.0"),
+            ("worn_out_until_utc", "REAL"),
+        )
+        for col, col_def in migrations:
+            if col not in existing:
+                self.conn.execute(f"ALTER TABLE areas ADD COLUMN {col} {col_def}")
 
     def _migrate_rooms_columns(self) -> None:
         existing = {
             row["name"]
             for row in self.conn.execute("PRAGMA table_info(rooms)").fetchall()
         }
-        if "is_quest_hub" not in existing:
-            self.conn.execute(
-                "ALTER TABLE rooms ADD COLUMN is_quest_hub INTEGER NOT NULL DEFAULT 0"
-            )
-        if "aggro_on_entry" not in existing:
-            self.conn.execute(
-                "ALTER TABLE rooms ADD COLUMN aggro_on_entry INTEGER NOT NULL DEFAULT 0"
-            )
-        if "aggro_mob_name" not in existing:
-            self.conn.execute("ALTER TABLE rooms ADD COLUMN aggro_mob_name TEXT")
-        if "aggro_mob_level" not in existing:
-            self.conn.execute("ALTER TABLE rooms ADD COLUMN aggro_mob_level INTEGER")
-        if "is_synthetic_vnum" not in existing:
-            self.conn.execute(
-                "ALTER TABLE rooms ADD COLUMN is_synthetic_vnum INTEGER NOT NULL DEFAULT 0"
-            )
+        migrations = (
+            ("is_quest_hub", "INTEGER NOT NULL DEFAULT 0"),
+            ("aggro_on_entry", "INTEGER NOT NULL DEFAULT 0"),
+            ("aggro_mob_name", "TEXT"),
+            ("aggro_mob_level", "INTEGER"),
+            ("is_synthetic_vnum", "INTEGER NOT NULL DEFAULT 0"),
+            ("is_trap_pocket", "INTEGER NOT NULL DEFAULT 0"),
+            ("trap_escape_cmd", "TEXT"),
+            ("is_hub_room", "INTEGER NOT NULL DEFAULT 0"),
+            ("quarantined_until_utc", "REAL"),
+            ("quarantine_reason", "TEXT"),
+        )
+        for col, col_def in migrations:
+            if col not in existing:
+                self.conn.execute(f"ALTER TABLE rooms ADD COLUMN {col} {col_def}")
 
     def _migrate_room_exits_columns(self) -> None:
         existing = {
@@ -2299,6 +3437,13 @@ class BotDatabase:
             ("required_condition_json", "TEXT"),
             ("failure_context_json", "TEXT"),
             ("last_probe_ts_utc", "REAL"),
+            ("walked_count", "INTEGER NOT NULL DEFAULT 0"),
+            ("mismatch_confirm_count", "INTEGER NOT NULL DEFAULT 0"),
+            ("pending_mismatch_to_key", "TEXT"),
+            ("silent_refusal_count", "INTEGER NOT NULL DEFAULT 0"),
+            ("one_way", "INTEGER NOT NULL DEFAULT 0"),
+            ("climb_skill", "INTEGER NOT NULL DEFAULT 0"),
+            ("requires_fly", "INTEGER NOT NULL DEFAULT 0"),
         )
         for col, col_def in migrations:
             if col not in existing:
@@ -2346,6 +3491,48 @@ class BotDatabase:
                         r["id"],
                     ),
                 )
+
+    def _migrate_mob_spawns_columns(self) -> None:
+        existing = {
+            row["name"]
+            for row in self.conn.execute("PRAGMA table_info(mob_spawns)").fetchall()
+        }
+        migrations = (
+            ("norm_mob_name", "TEXT"),
+            ("state", "TEXT NOT NULL DEFAULT 'observed_in_room'"),
+            ("source", "TEXT"),
+            ("confidence", "REAL NOT NULL DEFAULT 0.5"),
+            ("absent_count", "INTEGER NOT NULL DEFAULT 0"),
+            ("kill_count", "INTEGER NOT NULL DEFAULT 0"),
+            ("first_seen", "TEXT"),
+            ("last_confirmed_sighting_ts", "REAL"),
+            ("last_confirmed_kill_ts", "REAL"),
+            ("last_absent_at_ts", "REAL"),
+            ("first_subsequent_respawn_ts", "REAL"),
+            ("observed_respawn_interval_sec", "REAL"),
+            ("respawn_sample_count", "INTEGER NOT NULL DEFAULT 0"),
+            ("respawn_confidence", "REAL NOT NULL DEFAULT 0.0"),
+        )
+        for col, col_def in migrations:
+            if col not in existing:
+                self.conn.execute(f"ALTER TABLE mob_spawns ADD COLUMN {col} {col_def}")
+        self.conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_mob_spawns_norm ON mob_spawns(norm_mob_name, state)"
+        )
+        rows = self.conn.execute(
+            "SELECT mob_name, room_key, last_seen FROM mob_spawns WHERE norm_mob_name IS NULL OR norm_mob_name = '' OR first_seen IS NULL"
+        ).fetchall()
+        for r in rows:
+            norm_m, _, _ = normalize_mob_identity(str(r["mob_name"] or ""))
+            self.conn.execute(
+                """
+                UPDATE mob_spawns
+                SET norm_mob_name = COALESCE(NULLIF(norm_mob_name, ''), ?),
+                    first_seen = COALESCE(first_seen, ?)
+                WHERE mob_name = ? AND room_key = ?
+                """,
+                (norm_m or str(r["mob_name"] or "").strip().lower(), r["last_seen"], r["mob_name"], r["room_key"]),
+            )
 
     def _migrate_quests_columns(self) -> None:
         existing = {
@@ -2415,6 +3602,11 @@ class BotDatabase:
             ("glory", "INTEGER NOT NULL DEFAULT 0"),
             ("position", "TEXT"),
             ("train_points", "INTEGER NOT NULL DEFAULT 0"),
+            ("hitroll", "INTEGER"),
+            ("damroll", "INTEGER"),
+            ("deity", "TEXT"),
+            ("favor", "INTEGER"),
+            ("mental_state", "INTEGER"),
         )
         for col, col_def in migrations:
             if col not in existing:
@@ -2620,6 +3812,7 @@ class BotDatabase:
         raw_ansi_look: Optional[str] = None,
         visited: bool = True,
         is_synthetic_vnum: Optional[bool] = None,
+        replace_mobs_seen: bool = False,
     ) -> str:
         room_key = f"{vnum}::{title}::{area}"
         now = utc_now_iso()
@@ -2627,6 +3820,7 @@ class BotDatabase:
         mobs_json = json.dumps(mobs_seen) if mobs_seen is not None else "[]"
         syn_val = 1 if is_synthetic_vnum else 0
         syn_param = (1 if is_synthetic_vnum else 0) if is_synthetic_vnum is not None else None
+        replace_mobs_flag = 1 if (replace_mobs_seen and mobs_seen is not None) else 0
         self.conn.execute(
             """
             INSERT INTO rooms (
@@ -2639,7 +3833,7 @@ class BotDatabase:
                 exits_raw = COALESCE(excluded.exits_raw, rooms.exits_raw),
                 sector = COALESCE(excluded.sector, rooms.sector),
                 items_seen_json = CASE WHEN excluded.items_seen_json != '[]' THEN excluded.items_seen_json ELSE rooms.items_seen_json END,
-                mobs_seen_json = CASE WHEN excluded.mobs_seen_json != '[]' THEN excluded.mobs_seen_json ELSE rooms.mobs_seen_json END,
+                mobs_seen_json = CASE WHEN ? = 1 OR excluded.mobs_seen_json != '[]' THEN excluded.mobs_seen_json ELSE rooms.mobs_seen_json END,
                 raw_ansi_look = COALESCE(excluded.raw_ansi_look, rooms.raw_ansi_look),
                 is_synthetic_vnum = CASE WHEN ? IS NOT NULL THEN ? ELSE rooms.is_synthetic_vnum END,
                 visited = MAX(rooms.visited, excluded.visited),
@@ -2660,6 +3854,7 @@ class BotDatabase:
                 1 if visited else 0,
                 now,
                 now,
+                replace_mobs_flag,
                 syn_param,
                 syn_param,
             ),
@@ -3145,11 +4340,17 @@ class BotDatabase:
         def _sig(items: list[str]) -> str:
             return hashlib.sha1("\n".join(items).encode("utf-8")).hexdigest()[:16]
 
+        raw_align_ctx = st.get("alignment")
+        try:
+            align_int_ctx = int(raw_align_ctx) if raw_align_ctx is not None else None
+        except (TypeError, ValueError):
+            align_int_ctx = None
+
         return {
             "level": int(st["level"]) if st.get("level") is not None else None,
             "class_name": str(st.get("class_name") or "").strip().lower() or None,
             "race": str(st.get("race") or "").strip().lower() or None,
-            "alignment": int(st["alignment"]) if st.get("alignment") is not None else None,
+            "alignment": align_int_ctx,
             "order_member": int(st.get("order_member") or 0),
             "order_name": str(st.get("order_name") or "").strip().lower() or None,
             "position": str(st.get("position") or "").strip().lower() or None,
@@ -3253,13 +4454,22 @@ class BotDatabase:
         prev_cnt = int(existing.get("failure_count") or 0) if existing else 0
         new_cnt = prev_cnt + 1
 
-        # Keep blocked_reason NULL for temporary_failure so transient move failures never block retries unconditionally
-        if keep_blocked_reason_null is None:
-            blocked_val: Optional[str] = None if cat == "temporary_failure" else reason
+        # Protect previously walked exits from a single lag-induced permanent block
+        walked_cnt = int(existing.get("walked_count") or 0) if existing else 0
+        if walked_cnt > 0 and (is_perm or cat == "permanent_blocked"):
+            is_perm = 0
+            cat = "temporary_failure"
+            reason = reason_override or "walked_exit_refusal_cooldown"
+            blocked_val = None
+            base_cd = 60.0
         else:
-            blocked_val = None if keep_blocked_reason_null else reason
+            # Keep blocked_reason NULL for temporary_failure so transient move failures never block retries unconditionally
+            if keep_blocked_reason_null is None:
+                blocked_val = None if cat == "temporary_failure" else reason
+            else:
+                blocked_val = None if keep_blocked_reason_null else reason
+            base_cd = float(info.get("default_cooldown_sec") or 0.0)
 
-        base_cd = float(info.get("default_cooldown_sec") or 0.0)
         if not is_perm and base_cd > 0.0:
             scale = min(4, 2 ** max(0, new_cnt - 1)) if cat == "temporary_failure" else min(2, max(1, new_cnt))
             cd_until: Optional[float] = eff_now + (base_cd * scale)
@@ -3813,10 +5023,13 @@ class BotDatabase:
         room_rows = self.conn.execute(
             """
             SELECT r.room_key, r.title, r.area, r.mobs_seen_json,
-                   r.dangerous, r.aggro_on_entry,
-                   a.rec_min_level, a.avg_mob_level
+                   r.dangerous, r.aggro_on_entry, r.is_trap_pocket, r.is_hub_room,
+                   r.quarantined_until_utc AS room_quarantined_until_utc,
+                   a.rec_min_level, a.avg_mob_level,
+                   a.recall_policy, a.escape_behavior,
+                   a.quarantined_until_utc AS area_quarantined_until_utc
             FROM rooms r
-            LEFT JOIN areas a ON r.area = a.name
+            LEFT JOIN areas a ON LOWER(r.area) = LOWER(a.name)
             """
         ).fetchall()
         room_meta: dict[str, dict[str, Any]] = {}
@@ -3828,8 +5041,14 @@ class BotDatabase:
                 "area": r["area"],
                 "dangerous": int(r["dangerous"] or 0),
                 "aggro_on_entry": int(r["aggro_on_entry"] or 0),
+                "is_trap_pocket": int(r["is_trap_pocket"] or 0),
+                "is_hub_room": int(r["is_hub_room"] or 0),
+                "room_quarantined_until_utc": r["room_quarantined_until_utc"],
                 "rec_min_level": r["rec_min_level"],
                 "avg_mob_level": r["avg_mob_level"],
+                "recall_policy": r["recall_policy"] or "unknown",
+                "escape_behavior": r["escape_behavior"] or "unknown",
+                "area_quarantined_until_utc": r["area_quarantined_until_utc"],
                 "is_yigos": ("yigos" in title_low) or ("yigos" in mobs_low),
             }
 
@@ -3839,7 +5058,7 @@ class BotDatabase:
             SELECT from_room_key, direction, to_room_key, is_closed, is_locked, blocked_reason,
                    failure_category, failure_reason, failure_ts_utc, failure_cooldown_until_utc,
                    failure_count, is_permanent, required_condition_json, failure_context_json,
-                   last_probe_ts_utc
+                   last_probe_ts_utc, walked_count, one_way, climb_skill, requires_fly
             FROM room_exits
             WHERE verified = 1 AND to_room_key IS NOT NULL
             """
@@ -3864,9 +5083,16 @@ class BotDatabase:
                 "required_condition_json": er["required_condition_json"],
                 "failure_context_json": er["failure_context_json"],
                 "last_probe_ts_utc": er["last_probe_ts_utc"],
+                "walked_count": int(er["walked_count"] or 0),
+                "one_way": int(er["one_way"] or 0),
+                "climb_skill": int(er["climb_skill"] or 0),
+                "requires_fly": int(er["requires_fly"] or 0),
                 "to_area": to_meta.get("area"),
                 "to_dangerous": to_meta.get("dangerous", 0),
                 "to_aggro_on_entry": to_meta.get("aggro_on_entry", 0),
+                "to_is_trap_pocket": to_meta.get("is_trap_pocket", 0),
+                "to_room_quarantined_until_utc": to_meta.get("room_quarantined_until_utc"),
+                "to_area_quarantined_until_utc": to_meta.get("area_quarantined_until_utc"),
                 "to_rec_min_level": to_meta.get("rec_min_level"),
                 "to_avg_mob_level": to_meta.get("avg_mob_level"),
             }
@@ -3936,6 +5162,335 @@ class BotDatabase:
                 d["reprobe_trigger"] = rep.get("trigger")
                 out.append(d)
         return out
+
+    # ------------------------------------------------------------------
+    # Raw Telnet capture, replay & simulation verification ledger
+    # ------------------------------------------------------------------
+    def create_telnet_capture_session(
+        self,
+        capture_id: str,
+        *,
+        label: str,
+        source: str = "live_stream",
+        provenance: str = "captured_raw",
+        seed: Optional[int] = None,
+        timing_mode: str = "realtime",
+        initial_state: Optional[dict[str, Any]] = None,
+        initial_room: Optional[dict[str, Any]] = None,
+        metadata: Optional[dict[str, Any]] = None,
+    ) -> None:
+        now_iso = utc_now_iso()
+        self.conn.execute(
+            """
+            INSERT INTO telnet_capture_sessions (
+                capture_id, label, source, provenance, seed, timing_mode,
+                initial_state_json, initial_room_json, metadata_json,
+                event_count, started_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
+            ON CONFLICT(capture_id) DO UPDATE SET
+                label = excluded.label,
+                source = excluded.source,
+                provenance = excluded.provenance,
+                seed = excluded.seed,
+                timing_mode = excluded.timing_mode,
+                initial_state_json = excluded.initial_state_json,
+                initial_room_json = excluded.initial_room_json,
+                metadata_json = excluded.metadata_json,
+                updated_at = excluded.updated_at
+            """,
+            (
+                str(capture_id),
+                str(label),
+                str(source),
+                str(provenance),
+                int(seed) if seed is not None else None,
+                str(timing_mode),
+                json.dumps(initial_state or {}),
+                json.dumps(initial_room or {}),
+                json.dumps(metadata or {}),
+                now_iso,
+                now_iso,
+            ),
+        )
+        self.conn.commit()
+
+    def append_telnet_capture_event(
+        self,
+        capture_id: str,
+        *,
+        seq: int,
+        rel_ts_sec: float,
+        direction: str = "inbound",
+        raw_ansi: str = "",
+        plain_text: str = "",
+        raw_b64: Optional[str] = None,
+        is_prompt_hint: bool = False,
+        parsed_kind: Optional[str] = None,
+        pre_state: Optional[dict[str, Any]] = None,
+        post_state: Optional[dict[str, Any]] = None,
+        pre_room: Optional[dict[str, Any]] = None,
+        post_room: Optional[dict[str, Any]] = None,
+        commit: bool = True,
+    ) -> None:
+        now_iso = utc_now_iso()
+        self.conn.execute(
+            """
+            INSERT INTO telnet_capture_events (
+                capture_id, seq, rel_ts_sec, wall_ts_utc, direction,
+                raw_ansi, plain_text, raw_b64, is_prompt_hint, parsed_kind,
+                pre_state_json, post_state_json, pre_room_json, post_room_json
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                str(capture_id),
+                int(seq),
+                float(rel_ts_sec),
+                now_iso,
+                str(direction),
+                str(raw_ansi),
+                str(plain_text),
+                raw_b64,
+                1 if is_prompt_hint else 0,
+                parsed_kind,
+                json.dumps(pre_state) if pre_state is not None else None,
+                json.dumps(post_state) if post_state is not None else None,
+                json.dumps(pre_room) if pre_room is not None else None,
+                json.dumps(post_room) if post_room is not None else None,
+            ),
+        )
+        self.conn.execute(
+            """
+            UPDATE telnet_capture_sessions
+            SET event_count = event_count + 1, updated_at = ?
+            WHERE capture_id = ?
+            """,
+            (now_iso, str(capture_id)),
+        )
+        if commit:
+            self.conn.commit()
+
+    def finalize_telnet_capture_session(
+        self,
+        capture_id: str,
+        *,
+        metadata_updates: Optional[dict[str, Any]] = None,
+    ) -> None:
+        now_iso = utc_now_iso()
+        sess = self.get_telnet_capture_session(capture_id)
+        meta = dict((sess or {}).get("metadata") or {})
+        if metadata_updates:
+            meta.update(metadata_updates)
+        self.conn.execute(
+            """
+            UPDATE telnet_capture_sessions
+            SET ended_at = ?, metadata_json = ?, updated_at = ?
+            WHERE capture_id = ?
+            """,
+            (now_iso, json.dumps(meta), now_iso, str(capture_id)),
+        )
+        self.conn.commit()
+
+    def get_telnet_capture_session(self, capture_id: str) -> Optional[dict[str, Any]]:
+        row = self.conn.execute(
+            "SELECT * FROM telnet_capture_sessions WHERE capture_id = ? LIMIT 1",
+            (str(capture_id),),
+        ).fetchone()
+        if not row:
+            return None
+        d = dict(row)
+        d["initial_state"] = self._json_load_obj(d.get("initial_state_json"), {})
+        d["initial_room"] = self._json_load_obj(d.get("initial_room_json"), {})
+        d["metadata"] = self._json_load_obj(d.get("metadata_json"), {})
+        return d
+
+    def get_telnet_capture_events(self, capture_id: str) -> list[dict[str, Any]]:
+        rows = self.conn.execute(
+            "SELECT * FROM telnet_capture_events WHERE capture_id = ? ORDER BY seq ASC",
+            (str(capture_id),),
+        ).fetchall()
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            d = dict(r)
+            d["pre_state"] = self._json_load_obj(d.get("pre_state_json"), None)
+            d["post_state"] = self._json_load_obj(d.get("post_state_json"), None)
+            d["pre_room"] = self._json_load_obj(d.get("pre_room_json"), None)
+            d["post_room"] = self._json_load_obj(d.get("post_room_json"), None)
+            out.append(d)
+        return out
+
+    def list_telnet_capture_sessions(self, limit: int = 50) -> list[dict[str, Any]]:
+        rows = self.conn.execute(
+            "SELECT * FROM telnet_capture_sessions ORDER BY started_at DESC LIMIT ?",
+            (int(limit),),
+        ).fetchall()
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            d = dict(r)
+            d["initial_state"] = self._json_load_obj(d.get("initial_state_json"), {})
+            d["initial_room"] = self._json_load_obj(d.get("initial_room_json"), {})
+            d["metadata"] = self._json_load_obj(d.get("metadata_json"), {})
+            out.append(d)
+        return out
+
+    def start_sim_verification_run(
+        self,
+        sim_run_id: str,
+        *,
+        mode: str,
+        scenario_name: str,
+        capture_id: Optional[str] = None,
+        seed: Optional[int] = None,
+        provenance: str = "simulated",
+        expected: Optional[dict[str, Any]] = None,
+    ) -> None:
+        if provenance in ("live_mud", "empirical"):
+            raise ValueError("Simulation runs cannot use live_mud or empirical provenance")
+        now_iso = utc_now_iso()
+        self.conn.execute(
+            """
+            INSERT INTO sim_verification_runs (
+                sim_run_id, mode, scenario_name, capture_id, seed, provenance,
+                status, expected_json, started_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, 'RUNNING', ?, ?, ?)
+            """,
+            (
+                str(sim_run_id),
+                str(mode),
+                str(scenario_name),
+                capture_id,
+                int(seed) if seed is not None else None,
+                str(provenance),
+                json.dumps(expected or {}),
+                now_iso,
+                now_iso,
+            ),
+        )
+        self.conn.commit()
+
+    def append_sim_verification_step(
+        self,
+        sim_run_id: str,
+        *,
+        seq: int,
+        sim_ts_sec: float = 0.0,
+        input_line: Optional[str] = None,
+        parsed_events: Optional[list[dict[str, Any]]] = None,
+        decision_task: Optional[str] = None,
+        decision_reason: Optional[str] = None,
+        attempted_cmd: Optional[str] = None,
+        gate_outcome: Optional[str] = None,
+        sim_response: Optional[list[str]] = None,
+        pre_state: Optional[dict[str, Any]] = None,
+        post_state: Optional[dict[str, Any]] = None,
+        anomalies: Optional[list[dict[str, Any]]] = None,
+        commit: bool = True,
+    ) -> None:
+        self.conn.execute(
+            """
+            INSERT INTO sim_verification_steps (
+                sim_run_id, seq, sim_ts_sec, input_line, parsed_events_json,
+                decision_task, decision_reason, attempted_cmd, gate_outcome,
+                sim_response_json, pre_state_json, post_state_json, anomalies_json
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                str(sim_run_id),
+                int(seq),
+                float(sim_ts_sec),
+                input_line,
+                json.dumps(parsed_events or []),
+                decision_task,
+                decision_reason,
+                attempted_cmd,
+                gate_outcome,
+                json.dumps(sim_response or []),
+                json.dumps(pre_state or {}),
+                json.dumps(post_state or {}),
+                json.dumps(anomalies or []),
+            ),
+        )
+        if commit:
+            self.conn.commit()
+
+    def finish_sim_verification_run(
+        self,
+        sim_run_id: str,
+        *,
+        status: str,
+        steps_executed: int,
+        commands_issued: int,
+        checks_passed: int,
+        checks_failed: int,
+        actual: Optional[dict[str, Any]] = None,
+        defects: Optional[list[dict[str, Any]]] = None,
+    ) -> None:
+        now_iso = utc_now_iso()
+        self.conn.execute(
+            """
+            UPDATE sim_verification_runs
+            SET status = ?, steps_executed = ?, commands_issued = ?,
+                checks_passed = ?, checks_failed = ?, actual_json = ?,
+                defects_json = ?, ended_at = ?, updated_at = ?
+            WHERE sim_run_id = ?
+            """,
+            (
+                str(status),
+                int(steps_executed),
+                int(commands_issued),
+                int(checks_passed),
+                int(checks_failed),
+                json.dumps(actual or {}),
+                json.dumps(defects or []),
+                now_iso,
+                now_iso,
+                str(sim_run_id),
+            ),
+        )
+        self.conn.commit()
+
+    def get_sim_verification_run(self, sim_run_id: str) -> Optional[dict[str, Any]]:
+        row = self.conn.execute(
+            "SELECT * FROM sim_verification_runs WHERE sim_run_id = ? LIMIT 1",
+            (str(sim_run_id),),
+        ).fetchone()
+        if not row:
+            return None
+        d = dict(row)
+        d["expected"] = self._json_load_obj(d.get("expected_json"), {})
+        d["actual"] = self._json_load_obj(d.get("actual_json"), {})
+        d["defects"] = self._json_load_obj(d.get("defects_json"), [])
+        return d
+
+    def get_sim_verification_steps(self, sim_run_id: str) -> list[dict[str, Any]]:
+        rows = self.conn.execute(
+            "SELECT * FROM sim_verification_steps WHERE sim_run_id = ? ORDER BY seq ASC",
+            (str(sim_run_id),),
+        ).fetchall()
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            d = dict(r)
+            d["parsed_events"] = self._json_load_obj(d.get("parsed_events_json"), [])
+            d["sim_response"] = self._json_load_obj(d.get("sim_response_json"), [])
+            d["pre_state"] = self._json_load_obj(d.get("pre_state_json"), {})
+            d["post_state"] = self._json_load_obj(d.get("post_state_json"), {})
+            d["anomalies"] = self._json_load_obj(d.get("anomalies_json"), [])
+            out.append(d)
+        return out
+
+    def list_sim_verification_runs(self, limit: int = 50) -> list[dict[str, Any]]:
+        rows = self.conn.execute(
+            "SELECT * FROM sim_verification_runs ORDER BY started_at DESC LIMIT ?",
+            (int(limit),),
+        ).fetchall()
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            d = dict(r)
+            d["expected"] = self._json_load_obj(d.get("expected_json"), {})
+            d["actual"] = self._json_load_obj(d.get("actual_json"), {})
+            d["defects"] = self._json_load_obj(d.get("defects_json"), [])
+            out.append(d)
+        return out
+
 
     def get_unexplored_exits_from(
         self,
@@ -4171,6 +5726,204 @@ class BotDatabase:
         ).fetchone()
         return row is not None
 
+    def get_character_skill_record(
+        self,
+        char_name: Optional[str],
+        class_name: Optional[str],
+        skill_name: str,
+    ) -> Optional[dict[str, Any]]:
+        if not class_name or not skill_name:
+            return None
+        sk_low = skill_name.strip().lower()
+        cls_clean = class_name.strip()
+        cname = str(char_name or "").strip()
+        if not cname:
+            st = self.get_character_state()
+            cname = str(st.get("char_name") or "Player").strip() or "Player"
+        row = self.conn.execute(
+            """
+            SELECT * FROM character_skills
+            WHERE LOWER(char_name) = LOWER(?)
+              AND LOWER(class_name) = LOWER(?)
+              AND LOWER(skill_name) = LOWER(?)
+            LIMIT 1
+            """,
+            (cname, cls_clean, sk_low),
+        ).fetchone()
+        if row is not None:
+            return dict(row)
+        # Fallback if char_name was not yet known when character_skills was seeded (e.g. 'Player')
+        if char_name is None and cname.lower() == "player":
+            row2 = self.conn.execute(
+                """
+                SELECT * FROM character_skills
+                WHERE LOWER(class_name) = LOWER(?)
+                  AND LOWER(skill_name) = LOWER(?)
+                ORDER BY practice_verified DESC, current_pct DESC, updated_at DESC
+                LIMIT 1
+                """,
+                (cls_clean, sk_low),
+            ).fetchone()
+            return dict(row2) if row2 is not None else None
+        return None
+
+    def get_character_skill_pct(
+        self,
+        char_name: Optional[str],
+        class_name: Optional[str],
+        skill_name: str,
+    ) -> int:
+        rec = self.get_character_skill_record(char_name, class_name, skill_name)
+        return int(rec.get("current_pct") or 0) if rec else 0
+
+    def evaluate_skill_usability(
+        self,
+        class_name: Optional[str],
+        skill_name: str,
+        level: Optional[int] = None,
+        *,
+        char_name: Optional[str] = None,
+    ) -> dict[str, Any]:
+        """Distinguish class unlock level, practice percentage, deferral, and runtime usability."""
+        st = self.get_character_state()
+        cls = (class_name or st.get("class_name") or "").strip()
+        if not cls or not skill_name or not skill_name.strip():
+            return {
+                "usable": False,
+                "unlocked": False,
+                "reason": "missing_class",
+                "skill_level": None,
+                "current_pct": 0,
+                "adept_pct": None,
+                "practice_verified": False,
+                "trainer_capped": False,
+                "practice_failed_reason": None,
+                "deferred_until_utc": None,
+            }
+        eff_lvl = int(level) if level is not None else int(st.get("level") or 1)
+        cname = str(char_name or st.get("char_name") or "Player").strip() or "Player"
+        sk_clean = skill_name.strip().lower()
+
+        slist_row = self.conn.execute(
+            """
+            SELECT * FROM skills
+            WHERE LOWER(class) = LOWER(?) AND LOWER(name) = LOWER(?)
+            ORDER BY level ASC
+            LIMIT 1
+            """,
+            (cls, sk_clean),
+        ).fetchone()
+        cs_row = self.get_character_skill_record(cname, cls, sk_clean)
+
+        cur_pct = int(cs_row.get("current_pct") or 0) if cs_row else 0
+        prac_verified = bool(cs_row.get("practice_verified")) if cs_row else False
+        trainer_capped = bool(cs_row.get("trainer_capped")) if cs_row else False
+        failed_reason = cs_row.get("practice_failed_reason") if cs_row else None
+        deferred_until = cs_row.get("deferred_until_utc") if cs_row else None
+
+        if slist_row is not None:
+            sk_lvl = int(slist_row["level"])
+            adept_pct = int(slist_row["adept_pct"])
+            if sk_lvl > eff_lvl:
+                return {
+                    "usable": False,
+                    "unlocked": False,
+                    "reason": "below_unlock_level",
+                    "skill_level": sk_lvl,
+                    "current_pct": cur_pct,
+                    "adept_pct": adept_pct,
+                    "practice_verified": prac_verified,
+                    "trainer_capped": trainer_capped,
+                    "practice_failed_reason": failed_reason,
+                    "deferred_until_utc": deferred_until,
+                }
+        else:
+            if cs_row is None:
+                return {
+                    "usable": False,
+                    "unlocked": False,
+                    "reason": "not_in_class_skills",
+                    "skill_level": None,
+                    "current_pct": 0,
+                    "adept_pct": None,
+                    "practice_verified": False,
+                    "trainer_capped": False,
+                    "practice_failed_reason": None,
+                    "deferred_until_utc": None,
+                }
+            sk_lvl = int(cs_row.get("unlocked_level") or 1)
+            adept_pct = int(cs_row.get("adept_pct") or 100)
+            if sk_lvl > eff_lvl:
+                return {
+                    "usable": False,
+                    "unlocked": False,
+                    "reason": "below_unlock_level",
+                    "skill_level": sk_lvl,
+                    "current_pct": cur_pct,
+                    "adept_pct": adept_pct,
+                    "practice_verified": prac_verified,
+                    "trainer_capped": trainer_capped,
+                    "practice_failed_reason": failed_reason,
+                    "deferred_until_utc": deferred_until,
+                }
+
+        if cs_row is None:
+            return {
+                "usable": False,
+                "unlocked": True,
+                "reason": "unpractised_unrecorded",
+                "skill_level": sk_lvl,
+                "current_pct": 0,
+                "adept_pct": adept_pct,
+                "practice_verified": False,
+                "trainer_capped": False,
+                "practice_failed_reason": None,
+                "deferred_until_utc": None,
+            }
+        if cur_pct <= 0:
+            return {
+                "usable": False,
+                "unlocked": True,
+                "reason": "unpractised_0_pct",
+                "skill_level": sk_lvl,
+                "current_pct": 0,
+                "adept_pct": adept_pct,
+                "practice_verified": prac_verified,
+                "trainer_capped": trainer_capped,
+                "practice_failed_reason": failed_reason,
+                "deferred_until_utc": deferred_until,
+            }
+        return {
+            "usable": True,
+            "unlocked": True,
+            "reason": "usable",
+            "skill_level": sk_lvl,
+            "current_pct": cur_pct,
+            "adept_pct": adept_pct,
+            "practice_verified": prac_verified,
+            "trainer_capped": trainer_capped,
+            "practice_failed_reason": failed_reason,
+            "deferred_until_utc": deferred_until,
+        }
+
+    def character_has_usable_skill(
+        self,
+        class_name: Optional[str],
+        skill_name: str,
+        level: Optional[int] = None,
+        *,
+        char_name: Optional[str] = None,
+    ) -> bool:
+        """True ONLY when ability is unlocked by level AND actually practised (> 0%) in character_skills."""
+        return bool(
+            self.evaluate_skill_usability(
+                class_name,
+                skill_name,
+                level,
+                char_name=char_name,
+            )["usable"]
+        )
+
     def ensure_class_crawl_entry(self, class_name: str, class_index: Optional[int] = None) -> None:
         self.conn.execute(
             """
@@ -4350,6 +6103,16 @@ class BotDatabase:
         ).fetchall()
         return [dict(r) for r in rows]
 
+    def get_command_registry_entry(self, command_name: str) -> Optional[dict[str, Any]]:
+        cmd = (command_name or "").strip().lower()
+        if not cmd:
+            return None
+        row = self.conn.execute(
+            "SELECT * FROM command_registry WHERE LOWER(command_name) = LOWER(?) LIMIT 1",
+            (cmd,),
+        ).fetchone()
+        return dict(row) if row else None
+
     def mark_command_help_verified(
         self,
         command_name: str,
@@ -4406,7 +6169,7 @@ class BotDatabase:
     def upsert_area(
         self,
         name: str,
-        raw_line: str,
+        raw_line: str = "",
         level_range: Optional[str] = None,
         avg_mob_level: Optional[int] = None,
         rec_min_level: Optional[int] = None,
@@ -4692,7 +6455,7 @@ class BotDatabase:
         equipment_inspected: Optional[bool] = None,
     ) -> None:
         clean_name = clean_mob_presence_name(name) or str(name or "").strip()
-        if not clean_name:
+        if not clean_name or is_non_mob_entity(clean_name) or is_non_mob_entity(name):
             return
         now = utc_now_iso()
         aggro_val = 1 if aggro else 0
@@ -4722,23 +6485,309 @@ class BotDatabase:
         return dict(row) if row else None
 
     def record_mob_spawn(
-        self, mob_name: str, room_key: str, room_vnum: Optional[int], area: str
-    ) -> None:
+        self,
+        mob_name: str,
+        room_key: str,
+        room_vnum: Optional[int],
+        area: str,
+        *,
+        source: str = "room_look",
+        state: str = "confirmed_present",
+        confidence: Optional[float] = None,
+        now_utc: Optional[float] = None,
+    ) -> Optional[float]:
+        """Record a room-level mob sighting and learn empirical respawn intervals on reappearance after kill."""
         clean_name = clean_mob_presence_name(mob_name) or str(mob_name or "").strip()
-        if not clean_name:
-            return
-        now = utc_now_iso()
+        if not clean_name or not room_key or is_non_mob_entity(clean_name) or is_non_mob_entity(mob_name):
+            return None
+        norm_name, _, _ = normalize_mob_identity(clean_name)
+        eff_norm = norm_name or clean_name.lower()
+        now_iso = utc_now_iso()
+        now_ts = float(now_utc if now_utc is not None else self._now_utc())
+        eff_area = str(area or "Unknown Area")
+
+        existing = self.conn.execute(
+            "SELECT * FROM mob_spawns WHERE mob_name = ? AND room_key = ?",
+            (clean_name, room_key),
+        ).fetchone()
+        if existing is None:
+            existing = self.conn.execute(
+                "SELECT * FROM mob_spawns WHERE norm_mob_name = ? AND room_key = ? ORDER BY seen_count DESC LIMIT 1",
+                (eff_norm, room_key),
+            ).fetchone()
+
+        observed_respawn_sec: Optional[float] = None
+        if existing is None:
+            init_conf = float(confidence if confidence is not None else (0.75 if state == "confirmed_present" else 0.5))
+            self.conn.execute(
+                """
+                INSERT INTO mob_spawns (
+                    mob_name, room_key, room_vnum, area, seen_count, last_seen,
+                    norm_mob_name, state, source, confidence, absent_count, kill_count,
+                    first_seen, last_confirmed_sighting_ts
+                ) VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?, 0, 0, ?, ?)
+                """,
+                (
+                    clean_name,
+                    room_key,
+                    room_vnum,
+                    eff_area,
+                    now_iso,
+                    eff_norm,
+                    state,
+                    source,
+                    round(max(0.1, min(1.0, init_conf)), 4),
+                    now_iso,
+                    now_ts,
+                ),
+            )
+            self.conn.commit()
+            return None
+
+        ex_name = str(existing["mob_name"])
+        last_kill_ts = existing["last_confirmed_kill_ts"]
+        first_respawn_ts = existing["first_subsequent_respawn_ts"]
+        prev_state = str(existing["state"] or "")
+        respawn_n = int(existing["respawn_sample_count"] or 0)
+        prev_avg_respawn = existing["observed_respawn_interval_sec"]
+        new_avg_respawn = float(prev_avg_respawn) if prev_avg_respawn is not None else None
+        new_respawn_n = respawn_n
+        new_respawn_conf = float(existing["respawn_confidence"] or 0.0)
+        new_first_respawn_ts = float(first_respawn_ts) if first_respawn_ts is not None else None
+        new_state = state
+
+        if (
+            last_kill_ts is not None
+            and (first_respawn_ts is None or float(last_kill_ts) > float(first_respawn_ts))
+            and now_ts > float(last_kill_ts)
+        ):
+            delta = round(now_ts - float(last_kill_ts), 2)
+            if delta > 0.0:
+                observed_respawn_sec = delta
+                new_respawn_n = respawn_n + 1
+                prev_mean = float(prev_avg_respawn or 0.0)
+                new_avg_respawn = round(((prev_mean * respawn_n) + delta) / new_respawn_n, 2)
+                new_respawn_conf = round(new_respawn_n / (new_respawn_n + 3.0), 4)
+                new_first_respawn_ts = now_ts
+                new_state = "respawn_confirmed"
+        elif prev_state == "absent_or_killed" and state == "confirmed_present":
+            new_state = "confirmed_present"
+
+        prev_conf = float(existing["confidence"] or 0.5)
+        new_conf = float(confidence) if confidence is not None else min(0.99, prev_conf + 0.08)
+
         self.conn.execute(
             """
-            INSERT INTO mob_spawns (mob_name, room_key, room_vnum, area, seen_count, last_seen)
-            VALUES (?, ?, ?, ?, 1, ?)
-            ON CONFLICT(mob_name, room_key) DO UPDATE SET
-                seen_count = mob_spawns.seen_count + 1,
-                last_seen = excluded.last_seen
+            UPDATE mob_spawns
+            SET room_vnum = COALESCE(?, room_vnum),
+                area = CASE WHEN ? IS NOT NULL AND ? != 'Unknown Area' THEN ? ELSE area END,
+                seen_count = seen_count + 1,
+                last_seen = ?,
+                norm_mob_name = COALESCE(NULLIF(norm_mob_name, ''), ?),
+                state = ?,
+                source = COALESCE(?, source),
+                confidence = ?,
+                last_confirmed_sighting_ts = ?,
+                first_subsequent_respawn_ts = COALESCE(?, first_subsequent_respawn_ts),
+                observed_respawn_interval_sec = COALESCE(?, observed_respawn_interval_sec),
+                respawn_sample_count = ?,
+                respawn_confidence = ?
+            WHERE mob_name = ? AND room_key = ?
             """,
-            (clean_name, room_key, room_vnum, area, now),
+            (
+                room_vnum,
+                eff_area,
+                eff_area,
+                eff_area,
+                now_iso,
+                eff_norm,
+                new_state,
+                source,
+                round(max(0.1, min(1.0, new_conf)), 4),
+                now_ts,
+                new_first_respawn_ts,
+                new_avg_respawn,
+                new_respawn_n,
+                new_respawn_conf,
+                ex_name,
+                room_key,
+            ),
         )
         self.conn.commit()
+        if observed_respawn_sec is not None:
+            try:
+                self.record_mob_respawn_observed(
+                    ex_name, room_key, clock_ts=now_ts, area=eff_area
+                )
+            except Exception:
+                pass
+        return observed_respawn_sec
+
+    def record_mob_absent_or_killed(
+        self,
+        mob_name: str,
+        room_key: Optional[str],
+        *,
+        reason: str = "absent",
+        area: Optional[str] = None,
+        now_utc: Optional[float] = None,
+    ) -> None:
+        """Mark mob absent or killed in room_key without erasing historical spawn evidence."""
+        clean_name = clean_mob_presence_name(mob_name) or str(mob_name or "").strip()
+        if not clean_name or not room_key:
+            return
+        norm_name, _, _ = normalize_mob_identity(clean_name)
+        eff_norm = norm_name or clean_name.lower()
+        now_iso = utc_now_iso()
+        now_ts = float(now_utc if now_utc is not None else self._now_utc())
+        rm = self.get_room(str(room_key))
+        eff_area = str(area or (rm.get("area") if rm else None) or "Unknown Area")
+        eff_vnum = rm.get("vnum") if rm else None
+
+        rows = self.conn.execute(
+            """
+            SELECT * FROM mob_spawns
+            WHERE room_key = ? AND (LOWER(mob_name) = LOWER(?) OR norm_mob_name = ?)
+            """,
+            (str(room_key), clean_name, eff_norm),
+        ).fetchall()
+
+        if not rows:
+            if reason == "killed":
+                self.conn.execute(
+                    """
+                    INSERT INTO mob_spawns (
+                        mob_name, room_key, room_vnum, area, seen_count, last_seen,
+                        norm_mob_name, state, source, confidence, absent_count, kill_count,
+                        first_seen, last_confirmed_kill_ts
+                    ) VALUES (?, ?, ?, ?, 1, ?, ?, 'absent_or_killed', 'combat_kill', 0.65, 0, 1, ?, ?)
+                    """,
+                    (
+                        clean_name,
+                        str(room_key),
+                        eff_vnum,
+                        eff_area,
+                        now_iso,
+                        eff_norm,
+                        now_iso,
+                        now_ts,
+                    ),
+                )
+        else:
+            for r in rows:
+                prev_conf = float(r["confidence"] or 0.5)
+                if reason == "killed":
+                    self.conn.execute(
+                        """
+                        UPDATE mob_spawns
+                        SET state = 'absent_or_killed',
+                            kill_count = kill_count + 1,
+                            last_confirmed_kill_ts = ?,
+                            last_seen = ?
+                        WHERE mob_name = ? AND room_key = ?
+                        """,
+                        (now_ts, now_iso, r["mob_name"], str(room_key)),
+                    )
+                else:
+                    decayed = round(max(0.15, prev_conf * 0.85), 4)
+                    self.conn.execute(
+                        """
+                        UPDATE mob_spawns
+                        SET state = 'absent_or_killed',
+                            absent_count = absent_count + 1,
+                            last_absent_at_ts = ?,
+                            confidence = ?
+                        WHERE mob_name = ? AND room_key = ?
+                        """,
+                        (now_ts, decayed, r["mob_name"], str(room_key)),
+                    )
+        self.conn.commit()
+        if reason == "killed":
+            try:
+                self.record_mob_kill_at(clean_name, str(room_key), clock_ts=now_ts, area=eff_area)
+            except Exception:
+                pass
+        self.remove_mob_from_room(str(room_key), mob_name=clean_name)
+
+    def record_mob_area_inhabitant(
+        self,
+        mob_name: str,
+        area: str,
+        *,
+        source: str = "where",
+        confidence: float = 0.4,
+    ) -> None:
+        clean_name = clean_mob_presence_name(mob_name) or str(mob_name or "").strip()
+        eff_area = str(area or "").strip()
+        if not clean_name or not eff_area or eff_area == "Unknown Area":
+            return
+        norm_name, _, _ = normalize_mob_identity(clean_name)
+        eff_norm = norm_name or clean_name.lower()
+        now_iso = utc_now_iso()
+        self.conn.execute(
+            """
+            INSERT INTO mob_areas (norm_mob_name, mob_name, area, source, confidence, seen_count, first_seen, last_seen)
+            VALUES (?, ?, ?, ?, ?, 1, ?, ?)
+            ON CONFLICT(norm_mob_name, area) DO UPDATE SET
+                seen_count = mob_areas.seen_count + 1,
+                confidence = MIN(0.85, MAX(mob_areas.confidence, excluded.confidence) + 0.05),
+                last_seen = excluded.last_seen
+            """,
+            (eff_norm, clean_name, eff_area, source, float(confidence), now_iso, now_iso),
+        )
+        self.conn.commit()
+
+    def get_mob_spawns(
+        self,
+        mob_name: Optional[str] = None,
+        *,
+        room_key: Optional[str] = None,
+    ) -> list[dict[str, Any]]:
+        if mob_name and room_key:
+            clean = clean_mob_presence_name(mob_name) or mob_name.strip()
+            norm_m, _, _ = normalize_mob_identity(clean)
+            rows = self.conn.execute(
+                """
+                SELECT * FROM mob_spawns
+                WHERE room_key = ? AND (LOWER(mob_name) = LOWER(?) OR norm_mob_name = ?)
+                ORDER BY seen_count DESC
+                """,
+                (room_key, clean, norm_m or clean.lower()),
+            ).fetchall()
+        elif mob_name:
+            clean = clean_mob_presence_name(mob_name) or mob_name.strip()
+            norm_m, _, _ = normalize_mob_identity(clean)
+            rows = self.conn.execute(
+                """
+                SELECT * FROM mob_spawns
+                WHERE LOWER(mob_name) = LOWER(?) OR norm_mob_name = ? OR LOWER(mob_name) LIKE ?
+                ORDER BY confidence DESC, seen_count DESC
+                """,
+                (clean, norm_m or clean.lower(), f"%{norm_m or clean.lower()}%"),
+            ).fetchall()
+        elif room_key:
+            rows = self.conn.execute(
+                "SELECT * FROM mob_spawns WHERE room_key = ? ORDER BY seen_count DESC",
+                (room_key,),
+            ).fetchall()
+        else:
+            rows = self.conn.execute(
+                "SELECT * FROM mob_spawns ORDER BY confidence DESC, seen_count DESC"
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def get_mob_areas(self, mob_name: str) -> list[dict[str, Any]]:
+        clean = clean_mob_presence_name(mob_name) or mob_name.strip()
+        norm_m, _, _ = normalize_mob_identity(clean)
+        rows = self.conn.execute(
+            """
+            SELECT * FROM mob_areas
+            WHERE norm_mob_name = ? OR LOWER(mob_name) = LOWER(?)
+            ORDER BY confidence DESC, seen_count DESC
+            """,
+            (norm_m or clean.lower(), clean),
+        ).fetchall()
+        return [dict(r) for r in rows]
 
     def record_kill(
         self,
@@ -5245,22 +7294,52 @@ class BotDatabase:
         category: str,
         trainer_capped: Optional[bool] = None,
         trainer_cap_pct: Optional[int] = None,
+        overwrite_pct: bool = False,
+        practice_verified: Optional[bool] = None,
+        last_practiced_at: Optional[str] = None,
+        last_verified_at: Optional[str] = None,
+        practice_failed_reason: Optional[str] = None,
+        deferred_until_utc: Optional[float] = None,
+        clear_deferral: bool = False,
     ) -> None:
         tc_val = 1 if trainer_capped else (0 if trainer_capped is False else None)
+        pv_val = 1 if practice_verified else (0 if practice_verified is False else None)
+        ow_flag = 1 if overwrite_pct else 0
+        clr_flag = 1 if clear_deferral else 0
+        now_iso = utc_now_iso()
         self.conn.execute(
             """
             INSERT INTO character_skills (
                 char_name, class_name, skill_type, skill_name, unlocked_level,
-                current_pct, adept_pct, category, trainer_capped, trainer_cap_pct, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, 0), ?, ?)
+                current_pct, adept_pct, category, trainer_capped, trainer_cap_pct,
+                practice_verified, last_practiced_at, last_verified_at,
+                practice_failed_reason, deferred_until_utc, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, 0), ?, COALESCE(?, 0), ?, ?, ?, ?, ?)
             ON CONFLICT(char_name, class_name, skill_name) DO UPDATE SET
                 skill_type = excluded.skill_type,
                 unlocked_level = MIN(character_skills.unlocked_level, excluded.unlocked_level),
-                current_pct = MAX(character_skills.current_pct, excluded.current_pct),
+                current_pct = CASE
+                    WHEN ? = 1 THEN excluded.current_pct
+                    ELSE MAX(character_skills.current_pct, excluded.current_pct)
+                END,
                 adept_pct = excluded.adept_pct,
                 category = excluded.category,
                 trainer_capped = COALESCE(?, character_skills.trainer_capped),
                 trainer_cap_pct = COALESCE(?, character_skills.trainer_cap_pct),
+                practice_verified = CASE
+                    WHEN ? IS NOT NULL THEN ?
+                    ELSE character_skills.practice_verified
+                END,
+                last_practiced_at = COALESCE(?, character_skills.last_practiced_at),
+                last_verified_at = COALESCE(?, character_skills.last_verified_at),
+                practice_failed_reason = CASE
+                    WHEN ? = 1 THEN NULL
+                    ELSE COALESCE(?, character_skills.practice_failed_reason)
+                END,
+                deferred_until_utc = CASE
+                    WHEN ? = 1 THEN NULL
+                    ELSE COALESCE(?, character_skills.deferred_until_utc)
+                END,
                 updated_at = excluded.updated_at
             """,
             (
@@ -5274,12 +7353,69 @@ class BotDatabase:
                 category,
                 tc_val,
                 trainer_cap_pct,
-                utc_now_iso(),
+                pv_val,
+                last_practiced_at,
+                last_verified_at,
+                None if clear_deferral else practice_failed_reason,
+                None if clear_deferral else deferred_until_utc,
+                now_iso,
+                ow_flag,
                 tc_val,
                 trainer_cap_pct,
+                pv_val,
+                pv_val,
+                last_practiced_at,
+                last_verified_at,
+                clr_flag,
+                practice_failed_reason,
+                clr_flag,
+                deferred_until_utc,
             ),
         )
         self.conn.commit()
+
+    def record_skill_practice_outcome(
+        self,
+        *,
+        char_name: str,
+        class_name: str,
+        skill_name: str,
+        current_pct: Optional[int] = None,
+        practice_verified: Optional[bool] = None,
+        failed_reason: Optional[str] = None,
+        deferred_until_utc: Optional[float] = None,
+        skill_type: str = "Skill",
+        unlocked_level: int = 1,
+        adept_pct: int = 95,
+        category: str = "utility",
+        practiced_now: bool = False,
+        clear_deferral: bool = False,
+    ) -> None:
+        sk_low = skill_name.strip().lower()
+        existing = self.get_character_skill_record(char_name, class_name, sk_low)
+        eff_pct = int(current_pct) if current_pct is not None else (int(existing["current_pct"]) if existing else 0)
+        eff_lvl = int(existing["unlocked_level"]) if existing else int(unlocked_level)
+        eff_adept = int(existing["adept_pct"]) if existing else int(adept_pct)
+        eff_type = str(existing["skill_type"]) if existing else skill_type
+        eff_cat = str(existing["category"]) if existing else category
+        now_iso = utc_now_iso()
+        self.upsert_character_skill(
+            char_name=char_name,
+            class_name=class_name,
+            skill_type=eff_type,
+            skill_name=sk_low,
+            unlocked_level=eff_lvl,
+            current_pct=eff_pct,
+            adept_pct=eff_adept,
+            category=eff_cat,
+            overwrite_pct=(current_pct is not None),
+            practice_verified=practice_verified,
+            last_practiced_at=now_iso if practiced_now else None,
+            last_verified_at=now_iso if practice_verified else None,
+            practice_failed_reason=failed_reason,
+            deferred_until_utc=deferred_until_utc,
+            clear_deferral=clear_deferral,
+        )
 
     def mark_skill_trainer_capped(
         self,
@@ -5316,6 +7452,8 @@ class BotDatabase:
             category=category,
             trainer_capped=True,
             trainer_cap_pct=eff_cap,
+            practice_verified=True,
+            last_verified_at=utc_now_iso(),
         )
 
     def get_character_skills(
@@ -6619,6 +8757,8 @@ class BotDatabase:
         notes: Optional[str] = None,
         replace_counts: bool = False,
     ) -> None:
+        if is_non_mob_entity(mob_name):
+            return
         if replace_counts:
             self.conn.execute(
                 """
@@ -11282,4 +13422,3228 @@ class BotDatabase:
             "by_status": by_status,
             "by_source_type": by_source,
         }
+
+    # ------------------------------------------------------------------
+    # Cartobot-Harvested Capabilities: Area Safety, Nav Guards, Portals, Transports, Gear History
+    # ------------------------------------------------------------------
+    def update_area_safety(self, area_name: str, **fields: Any) -> None:
+        clean_name = str(area_name or "").strip()
+        if not clean_name:
+            return
+        existing = self.get_area(clean_name)
+        db_name = str(existing["name"]) if existing else clean_name
+        if not existing:
+            self.upsert_area(name=db_name, raw_line=db_name)
+        allowed_cols = {
+            "aggression_risk",
+            "recall_policy",
+            "escape_behavior",
+            "verified_escape_methods_json",
+            "safe_return_route_json",
+            "entry_restrictions_json",
+            "exploration_status",
+            "quarantined_until_utc",
+            "quarantine_reason",
+            "deaths_recent_count",
+            "profitability_score",
+            "worn_out_until_utc",
+            "rec_min_level",
+            "rec_max_level",
+            "avg_mob_level",
+        }
+        filtered: dict[str, Any] = {}
+        for k, v in fields.items():
+            if k in allowed_cols:
+                filtered[k] = v
+            elif k == "safety":
+                sval = str(v or "").strip().lower()
+                filtered.setdefault(
+                    "aggression_risk",
+                    "high" if sval in ("danger", "dangerous") else (sval or "unknown"),
+                )
+            elif k == "safe_min_level" and v is not None:
+                filtered.setdefault("rec_min_level", int(v))
+            elif k == "verified_escape_methods" and isinstance(v, (list, tuple)):
+                filtered["verified_escape_methods_json"] = json.dumps(list(v))
+            elif k == "safe_return_route" and isinstance(v, (list, tuple)):
+                filtered["safe_return_route_json"] = json.dumps(list(v))
+            elif k == "entry_restrictions" and isinstance(v, dict):
+                filtered["entry_restrictions_json"] = json.dumps(v, sort_keys=True)
+        if not filtered:
+            return
+        cols_sql = ", ".join(f"{col} = ?" for col in filtered)
+        vals = list(filtered.values()) + [db_name]
+        self.conn.execute(f"UPDATE areas SET {cols_sql} WHERE name = ?", vals)
+        self.conn.commit()
+        self.invalidate_edges_cache()
+
+    def is_room_protected_service_hub(self, room_key: Optional[str]) -> bool:
+        if not room_key:
+            return False
+        row = self.conn.execute(
+            "SELECT title, description, is_quest_hub, is_hub_room FROM rooms WHERE room_key = ?",
+            (room_key,),
+        ).fetchone()
+        if not row:
+            return False
+        if int(row["is_quest_hub"] or 0) == 1 or int(row["is_hub_room"] or 0) == 1:
+            return True
+        text = f"{row['title'] or ''} {row['description'] or ''}".lower()
+        return any(tok in text for tok in ("healer", "temple", "shrine", "altar", "recall", "bank", "trainer", "guildmaster", "apothecary", "sanctuary"))
+
+    def is_area_protected_hub(self, area_name: Optional[str]) -> bool:
+        clean = str(area_name or "").strip().lower()
+        if not clean:
+            return False
+        if clean in ("knat", "city of knat", "hilorex"):
+            return True
+        row = self.conn.execute(
+            "SELECT COUNT(*) AS c FROM rooms WHERE LOWER(area) = LOWER(?) AND (is_quest_hub = 1 OR is_hub_room = 1)",
+            (area_name,),
+        ).fetchone()
+        return bool(row and int(row["c"] or 0) > 0)
+
+    def quarantine_area(
+        self,
+        area_name: str,
+        *,
+        duration_sec: float = 1800.0,
+        reason: str = "deaths_or_maul",
+        now_utc: Optional[float] = None,
+    ) -> bool:
+        if self.is_area_protected_hub(area_name):
+            return False
+        eff_now = float(now_utc) if now_utc is not None else self._now_utc()
+        self.update_area_safety(
+            area_name,
+            quarantined_until_utc=eff_now + max(60.0, float(duration_sec)),
+            quarantine_reason=str(reason)[:200],
+        )
+        return True
+
+    def quarantine_room(
+        self,
+        room_key: str,
+        *,
+        duration_sec: float = 900.0,
+        reason: str = "mauled",
+        now_utc: Optional[float] = None,
+    ) -> bool:
+        if not room_key or self.is_room_protected_service_hub(room_key):
+            return False
+        eff_now = float(now_utc) if now_utc is not None else self._now_utc()
+        self.conn.execute(
+            """
+            UPDATE rooms
+            SET quarantined_until_utc = ?, quarantine_reason = ?
+            WHERE room_key = ?
+            """,
+            (eff_now + max(30.0, float(duration_sec)), str(reason)[:200], room_key),
+        )
+        self.conn.commit()
+        self.invalidate_edges_cache()
+        return True
+
+    def is_room_quarantined(self, room_key: Optional[str], *, now_utc: Optional[float] = None) -> bool:
+        if not room_key:
+            return False
+        eff_now = float(now_utc) if now_utc is not None else self._now_utc()
+        row = self.conn.execute(
+            "SELECT quarantined_until_utc FROM rooms WHERE room_key = ?",
+            (room_key,),
+        ).fetchone()
+        if not row or row["quarantined_until_utc"] is None:
+            return False
+        return eff_now < float(row["quarantined_until_utc"])
+
+    def mark_room_trap_pocket(self, room_key: str, *, escape_cmd: Optional[str] = None) -> None:
+        self.conn.execute(
+            "UPDATE rooms SET is_trap_pocket = 1, trap_escape_cmd = COALESCE(?, trap_escape_cmd) WHERE room_key = ?",
+            (escape_cmd, room_key),
+        )
+        self.conn.commit()
+        self.invalidate_edges_cache()
+
+    def mark_room_hub(self, room_key: str, is_hub: bool = True) -> None:
+        self.conn.execute(
+            "UPDATE rooms SET is_hub_room = ? WHERE room_key = ?",
+            (1 if is_hub else 0, room_key),
+        )
+        self.conn.commit()
+        self.invalidate_edges_cache()
+
+    def mark_exit_one_way(self, from_room_key: str, direction: str) -> None:
+        self.conn.execute(
+            "UPDATE room_exits SET one_way = 1 WHERE from_room_key = ? AND direction = ?",
+            (from_room_key, direction.strip().lower()),
+        )
+        self.conn.commit()
+        self.invalidate_edges_cache()
+
+    def mark_exit_climb_or_fly(
+        self,
+        from_room_key: str,
+        direction: str,
+        *,
+        climb_skill: bool = False,
+        requires_fly: bool = False,
+    ) -> None:
+        self.conn.execute(
+            """
+            UPDATE room_exits
+            SET climb_skill = MAX(climb_skill, ?),
+                requires_fly = MAX(requires_fly, ?)
+            WHERE from_room_key = ? AND direction = ?
+            """,
+            (1 if climb_skill else 0, 1 if requires_fly else 0, from_room_key, direction.strip().lower()),
+        )
+        self.conn.commit()
+        self.invalidate_edges_cache()
+
+    def record_exit_walked(
+        self,
+        from_room_key: str,
+        direction: str,
+        to_room_key: str,
+        to_vnum: Optional[int] = None,
+        *,
+        allow_mismatch_override: bool = False,
+    ) -> dict[str, Any]:
+        """Record a successful directional move with a 2-step mismatch guard for walked exits."""
+        dir_low = direction.strip().lower()
+        existing = self.get_room_exit(from_room_key, dir_low)
+        walked_cnt = int(existing.get("walked_count") or 0) if existing else 0
+        old_to = existing.get("to_room_key") if existing else None
+
+        if (
+            not allow_mismatch_override
+            and existing
+            and walked_cnt > 0
+            and old_to
+            and old_to != to_room_key
+        ):
+            pend_to = existing.get("pending_mismatch_to_key")
+            pend_cnt = int(existing.get("mismatch_confirm_count") or 0)
+            if pend_to == to_room_key and pend_cnt >= 1:
+                # 2nd consecutive confirmation of the new destination: rewire safely
+                self.upsert_room_exit(
+                    from_room_key=from_room_key,
+                    direction=dir_low,
+                    to_room_key=to_room_key,
+                    to_vnum=to_vnum,
+                    verified=True,
+                    clear_failure=True,
+                )
+                self.conn.execute(
+                    """
+                    UPDATE room_exits
+                    SET walked_count = walked_count + 1,
+                        mismatch_confirm_count = 0,
+                        pending_mismatch_to_key = NULL,
+                        silent_refusal_count = 0
+                    WHERE from_room_key = ? AND direction = ?
+                    """,
+                    (from_room_key, dir_low),
+                )
+                self.conn.commit()
+                self.invalidate_edges_cache()
+                return {
+                    "rewired": True,
+                    "pending_mismatch": False,
+                    "previous_to_key": old_to,
+                    "to_room_key": to_room_key,
+                    "walked_count": walked_cnt + 1,
+                }
+
+            next_pend = (pend_cnt + 1) if pend_to == to_room_key else 1
+            self.conn.execute(
+                """
+                UPDATE room_exits
+                SET pending_mismatch_to_key = ?,
+                    mismatch_confirm_count = ?
+                WHERE from_room_key = ? AND direction = ?
+                """,
+                (to_room_key, next_pend, from_room_key, dir_low),
+            )
+            self.conn.commit()
+            return {
+                "rewired": False,
+                "pending_mismatch": True,
+                "previous_to_key": old_to,
+                "candidate_to_key": to_room_key,
+                "confirm_count": next_pend,
+                "walked_count": walked_cnt,
+            }
+
+        self.upsert_room_exit(
+            from_room_key=from_room_key,
+            direction=dir_low,
+            to_room_key=to_room_key,
+            to_vnum=to_vnum,
+            verified=True,
+            clear_failure=True,
+        )
+        self.conn.execute(
+            """
+            UPDATE room_exits
+            SET walked_count = COALESCE(walked_count, 0) + 1,
+                mismatch_confirm_count = 0,
+                pending_mismatch_to_key = NULL,
+                silent_refusal_count = 0
+            WHERE from_room_key = ? AND direction = ?
+            """,
+            (from_room_key, dir_low),
+        )
+        self.conn.commit()
+        self.invalidate_edges_cache()
+        return {
+            "rewired": True,
+            "pending_mismatch": False,
+            "to_room_key": to_room_key,
+            "walked_count": walked_cnt + 1,
+        }
+
+    def record_silent_exit_refusal(
+        self,
+        from_room_key: str,
+        direction: str,
+        *,
+        max_silent_refusals: int = 3,
+        now_utc: Optional[float] = None,
+    ) -> dict[str, Any]:
+        """Track exits that produce no response/room change without immediate permanent blocking."""
+        dir_low = direction.strip().lower()
+        eff_now = float(now_utc) if now_utc is not None else self._now_utc()
+        existing = self.get_room_exit(from_room_key, dir_low)
+        walked_cnt = int(existing.get("walked_count") or 0) if existing else 0
+        prev_silent = int(existing.get("silent_refusal_count") or 0) if existing else 0
+        new_silent = prev_silent + 1
+
+        if new_silent < max(1, int(max_silent_refusals)) or walked_cnt > 0:
+            res = self.record_exit_failure(
+                from_room_key,
+                dir_low,
+                ["silent_no_response"],
+                fallback_outcome="unknown_failure",
+                reason_override="silent_refusal_cooldown",
+                keep_blocked_reason_null=(walked_cnt > 0 or new_silent < max(1, int(max_silent_refusals))),
+                now_utc=eff_now,
+            )
+            self.conn.execute(
+                "UPDATE room_exits SET silent_refusal_count = ? WHERE from_room_key = ? AND direction = ?",
+                (new_silent, from_room_key, dir_low),
+            )
+            self.conn.commit()
+            res["silent_refusal_count"] = new_silent
+            res["blocked"] = False
+            return res
+
+        res = self.record_exit_failure(
+            from_room_key,
+            dir_low,
+            ["silent_refusal_threshold"],
+            fallback_outcome="unknown_failure",
+            reason_override="silent_refusal_threshold",
+            keep_blocked_reason_null=False,
+            now_utc=eff_now,
+        )
+        self.conn.execute(
+            "UPDATE room_exits SET silent_refusal_count = ? WHERE from_room_key = ? AND direction = ?",
+            (new_silent, from_room_key, dir_low),
+        )
+        self.conn.commit()
+        res["silent_refusal_count"] = new_silent
+        res["blocked"] = True
+        return res
+
+    def upsert_discovered_portal(
+        self,
+        *,
+        room_key: str,
+        keyword: str,
+        enter_command: str,
+        dest_room_key: Optional[str] = None,
+        dest_area: Optional[str] = None,
+        min_level: Optional[int] = None,
+        notes: Optional[str] = None,
+        verified: bool = False,
+        last_used_ts: Optional[float] = None,
+    ) -> None:
+        now = utc_now_iso()
+        self.conn.execute(
+            """
+            INSERT INTO discovered_portals (
+                room_key, keyword, enter_command, dest_room_key, dest_area,
+                min_level, notes, verified, last_used_ts, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(room_key, enter_command) DO UPDATE SET
+                keyword = excluded.keyword,
+                dest_room_key = COALESCE(excluded.dest_room_key, discovered_portals.dest_room_key),
+                dest_area = COALESCE(excluded.dest_area, discovered_portals.dest_area),
+                min_level = COALESCE(excluded.min_level, discovered_portals.min_level),
+                notes = COALESCE(excluded.notes, discovered_portals.notes),
+                verified = MAX(discovered_portals.verified, excluded.verified),
+                last_used_ts = COALESCE(excluded.last_used_ts, discovered_portals.last_used_ts)
+            """,
+            (
+                room_key,
+                keyword.strip().lower(),
+                enter_command.strip(),
+                dest_room_key,
+                dest_area,
+                min_level,
+                notes,
+                1 if verified else 0,
+                last_used_ts,
+                now,
+            ),
+        )
+        self.conn.commit()
+
+    def get_portals_from(self, room_key: Optional[str] = None) -> list[dict[str, Any]]:
+        if room_key:
+            rows = self.conn.execute(
+                "SELECT * FROM discovered_portals WHERE room_key = ? ORDER BY id ASC",
+                (room_key,),
+            ).fetchall()
+        else:
+            rows = self.conn.execute("SELECT * FROM discovered_portals ORDER BY id ASC").fetchall()
+        return [dict(r) for r in rows]
+
+    def upsert_discovered_transport(
+        self,
+        *,
+        room_key: str,
+        transport_type: str,
+        board_command: str,
+        transport_name: Optional[str] = None,
+        dest_room_key: Optional[str] = None,
+        dest_area: Optional[str] = None,
+        fare_copper: int = 0,
+        wait_cue: Optional[str] = None,
+        dock_cue: Optional[str] = None,
+        verified: bool = False,
+        last_used_ts: Optional[float] = None,
+    ) -> None:
+        now = utc_now_iso()
+        self.conn.execute(
+            """
+            INSERT INTO discovered_transports (
+                room_key, transport_type, transport_name, board_command, dest_room_key,
+                dest_area, fare_copper, wait_cue, dock_cue, verified, last_used_ts, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(room_key, board_command) DO UPDATE SET
+                transport_type = excluded.transport_type,
+                transport_name = COALESCE(excluded.transport_name, discovered_transports.transport_name),
+                dest_room_key = COALESCE(excluded.dest_room_key, discovered_transports.dest_room_key),
+                dest_area = COALESCE(excluded.dest_area, discovered_transports.dest_area),
+                fare_copper = CASE WHEN excluded.fare_copper > 0 THEN excluded.fare_copper ELSE discovered_transports.fare_copper END,
+                wait_cue = COALESCE(excluded.wait_cue, discovered_transports.wait_cue),
+                dock_cue = COALESCE(excluded.dock_cue, discovered_transports.dock_cue),
+                verified = MAX(discovered_transports.verified, excluded.verified),
+                last_used_ts = COALESCE(excluded.last_used_ts, discovered_transports.last_used_ts)
+            """,
+            (
+                room_key,
+                transport_type.strip().lower(),
+                transport_name,
+                board_command.strip(),
+                dest_room_key,
+                dest_area,
+                max(0, int(fare_copper)),
+                wait_cue,
+                dock_cue,
+                1 if verified else 0,
+                last_used_ts,
+                now,
+            ),
+        )
+        self.conn.commit()
+
+    def get_transports_from(self, room_key: Optional[str] = None) -> list[dict[str, Any]]:
+        if room_key:
+            rows = self.conn.execute(
+                "SELECT * FROM discovered_transports WHERE room_key = ? ORDER BY id ASC",
+                (room_key,),
+            ).fetchall()
+        else:
+            rows = self.conn.execute("SELECT * FROM discovered_transports ORDER BY id ASC").fetchall()
+        return [dict(r) for r in rows]
+
+    def upsert_room_special_trigger(
+        self,
+        *,
+        room_key: str,
+        trigger_command: str,
+        trigger_type: str = "special",
+        hint_text: Optional[str] = None,
+        dest_room_key: Optional[str] = None,
+        success: Optional[bool] = None,
+        last_used_ts: Optional[float] = None,
+    ) -> None:
+        now = utc_now_iso()
+        s_inc = 1 if success is True else 0
+        f_inc = 1 if success is False else 0
+        self.conn.execute(
+            """
+            INSERT INTO room_special_triggers (
+                room_key, trigger_command, trigger_type, hint_text, dest_room_key,
+                success_count, fail_count, last_used_ts, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(room_key, trigger_command) DO UPDATE SET
+                trigger_type = COALESCE(excluded.trigger_type, room_special_triggers.trigger_type),
+                hint_text = COALESCE(excluded.hint_text, room_special_triggers.hint_text),
+                dest_room_key = COALESCE(excluded.dest_room_key, room_special_triggers.dest_room_key),
+                success_count = room_special_triggers.success_count + ?,
+                fail_count = room_special_triggers.fail_count + ?,
+                last_used_ts = COALESCE(excluded.last_used_ts, room_special_triggers.last_used_ts)
+            """,
+            (
+                room_key,
+                trigger_command.strip(),
+                trigger_type.strip().lower(),
+                hint_text,
+                dest_room_key,
+                s_inc,
+                f_inc,
+                last_used_ts,
+                now,
+                s_inc,
+                f_inc,
+            ),
+        )
+        self.conn.commit()
+
+    def get_room_special_triggers(self, room_key: str) -> list[dict[str, Any]]:
+        rows = self.conn.execute(
+            "SELECT * FROM room_special_triggers WHERE room_key = ? ORDER BY id ASC",
+            (room_key,),
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+    def record_gear_swap_history(
+        self,
+        *,
+        slot: str,
+        old_item_key: Optional[str],
+        new_item_key: Optional[str],
+        old_item_name: Optional[str] = None,
+        new_item_name: Optional[str] = None,
+        outcome: str = "applied",
+        reason: Optional[str] = None,
+        hitroll_delta: int = 0,
+        damroll_delta: int = 0,
+        now_utc: Optional[float] = None,
+    ) -> int:
+        eff_now = float(now_utc) if now_utc is not None else self._now_utc()
+        cur = self.conn.execute(
+            """
+            INSERT INTO gear_swap_history (
+                slot, old_item_key, new_item_key, old_item_name, new_item_name,
+                outcome, reason, hitroll_delta, damroll_delta, ts_utc, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                slot.strip().lower(),
+                old_item_key,
+                new_item_key,
+                old_item_name,
+                new_item_name,
+                outcome.strip().lower(),
+                reason,
+                int(hitroll_delta),
+                int(damroll_delta),
+                eff_now,
+                utc_now_iso(),
+            ),
+        )
+        self.conn.commit()
+        return int(cur.lastrowid)
+
+    def is_gear_swap_blocked_by_loop(
+        self,
+        slot: str,
+        old_item_key: Optional[str],
+        new_item_key: Optional[str],
+        *,
+        window_sec: float = 3600.0,
+        max_oscillations: int = 2,
+        now_utc: Optional[float] = None,
+    ) -> bool:
+        """Detect A<->B ping-pong swaps or prior rolled-back transitions on the same slot."""
+        eff_now = float(now_utc) if now_utc is not None else self._now_utc()
+        cutoff = eff_now - max(60.0, float(window_sec))
+        rows = self.conn.execute(
+            """
+            SELECT old_item_key, new_item_key, outcome
+            FROM gear_swap_history
+            WHERE LOWER(slot) = LOWER(?) AND ts_utc >= ?
+            ORDER BY ts_utc DESC, id DESC
+            LIMIT 20
+            """,
+            (slot, cutoff),
+        ).fetchall()
+        pair = {str(old_item_key or ""), str(new_item_key or "")}
+        pair_count = 0
+        for r in rows:
+            o_k = str(r["old_item_key"] or "")
+            n_k = str(r["new_item_key"] or "")
+            out_s = str(r["outcome"] or "").lower()
+            if out_s == "rolled_back" and o_k == str(old_item_key or "") and n_k == str(new_item_key or ""):
+                return True
+            if new_item_key and old_item_key and {o_k, n_k} == pair:
+                pair_count += 1
+        return pair_count >= int(max_oscillations)
+
+    def update_mob_combat_history(
+        self,
+        mob_name: str,
+        *,
+        wins_delta: int = 0,
+        flees_delta: int = 0,
+        deaths_delta: int = 0,
+        mauled_delta: int = 0,
+        kill_level: Optional[int] = None,
+        now_utc: Optional[float] = None,
+    ) -> None:
+        clean_name = clean_mob_presence_name(mob_name) or str(mob_name or "").strip()
+        if not clean_name or is_non_mob_entity(clean_name):
+            return
+        self.upsert_mob(name=clean_name)
+        eff_now = float(now_utc) if now_utc is not None else self._now_utc()
+        self.conn.execute(
+            """
+            UPDATE mobs
+            SET wins_count = COALESCE(wins_count, 0) + ?,
+                flees_count = COALESCE(flees_count, 0) + ?,
+                deaths_count = COALESCE(deaths_count, 0) + ?,
+                mauled_count = COALESCE(mauled_count, 0) + ?,
+                last_mauled_ts = CASE WHEN ? > 0 THEN ? ELSE last_mauled_ts END,
+                kill_level = COALESCE(?, kill_level),
+                last_seen = ?
+            WHERE LOWER(name) = LOWER(?)
+            """,
+            (
+                max(0, int(wins_delta)),
+                max(0, int(flees_delta)),
+                max(0, int(deaths_delta)),
+                max(0, int(mauled_delta)),
+                int(mauled_delta),
+                eff_now,
+                kill_level,
+                utc_now_iso(),
+                clean_name,
+            ),
+        )
+        self.conn.commit()
+
+    # ------------------------------------------------------------------
+    # Autonomous Verification Ledger & Run Persistence
+    # ------------------------------------------------------------------
+    def start_verification_run(
+        self,
+        run_id: str,
+        *,
+        mode: str = "autonomous_live",
+        char_name: Optional[str] = None,
+        char_level: Optional[int] = None,
+        transport_mode: Optional[str] = None,
+    ) -> dict[str, Any]:
+        now_iso = utc_now_iso()
+        self.conn.execute(
+            """
+            INSERT INTO verification_runs (
+                run_id, status, mode, started_at, char_name, char_level,
+                transport_mode, current_test_id, summary_json, updated_at
+            ) VALUES (?, 'running', ?, ?, ?, ?, ?, NULL, '{}', ?)
+            ON CONFLICT(run_id) DO UPDATE SET
+                status = 'running',
+                mode = excluded.mode,
+                char_name = COALESCE(excluded.char_name, verification_runs.char_name),
+                char_level = COALESCE(excluded.char_level, verification_runs.char_level),
+                transport_mode = COALESCE(excluded.transport_mode, verification_runs.transport_mode),
+                updated_at = excluded.updated_at
+            """,
+            (run_id, mode, now_iso, char_name, char_level, transport_mode, now_iso),
+        )
+        self.conn.commit()
+        return self.get_verification_run(run_id) or {"run_id": run_id, "status": "running", "mode": mode}
+
+    def update_verification_run(
+        self,
+        run_id: str,
+        *,
+        status: Optional[str] = None,
+        char_name: Optional[str] = None,
+        char_level: Optional[int] = None,
+        transport_mode: Optional[str] = None,
+        current_test_id: Optional[str] = None,
+        clear_current_test: bool = False,
+        summary: Optional[dict[str, Any]] = None,
+        report_path: Optional[str] = None,
+        ended: bool = False,
+    ) -> None:
+        existing = self.get_verification_run(run_id)
+        if existing is None:
+            return
+        now_iso = utc_now_iso()
+        new_status = status if status is not None else existing["status"]
+        new_char = char_name if char_name is not None else existing.get("char_name")
+        new_lvl = char_level if char_level is not None else existing.get("char_level")
+        new_tr = transport_mode if transport_mode is not None else existing.get("transport_mode")
+        if clear_current_test:
+            new_cur = None
+        elif current_test_id is not None:
+            new_cur = current_test_id
+        else:
+            new_cur = existing.get("current_test_id")
+        new_summary = json.dumps(summary) if summary is not None else existing.get("summary_json", "{}")
+        new_report = report_path if report_path is not None else existing.get("report_path")
+        new_ended = now_iso if ended else existing.get("ended_at")
+        self.conn.execute(
+            """
+            UPDATE verification_runs
+            SET status = ?, char_name = ?, char_level = ?, transport_mode = ?,
+                current_test_id = ?, summary_json = ?, report_path = ?,
+                ended_at = ?, updated_at = ?
+            WHERE run_id = ?
+            """,
+            (
+                new_status,
+                new_char,
+                new_lvl,
+                new_tr,
+                new_cur,
+                new_summary,
+                new_report,
+                new_ended,
+                now_iso,
+                run_id,
+            ),
+        )
+        self.conn.commit()
+
+    def get_verification_run(self, run_id: str) -> Optional[dict[str, Any]]:
+        row = self.conn.execute(
+            "SELECT * FROM verification_runs WHERE run_id = ? LIMIT 1",
+            (run_id,),
+        ).fetchone()
+        if not row:
+            return None
+        d = dict(row)
+        d["summary"] = self._json_load_obj(d.get("summary_json"), {})
+        return d
+
+    def get_latest_verification_run(self) -> Optional[dict[str, Any]]:
+        row = self.conn.execute(
+            "SELECT * FROM verification_runs ORDER BY rowid DESC LIMIT 1"
+        ).fetchone()
+        if not row:
+            return None
+        d = dict(row)
+        d["summary"] = self._json_load_obj(d.get("summary_json"), {})
+        return d
+
+    def ensure_verification_test_registered(
+        self,
+        *,
+        test_id: str,
+        suite: str,
+        title: str,
+        risk_level: str,
+        execution_mode: str,
+        prerequisites: Optional[list[str]] = None,
+    ) -> None:
+        now_iso = utc_now_iso()
+        prereq_json = json.dumps(list(prerequisites or []))
+        self.conn.execute(
+            """
+            INSERT INTO verification_ledger (
+                test_id, suite, title, risk_level, execution_mode, status,
+                prerequisites_json, updated_at
+            ) VALUES (?, ?, ?, ?, ?, 'NOT_TESTED', ?, ?)
+            ON CONFLICT(test_id) DO UPDATE SET
+                suite = excluded.suite,
+                title = excluded.title,
+                risk_level = excluded.risk_level,
+                execution_mode = excluded.execution_mode,
+                prerequisites_json = excluded.prerequisites_json,
+                updated_at = excluded.updated_at
+            """,
+            (test_id, suite, title, risk_level, execution_mode, prereq_json, now_iso),
+        )
+        self.conn.commit()
+
+    def upsert_verification_result(
+        self,
+        *,
+        test_id: str,
+        suite: str,
+        title: str,
+        risk_level: str,
+        execution_mode: str,
+        status: str,
+        run_id: Optional[str] = None,
+        confidence: float = 0.0,
+        evidence_summary: str = "",
+        evidence: Optional[dict[str, Any]] = None,
+        missing_requirement: Optional[str] = None,
+        prerequisites: Optional[list[str]] = None,
+        char_name: Optional[str] = None,
+        char_level: Optional[int] = None,
+        room_key: Optional[str] = None,
+        started_at: Optional[str] = None,
+        count_attempt: bool = True,
+    ) -> None:
+        norm_status = str(status or "NOT_TESTED").strip().upper().replace(" ", "_")
+        if norm_status not in ("PASS", "PARTIAL", "FAIL", "BLOCKED", "NOT_TESTED"):
+            norm_status = "PARTIAL"
+        now_iso = utc_now_iso()
+        existing = self.get_verification_entry(test_id)
+        prev_attempts = int(existing["attempts"]) if existing else 0
+        prev_pass = int(existing["pass_count"]) if existing else 0
+        prev_fail = int(existing["fail_count"]) if existing else 0
+        attempts = prev_attempts + (1 if count_attempt and norm_status != "NOT_TESTED" else 0)
+        pass_count = prev_pass + (1 if count_attempt and norm_status == "PASS" else 0)
+        fail_count = prev_fail + (1 if count_attempt and norm_status == "FAIL" else 0)
+        ev_json = json.dumps(evidence if evidence is not None else {})
+        prereq_json = json.dumps(list(prerequisites or []))
+        conf_val = max(0.0, min(1.0, float(confidence)))
+        self.conn.execute(
+            """
+            INSERT INTO verification_ledger (
+                test_id, suite, title, risk_level, execution_mode, status,
+                last_run_id, attempts, pass_count, fail_count, confidence,
+                evidence_summary, evidence_json, missing_requirement,
+                prerequisites_json, last_char_name, last_char_level,
+                last_room_key, last_started_at, last_completed_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(test_id) DO UPDATE SET
+                suite = excluded.suite,
+                title = excluded.title,
+                risk_level = excluded.risk_level,
+                execution_mode = excluded.execution_mode,
+                status = excluded.status,
+                last_run_id = excluded.last_run_id,
+                attempts = excluded.attempts,
+                pass_count = excluded.pass_count,
+                fail_count = excluded.fail_count,
+                confidence = excluded.confidence,
+                evidence_summary = excluded.evidence_summary,
+                evidence_json = excluded.evidence_json,
+                missing_requirement = excluded.missing_requirement,
+                prerequisites_json = excluded.prerequisites_json,
+                last_char_name = COALESCE(excluded.last_char_name, verification_ledger.last_char_name),
+                last_char_level = COALESCE(excluded.last_char_level, verification_ledger.last_char_level),
+                last_room_key = COALESCE(excluded.last_room_key, verification_ledger.last_room_key),
+                last_started_at = COALESCE(excluded.last_started_at, verification_ledger.last_started_at),
+                last_completed_at = excluded.last_completed_at,
+                updated_at = excluded.updated_at
+            """,
+            (
+                test_id,
+                suite,
+                title,
+                risk_level,
+                execution_mode,
+                norm_status,
+                run_id,
+                attempts,
+                pass_count,
+                fail_count,
+                conf_val,
+                evidence_summary[:600],
+                ev_json,
+                (missing_requirement[:400] if missing_requirement else None),
+                prereq_json,
+                char_name,
+                char_level,
+                room_key,
+                started_at or now_iso,
+                now_iso if norm_status != "NOT_TESTED" else None,
+                now_iso,
+            ),
+        )
+        self.conn.commit()
+
+    def get_verification_entry(self, test_id: str) -> Optional[dict[str, Any]]:
+        row = self.conn.execute(
+            "SELECT * FROM verification_ledger WHERE test_id = ? LIMIT 1",
+            (test_id,),
+        ).fetchone()
+        if not row:
+            return None
+        d = dict(row)
+        d["evidence"] = self._json_load_obj(d.get("evidence_json"), {})
+        d["prerequisites"] = self._json_load_obj(d.get("prerequisites_json"), [])
+        return d
+
+    def get_verification_ledger(
+        self,
+        *,
+        suite: Optional[str] = None,
+        status: Optional[str] = None,
+    ) -> list[dict[str, Any]]:
+        clauses: list[str] = []
+        params: list[Any] = []
+        if suite:
+            clauses.append("suite = ?")
+            params.append(suite)
+        if status:
+            clauses.append("status = ?")
+            params.append(status.upper().replace(" ", "_"))
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        rows = self.conn.execute(
+            f"SELECT * FROM verification_ledger {where} ORDER BY rowid ASC",
+            tuple(params),
+        ).fetchall()
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            d = dict(r)
+            d["evidence"] = self._json_load_obj(d.get("evidence_json"), {})
+            d["prerequisites"] = self._json_load_obj(d.get("prerequisites_json"), [])
+            out.append(d)
+        return out
+
+    # ------------------------------------------------------------------
+    # Live-Data Intelligence, Decision Traces & Autonomous Diagnosis CRUD
+    # ------------------------------------------------------------------
+    def _validate_diag_provenance(self, provenance: str) -> str:
+        norm = str(provenance or "").strip().lower()
+        if norm not in LIVE_DIAG_PROVENANCES:
+            raise ValueError(
+                f"Invalid provenance {provenance!r}; expected one of {sorted(LIVE_DIAG_PROVENANCES)}"
+            )
+        return norm
+
+    def record_decision_trace(
+        self,
+        *,
+        trace_id: str,
+        session_id: str,
+        capture_id: Optional[str],
+        seq: int,
+        started_at: str,
+        ended_at: str,
+        duration_ms: float,
+        originating_objective: str,
+        planner_task: str,
+        planner_reason: str,
+        planner_target: Optional[str],
+        modules_involved: list[str],
+        active_method: str,
+        command: str,
+        command_norm: str,
+        cooldown_key: str,
+        gate_outcome: str,
+        failure_reason: Optional[str],
+        redundant_blocked: bool,
+        new_info_expected: bool,
+        new_info_reason: str,
+        pre_state: dict[str, Any],
+        post_state: dict[str, Any],
+        state_changed: bool,
+        response_lines: list[str],
+        response_hash: str,
+        raw_event_seq_start: Optional[int],
+        raw_event_seq_end: Optional[int],
+        provenance: str = "observed",
+    ) -> str:
+        prov = self._validate_diag_provenance(provenance)
+        self.conn.execute(
+            """
+            INSERT OR REPLACE INTO decision_traces (
+                trace_id, session_id, capture_id, seq, started_at, ended_at, duration_ms,
+                originating_objective, planner_task, planner_reason, planner_target,
+                modules_involved_json, active_method, command, command_norm, cooldown_key,
+                gate_outcome, failure_reason, redundant_blocked, new_info_expected,
+                new_info_reason, pre_state_json, post_state_json, state_changed,
+                response_lines_json, response_hash, raw_event_seq_start, raw_event_seq_end,
+                provenance
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                trace_id,
+                session_id,
+                capture_id,
+                int(seq),
+                started_at,
+                ended_at,
+                float(duration_ms),
+                str(originating_objective)[:200],
+                str(planner_task)[:100],
+                str(planner_reason)[:400],
+                (str(planner_target)[:160] if planner_target is not None else None),
+                json.dumps(modules_involved, ensure_ascii=False),
+                str(active_method)[:160],
+                str(command)[:240],
+                str(command_norm)[:240],
+                str(cooldown_key)[:160],
+                str(gate_outcome)[:64],
+                (str(failure_reason)[:400] if failure_reason is not None else None),
+                1 if redundant_blocked else 0,
+                1 if new_info_expected else 0,
+                str(new_info_reason)[:400],
+                json.dumps(pre_state, default=str, ensure_ascii=False),
+                json.dumps(post_state, default=str, ensure_ascii=False),
+                1 if state_changed else 0,
+                json.dumps(response_lines, ensure_ascii=False),
+                str(response_hash)[:64],
+                raw_event_seq_start,
+                raw_event_seq_end,
+                prov,
+            ),
+        )
+        self.conn.commit()
+        return trace_id
+
+    def list_decision_traces(
+        self,
+        *,
+        session_id: Optional[str] = None,
+        command_norm: Optional[str] = None,
+        gate_outcome: Optional[str] = None,
+        provenance: Optional[str] = None,
+        limit: int = 100,
+    ) -> list[dict[str, Any]]:
+        clauses: list[str] = []
+        params: list[Any] = []
+        if session_id:
+            clauses.append("session_id = ?")
+            params.append(session_id)
+        if command_norm:
+            clauses.append("command_norm = ?")
+            params.append(command_norm.strip().lower())
+        if gate_outcome:
+            clauses.append("gate_outcome = ?")
+            params.append(gate_outcome)
+        if provenance:
+            clauses.append("provenance = ?")
+            params.append(self._validate_diag_provenance(provenance))
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        params.append(max(1, int(limit)))
+        rows = self.conn.execute(
+            f"SELECT * FROM decision_traces {where} ORDER BY rowid DESC LIMIT ?",
+            tuple(params),
+        ).fetchall()
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            d = dict(r)
+            d["modules_involved"] = self._json_load_obj(d.get("modules_involved_json"), [])
+            d["pre_state"] = self._json_load_obj(d.get("pre_state_json"), {})
+            d["post_state"] = self._json_load_obj(d.get("post_state_json"), {})
+            d["response_lines"] = self._json_load_obj(d.get("response_lines_json"), [])
+            d["redundant_blocked"] = bool(d.get("redundant_blocked"))
+            d["new_info_expected"] = bool(d.get("new_info_expected"))
+            d["state_changed"] = bool(d.get("state_changed"))
+            out.append(d)
+        return out
+
+    def upsert_autonomous_diagnosis(
+        self,
+        *,
+        fingerprint: str,
+        category: str,
+        severity: str,
+        provenance: str,
+        summary: str,
+        decision_reconstruction: str,
+        root_cause: str,
+        responsible_module: str,
+        responsible_symbol: str,
+        responsible_line_hint: Optional[int],
+        recommended_action: str,
+        alternative_action: str,
+        trace_id: Optional[str] = None,
+        evidence: Optional[dict[str, Any]] = None,
+    ) -> dict[str, Any]:
+        prov = self._validate_diag_provenance(provenance)
+        now_iso = self._now_utc_iso() if hasattr(self, "_now_utc_iso") else utc_now_iso()
+        existing = self.conn.execute(
+            "SELECT * FROM autonomous_diagnoses WHERE fingerprint = ? LIMIT 1",
+            (fingerprint,),
+        ).fetchone()
+        if existing:
+            prev = dict(existing)
+            samples = self._json_load_obj(prev.get("sample_trace_ids_json"), [])
+            if trace_id and trace_id not in samples:
+                samples.append(trace_id)
+                samples = samples[-10:]
+            new_count = int(prev.get("recurrence_count") or 1) + 1
+            prev_status = str(prev.get("status") or "open")
+            next_status = "open" if prev_status in ("live_verified", "resolved") else prev_status
+            # Never downgrade an 'observed' diagnosis provenance to 'simulated'
+            eff_prov = "observed" if (prev.get("provenance") == "observed" or prov == "observed") else prov
+            self.conn.execute(
+                """
+                UPDATE autonomous_diagnoses
+                SET severity = ?,
+                    status = ?,
+                    provenance = ?,
+                    summary = ?,
+                    decision_reconstruction = ?,
+                    root_cause = ?,
+                    responsible_module = ?,
+                    responsible_symbol = ?,
+                    responsible_line_hint = COALESCE(?, responsible_line_hint),
+                    recommended_action = ?,
+                    alternative_action = ?,
+                    recurrence_count = ?,
+                    last_seen_at = ?,
+                    last_trace_id = COALESCE(?, last_trace_id),
+                    sample_trace_ids_json = ?,
+                    evidence_json = ?,
+                    updated_at = ?
+                WHERE fingerprint = ?
+                """,
+                (
+                    severity,
+                    next_status,
+                    eff_prov,
+                    summary[:300],
+                    decision_reconstruction[:1200],
+                    root_cause[:800],
+                    responsible_module[:200],
+                    responsible_symbol[:200],
+                    responsible_line_hint,
+                    recommended_action[:500],
+                    alternative_action[:160],
+                    new_count,
+                    now_iso,
+                    trace_id,
+                    json.dumps(samples, ensure_ascii=False),
+                    json.dumps(evidence or {}, default=str, ensure_ascii=False),
+                    now_iso,
+                    fingerprint,
+                ),
+            )
+            self.conn.commit()
+            row = self.get_autonomous_diagnosis(str(prev["diagnosis_id"]))
+            assert row is not None
+            return row
+
+        diag_id = f"diag_{fingerprint[:10]}_{int(time.time() * 1000) % 100000:05d}"
+        samples = [trace_id] if trace_id else []
+        self.conn.execute(
+            """
+            INSERT INTO autonomous_diagnoses (
+                diagnosis_id, fingerprint, category, severity, status, provenance,
+                summary, decision_reconstruction, root_cause, responsible_module,
+                responsible_symbol, responsible_line_hint, recommended_action,
+                alternative_action, recurrence_count, first_seen_at, last_seen_at,
+                last_trace_id, sample_trace_ids_json, evidence_json, updated_at
+            ) VALUES (?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                diag_id,
+                fingerprint,
+                category[:64],
+                severity[:24],
+                prov,
+                summary[:300],
+                decision_reconstruction[:1200],
+                root_cause[:800],
+                responsible_module[:200],
+                responsible_symbol[:200],
+                responsible_line_hint,
+                recommended_action[:500],
+                alternative_action[:160],
+                now_iso,
+                now_iso,
+                trace_id,
+                json.dumps(samples, ensure_ascii=False),
+                json.dumps(evidence or {}, default=str, ensure_ascii=False),
+                now_iso,
+            ),
+        )
+        self.conn.commit()
+        row = self.get_autonomous_diagnosis(diag_id)
+        assert row is not None
+        return row
+
+    def get_autonomous_diagnosis(self, diagnosis_id: str) -> Optional[dict[str, Any]]:
+        row = self.conn.execute(
+            "SELECT * FROM autonomous_diagnoses WHERE diagnosis_id = ? LIMIT 1",
+            (diagnosis_id,),
+        ).fetchone()
+        if not row:
+            return None
+        d = dict(row)
+        d["sample_trace_ids"] = self._json_load_obj(d.get("sample_trace_ids_json"), [])
+        d["evidence"] = self._json_load_obj(d.get("evidence_json"), {})
+        return d
+
+    def list_autonomous_diagnoses(
+        self,
+        *,
+        category: Optional[str] = None,
+        status: Optional[str] = None,
+        provenance: Optional[str] = None,
+        limit: int = 50,
+    ) -> list[dict[str, Any]]:
+        clauses: list[str] = []
+        params: list[Any] = []
+        if category:
+            clauses.append("category = ?")
+            params.append(category)
+        if status:
+            clauses.append("status = ?")
+            params.append(status)
+        if provenance:
+            clauses.append("provenance = ?")
+            params.append(self._validate_diag_provenance(provenance))
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        params.append(max(1, int(limit)))
+        rows = self.conn.execute(
+            f"SELECT * FROM autonomous_diagnoses {where} ORDER BY recurrence_count DESC, last_seen_at DESC LIMIT ?",
+            tuple(params),
+        ).fetchall()
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            d = dict(r)
+            d["sample_trace_ids"] = self._json_load_obj(d.get("sample_trace_ids_json"), [])
+            d["evidence"] = self._json_load_obj(d.get("evidence_json"), {})
+            out.append(d)
+        return out
+
+    def update_diagnosis_status(self, diagnosis_id: str, status: str) -> None:
+        now_iso = self._now_utc_iso() if hasattr(self, "_now_utc_iso") else utc_now_iso()
+        self.conn.execute(
+            "UPDATE autonomous_diagnoses SET status = ?, updated_at = ? WHERE diagnosis_id = ?",
+            (str(status)[:40], now_iso, diagnosis_id),
+        )
+        self.conn.commit()
+
+    def create_remediation_record(
+        self,
+        *,
+        remediation_id: str,
+        diagnosis_id: str,
+        fingerprint: str,
+        target_module: str,
+        target_symbol: str,
+        change_kind: str,
+        description: str,
+        patch_summary: str,
+        status: str = "proposed",
+        provenance: str = "inferred",
+    ) -> dict[str, Any]:
+        prov = self._validate_diag_provenance(provenance)
+        now_iso = self._now_utc_iso() if hasattr(self, "_now_utc_iso") else utc_now_iso()
+        self.conn.execute(
+            """
+            INSERT INTO remediation_records (
+                remediation_id, diagnosis_id, fingerprint, target_module, target_symbol,
+                change_kind, description, status, patch_summary, provenance, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                remediation_id,
+                diagnosis_id,
+                fingerprint,
+                target_module[:200],
+                target_symbol[:200],
+                change_kind[:40],
+                description[:600],
+                status[:40],
+                patch_summary[:800],
+                prov,
+                now_iso,
+                now_iso,
+            ),
+        )
+        self.conn.commit()
+        rec = self.get_remediation_record(remediation_id)
+        assert rec is not None
+        return rec
+
+    def update_remediation_record(
+        self,
+        remediation_id: str,
+        *,
+        status: Optional[str] = None,
+        authorized_by: Optional[str] = None,
+        authorization_scope: Optional[str] = None,
+        active_paths_snapshot: Optional[list[str]] = None,
+        backup_path: Optional[str] = None,
+        patch_summary: Optional[str] = None,
+        diff_sha256: Optional[str] = None,
+        restart_required: Optional[bool] = None,
+        restart_completed_at: Optional[str] = None,
+        regression_result: Optional[dict[str, Any]] = None,
+        live_verification_result: Optional[dict[str, Any]] = None,
+    ) -> dict[str, Any]:
+        sets: list[str] = []
+        params: list[Any] = []
+        if status is not None:
+            sets.append("status = ?")
+            params.append(str(status)[:40])
+        if authorized_by is not None:
+            sets.append("authorized_by = ?")
+            params.append(str(authorized_by)[:120])
+        if authorization_scope is not None:
+            sets.append("authorization_scope = ?")
+            params.append(str(authorization_scope)[:120])
+        if active_paths_snapshot is not None:
+            sets.append("active_paths_snapshot_json = ?")
+            params.append(json.dumps(active_paths_snapshot, ensure_ascii=False))
+        if backup_path is not None:
+            sets.append("backup_path = ?")
+            params.append(str(backup_path)[:400])
+        if patch_summary is not None:
+            sets.append("patch_summary = ?")
+            params.append(str(patch_summary)[:800])
+        if diff_sha256 is not None:
+            sets.append("diff_sha256 = ?")
+            params.append(str(diff_sha256)[:128])
+        if restart_required is not None:
+            sets.append("restart_required = ?")
+            params.append(1 if restart_required else 0)
+        if restart_completed_at is not None:
+            sets.append("restart_completed_at = ?")
+            params.append(str(restart_completed_at))
+        if regression_result is not None:
+            sets.append("regression_result_json = ?")
+            params.append(json.dumps(regression_result, default=str, ensure_ascii=False))
+        if live_verification_result is not None:
+            sets.append("live_verification_result_json = ?")
+            params.append(json.dumps(live_verification_result, default=str, ensure_ascii=False))
+        now_iso = self._now_utc_iso() if hasattr(self, "_now_utc_iso") else utc_now_iso()
+        sets.append("updated_at = ?")
+        params.append(now_iso)
+        params.append(remediation_id)
+        self.conn.execute(
+            f"UPDATE remediation_records SET {', '.join(sets)} WHERE remediation_id = ?",
+            tuple(params),
+        )
+        self.conn.commit()
+        rec = self.get_remediation_record(remediation_id)
+        if rec is None:
+            raise ValueError(f"Unknown remediation_id: {remediation_id}")
+        return rec
+
+    def get_remediation_record(self, remediation_id: str) -> Optional[dict[str, Any]]:
+        row = self.conn.execute(
+            "SELECT * FROM remediation_records WHERE remediation_id = ? LIMIT 1",
+            (remediation_id,),
+        ).fetchone()
+        if not row:
+            return None
+        d = dict(row)
+        d["active_paths_snapshot"] = self._json_load_obj(d.get("active_paths_snapshot_json"), [])
+        d["regression_result"] = self._json_load_obj(d.get("regression_result_json"), {})
+        d["live_verification_result"] = self._json_load_obj(d.get("live_verification_result_json"), {})
+        d["restart_required"] = bool(d.get("restart_required"))
+        return d
+
+    def list_remediation_records(
+        self,
+        *,
+        statuses: Optional[list[str]] = None,
+        limit: int = 50,
+    ) -> list[dict[str, Any]]:
+        clauses: list[str] = []
+        params: list[Any] = []
+        if statuses:
+            ph = ",".join("?" for _ in statuses)
+            clauses.append(f"status IN ({ph})")
+            params.extend(statuses)
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        params.append(max(1, int(limit)))
+        rows = self.conn.execute(
+            f"SELECT * FROM remediation_records {where} ORDER BY updated_at DESC LIMIT ?",
+            tuple(params),
+        ).fetchall()
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            d = dict(r)
+            d["active_paths_snapshot"] = self._json_load_obj(d.get("active_paths_snapshot_json"), [])
+            d["regression_result"] = self._json_load_obj(d.get("regression_result_json"), {})
+            d["live_verification_result"] = self._json_load_obj(d.get("live_verification_result_json"), {})
+            d["restart_required"] = bool(d.get("restart_required"))
+            out.append(d)
+        return out
+
+    def record_diagnosis_verification(
+        self,
+        *,
+        diagnosis_id: str,
+        remediation_id: Optional[str],
+        evidence_source: str,
+        provenance: str,
+        outcome: str,
+        reason: str = "",
+        trace_id: Optional[str] = None,
+        capture_id: Optional[str] = None,
+        evidence: Optional[dict[str, Any]] = None,
+    ) -> int:
+        if evidence_source not in LIVE_DIAG_EVIDENCE_SOURCES:
+            raise ValueError(f"Invalid evidence_source {evidence_source!r}")
+        prov = self._validate_diag_provenance(provenance)
+        out_norm = str(outcome or "").strip().lower()
+        if out_norm not in _VALID_DIAG_VERIF_OUTCOMES:
+            raise ValueError(f"Invalid verification outcome {outcome!r}")
+        if out_norm == "live_verified" and (evidence_source not in LIVE_EVIDENCE_SOURCES or prov != "observed"):
+            raise ValueError(
+                "Database guard refused `live_verified` without live MUD evidence_source and provenance='observed'"
+            )
+        now_iso = self._now_utc_iso() if hasattr(self, "_now_utc_iso") else utc_now_iso()
+        cur = self.conn.execute(
+            """
+            INSERT INTO diagnosis_verification_log (
+                diagnosis_id, remediation_id, evidence_source, provenance, outcome,
+                reason, trace_id, capture_id, evidence_json, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                diagnosis_id,
+                remediation_id,
+                evidence_source,
+                prov,
+                out_norm,
+                str(reason)[:500],
+                trace_id,
+                capture_id,
+                json.dumps(evidence or {}, default=str, ensure_ascii=False),
+                now_iso,
+            ),
+        )
+        self.conn.commit()
+        return int(cur.lastrowid or 0)
+
+    def list_diagnosis_verifications(self, diagnosis_id: str, limit: int = 50) -> list[dict[str, Any]]:
+        rows = self.conn.execute(
+            "SELECT * FROM diagnosis_verification_log WHERE diagnosis_id = ? ORDER BY id DESC LIMIT ?",
+            (diagnosis_id, max(1, int(limit))),
+        ).fetchall()
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            d = dict(r)
+            d["evidence"] = self._json_load_obj(d.get("evidence_json"), {})
+            out.append(d)
+        return out
+
+    def get_live_intelligence_summary(self) -> dict[str, Any]:
+        traces_by_prov = {
+            str(r["provenance"]): int(r["c"])
+            for r in self.conn.execute("SELECT provenance, COUNT(*) AS c FROM decision_traces GROUP BY provenance").fetchall()
+        }
+        redundant_blocked = int(
+            self.conn.execute("SELECT COUNT(*) AS c FROM decision_traces WHERE redundant_blocked = 1").fetchone()["c"]
+        )
+        diag_by_status = {
+            str(r["status"]): int(r["c"])
+            for r in self.conn.execute("SELECT status, COUNT(*) AS c FROM autonomous_diagnoses GROUP BY status").fetchall()
+        }
+        diag_by_prov = {
+            str(r["provenance"]): int(r["c"])
+            for r in self.conn.execute("SELECT provenance, COUNT(*) AS c FROM autonomous_diagnoses GROUP BY provenance").fetchall()
+        }
+        diag_by_cat = {
+            str(r["category"]): int(r["c"])
+            for r in self.conn.execute("SELECT category, SUM(recurrence_count) AS c FROM autonomous_diagnoses GROUP BY category").fetchall()
+        }
+        rem_by_status = {
+            str(r["status"]): int(r["c"])
+            for r in self.conn.execute("SELECT status, COUNT(*) AS c FROM remediation_records GROUP BY status").fetchall()
+        }
+        verif_by_outcome = {
+            str(r["outcome"]): int(r["c"])
+            for r in self.conn.execute("SELECT outcome, COUNT(*) AS c FROM diagnosis_verification_log GROUP BY outcome").fetchall()
+        }
+        return {
+            "traces_total": sum(traces_by_prov.values()),
+            "traces_by_provenance": traces_by_prov,
+            "redundant_commands_blocked": redundant_blocked,
+            "diagnoses_total": sum(diag_by_status.values()),
+            "diagnoses_by_status": diag_by_status,
+            "diagnoses_by_provenance": diag_by_prov,
+            "diagnosis_occurrences_by_category": diag_by_cat,
+            "remediations_by_status": rem_by_status,
+            "verifications_by_outcome": verif_by_outcome,
+        }
+
+    # ------------------------------------------------------------------
+    # Exhaustive HLIST manifest, immutable archive & world intelligence
+    # ------------------------------------------------------------------
+    def start_hlist_crawl_run(
+        self,
+        run_id: str,
+        *,
+        source_command: str = "hlist 0 100",
+        expected_total: int = 0,
+        char_name: Optional[str] = None,
+        char_level: Optional[int] = None,
+        notes: str = "",
+    ) -> str:
+        now = utc_now_iso()
+        self.conn.execute(
+            """
+            INSERT INTO hlist_crawl_runs (
+                run_id, source_command, expected_total, status, char_name, char_level, started_at, notes
+            ) VALUES (?, ?, ?, 'running', ?, ?, ?, ?)
+            ON CONFLICT(run_id) DO UPDATE SET
+                expected_total = MAX(hlist_crawl_runs.expected_total, excluded.expected_total),
+                status = 'running',
+                notes = CASE WHEN excluded.notes != '' THEN excluded.notes ELSE hlist_crawl_runs.notes END
+            """,
+            (run_id, source_command, int(expected_total or 0), char_name, char_level, now, notes),
+        )
+        self.conn.commit()
+        return run_id
+
+    def update_hlist_crawl_run(
+        self,
+        run_id: str,
+        *,
+        expected_total: Optional[int] = None,
+        status: Optional[str] = None,
+        notes: Optional[str] = None,
+        completed: bool = False,
+    ) -> None:
+        counts = {
+            str(r["status"]): int(r["c"])
+            for r in self.conn.execute(
+                "SELECT status, COUNT(*) AS c FROM hlist_manifest GROUP BY status"
+            ).fetchall()
+        }
+        manifest_total = sum(counts.values())
+        row = self.conn.execute(
+            "SELECT expected_total, status, notes FROM hlist_crawl_runs WHERE run_id = ?",
+            (run_id,),
+        ).fetchone()
+        prev_exp = int(row["expected_total"]) if row else 0
+        eff_exp = max(prev_exp, manifest_total, int(expected_total or 0))
+        pending = counts.get("pending", 0) + counts.get("retry_scheduled", 0)
+        failed = counts.get("failed", 0)
+        captured = counts.get("captured", 0)
+        refused = counts.get("refused", 0)
+        imm = counts.get("immortal_only", 0)
+        if status is None:
+            status = "complete" if (eff_exp > 0 and pending == 0 and failed == 0 and (captured + refused + imm) >= eff_exp) else (row["status"] if row else "running")
+        completed_at = utc_now_iso() if (completed or status == "complete") else None
+        self.conn.execute(
+            """
+            UPDATE hlist_crawl_runs
+            SET expected_total = ?,
+                captured_count = ?,
+                refused_count = ?,
+                immortal_only_count = ?,
+                failed_count = ?,
+                pending_count = ?,
+                status = ?,
+                notes = COALESCE(?, notes),
+                completed_at = COALESCE(?, completed_at)
+            WHERE run_id = ?
+            """,
+            (eff_exp, captured, refused, imm, failed, pending, status, notes, completed_at, run_id),
+        )
+        self.conn.commit()
+
+    def upsert_hlist_manifest_entry(
+        self,
+        primary_keyword: str,
+        *,
+        min_level: int = 0,
+        aliases: Optional[list[str]] = None,
+        keywords_raw: str = "",
+        hlist_level_seen: Optional[int] = None,
+        hlist_run_id: Optional[str] = None,
+        source_command: str = "hlist 0 100",
+        max_attempts: int = 4,
+    ) -> None:
+        kw = primary_keyword.strip().upper()
+        if not kw:
+            return
+        now = utc_now_iso()
+        alias_list = [str(a).strip().upper() for a in (aliases or [kw]) if str(a).strip()]
+        if kw not in alias_list:
+            alias_list.insert(0, kw)
+        self.conn.execute(
+            """
+            INSERT INTO hlist_manifest (
+                primary_keyword, min_level, hlist_level_seen, aliases_json, keywords_raw,
+                status, attempts, max_attempts, first_seen_at, hlist_run_id, source_command
+            ) VALUES (?, ?, ?, ?, ?, 'pending', 0, ?, ?, ?, ?)
+            ON CONFLICT(primary_keyword) DO UPDATE SET
+                min_level = MIN(hlist_manifest.min_level, excluded.min_level),
+                hlist_level_seen = COALESCE(excluded.hlist_level_seen, hlist_manifest.hlist_level_seen),
+                aliases_json = CASE
+                    WHEN LENGTH(excluded.aliases_json) > LENGTH(hlist_manifest.aliases_json)
+                    THEN excluded.aliases_json ELSE hlist_manifest.aliases_json END,
+                keywords_raw = CASE
+                    WHEN LENGTH(excluded.keywords_raw) > LENGTH(hlist_manifest.keywords_raw)
+                    THEN excluded.keywords_raw ELSE hlist_manifest.keywords_raw END,
+                hlist_run_id = COALESCE(excluded.hlist_run_id, hlist_manifest.hlist_run_id)
+            """,
+            (
+                kw,
+                int(min_level or 0),
+                hlist_level_seen,
+                json.dumps(alias_list),
+                keywords_raw or kw,
+                max(1, int(max_attempts)),
+                now,
+                hlist_run_id,
+                source_command,
+            ),
+        )
+        self.conn.commit()
+
+    def update_hlist_manifest_status(
+        self,
+        primary_keyword: str,
+        status: str,
+        *,
+        body_sha256: Optional[str] = None,
+        last_error: Optional[str] = None,
+        next_retry_at: Optional[float] = None,
+        increment_attempt: bool = False,
+    ) -> None:
+        kw = primary_keyword.strip().upper()
+        if not kw:
+            return
+        if status not in _VALID_HLIST_STATUSES:
+            raise ValueError(f"Invalid hlist manifest status: {status}")
+        now = utc_now_iso()
+        inc = 1 if increment_attempt else 0
+        captured_at = now if status == "captured" else None
+        self.conn.execute(
+            """
+            INSERT INTO hlist_manifest (
+                primary_keyword, min_level, aliases_json, keywords_raw, status, attempts,
+                last_error, next_retry_at, body_sha256, first_seen_at, last_attempt_at, captured_at
+            ) VALUES (?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(primary_keyword) DO UPDATE SET
+                status = CASE
+                    WHEN hlist_manifest.status = 'captured' AND excluded.status != 'captured'
+                    THEN 'captured' ELSE excluded.status END,
+                attempts = hlist_manifest.attempts + ?,
+                last_error = CASE
+                    WHEN excluded.status = 'captured' THEN NULL ELSE excluded.last_error END,
+                next_retry_at = CASE
+                    WHEN excluded.status = 'retry_scheduled' THEN excluded.next_retry_at ELSE NULL END,
+                body_sha256 = COALESCE(excluded.body_sha256, hlist_manifest.body_sha256),
+                last_attempt_at = excluded.last_attempt_at,
+                captured_at = COALESCE(excluded.captured_at, hlist_manifest.captured_at)
+            """,
+            (
+                kw,
+                json.dumps([kw]),
+                kw,
+                status,
+                inc,
+                last_error,
+                next_retry_at,
+                body_sha256,
+                now,
+                now,
+                captured_at,
+                inc,
+            ),
+        )
+        self.conn.commit()
+
+    def get_hlist_manifest_entry(self, primary_keyword: str) -> Optional[dict[str, Any]]:
+        row = self.conn.execute(
+            "SELECT * FROM hlist_manifest WHERE primary_keyword = ?",
+            (primary_keyword.strip().upper(),),
+        ).fetchone()
+        return dict(row) if row else None
+
+    def get_hlist_manifest_queue(
+        self, *, now_ts: Optional[float] = None, limit: int = 50, include_retries: bool = True
+    ) -> list[dict[str, Any]]:
+        ts = float(now_ts if now_ts is not None else (self._wall_clock() if self._wall_clock else time.time()))
+        if include_retries:
+            rows = self.conn.execute(
+                """
+                SELECT * FROM hlist_manifest
+                WHERE status = 'pending'
+                   OR (status = 'retry_scheduled' AND attempts < max_attempts AND (next_retry_at IS NULL OR next_retry_at <= ?))
+                ORDER BY CASE WHEN status = 'pending' THEN 0 ELSE 1 END, min_level ASC, attempts ASC, primary_keyword ASC
+                LIMIT ?
+                """,
+                (ts, max(1, int(limit))),
+            ).fetchall()
+        else:
+            rows = self.conn.execute(
+                """
+                SELECT * FROM hlist_manifest
+                WHERE status = 'pending'
+                ORDER BY min_level ASC, primary_keyword ASC
+                LIMIT ?
+                """,
+                (max(1, int(limit)),),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def get_hlist_completeness_report(self, *, include_missing_limit: int = 200) -> dict[str, Any]:
+        counts = {
+            str(r["status"]): int(r["c"])
+            for r in self.conn.execute(
+                "SELECT status, COUNT(*) AS c FROM hlist_manifest GROUP BY status"
+            ).fetchall()
+        }
+        manifest_total = sum(counts.values())
+        max_run_row = self.conn.execute(
+            "SELECT COALESCE(MAX(expected_total), 0) AS m FROM hlist_crawl_runs"
+        ).fetchone()
+        expected_total = max(manifest_total, int(max_run_row["m"] if max_run_row else 0))
+        acquired = counts.get("captured", 0)
+        refused = counts.get("refused", 0)
+        imm = counts.get("immortal_only", 0)
+        pending = counts.get("pending", 0)
+        retry_sched = counts.get("retry_scheduled", 0)
+        failed = counts.get("failed", 0)
+        accounted = acquired + refused + imm
+        unaccounted = max(0, expected_total - manifest_total)
+        help_bodies = int(
+            self.conn.execute(
+                "SELECT COUNT(*) AS c FROM help_topics WHERE body_plain IS NOT NULL"
+            ).fetchone()["c"]
+        )
+        archive_unique = int(
+            self.conn.execute(
+                "SELECT COUNT(DISTINCT primary_keyword) AS c FROM help_entry_archive"
+            ).fetchone()["c"]
+        )
+        missing_rows = self.conn.execute(
+            """
+            SELECT primary_keyword, status, attempts, last_error
+            FROM hlist_manifest
+            WHERE status IN ('pending', 'retry_scheduled', 'failed')
+            ORDER BY min_level ASC, primary_keyword ASC
+            LIMIT ?
+            """,
+            (max(1, int(include_missing_limit)),),
+        ).fetchall()
+        latest_run = self.conn.execute(
+            "SELECT * FROM hlist_crawl_runs ORDER BY started_at DESC LIMIT 1"
+        ).fetchone()
+        pct = round((accounted / expected_total) * 100.0, 2) if expected_total > 0 else 0.0
+        is_complete = bool(
+            expected_total > 0
+            and pending == 0
+            and retry_sched == 0
+            and failed == 0
+            and unaccounted == 0
+            and accounted >= expected_total
+        )
+        return {
+            "expected_total": expected_total,
+            "manifest_total": manifest_total,
+            "acquired_count": acquired,
+            "refused_count": refused,
+            "immortal_only_count": imm,
+            "pending_count": pending,
+            "retry_scheduled_count": retry_sched,
+            "failed_count": failed,
+            "unaccounted_gap": unaccounted,
+            "help_topics_with_body": help_bodies,
+            "archived_unique_topics": archive_unique,
+            "completeness_pct": pct,
+            "is_complete": is_complete,
+            "missing_keywords": [dict(r) for r in missing_rows],
+            "latest_run": dict(latest_run) if latest_run else None,
+        }
+
+    def archive_help_entry_verbatim(
+        self,
+        primary_keyword: str,
+        body_raw_ansi: str,
+        body_plain: str,
+        *,
+        captured_by_char: Optional[str] = None,
+        source_command: str = "",
+    ) -> str:
+        kw = primary_keyword.strip().upper()
+        raw_s = "" if body_raw_ansi is None else str(body_raw_ansi)
+        plain_s = "" if body_plain is None else str(body_plain)
+        sha = hashlib.sha256(plain_s.encode("utf-8", errors="replace")).hexdigest()
+        self.conn.execute(
+            """
+            INSERT OR IGNORE INTO help_entry_archive (
+                primary_keyword, body_sha256, body_raw_ansi, body_plain,
+                byte_length, line_count, captured_by_char, source_command, captured_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                kw,
+                sha,
+                raw_s,
+                plain_s,
+                len(raw_s.encode("utf-8", errors="replace")),
+                len(plain_s.splitlines()),
+                captured_by_char,
+                source_command,
+                utc_now_iso(),
+            ),
+        )
+        self.conn.commit()
+        return sha
+
+    def get_help_archive_entries(
+        self, primary_keyword: Optional[str] = None, *, limit: int = 5000
+    ) -> list[dict[str, Any]]:
+        if primary_keyword is not None:
+            rows = self.conn.execute(
+                """
+                SELECT * FROM help_entry_archive
+                WHERE primary_keyword = ?
+                ORDER BY captured_at ASC, id ASC
+                LIMIT ?
+                """,
+                (primary_keyword.strip().upper(), max(1, int(limit))),
+            ).fetchall()
+        else:
+            rows = self.conn.execute(
+                "SELECT * FROM help_entry_archive ORDER BY primary_keyword ASC, id ASC LIMIT ?",
+                (max(1, int(limit)),),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def verify_help_archive_integrity(self) -> dict[str, Any]:
+        rows = self.conn.execute(
+            "SELECT id, primary_keyword, body_sha256, body_plain FROM help_entry_archive"
+        ).fetchall()
+        mismatches: list[dict[str, Any]] = []
+        for r in rows:
+            actual = hashlib.sha256(str(r["body_plain"]).encode("utf-8", errors="replace")).hexdigest()
+            if actual != str(r["body_sha256"]):
+                mismatches.append(
+                    {"id": int(r["id"]), "primary_keyword": str(r["primary_keyword"]), "expected": str(r["body_sha256"]), "actual": actual}
+                )
+        return {
+            "checked": len(rows),
+            "corrupted_count": len(mismatches),
+            "integrity_ok": len(mismatches) == 0,
+            "mismatches": mismatches[:25],
+        }
+
+    def upsert_world_knowledge_entry(
+        self,
+        entry_key: str,
+        category: str,
+        name: str,
+        *,
+        source_topic: str = "",
+        source_sha256: str = "",
+        summary: str = "",
+        structured: Optional[dict[str, Any]] = None,
+        provenance: str = "documented",
+        confidence: float = 0.75,
+    ) -> dict[str, Any]:
+        if provenance not in WORLD_INTEL_PROVENANCE_RANK:
+            raise ValueError(f"Invalid world intelligence provenance: {provenance}")
+        if category not in WORLD_INTEL_CATEGORIES:
+            raise ValueError(f"Invalid world intelligence category: {category}")
+        now = utc_now_iso()
+        s_json = json.dumps(structured or {}, sort_keys=True)
+        self.conn.execute(
+            """
+            INSERT INTO world_knowledge_entries (
+                entry_key, category, name, source_topic, source_sha256,
+                summary, structured_json, provenance, confidence, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(entry_key, provenance) DO UPDATE SET
+                category = excluded.category,
+                name = excluded.name,
+                source_topic = CASE WHEN excluded.source_topic != '' THEN excluded.source_topic ELSE world_knowledge_entries.source_topic END,
+                source_sha256 = CASE WHEN excluded.source_sha256 != '' THEN excluded.source_sha256 ELSE world_knowledge_entries.source_sha256 END,
+                summary = CASE WHEN excluded.summary != '' THEN excluded.summary ELSE world_knowledge_entries.summary END,
+                structured_json = excluded.structured_json,
+                confidence = MAX(world_knowledge_entries.confidence, excluded.confidence),
+                updated_at = excluded.updated_at
+            """,
+            (entry_key, category, name, source_topic, source_sha256, summary, s_json, provenance, float(confidence), now),
+        )
+        self.conn.commit()
+        return {"entry_key": entry_key, "category": category, "name": name, "provenance": provenance}
+
+    def get_world_knowledge_entries(
+        self,
+        *,
+        entry_key: Optional[str] = None,
+        category: Optional[str] = None,
+        name_query: Optional[str] = None,
+        provenance: Optional[str] = None,
+        min_confidence: float = 0.0,
+        limit: int = 200,
+    ) -> list[dict[str, Any]]:
+        clauses = ["confidence >= ?"]
+        params: list[Any] = [float(min_confidence)]
+        if entry_key is not None:
+            clauses.append("entry_key = ?")
+            params.append(entry_key)
+        if category is not None:
+            clauses.append("category = ?")
+            params.append(category)
+        if name_query is not None:
+            clauses.append("(LOWER(name) LIKE ? OR LOWER(summary) LIKE ? OR LOWER(source_topic) LIKE ?)")
+            like = f"%{name_query.strip().lower()}%"
+            params.extend([like, like, like])
+        if provenance is not None:
+            clauses.append("provenance = ?")
+            params.append(provenance)
+        params.append(max(1, int(limit)))
+        rows = self.conn.execute(
+            f"SELECT * FROM world_knowledge_entries WHERE {' AND '.join(clauses)} ORDER BY updated_at DESC LIMIT ?",
+            tuple(params),
+        ).fetchall()
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            d = dict(r)
+            try:
+                d["structured"] = json.loads(d.get("structured_json") or "{}")
+            except Exception:
+                d["structured"] = {}
+            out.append(d)
+        return out
+
+    def upsert_ascii_map(
+        self,
+        map_id: str,
+        source_topic: str,
+        source_sha256: str,
+        raw_map_ansi: str,
+        raw_map_plain: str,
+        *,
+        area_name: Optional[str] = None,
+        title: str = "",
+        nodes: Optional[list[dict[str, Any]]] = None,
+        edges: Optional[list[dict[str, Any]]] = None,
+        associated_room_vnums: Optional[list[int]] = None,
+        provenance: str = "documented",
+        confidence: float = 0.75,
+    ) -> None:
+        now = utc_now_iso()
+        self.conn.execute(
+            """
+            INSERT INTO ascii_maps (
+                map_id, source_topic, source_sha256, area_name, title,
+                raw_map_ansi, raw_map_plain, nodes_json, edges_json,
+                associated_room_vnums_json, provenance, confidence, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(map_id) DO UPDATE SET
+                area_name = COALESCE(excluded.area_name, ascii_maps.area_name),
+                title = CASE WHEN excluded.title != '' THEN excluded.title ELSE ascii_maps.title END,
+                nodes_json = excluded.nodes_json,
+                edges_json = excluded.edges_json,
+                associated_room_vnums_json = excluded.associated_room_vnums_json,
+                updated_at = excluded.updated_at
+            """,
+            (
+                map_id,
+                source_topic,
+                source_sha256,
+                area_name,
+                title,
+                raw_map_ansi,
+                raw_map_plain,
+                json.dumps(nodes or []),
+                json.dumps(edges or []),
+                json.dumps(sorted(set(int(v) for v in (associated_room_vnums or [])))),
+                provenance,
+                float(confidence),
+                now,
+                now,
+            ),
+        )
+        self.conn.commit()
+
+    def get_ascii_maps(
+        self, *, source_topic: Optional[str] = None, area_name: Optional[str] = None, limit: int = 200
+    ) -> list[dict[str, Any]]:
+        clauses: list[str] = []
+        params: list[Any] = []
+        if source_topic is not None:
+            clauses.append("UPPER(source_topic) = UPPER(?)")
+            params.append(source_topic)
+        if area_name is not None:
+            clauses.append("LOWER(COALESCE(area_name, '')) = LOWER(?)")
+            params.append(area_name)
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        params.append(max(1, int(limit)))
+        rows = self.conn.execute(
+            f"SELECT * FROM ascii_maps {where} ORDER BY map_id ASC LIMIT ?",
+            tuple(params),
+        ).fetchall()
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            d = dict(r)
+            for src_k, dst_k in (
+                ("nodes_json", "nodes"),
+                ("edges_json", "edges"),
+                ("associated_room_vnums_json", "associated_room_vnums"),
+            ):
+                try:
+                    d[dst_k] = json.loads(d.get(src_k) or "[]")
+                except Exception:
+                    d[dst_k] = []
+            out.append(d)
+        return out
+
+    def upsert_ascii_map_connection(
+        self,
+        map_id: str,
+        from_label: str,
+        to_label: str,
+        direction: str,
+        *,
+        connector_symbol: str = "",
+        from_area: Optional[str] = None,
+        to_area: Optional[str] = None,
+        from_room_vnum: Optional[int] = None,
+        to_room_vnum: Optional[int] = None,
+        connection_status: str = "inferred_map_connection",
+        provenance: str = "map_inferred",
+        confidence: float = 0.45,
+    ) -> None:
+        if connection_status not in {"inferred_map_connection", "confirmed_live_exit"}:
+            raise ValueError(f"Invalid ascii_map_connection status: {connection_status}")
+        self.conn.execute(
+            """
+            INSERT INTO ascii_map_connections (
+                map_id, from_label, to_label, direction, connector_symbol,
+                from_area, to_area, from_room_vnum, to_room_vnum,
+                connection_status, provenance, confidence
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(map_id, from_label, to_label, direction) DO UPDATE SET
+                from_area = COALESCE(excluded.from_area, ascii_map_connections.from_area),
+                to_area = COALESCE(excluded.to_area, ascii_map_connections.to_area),
+                from_room_vnum = COALESCE(excluded.from_room_vnum, ascii_map_connections.from_room_vnum),
+                to_room_vnum = COALESCE(excluded.to_room_vnum, ascii_map_connections.to_room_vnum),
+                connection_status = CASE
+                    WHEN ascii_map_connections.connection_status = 'confirmed_live_exit'
+                    THEN 'confirmed_live_exit' ELSE excluded.connection_status END,
+                provenance = CASE
+                    WHEN ascii_map_connections.connection_status = 'confirmed_live_exit'
+                    THEN 'verified_mechanic' ELSE excluded.provenance END,
+                confidence = MAX(ascii_map_connections.confidence, excluded.confidence)
+            """,
+            (
+                map_id,
+                from_label,
+                to_label,
+                direction.lower(),
+                connector_symbol,
+                from_area,
+                to_area,
+                from_room_vnum,
+                to_room_vnum,
+                connection_status,
+                provenance,
+                float(confidence),
+            ),
+        )
+        self.conn.commit()
+
+    def get_ascii_map_connections(
+        self,
+        *,
+        map_id: Optional[str] = None,
+        area_name: Optional[str] = None,
+        connection_status: Optional[str] = None,
+        limit: int = 500,
+    ) -> list[dict[str, Any]]:
+        clauses: list[str] = []
+        params: list[Any] = []
+        if map_id is not None:
+            clauses.append("map_id = ?")
+            params.append(map_id)
+        if area_name is not None:
+            clauses.append("(LOWER(COALESCE(from_area, '')) = LOWER(?) OR LOWER(COALESCE(to_area, '')) = LOWER(?))")
+            params.extend([area_name, area_name])
+        if connection_status is not None:
+            clauses.append("connection_status = ?")
+            params.append(connection_status)
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        params.append(max(1, int(limit)))
+        rows = self.conn.execute(
+            f"SELECT * FROM ascii_map_connections {where} ORDER BY id ASC LIMIT ?",
+            tuple(params),
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+    def upsert_world_relationship(
+        self,
+        src_type: str,
+        src_name: str,
+        relation: str,
+        dst_type: str,
+        dst_name: str,
+        *,
+        conditions: Optional[dict[str, Any]] = None,
+        source_topic: str = "",
+        provenance: str = "documented",
+        confidence: float = 0.75,
+    ) -> None:
+        if provenance not in WORLD_INTEL_PROVENANCE_RANK:
+            raise ValueError(f"Invalid relationship provenance: {provenance}")
+        now = utc_now_iso()
+        self.conn.execute(
+            """
+            INSERT INTO world_relationships (
+                src_type, src_name, relation, dst_type, dst_name,
+                conditions_json, source_topic, provenance, confidence, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(src_type, src_name, relation, dst_type, dst_name, provenance) DO UPDATE SET
+                conditions_json = excluded.conditions_json,
+                source_topic = CASE WHEN excluded.source_topic != '' THEN excluded.source_topic ELSE world_relationships.source_topic END,
+                confidence = MAX(world_relationships.confidence, excluded.confidence),
+                updated_at = excluded.updated_at
+            """,
+            (
+                src_type.strip().lower(),
+                src_name.strip(),
+                relation.strip().lower(),
+                dst_type.strip().lower(),
+                dst_name.strip(),
+                json.dumps(conditions or {}, sort_keys=True),
+                source_topic,
+                provenance,
+                float(confidence),
+                now,
+                now,
+            ),
+        )
+        self.conn.commit()
+
+    def query_world_relationships(
+        self,
+        entity_name: Optional[str] = None,
+        *,
+        entity_type: Optional[str] = None,
+        relation: Optional[str] = None,
+        direction: str = "both",
+        provenance: Optional[str] = None,
+        min_confidence: float = 0.0,
+        verified_only: bool = False,
+        limit: int = 200,
+    ) -> list[dict[str, Any]]:
+        clauses = ["confidence >= ?"]
+        params: list[Any] = [float(min_confidence)]
+        if entity_name is not None:
+            en = entity_name.strip().lower()
+            if direction == "out":
+                clauses.append("LOWER(src_name) = ?")
+                params.append(en)
+                if entity_type:
+                    clauses.append("src_type = ?")
+                    params.append(entity_type.strip().lower())
+            elif direction == "in":
+                clauses.append("LOWER(dst_name) = ?")
+                params.append(en)
+                if entity_type:
+                    clauses.append("dst_type = ?")
+                    params.append(entity_type.strip().lower())
+            else:
+                if entity_type:
+                    et = entity_type.strip().lower()
+                    clauses.append("((LOWER(src_name) = ? AND src_type = ?) OR (LOWER(dst_name) = ? AND dst_type = ?))")
+                    params.extend([en, et, en, et])
+                else:
+                    clauses.append("(LOWER(src_name) = ? OR LOWER(dst_name) = ?)")
+                    params.extend([en, en])
+        elif entity_type:
+            et = entity_type.strip().lower()
+            clauses.append("(src_type = ? OR dst_type = ?)")
+            params.extend([et, et])
+        if relation is not None:
+            clauses.append("relation = ?")
+            params.append(relation.strip().lower())
+        if provenance is not None:
+            clauses.append("provenance = ?")
+            params.append(provenance)
+        if verified_only:
+            clauses.append("provenance IN ('live_observation', 'verified_mechanic')")
+        params.append(max(1, int(limit)))
+        rows = self.conn.execute(
+            f"SELECT * FROM world_relationships WHERE {' AND '.join(clauses)} ORDER BY confidence DESC, id ASC LIMIT ?",
+            tuple(params),
+        ).fetchall()
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            d = dict(r)
+            try:
+                d["conditions"] = json.loads(d.get("conditions_json") or "{}")
+            except Exception:
+                d["conditions"] = {}
+            out.append(d)
+        return out
+
+    def upsert_command_capability(
+        self,
+        command_name: str,
+        *,
+        syntax: Optional[list[str]] = None,
+        arguments: Optional[list[str]] = None,
+        requirements: Optional[list[str]] = None,
+        restrictions: Optional[list[str]] = None,
+        aliases: Optional[list[str]] = None,
+        known_responses: Optional[list[str]] = None,
+        help_keyword: Optional[str] = None,
+        help_sha256: Optional[str] = None,
+        provenance: str = "documented",
+        confidence: float = 0.75,
+        verified_live: bool = False,
+    ) -> None:
+        cmd = command_name.strip().lower()
+        if not cmd:
+            return
+        now = utc_now_iso()
+        self.conn.execute(
+            """
+            INSERT INTO command_capabilities (
+                command_name, syntax_json, arguments_json, requirements_json,
+                restrictions_json, aliases_json, known_responses_json,
+                help_keyword, help_sha256, provenance, confidence, verified_live, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(command_name) DO UPDATE SET
+                syntax_json = CASE WHEN excluded.syntax_json != '[]' THEN excluded.syntax_json ELSE command_capabilities.syntax_json END,
+                arguments_json = CASE WHEN excluded.arguments_json != '[]' THEN excluded.arguments_json ELSE command_capabilities.arguments_json END,
+                requirements_json = CASE WHEN excluded.requirements_json != '[]' THEN excluded.requirements_json ELSE command_capabilities.requirements_json END,
+                restrictions_json = CASE WHEN excluded.restrictions_json != '[]' THEN excluded.restrictions_json ELSE command_capabilities.restrictions_json END,
+                aliases_json = CASE WHEN excluded.aliases_json != '[]' THEN excluded.aliases_json ELSE command_capabilities.aliases_json END,
+                known_responses_json = CASE WHEN excluded.known_responses_json != '[]' THEN excluded.known_responses_json ELSE command_capabilities.known_responses_json END,
+                help_keyword = COALESCE(excluded.help_keyword, command_capabilities.help_keyword),
+                help_sha256 = COALESCE(excluded.help_sha256, command_capabilities.help_sha256),
+                provenance = CASE WHEN excluded.verified_live = 1 THEN excluded.provenance ELSE command_capabilities.provenance END,
+                confidence = MAX(command_capabilities.confidence, excluded.confidence),
+                verified_live = MAX(command_capabilities.verified_live, excluded.verified_live),
+                updated_at = excluded.updated_at
+            """,
+            (
+                cmd,
+                json.dumps(list(syntax or [])),
+                json.dumps(list(arguments or [])),
+                json.dumps(list(requirements or [])),
+                json.dumps(list(restrictions or [])),
+                json.dumps(list(aliases or [])),
+                json.dumps(list(known_responses or [])),
+                help_keyword,
+                help_sha256,
+                provenance,
+                float(confidence),
+                1 if verified_live else 0,
+                now,
+            ),
+        )
+        self.conn.commit()
+
+    def get_command_capability(self, command_name: str) -> Optional[dict[str, Any]]:
+        row = self.conn.execute(
+            "SELECT * FROM command_capabilities WHERE command_name = ?",
+            (command_name.strip().lower(),),
+        ).fetchone()
+        if not row:
+            return None
+        d = dict(row)
+        for col in ("syntax", "arguments", "requirements", "restrictions", "aliases", "known_responses"):
+            try:
+                d[col] = json.loads(d.get(f"{col}_json") or "[]")
+            except Exception:
+                d[col] = []
+        d["verified_live"] = bool(d.get("verified_live"))
+        return d
+
+    def list_command_capabilities(self, *, verified_only: bool = False, limit: int = 500) -> list[dict[str, Any]]:
+        where = "WHERE verified_live = 1" if verified_only else ""
+        rows = self.conn.execute(
+            f"SELECT command_name FROM command_capabilities {where} ORDER BY command_name ASC LIMIT ?",
+            (max(1, int(limit)),),
+        ).fetchall()
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            item = self.get_command_capability(str(r["command_name"]))
+            if item is not None:
+                out.append(item)
+        return out
+
+    def record_knowledge_contradiction(
+        self,
+        entity_type: str,
+        entity_name: str,
+        field_name: str,
+        claim_a_value: str,
+        claim_a_provenance: str,
+        claim_a_source: str,
+        claim_a_confidence: float,
+        claim_b_value: str,
+        claim_b_provenance: str,
+        claim_b_source: str,
+        claim_b_confidence: float,
+        *,
+        status: str = "open",
+        resolution_note: str = "",
+    ) -> int:
+        now = utc_now_iso()
+        cur = self.conn.execute(
+            """
+            INSERT INTO knowledge_contradictions (
+                entity_type, entity_name, field_name,
+                claim_a_value, claim_a_provenance, claim_a_source, claim_a_confidence,
+                claim_b_value, claim_b_provenance, claim_b_source, claim_b_confidence,
+                status, resolution_note, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(entity_type, entity_name, field_name, claim_a_value, claim_b_value) DO UPDATE SET
+                resolution_note = CASE WHEN excluded.resolution_note != '' THEN excluded.resolution_note ELSE knowledge_contradictions.resolution_note END,
+                updated_at = excluded.updated_at
+            """,
+            (
+                entity_type,
+                entity_name,
+                field_name,
+                claim_a_value,
+                claim_a_provenance,
+                claim_a_source,
+                float(claim_a_confidence),
+                claim_b_value,
+                claim_b_provenance,
+                claim_b_source,
+                float(claim_b_confidence),
+                status,
+                resolution_note,
+                now,
+                now,
+            ),
+        )
+        self.conn.commit()
+        return int(cur.lastrowid or 0)
+
+    def get_knowledge_contradictions(
+        self,
+        *,
+        entity_type: Optional[str] = None,
+        entity_name: Optional[str] = None,
+        status: Optional[str] = None,
+        limit: int = 200,
+    ) -> list[dict[str, Any]]:
+        clauses: list[str] = []
+        params: list[Any] = []
+        if entity_type is not None:
+            clauses.append("entity_type = ?")
+            params.append(entity_type)
+        if entity_name is not None:
+            clauses.append("LOWER(entity_name) = LOWER(?)")
+            params.append(entity_name)
+        if status is not None:
+            clauses.append("status = ?")
+            params.append(status)
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        params.append(max(1, int(limit)))
+        rows = self.conn.execute(
+            f"SELECT * FROM knowledge_contradictions {where} ORDER BY id DESC LIMIT ?",
+            tuple(params),
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+    def get_world_intelligence_summary(self) -> dict[str, Any]:
+        entries_by_cat = {
+            str(r["category"]): int(r["c"])
+            for r in self.conn.execute(
+                "SELECT category, COUNT(*) AS c FROM world_knowledge_entries GROUP BY category"
+            ).fetchall()
+        }
+        entries_by_prov = {
+            str(r["provenance"]): int(r["c"])
+            for r in self.conn.execute(
+                "SELECT provenance, COUNT(*) AS c FROM world_knowledge_entries GROUP BY provenance"
+            ).fetchall()
+        }
+        map_count = int(self.conn.execute("SELECT COUNT(*) AS c FROM ascii_maps").fetchone()["c"])
+        map_conn_by_status = {
+            str(r["connection_status"]): int(r["c"])
+            for r in self.conn.execute(
+                "SELECT connection_status, COUNT(*) AS c FROM ascii_map_connections GROUP BY connection_status"
+            ).fetchall()
+        }
+        rel_count = int(self.conn.execute("SELECT COUNT(*) AS c FROM world_relationships").fetchone()["c"])
+        cmd_cap_count = int(self.conn.execute("SELECT COUNT(*) AS c FROM command_capabilities").fetchone()["c"])
+        cmd_cap_live = int(self.conn.execute("SELECT COUNT(*) AS c FROM command_capabilities WHERE verified_live = 1").fetchone()["c"])
+        open_contradictions = int(
+            self.conn.execute("SELECT COUNT(*) AS c FROM knowledge_contradictions WHERE status = 'open'").fetchone()["c"]
+        )
+        archive_rows = int(self.conn.execute("SELECT COUNT(*) AS c FROM help_entry_archive").fetchone()["c"])
+        return {
+            "archive_versions_total": archive_rows,
+            "entries_total": sum(entries_by_cat.values()),
+            "entries_by_category": entries_by_cat,
+            "entries_by_provenance": entries_by_prov,
+            "ascii_maps_total": map_count,
+            "ascii_map_connections_by_status": map_conn_by_status,
+            "relationships_total": rel_count,
+            "command_capabilities_total": cmd_cap_count,
+            "command_capabilities_verified_live": cmd_cap_live,
+            "open_contradictions": open_contradictions,
+        }
+
+    # ------------------------------------------------------------------
+    # Development-only direct Telnet research & phase transition records
+    # ------------------------------------------------------------------
+    def start_research_session(
+        self,
+        session_id: str,
+        *,
+        host: str,
+        port: int,
+        char_name: Optional[str] = None,
+        phase: str = "dev_research",
+        status: str = "connecting",
+        capture_id: Optional[str] = None,
+        last_error: Optional[str] = None,
+    ) -> str:
+        if phase not in VALID_RUNTIME_PHASES:
+            raise ValueError(f"Invalid runtime phase: {phase}")
+        if status not in _VALID_RESEARCH_SESSION_STATUSES:
+            raise ValueError(f"Invalid research session status: {status}")
+        now = utc_now_iso()
+        self.conn.execute(
+            """
+            INSERT INTO research_sessions (
+                session_id, host, port, char_name, phase, status, capture_id, last_error, started_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(session_id) DO UPDATE SET
+                status = excluded.status,
+                capture_id = COALESCE(excluded.capture_id, research_sessions.capture_id),
+                last_error = excluded.last_error
+            """,
+            (session_id, str(host), int(port), char_name, phase, status, capture_id, last_error, now),
+        )
+        self.conn.commit()
+        return session_id
+
+    def update_research_session(
+        self,
+        session_id: str,
+        *,
+        status: Optional[str] = None,
+        char_name: Optional[str] = None,
+        disconnect_count: Optional[int] = None,
+        reconnect_count: Optional[int] = None,
+        commands_sent: Optional[int] = None,
+        lines_received: Optional[int] = None,
+        bytes_received: Optional[int] = None,
+        hlist_acquired_count: Optional[int] = None,
+        hlist_expected_total: Optional[int] = None,
+        capture_id: Optional[str] = None,
+        last_error: Optional[str] = None,
+        mark_authenticated: bool = False,
+        mark_ended: bool = False,
+    ) -> None:
+        if status is not None and status not in _VALID_RESEARCH_SESSION_STATUSES:
+            raise ValueError(f"Invalid research session status: {status}")
+        auth_ts = utc_now_iso() if mark_authenticated else None
+        end_ts = utc_now_iso() if mark_ended else None
+        self.conn.execute(
+            """
+            UPDATE research_sessions
+            SET status = COALESCE(?, status),
+                char_name = COALESCE(?, char_name),
+                disconnect_count = COALESCE(?, disconnect_count),
+                reconnect_count = COALESCE(?, reconnect_count),
+                commands_sent = COALESCE(?, commands_sent),
+                lines_received = COALESCE(?, lines_received),
+                bytes_received = COALESCE(?, bytes_received),
+                hlist_acquired_count = COALESCE(?, hlist_acquired_count),
+                hlist_expected_total = COALESCE(?, hlist_expected_total),
+                capture_id = COALESCE(?, capture_id),
+                last_error = CASE WHEN ? IS NOT NULL THEN ? ELSE last_error END,
+                authenticated_at = COALESCE(?, authenticated_at),
+                ended_at = COALESCE(?, ended_at)
+            WHERE session_id = ?
+            """,
+            (
+                status,
+                char_name,
+                disconnect_count,
+                reconnect_count,
+                commands_sent,
+                lines_received,
+                bytes_received,
+                hlist_acquired_count,
+                hlist_expected_total,
+                capture_id,
+                last_error,
+                last_error,
+                auth_ts,
+                end_ts,
+                session_id,
+            ),
+        )
+        self.conn.commit()
+
+    def get_research_session(self, session_id: str) -> Optional[dict[str, Any]]:
+        row = self.conn.execute(
+            "SELECT * FROM research_sessions WHERE session_id = ?",
+            (session_id,),
+        ).fetchone()
+        return dict(row) if row else None
+
+    def list_research_sessions(self, *, limit: int = 50) -> list[dict[str, Any]]:
+        rows = self.conn.execute(
+            "SELECT * FROM research_sessions ORDER BY started_at DESC LIMIT ?",
+            (max(1, int(limit)),),
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+    def record_research_experiment(
+        self,
+        experiment_id: str,
+        *,
+        session_id: Optional[str],
+        title: str,
+        hypothesis: str = "",
+        protocol: Optional[dict[str, Any]] = None,
+        variables: Optional[dict[str, Any]] = None,
+        commands: Optional[list[str]] = None,
+        raw_observations: Optional[list[dict[str, Any]]] = None,
+        result_summary: str = "",
+        status: str = "completed",
+        provenance: str = "live_observation",
+        confidence: float = 0.85,
+        uncertainty_notes: str = "",
+        validated_discoveries: Optional[list[dict[str, Any]]] = None,
+        completed: bool = True,
+    ) -> str:
+        if provenance not in VALID_RESEARCH_EVIDENCE_PROVENANCES:
+            raise ValueError(
+                f"Invalid research experiment provenance {provenance!r}; synthetic/simulated evidence is forbidden."
+            )
+        if status not in _VALID_RESEARCH_EXPERIMENT_STATUSES:
+            raise ValueError(f"Invalid research experiment status: {status}")
+        now = utc_now_iso()
+        done_ts = now if completed else None
+        self.conn.execute(
+            """
+            INSERT INTO research_experiments (
+                experiment_id, session_id, title, hypothesis, protocol_json, variables_json,
+                commands_json, raw_observations_json, result_summary, status, provenance,
+                confidence, uncertainty_notes, validated_discoveries_json, created_at, completed_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(experiment_id) DO UPDATE SET
+                raw_observations_json = excluded.raw_observations_json,
+                result_summary = excluded.result_summary,
+                status = excluded.status,
+                provenance = excluded.provenance,
+                confidence = excluded.confidence,
+                uncertainty_notes = excluded.uncertainty_notes,
+                validated_discoveries_json = excluded.validated_discoveries_json,
+                completed_at = COALESCE(excluded.completed_at, research_experiments.completed_at)
+            """,
+            (
+                experiment_id,
+                session_id,
+                str(title),
+                str(hypothesis),
+                json.dumps(protocol or {}, sort_keys=True),
+                json.dumps(variables or {}, sort_keys=True),
+                json.dumps(list(commands or [])),
+                json.dumps(list(raw_observations or [])),
+                str(result_summary),
+                status,
+                provenance,
+                float(confidence),
+                str(uncertainty_notes),
+                json.dumps(list(validated_discoveries or [])),
+                now,
+                done_ts,
+            ),
+        )
+        self.conn.commit()
+        return experiment_id
+
+    def get_research_experiment(self, experiment_id: str) -> Optional[dict[str, Any]]:
+        row = self.conn.execute(
+            "SELECT * FROM research_experiments WHERE experiment_id = ?",
+            (experiment_id,),
+        ).fetchone()
+        if not row:
+            return None
+        d = dict(row)
+        for src_k, dst_k, default in (
+            ("protocol_json", "protocol", {}),
+            ("variables_json", "variables", {}),
+            ("commands_json", "commands", []),
+            ("raw_observations_json", "raw_observations", []),
+            ("validated_discoveries_json", "validated_discoveries", []),
+        ):
+            try:
+                d[dst_k] = json.loads(d.get(src_k) or json.dumps(default))
+            except Exception:
+                d[dst_k] = default
+        return d
+
+    def list_research_experiments(
+        self, *, session_id: Optional[str] = None, limit: int = 100
+    ) -> list[dict[str, Any]]:
+        if session_id is not None:
+            rows = self.conn.execute(
+                "SELECT experiment_id FROM research_experiments WHERE session_id = ? ORDER BY created_at DESC LIMIT ?",
+                (session_id, max(1, int(limit))),
+            ).fetchall()
+        else:
+            rows = self.conn.execute(
+                "SELECT experiment_id FROM research_experiments ORDER BY created_at DESC LIMIT ?",
+                (max(1, int(limit)),),
+            ).fetchall()
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            item = self.get_research_experiment(str(r["experiment_id"]))
+            if item is not None:
+                out.append(item)
+        return out
+
+    def record_transport_phase_transition(
+        self,
+        *,
+        from_phase: str,
+        to_phase: str,
+        reason: str,
+        telnet_disconnected: bool,
+        mudlet_exclusive: bool,
+    ) -> dict[str, Any]:
+        if from_phase not in VALID_RUNTIME_PHASES or to_phase not in VALID_RUNTIME_PHASES:
+            raise ValueError(f"Invalid transport phase transition: {from_phase} -> {to_phase}")
+        retained_help = int(self.conn.execute("SELECT COUNT(*) AS c FROM help_topics WHERE body_plain IS NOT NULL").fetchone()["c"])
+        retained_arch = int(self.conn.execute("SELECT COUNT(*) AS c FROM help_entry_archive").fetchone()["c"])
+        retained_rooms = int(self.conn.execute("SELECT COUNT(*) AS c FROM rooms").fetchone()["c"])
+        retained_rels = int(self.conn.execute("SELECT COUNT(*) AS c FROM world_relationships").fetchone()["c"])
+        retained_exps = int(self.conn.execute("SELECT COUNT(*) AS c FROM research_experiments").fetchone()["c"])
+        now = utc_now_iso()
+        cur = self.conn.execute(
+            """
+            INSERT INTO transport_phase_transitions (
+                from_phase, to_phase, reason, telnet_disconnected, mudlet_exclusive,
+                retained_help_topics, retained_archive_rows, retained_rooms,
+                retained_relationships, retained_experiments, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                from_phase,
+                to_phase,
+                str(reason),
+                1 if telnet_disconnected else 0,
+                1 if mudlet_exclusive else 0,
+                retained_help,
+                retained_arch,
+                retained_rooms,
+                retained_rels,
+                retained_exps,
+                now,
+            ),
+        )
+        self.conn.commit()
+        return {
+            "id": int(cur.lastrowid or 0),
+            "from_phase": from_phase,
+            "to_phase": to_phase,
+            "reason": str(reason),
+            "telnet_disconnected": bool(telnet_disconnected),
+            "mudlet_exclusive": bool(mudlet_exclusive),
+            "retained": {
+                "help_topics_with_body": retained_help,
+                "help_archive_rows": retained_arch,
+                "rooms": retained_rooms,
+                "world_relationships": retained_rels,
+                "research_experiments": retained_exps,
+            },
+            "created_at": now,
+        }
+
+    def get_transport_phase_transitions(self, *, limit: int = 50) -> list[dict[str, Any]]:
+        rows = self.conn.execute(
+            "SELECT * FROM transport_phase_transitions ORDER BY id DESC LIMIT ?",
+            (max(1, int(limit)),),
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+    # ── Autonomous Development Research Progression (character-isolated) ──────
+
+    @staticmethod
+    def _normalize_char_key(char_name: str) -> str:
+        key = str(char_name or "").strip().lower()
+        if not key:
+            raise ValueError("Character name must be non-empty for research progression storage")
+        return key
+
+    @staticmethod
+    def _decode_json_field(raw: Any, default: Any) -> Any:
+        if raw is None or raw == "":
+            return default
+        if isinstance(raw, type(default)):
+            return raw
+        try:
+            return json.loads(str(raw))
+        except Exception:
+            return default
+
+    def upsert_research_character(
+        self,
+        char_name: str,
+        *,
+        class_name: Optional[str] = None,
+        race: Optional[str] = None,
+        deity: Optional[str] = None,
+        level: Optional[int] = None,
+        target_level: Optional[int] = None,
+        xp_cur: Optional[int] = None,
+        xp_needed: Optional[int] = None,
+        total_xp_gained: Optional[int] = None,
+        total_kills: Optional[int] = None,
+        total_deaths: Optional[int] = None,
+        total_quests_completed: Optional[int] = None,
+        rooms_discovered: Optional[int] = None,
+        gear_score: Optional[float] = None,
+        current_area: Optional[str] = None,
+        current_room_key: Optional[str] = None,
+        current_room_vnum: Optional[int] = None,
+        current_objective: Optional[str] = None,
+        hp_cur: Optional[int] = None,
+        hp_max: Optional[int] = None,
+        resource_cur: Optional[int] = None,
+        resource_max: Optional[int] = None,
+        resource_type: Optional[str] = None,
+        mv_cur: Optional[int] = None,
+        mv_max: Optional[int] = None,
+        train_points: Optional[int] = None,
+        practice_points: Optional[int] = None,
+        total_copper: Optional[int] = None,
+        stats: Optional[dict[str, Any]] = None,
+        skills: Optional[dict[str, Any]] = None,
+        equipment: Optional[list[Any]] = None,
+        inventory: Optional[list[Any]] = None,
+        active_quests: Optional[list[Any]] = None,
+        affects: Optional[list[Any]] = None,
+        explored_rooms: Optional[list[str]] = None,
+        capabilities: Optional[dict[str, Any]] = None,
+        lessons: Optional[list[str]] = None,
+        status: Optional[str] = None,
+        cycles_completed: Optional[int] = None,
+        total_commands_sent: Optional[int] = None,
+        last_session_id: Optional[str] = None,
+    ) -> dict[str, Any]:
+        char_key = self._normalize_char_key(char_name)
+        if status is not None and status not in _VALID_RESEARCH_CHAR_STATUSES:
+            raise ValueError(f"Invalid research character status: {status!r}")
+        existing = self.get_research_character(char_key)
+        now = utc_now_iso()
+        merged = {
+            "char_key": char_key,
+            "char_name": str(char_name).strip(),
+            "class_name": str(class_name if class_name is not None else (existing or {}).get("class_name", "")),
+            "race": str(race if race is not None else (existing or {}).get("race", "")),
+            "deity": str(deity if deity is not None else (existing or {}).get("deity", "")),
+            "level": int(level if level is not None else (existing or {}).get("level", 1)),
+            "target_level": int(target_level if target_level is not None else (existing or {}).get("target_level", 100)),
+            "xp_cur": int(xp_cur if xp_cur is not None else (existing or {}).get("xp_cur", 0)),
+            "xp_needed": int(xp_needed if xp_needed is not None else (existing or {}).get("xp_needed", 0)),
+            "total_xp_gained": int(total_xp_gained if total_xp_gained is not None else (existing or {}).get("total_xp_gained", 0)),
+            "total_kills": int(total_kills if total_kills is not None else (existing or {}).get("total_kills", 0)),
+            "total_deaths": int(total_deaths if total_deaths is not None else (existing or {}).get("total_deaths", 0)),
+            "total_quests_completed": int(total_quests_completed if total_quests_completed is not None else (existing or {}).get("total_quests_completed", 0)),
+            "rooms_discovered": int(rooms_discovered if rooms_discovered is not None else (existing or {}).get("rooms_discovered", 0)),
+            "gear_score": float(gear_score if gear_score is not None else (existing or {}).get("gear_score", 0.0)),
+            "current_area": str(current_area if current_area is not None else (existing or {}).get("current_area", "")),
+            "current_room_key": str(current_room_key if current_room_key is not None else (existing or {}).get("current_room_key", "")),
+            "current_room_vnum": current_room_vnum if current_room_vnum is not None else (existing or {}).get("current_room_vnum"),
+            "current_objective": str(current_objective if current_objective is not None else (existing or {}).get("current_objective", "")),
+            "hp_cur": hp_cur if hp_cur is not None else (existing or {}).get("hp_cur"),
+            "hp_max": hp_max if hp_max is not None else (existing or {}).get("hp_max"),
+            "resource_cur": resource_cur if resource_cur is not None else (existing or {}).get("resource_cur"),
+            "resource_max": resource_max if resource_max is not None else (existing or {}).get("resource_max"),
+            "resource_type": str(resource_type if resource_type is not None else (existing or {}).get("resource_type", "mana")),
+            "mv_cur": mv_cur if mv_cur is not None else (existing or {}).get("mv_cur"),
+            "mv_max": mv_max if mv_max is not None else (existing or {}).get("mv_max"),
+            "train_points": int(train_points if train_points is not None else (existing or {}).get("train_points", 0)),
+            "practice_points": int(practice_points if practice_points is not None else (existing or {}).get("practice_points", 0)),
+            "total_copper": int(total_copper if total_copper is not None else (existing or {}).get("total_copper", 0)),
+            "stats": stats if stats is not None else (existing or {}).get("stats", {}),
+            "skills": skills if skills is not None else (existing or {}).get("skills", {}),
+            "equipment": equipment if equipment is not None else (existing or {}).get("equipment", []),
+            "inventory": inventory if inventory is not None else (existing or {}).get("inventory", []),
+            "active_quests": active_quests if active_quests is not None else (existing or {}).get("active_quests", []),
+            "affects": affects if affects is not None else (existing or {}).get("affects", []),
+            "explored_rooms": sorted({str(r) for r in (explored_rooms if explored_rooms is not None else (existing or {}).get("explored_rooms", [])) if str(r).strip()}),
+            "capabilities": capabilities if capabilities is not None else (existing or {}).get("capabilities", {}),
+            "lessons": list(lessons if lessons is not None else (existing or {}).get("lessons", []))[-100:],
+            "status": str(status if status is not None else (existing or {}).get("status", "initialized")),
+            "cycles_completed": int(cycles_completed if cycles_completed is not None else (existing or {}).get("cycles_completed", 0)),
+            "total_commands_sent": int(total_commands_sent if total_commands_sent is not None else (existing or {}).get("total_commands_sent", 0)),
+            "last_session_id": last_session_id if last_session_id is not None else (existing or {}).get("last_session_id"),
+            "created_at": (existing or {}).get("created_at") or now,
+            "updated_at": now,
+        }
+        if rooms_discovered is None and merged["explored_rooms"]:
+            merged["rooms_discovered"] = max(merged["rooms_discovered"], len(merged["explored_rooms"]))
+        self.conn.execute(
+            """
+            INSERT INTO research_characters (
+                char_key, char_name, class_name, race, deity, level, target_level,
+                xp_cur, xp_needed, total_xp_gained, total_kills, total_deaths,
+                total_quests_completed, rooms_discovered, gear_score,
+                current_area, current_room_key, current_room_vnum, current_objective,
+                hp_cur, hp_max, resource_cur, resource_max, resource_type, mv_cur, mv_max,
+                train_points, practice_points, total_copper,
+                stats_json, skills_json, equipment_json, inventory_json,
+                active_quests_json, affects_json, explored_rooms_json, capabilities_json, lessons_json,
+                status, cycles_completed, total_commands_sent, last_session_id, created_at, updated_at
+            ) VALUES (
+                ?, ?, ?, ?, ?, ?, ?,
+                ?, ?, ?, ?, ?,
+                ?, ?, ?,
+                ?, ?, ?, ?,
+                ?, ?, ?, ?, ?, ?, ?,
+                ?, ?, ?,
+                ?, ?, ?, ?,
+                ?, ?, ?, ?, ?,
+                ?, ?, ?, ?, ?, ?
+            )
+            ON CONFLICT(char_key) DO UPDATE SET
+                char_name = excluded.char_name,
+                class_name = excluded.class_name,
+                race = excluded.race,
+                deity = excluded.deity,
+                level = excluded.level,
+                target_level = excluded.target_level,
+                xp_cur = excluded.xp_cur,
+                xp_needed = excluded.xp_needed,
+                total_xp_gained = excluded.total_xp_gained,
+                total_kills = excluded.total_kills,
+                total_deaths = excluded.total_deaths,
+                total_quests_completed = excluded.total_quests_completed,
+                rooms_discovered = excluded.rooms_discovered,
+                gear_score = excluded.gear_score,
+                current_area = excluded.current_area,
+                current_room_key = excluded.current_room_key,
+                current_room_vnum = excluded.current_room_vnum,
+                current_objective = excluded.current_objective,
+                hp_cur = excluded.hp_cur,
+                hp_max = excluded.hp_max,
+                resource_cur = excluded.resource_cur,
+                resource_max = excluded.resource_max,
+                resource_type = excluded.resource_type,
+                mv_cur = excluded.mv_cur,
+                mv_max = excluded.mv_max,
+                train_points = excluded.train_points,
+                practice_points = excluded.practice_points,
+                total_copper = excluded.total_copper,
+                stats_json = excluded.stats_json,
+                skills_json = excluded.skills_json,
+                equipment_json = excluded.equipment_json,
+                inventory_json = excluded.inventory_json,
+                active_quests_json = excluded.active_quests_json,
+                affects_json = excluded.affects_json,
+                explored_rooms_json = excluded.explored_rooms_json,
+                capabilities_json = excluded.capabilities_json,
+                lessons_json = excluded.lessons_json,
+                status = excluded.status,
+                cycles_completed = excluded.cycles_completed,
+                total_commands_sent = excluded.total_commands_sent,
+                last_session_id = excluded.last_session_id,
+                updated_at = excluded.updated_at
+            """,
+            (
+                merged["char_key"], merged["char_name"], merged["class_name"], merged["race"], merged["deity"],
+                merged["level"], merged["target_level"], merged["xp_cur"], merged["xp_needed"],
+                merged["total_xp_gained"], merged["total_kills"], merged["total_deaths"],
+                merged["total_quests_completed"], merged["rooms_discovered"], merged["gear_score"],
+                merged["current_area"], merged["current_room_key"], merged["current_room_vnum"], merged["current_objective"],
+                merged["hp_cur"], merged["hp_max"], merged["resource_cur"], merged["resource_max"], merged["resource_type"],
+                merged["mv_cur"], merged["mv_max"], merged["train_points"], merged["practice_points"], merged["total_copper"],
+                json.dumps(merged["stats"], sort_keys=True),
+                json.dumps(merged["skills"], sort_keys=True),
+                json.dumps(merged["equipment"]),
+                json.dumps(merged["inventory"]),
+                json.dumps(merged["active_quests"]),
+                json.dumps(merged["affects"]),
+                json.dumps(merged["explored_rooms"]),
+                json.dumps(merged["capabilities"], sort_keys=True),
+                json.dumps(merged["lessons"]),
+                merged["status"], merged["cycles_completed"], merged["total_commands_sent"],
+                merged["last_session_id"], merged["created_at"], merged["updated_at"],
+            ),
+        )
+        self.conn.commit()
+        return self.get_research_character(char_key) or merged
+
+    def _hydrate_research_character(self, row: Any) -> dict[str, Any]:
+        d = dict(row)
+        for src_k, dst_k, default in (
+            ("stats_json", "stats", {}),
+            ("skills_json", "skills", {}),
+            ("equipment_json", "equipment", []),
+            ("inventory_json", "inventory", []),
+            ("active_quests_json", "active_quests", []),
+            ("affects_json", "affects", []),
+            ("explored_rooms_json", "explored_rooms", []),
+            ("capabilities_json", "capabilities", {}),
+            ("lessons_json", "lessons", []),
+        ):
+            d[dst_k] = self._decode_json_field(d.get(src_k), default)
+        return d
+
+    def get_research_character(self, char_name_or_key: str) -> Optional[dict[str, Any]]:
+        key = str(char_name_or_key or "").strip().lower()
+        if not key:
+            return None
+        row = self.conn.execute(
+            "SELECT * FROM research_characters WHERE char_key = ?",
+            (key,),
+        ).fetchone()
+        return self._hydrate_research_character(row) if row else None
+
+    def list_research_characters(self, *, limit: int = 100) -> list[dict[str, Any]]:
+        rows = self.conn.execute(
+            "SELECT * FROM research_characters ORDER BY updated_at DESC LIMIT ?",
+            (max(1, int(limit)),),
+        ).fetchall()
+        return [self._hydrate_research_character(r) for r in rows]
+
+    def record_progression_step(
+        self,
+        char_name: str,
+        *,
+        session_id: Optional[str],
+        cycle_num: int,
+        objective_kind: str,
+        objective_target: str = "",
+        score: float = 0.0,
+        rationale: str = "",
+        strategy_key: str = "",
+        level_before: Optional[int] = None,
+        level_after: Optional[int] = None,
+        xp_before: Optional[int] = None,
+        xp_after: Optional[int] = None,
+        xp_delta: int = 0,
+        room_before: Optional[str] = None,
+        room_after: Optional[str] = None,
+        area_name: str = "",
+        commands: Optional[list[str]] = None,
+        outcome: str = "attempted",
+        duration_sec: float = 0.0,
+        state_diff: Optional[dict[str, Any]] = None,
+        raw_excerpt: str = "",
+        provenance: str = "unverified",
+    ) -> int:
+        if provenance not in VALID_RESEARCH_EVIDENCE_PROVENANCES:
+            raise ValueError(
+                f"Invalid progression provenance {provenance!r}; synthetic/simulated evidence is forbidden."
+            )
+        if outcome not in VALID_PROGRESSION_OUTCOMES:
+            raise ValueError(f"Invalid progression outcome: {outcome!r}")
+        char_key = self._normalize_char_key(char_name)
+        now = utc_now_iso()
+        cur = self.conn.execute(
+            """
+            INSERT INTO research_progression_log (
+                char_key, session_id, cycle_num, objective_kind, objective_target,
+                score, rationale, strategy_key, level_before, level_after,
+                xp_before, xp_after, xp_delta, room_before, room_after, area_name,
+                commands_json, outcome, duration_sec, state_diff_json, raw_excerpt,
+                provenance, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                char_key, session_id, int(cycle_num), str(objective_kind), str(objective_target),
+                float(score), str(rationale), str(strategy_key), level_before, level_after,
+                xp_before, xp_after, int(xp_delta), room_before, room_after, str(area_name),
+                json.dumps(list(commands or [])), outcome, float(duration_sec),
+                json.dumps(state_diff or {}, sort_keys=True), str(raw_excerpt)[:1500],
+                provenance, now,
+            ),
+        )
+        self.conn.commit()
+        return int(cur.lastrowid or 0)
+
+    def list_progression_steps(
+        self, char_name_or_key: str, *, limit: int = 100
+    ) -> list[dict[str, Any]]:
+        key = self._normalize_char_key(char_name_or_key)
+        rows = self.conn.execute(
+            "SELECT * FROM research_progression_log WHERE char_key = ? ORDER BY id DESC LIMIT ?",
+            (key, max(1, int(limit))),
+        ).fetchall()
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            d = dict(r)
+            d["commands"] = self._decode_json_field(d.get("commands_json"), [])
+            d["state_diff"] = self._decode_json_field(d.get("state_diff_json"), {})
+            out.append(d)
+        return out
+
+    def upsert_research_hypothesis(
+        self,
+        hypothesis_id: str,
+        *,
+        entity_type: str,
+        entity_name: str,
+        field_name: str,
+        statement: str,
+        char_key: Optional[str] = None,
+        expected_value: str = "",
+        documented_value: str = "",
+        documented_source: str = "",
+        test_commands: Optional[list[str]] = None,
+        evidence_tier: str = "hypothesis",
+        supporting_count: int = 0,
+        contradicting_count: int = 0,
+        inconclusive_count: int = 0,
+        min_confirmations: int = 3,
+        confidence: float = 0.0,
+        observations: Optional[list[dict[str, Any]]] = None,
+        contradiction_id: Optional[int] = None,
+        uncertainty_notes: str = "",
+        resolution_note: str = "",
+        status: str = "open",
+    ) -> dict[str, Any]:
+        if evidence_tier not in VALID_EVIDENCE_TIERS:
+            raise ValueError(f"Invalid evidence_tier: {evidence_tier!r}")
+        if status not in VALID_HYPOTHESIS_STATUSES:
+            raise ValueError(f"Invalid hypothesis status: {status!r}")
+        min_req = max(2, int(min_confirmations))
+        if evidence_tier == "verified_mechanic" and (int(supporting_count) < min_req or int(contradicting_count) > 0):
+            raise ValueError(
+                f"Cannot promote hypothesis {hypothesis_id!r} to 'verified_mechanic' "
+                f"(supporting={supporting_count}, required={min_req}, contradicting={contradicting_count})."
+            )
+        norm_ck = str(char_key).strip().lower() if char_key else None
+        now = utc_now_iso()
+        existing = self.get_research_hypothesis(hypothesis_id)
+        created_at = (existing or {}).get("created_at") or now
+        self.conn.execute(
+            """
+            INSERT INTO research_hypotheses (
+                hypothesis_id, char_key, entity_type, entity_name, field_name, statement,
+                expected_value, documented_value, documented_source, test_commands_json,
+                evidence_tier, supporting_count, contradicting_count, inconclusive_count,
+                min_confirmations, confidence, observations_json, contradiction_id,
+                uncertainty_notes, resolution_note, status, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(hypothesis_id) DO UPDATE SET
+                statement = excluded.statement,
+                expected_value = excluded.expected_value,
+                documented_value = excluded.documented_value,
+                documented_source = excluded.documented_source,
+                test_commands_json = excluded.test_commands_json,
+                evidence_tier = excluded.evidence_tier,
+                supporting_count = excluded.supporting_count,
+                contradicting_count = excluded.contradicting_count,
+                inconclusive_count = excluded.inconclusive_count,
+                min_confirmations = excluded.min_confirmations,
+                confidence = excluded.confidence,
+                observations_json = excluded.observations_json,
+                contradiction_id = COALESCE(excluded.contradiction_id, research_hypotheses.contradiction_id),
+                uncertainty_notes = excluded.uncertainty_notes,
+                resolution_note = excluded.resolution_note,
+                status = excluded.status,
+                updated_at = excluded.updated_at
+            """,
+            (
+                str(hypothesis_id), norm_ck, str(entity_type), str(entity_name), str(field_name),
+                str(statement), str(expected_value), str(documented_value), str(documented_source),
+                json.dumps(list(test_commands or [])), evidence_tier,
+                int(supporting_count), int(contradicting_count), int(inconclusive_count),
+                min_req, float(confidence), json.dumps(list(observations or [])),
+                contradiction_id, str(uncertainty_notes), str(resolution_note),
+                status, created_at, now,
+            ),
+        )
+        self.conn.commit()
+        return self.get_research_hypothesis(hypothesis_id) or {}
+
+    def _hydrate_hypothesis(self, row: Any) -> dict[str, Any]:
+        d = dict(row)
+        d["test_commands"] = self._decode_json_field(d.get("test_commands_json"), [])
+        d["observations"] = self._decode_json_field(d.get("observations_json"), [])
+        return d
+
+    def get_research_hypothesis(self, hypothesis_id: str) -> Optional[dict[str, Any]]:
+        row = self.conn.execute(
+            "SELECT * FROM research_hypotheses WHERE hypothesis_id = ?",
+            (str(hypothesis_id),),
+        ).fetchone()
+        return self._hydrate_hypothesis(row) if row else None
+
+    def list_research_hypotheses(
+        self,
+        *,
+        status: Optional[str] = None,
+        char_key: Optional[str] = None,
+        limit: int = 100,
+    ) -> list[dict[str, Any]]:
+        clauses: list[str] = []
+        params: list[Any] = []
+        if status is not None:
+            clauses.append("status = ?")
+            params.append(status)
+        if char_key is not None:
+            clauses.append("(char_key = ? OR char_key IS NULL)")
+            params.append(char_key.strip().lower())
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        params.append(max(1, int(limit)))
+        rows = self.conn.execute(
+            f"SELECT * FROM research_hypotheses {where} ORDER BY updated_at DESC LIMIT ?",
+            tuple(params),
+        ).fetchall()
+        return [self._hydrate_hypothesis(r) for r in rows]
+
+    def upsert_research_strategy_stat(
+        self,
+        char_name: str,
+        *,
+        class_race_key: str,
+        level_band: str,
+        strategy_key: str,
+        objective_kind: str,
+        attempts: int,
+        successes: int,
+        failures: int,
+        deaths: int,
+        total_xp_gained: int,
+        total_duration_sec: float,
+        avg_xp_per_min: float,
+        success_rate: float,
+        adaptive_score: float,
+        last_outcome: str,
+        last_lesson: str = "",
+        cooldown_until_iso: Optional[str] = None,
+    ) -> dict[str, Any]:
+        char_key = self._normalize_char_key(char_name)
+        now = utc_now_iso()
+        self.conn.execute(
+            """
+            INSERT INTO research_strategy_stats (
+                char_key, class_race_key, level_band, strategy_key, objective_kind,
+                attempts, successes, failures, deaths, total_xp_gained,
+                total_duration_sec, avg_xp_per_min, success_rate, adaptive_score,
+                last_outcome, last_lesson, cooldown_until_iso, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(char_key, level_band, strategy_key) DO UPDATE SET
+                class_race_key = excluded.class_race_key,
+                objective_kind = excluded.objective_kind,
+                attempts = excluded.attempts,
+                successes = excluded.successes,
+                failures = excluded.failures,
+                deaths = excluded.deaths,
+                total_xp_gained = excluded.total_xp_gained,
+                total_duration_sec = excluded.total_duration_sec,
+                avg_xp_per_min = excluded.avg_xp_per_min,
+                success_rate = excluded.success_rate,
+                adaptive_score = excluded.adaptive_score,
+                last_outcome = excluded.last_outcome,
+                last_lesson = excluded.last_lesson,
+                cooldown_until_iso = excluded.cooldown_until_iso,
+                updated_at = excluded.updated_at
+            """,
+            (
+                char_key, str(class_race_key), str(level_band), str(strategy_key), str(objective_kind),
+                int(attempts), int(successes), int(failures), int(deaths), int(total_xp_gained),
+                float(total_duration_sec), float(avg_xp_per_min), float(success_rate), float(adaptive_score),
+                str(last_outcome), str(last_lesson), cooldown_until_iso, now,
+            ),
+        )
+        self.conn.commit()
+        row = self.conn.execute(
+            "SELECT * FROM research_strategy_stats WHERE char_key = ? AND level_band = ? AND strategy_key = ?",
+            (char_key, str(level_band), str(strategy_key)),
+        ).fetchone()
+        return dict(row) if row else {}
+
+    def list_research_strategy_stats(
+        self,
+        *,
+        char_key: Optional[str] = None,
+        level_band: Optional[str] = None,
+        limit: int = 200,
+    ) -> list[dict[str, Any]]:
+        clauses: list[str] = []
+        params: list[Any] = []
+        if char_key is not None:
+            clauses.append("char_key = ?")
+            params.append(char_key.strip().lower())
+        if level_band is not None:
+            clauses.append("level_band = ?")
+            params.append(str(level_band))
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        params.append(max(1, int(limit)))
+        rows = self.conn.execute(
+            f"SELECT * FROM research_strategy_stats {where} ORDER BY adaptive_score DESC, attempts DESC LIMIT ?",
+            tuple(params),
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+    def record_raw_research_observation(
+        self,
+        char_name: str,
+        *,
+        session_id: Optional[str],
+        category: str,
+        command: str,
+        raw_ansi: str,
+        plain_text: str,
+        room_key: str = "",
+        room_vnum: Optional[int] = None,
+        area_name: str = "",
+        parsed_summary: Optional[dict[str, Any]] = None,
+        used_for_decision: bool = False,
+        provenance: str = "live_observation",
+    ) -> int:
+        if provenance not in VALID_RESEARCH_EVIDENCE_PROVENANCES:
+            raise ValueError(
+                f"Invalid raw observation provenance {provenance!r}; synthetic/simulated evidence is forbidden."
+            )
+        char_key = self._normalize_char_key(char_name)
+        now = utc_now_iso()
+        cur = self.conn.execute(
+            """
+            INSERT INTO research_raw_observations (
+                char_key, session_id, category, command, room_key, room_vnum, area_name,
+                raw_ansi, plain_text, parsed_summary_json, used_for_decision, provenance, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                char_key, session_id, str(category or "unclassified"), str(command),
+                str(room_key or ""), room_vnum, str(area_name or ""),
+                str(raw_ansi), str(plain_text), json.dumps(parsed_summary or {}, sort_keys=True),
+                1 if used_for_decision else 0, provenance, now,
+            ),
+        )
+        self.conn.commit()
+        return int(cur.lastrowid or 0)
+
+    def list_raw_research_observations(
+        self,
+        *,
+        char_key: Optional[str] = None,
+        category: Optional[str] = None,
+        limit: int = 200,
+    ) -> list[dict[str, Any]]:
+        clauses: list[str] = []
+        params: list[Any] = []
+        if char_key is not None:
+            clauses.append("char_key = ?")
+            params.append(char_key.strip().lower())
+        if category is not None:
+            clauses.append("category = ?")
+            params.append(str(category))
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        params.append(max(1, int(limit)))
+        rows = self.conn.execute(
+            f"SELECT * FROM research_raw_observations {where} ORDER BY id DESC LIMIT ?",
+            tuple(params),
+        ).fetchall()
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            d = dict(r)
+            d["parsed_summary"] = self._decode_json_field(d.get("parsed_summary_json"), {})
+            d["used_for_decision"] = bool(d.get("used_for_decision"))
+            out.append(d)
+        return out
+
+
+
+
+
 

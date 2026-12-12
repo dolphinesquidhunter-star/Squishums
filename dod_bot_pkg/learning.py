@@ -52,6 +52,7 @@ class LearningEngine:
         bosses: Optional[Any] = None,
         self_improver: Optional[Any] = None,
         mastery: Optional[Any] = None,
+        live_intel: Optional[Any] = None,
         clock: Optional[Callable[[], float]] = None,
         report_interval_sec: float = PROGRESS_REPORT_INTERVAL_SEC,
     ) -> None:
@@ -63,9 +64,19 @@ class LearningEngine:
         self.bosses = bosses
         self.self_improver = self_improver
         self.mastery = mastery
+        self.live_intel = live_intel
+        self._monotonic_clock = clock
         self._clock = clock or time.monotonic
         self.report_interval_sec = float(report_interval_sec)
         self._last_report_ts: Optional[float] = None
+
+    def _now_utc(self) -> float:
+        if self._monotonic_clock is None or self._monotonic_clock is time.monotonic:
+            return float(time.time())
+        val = float(self._clock())
+        if val >= 1_000_000_000.0:
+            return val
+        return 1_700_000_000.0 + val
 
     # ------------------------------------------------------------------
     # 1. Aggregate Zone XP/hr, Deaths, Waste, Practice %, Gear Score & Trends
@@ -323,6 +334,37 @@ class LearningEngine:
             area_kill_counts[area_low] = area_kill_counts.get(area_low, 0) + 1
             grouped.setdefault((mob, area), []).append(d)
 
+        st_now = self.db.get_character_state()
+        rt_until = self.db.get_kv("race_trouble_until")
+        prefer_align_lower = False
+        if rt_until is not None and int(st_now.get("alignment") or 0) > 0:
+            try:
+                prefer_align_lower = float(self._clock()) < float(rt_until)
+            except (TypeError, ValueError):
+                prefer_align_lower = bool(self.db.get_kv("race_trouble_active"))
+
+        align_rows: dict[str, int] = {}
+        if prefer_align_lower:
+            align_kv = self.db.get_kv("mob_align_deltas") or {}
+            if isinstance(align_kv, dict):
+                for mk, mv in align_kv.items():
+                    try:
+                        align_rows[str(mk).strip().lower()] = int(round(float(mv)))
+                    except (TypeError, ValueError):
+                        pass
+            for kr in self.db.conn.execute(
+                "SELECT mob_name, mob_alignment FROM kill_history WHERE mob_alignment IS NOT NULL"
+            ).fetchall():
+                est = self._estimate_align_shift_from_label(kr["mob_alignment"])
+                if est != 0 and kr["mob_name"]:
+                    align_rows.setdefault(str(kr["mob_name"]).strip().lower(), est)
+            for mr in self.db.conn.execute(
+                "SELECT name, mob_alignment FROM mobs WHERE mob_alignment IS NOT NULL"
+            ).fetchall():
+                est = self._estimate_align_shift_from_label(mr["mob_alignment"])
+                if est != 0 and mr["name"]:
+                    align_rows.setdefault(str(mr["name"]).strip().lower(), est)
+
         ranked: list[dict[str, Any]] = []
         for (mob, area), rows in grouped.items():
             if player_level is not None and not self._is_zone_safe_for_level(area, player_level):
@@ -341,6 +383,8 @@ class LearningEngine:
             denom = max(0.5, avg_ttk + travel_share + rest_share)
             xp_per_sec = eff_avg_xp / denom
             xp_per_min = round(xp_per_sec * 60.0, 2)
+            align_shift_est = align_rows.get(mob.lower(), 0)
+            align_bonus = 1.25 if (prefer_align_lower and align_shift_est < 0) else 1.0
             ranked.append(
                 {
                     "mob_name": mob,
@@ -353,13 +397,80 @@ class LearningEngine:
                     "avg_ttk_sec": round(avg_ttk, 3),
                     "travel_share_sec": round(travel_share, 3),
                     "rest_share_sec": round(rest_share, 3),
-                    "xp_per_minute": xp_per_min,
+                    "xp_per_minute": round(xp_per_min * align_bonus, 2),
+                    "align_shift": align_shift_est,
                 }
             )
 
         ranked.sort(key=lambda r: (r["xp_per_minute"], r["avg_xp"]), reverse=True)
         self.db.set_kv("target_xp_per_min_ranking", ranked[:25])
         return ranked
+
+    @staticmethod
+    def _estimate_align_shift_from_label(label: Optional[str]) -> int:
+        low = str(label or "").strip().lower()
+        if not low:
+            return 0
+        try:
+            val = float(low)
+            if val > 0:
+                return -15
+            if val < 0:
+                return 15
+            return 0
+        except ValueError:
+            pass
+        if any(tok in low for tok in ("good", "angelic", "saintly", "devout", "noble", "virtuous", "righteous")):
+            return -15
+        if any(tok in low for tok in ("evil", "satanic", "demonic", "wicked", "vile", "cruel", "diabolic")):
+            return 15
+        return 0
+
+    def rank_align_lowering_targets(
+        self, *, player_level: Optional[int] = None
+    ) -> list[dict[str, Any]]:
+        """Return safe targets ordered by negative align_shift (used when race_trouble is active)."""
+        align_kv = self.db.get_kv("mob_align_deltas") or {}
+        rows = self.db.conn.execute(
+            """
+            SELECT kh.mob_name,
+                   COALESCE(kh.area, 'Unknown Area') AS area,
+                   COALESCE(kh.mob_alignment, m.mob_alignment) AS align_label,
+                   COUNT(*) AS samples
+            FROM kill_history kh
+            LEFT JOIN mobs m ON LOWER(m.name) = LOWER(kh.mob_name)
+            GROUP BY LOWER(kh.mob_name), COALESCE(kh.area, 'Unknown Area')
+            """
+        ).fetchall()
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            mname = str(r["mob_name"] or "").strip()
+            area = str(r["area"] or "Unknown Area")
+            if player_level is not None and not self._is_zone_safe_for_level(area, player_level):
+                continue
+            shift = 0
+            if isinstance(align_kv, dict) and mname.lower() in {str(k).lower() for k in align_kv}:
+                for k, v in align_kv.items():
+                    if str(k).lower() == mname.lower():
+                        try:
+                            shift = int(round(float(v)))
+                        except (TypeError, ValueError):
+                            shift = 0
+                        break
+            if shift == 0:
+                shift = self._estimate_align_shift_from_label(r["align_label"])
+            if shift >= 0:
+                continue
+            out.append(
+                {
+                    "mob_name": mname,
+                    "area": area,
+                    "avg_align_shift": round(float(shift), 2),
+                    "samples": int(r["samples"]),
+                }
+            )
+        out.sort(key=lambda x: (x["avg_align_shift"], -x["samples"], x["mob_name"]))
+        return out
 
     def rank_zones_by_xp_per_minute(
         self, *, player_level: Optional[int] = None
@@ -447,6 +558,77 @@ class LearningEngine:
             return False
         return True
 
+    def compute_area_profitability(
+        self, area_name: Optional[str] = None
+    ) -> dict[str, float]:
+        """Compute and persist area profitability_score from XP/hr, deaths, waste, gold, and downtime."""
+        self.refresh_zone_metrics()
+        travel_by_area, rest_by_area = self._perf_totals_by_area()
+        gold_by_area: dict[str, int] = {}
+        for row in self.db.conn.execute(
+            "SELECT COALESCE(area, 'Unknown Area') AS area_name, COALESCE(SUM(gold_gained), 0) AS g FROM quest_completion_logs GROUP BY COALESCE(area, 'Unknown Area')"
+        ).fetchall():
+            gold_by_area[str(row["area_name"]).strip().lower()] = int(row["g"] or 0)
+
+        scores: dict[str, float] = {}
+        for zm in self.db.get_zone_metrics():
+            area = str(zm.get("area") or "").strip()
+            if not area or area == "Unknown Area":
+                continue
+            if area_name and area.lower() != area_name.strip().lower():
+                continue
+            alow = area.lower()
+            recent_xphr = float(zm.get("recent_xp_per_hour") or zm.get("xp_per_hour") or 0.0)
+            trend = float(zm.get("trend") or 0.0)
+            deaths = int(zm.get("deaths") or 0)
+            waste = int(zm.get("waste_events") or 0)
+            kills = max(1, int(zm.get("kills") or 0))
+            downtime = travel_by_area.get(alow, 0.0) + rest_by_area.get(alow, 0.0)
+            downtime_penalty = (downtime / kills) * 20.0
+            gold_bonus = gold_by_area.get(alow, 0) * 0.5
+            prof = round(
+                recent_xphr + (0.4 * trend) + gold_bonus - (deaths * 2500.0) - (waste * 300.0) - downtime_penalty,
+                2,
+            )
+            scores[area] = prof
+            if hasattr(self.db, "update_area_safety"):
+                if self.db.get_area(area) is None:
+                    self.db.upsert_area(area, "")
+                self.db.update_area_safety(area, profitability_score=prof)
+        return scores
+
+    def mark_area_worn_out(
+        self,
+        area_name: str,
+        *,
+        cooldown_sec: float = 900.0,
+        reason: str = "xp_collapsed",
+    ) -> dict[str, Any]:
+        """Put a depleted hunting area on temporary cooldown without permanently blacklisting it."""
+        clean = str(area_name or "").strip()
+        if not clean:
+            return {"marked": False, "area": clean}
+        now_ts = self._now_utc()
+        until_ts = now_ts + max(60.0, float(cooldown_sec))
+        if self.db.get_area(clean) is None:
+            self.db.upsert_area(clean, "")
+        if hasattr(self.db, "update_area_safety"):
+            self.db.update_area_safety(clean, worn_out_until_utc=until_ts)
+        self.db.set_kv(f"area_worn_out_reason:{clean.lower()}", str(reason))
+        return {"marked": True, "area": clean, "worn_out_until_utc": until_ts, "reason": reason}
+
+    def is_area_worn_out(
+        self, area_name: Optional[str], *, now_utc: Optional[float] = None
+    ) -> bool:
+        clean = str(area_name or "").strip()
+        if not clean:
+            return False
+        arow = self.db.get_area(clean)
+        if not arow or arow.get("worn_out_until_utc") is None:
+            return False
+        eff_now = float(now_utc) if now_utc is not None else self._now_utc()
+        return eff_now < float(arow["worn_out_until_utc"])
+
     def choose_best_zone(
         self,
         current_area: Optional[str] = None,
@@ -455,6 +637,7 @@ class LearningEngine:
         player_level: Optional[int] = None,
     ) -> ZoneChoice:
         self.refresh_zone_metrics()
+        prof_scores = self.compute_area_profitability()
         st = self.db.get_character_state()
         lvl = player_level if player_level is not None else st.get("level")
         cur = current_area or st.get("room_area")
@@ -472,6 +655,9 @@ class LearningEngine:
         safe_areas = [a for a in area_names if self._is_zone_safe_for_level(a, lvl)]
         if not safe_areas:
             safe_areas = list(area_names)
+        non_worn = [a for a in safe_areas if not self.is_area_worn_out(a)]
+        if non_worn:
+            safe_areas = non_worn
 
         xp_min_by_area = {
             r["area"].lower(): r
@@ -501,6 +687,8 @@ class LearningEngine:
             deaths = int(m["deaths"])
             waste = int(m["waste_events"])
             score = recent + (0.6 * trend) - (deaths * 2500.0) - (waste * 300.0)
+            if area in prof_scores:
+                score = (score + prof_scores[area]) / 2.0
             scores[area] = round(score, 2)
 
         if not scores:
@@ -509,6 +697,7 @@ class LearningEngine:
         best_area = max(scores, key=lambda a: scores[a])
         cur_m = metrics.get(cur or "")
         bad_trend = False
+        cur_worn_out = self.is_area_worn_out(cur)
         reason = f"Best XP trend zone: {best_area} (score={scores[best_area]})"
 
         if cur_m is not None:
@@ -520,12 +709,19 @@ class LearningEngine:
             ):
                 bad_trend = True
 
+        # Mainland stay hysteresis: avoid switching away from a productive non-hub zone for minor deltas
+        cur_is_hub = bool(cur and hasattr(self.db, "is_area_protected_hub") and self.db.is_area_protected_hub(cur))
+        cur_score = scores.get(cur or "", 0.0)
+        switch_threshold = 250.0 if cur_is_hub else max(600.0, 0.25 * max(0.0, cur_score))
+
         should_switch = bool(
             cur
             and best_area.lower() != cur.lower()
-            and (bad_trend or scores[best_area] > scores.get(cur, 0.0) + 250.0)
+            and (cur_worn_out or bad_trend or scores[best_area] > cur_score + switch_threshold)
         )
-        if should_switch and bad_trend:
+        if should_switch and cur_worn_out:
+            reason = f"Area '{cur}' worn_out cooldown active; switching to '{best_area}'"
+        elif should_switch and bad_trend:
             reason = (
                 f"Bad XP/safety trend in '{cur}' (trend={cur_m['trend']}, "
                 f"recent_xp/hr={cur_m['recent_xp_per_hour']}); switching to '{best_area}'"
@@ -1075,7 +1271,36 @@ class LearningEngine:
         except Exception:
             pass
 
+        try:
+            li = self.summarize_live_diagnostics()
+            lines.extend(
+                [
+                    "",
+                    "=== Live-Data Intelligence & Autonomous Diagnosis ===",
+                    f"  Decision Traces: total={li['traces_total']} | by_provenance={li['traces_by_provenance']} | redundant_blocked={li['redundant_commands_blocked']}",
+                    f"  Diagnoses: total={li['diagnoses_total']} | by_status={li['diagnoses_by_status']} | by_provenance={li['diagnoses_by_provenance']}",
+                    f"  Remediations: {li['remediations_by_status']} | Verifications: {li['verifications_by_outcome']}",
+                ]
+            )
+            for d in li.get("top_open_diagnoses") or []:
+                lines.append(
+                    f"  - [{d['severity']}/{d['provenance']}] {d['category']} (x{d['recurrence_count']}): "
+                    f"{d['responsible_module']}::{d['responsible_symbol']} -> {d['alternative_action']}"
+                )
+        except Exception:
+            pass
+
         return "\n".join(lines) + "\n"
+
+    def summarize_live_diagnostics(self, limit: int = 5) -> dict[str, Any]:
+        """Return persistent diagnosis, trace, remediation, and provenance counts."""
+        summary = (
+            self.live_intel.get_summary()
+            if self.live_intel is not None and hasattr(self.live_intel, "get_summary")
+            else self.db.get_live_intelligence_summary()
+        )
+        summary["top_open_diagnoses"] = self.db.list_autonomous_diagnoses(status="open", limit=limit)
+        return summary
 
     def write_knowledge_report(
         self,

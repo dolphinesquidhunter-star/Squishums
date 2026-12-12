@@ -54,6 +54,7 @@ class TaskPlanner:
         mastery: Optional[Any] = None,
         bootstrap: Optional[Any] = None,
         knowledge: Optional[Any] = None,
+        world_intel: Optional[Any] = None,
         enforce_catalogue_phase: bool = False,
         quest_priority_min_level: int = QUEST_PRIORITY_MIN_LEVEL,
     ) -> None:
@@ -77,8 +78,27 @@ class TaskPlanner:
         self.mastery = mastery
         self.bootstrap = bootstrap
         self.knowledge = knowledge
+        self.world_intel = world_intel
         self.enforce_catalogue_phase = bool(enforce_catalogue_phase)
         self.quest_priority_min_level = int(quest_priority_min_level)
+
+    def get_knowledge_guided_priorities(self, player_state: dict[str, Any]) -> dict[str, Any]:
+        """Return ranked area, ability, equipment, quest, mob, and exploration priorities
+        from WorldIntelligenceEngine (live-verified strictly ranked ahead of documented)."""
+        if self.world_intel is None:
+            return {"areas": [], "abilities": [], "equipment": [], "quests": [], "mobs": [], "exploration_targets": []}
+        raw_classes = player_state.get("classes") or player_state.get("class_name") or ""
+        return dict(
+            self.world_intel.recommend_for_character(
+                level=int(player_state.get("level") or 1),
+                classes=raw_classes,
+                known_skills=player_state.get("known_skills") or (),
+                equipped_items=player_state.get("equipped_items") or (),
+                hp_max=player_state.get("hp_max"),
+                survivability_score=player_state.get("survivability_score"),
+                current_area=player_state.get("area") or player_state.get("current_area"),
+            )
+        )
 
     def assess_needs(self, player_state: dict[str, Any]) -> dict[str, Any]:
         """Evaluate weapon/armor coverage, survival basics, and reachable gear sources from live SQLite."""
@@ -161,15 +181,20 @@ class TaskPlanner:
         hp_cur = player_state.get("hp_cur")
         hp_max = player_state.get("hp_max")
 
+        uses_bp = (
+            bool(self.survival.uses_blood_points())
+            if self.survival is not None and hasattr(self.survival, "uses_blood_points")
+            else (res_type == "bp")
+        )
         hp_low = hp_cur is not None and hp_max and int(hp_max) > 0 and (float(hp_cur) / float(hp_max)) < 0.70
         res_low = (
             res_cur is not None
             and res_max
             and int(res_max) > 0
-            and res_type != "bp"
+            and not uses_bp
             and (float(res_cur) / float(res_max)) < 0.30
         )
-        if res_type == "bp" and res_cur is not None:
+        if uses_bp and res_cur is not None:
             bp_low = (int(res_cur) <= 15) or (res_max and int(res_max) > 0 and (float(res_cur) / float(res_max)) < 0.40)
             if bp_low:
                 lacks.append("low_bp")
@@ -585,7 +610,12 @@ class TaskPlanner:
         # 3. CARRY / WEIGHT RELIEF (immediate safety before questing or looting)
         inv_count = int(player_state.get("inventory_count") or 0)
         carry_max = int(player_state.get("carrying_max") or 20)
-        if not self.equipment.can_carry_more() or inv_count >= max(1, carry_max - 2):
+        carry_backed_off = bool(
+            hasattr(self.equipment, "is_carry_backoff_active")
+            and self.equipment.is_carry_backoff_active()
+        )
+        near_carry = (carry_max >= 8 and inv_count >= max(1, carry_max - 2))
+        if (not carry_backed_off) and (not self.equipment.can_carry_more() or near_carry):
             return PlannedTask(
                 task_type="equipment",
                 category="equipment",
@@ -890,13 +920,24 @@ class TaskPlanner:
             if is_starter and self.bosses is not None and hasattr(self.bosses, "select_keep_ladder_target"):
                 ladder = self.bosses.select_keep_ladder_target(player_state)
                 if ladder.get("stage") in ("orc_thief", "gorstal", "level_up_keep"):
-                    return PlannedTask(
-                        task_type="hunting",
-                        category="hunting",
-                        reason=f"Keep ladder step '{ladder['stage']}' -> {ladder['target']} (gate Lv{ladder['gate_level']})",
-                        target=str(ladder["target"]),
-                        metadata={"action": ladder["action"], "keep_ladder": ladder},
+                    if self.hunting is None:
+                        return PlannedTask(
+                            task_type="hunting",
+                            category="hunting",
+                            reason=f"Keep ladder step '{ladder['stage']}' -> {ladder['target']} (gate Lv{ladder['gate_level']})",
+                            target=str(ladder["target"]),
+                            metadata={"action": ladder["action"], "keep_ladder": ladder},
+                        )
+                    resolved_ladder = self._plan_resolved_hunt(
+                        str(ladder["target"]),
+                        player_state,
+                        reason_prefix=f"Keep ladder step '{ladder['stage']}' -> {ladder['target']} (gate Lv{ladder['gate_level']})",
+                        preferred_area=str(eligible_quest.get("target_area") or "Hobgoblin Keep"),
+                        extra_meta={"keep_action": ladder["action"], "keep_ladder": ladder},
+                        allow_fallback=True,
                     )
+                    if resolved_ladder is not None:
+                        return resolved_ladder
                 if ladder.get("stage") == "yigos" and self.db.is_item_kept("a black key"):
                     locked_keep = self.db.conn.execute(
                         """
@@ -1034,7 +1075,13 @@ class TaskPlanner:
                         },
                     )
             active_m = self.db.get_kv("active_hunt_target")
-            if active_m:
+            cur_rk_chk = player_state.get("room_key")
+            no_combat_cur = bool(
+                cur_rk_chk
+                and hasattr(self.db, "is_room_no_combat")
+                and self.db.is_room_no_combat(cur_rk_chk)
+            )
+            if active_m and not no_combat_cur:
                 return PlannedTask(
                     task_type="hunting",
                     category="hunting",
@@ -1163,15 +1210,30 @@ class TaskPlanner:
                 )
                 if not chk_keep["allowed"]:
                     ladder = self.bosses.select_keep_ladder_target(player_state)
-                    return PlannedTask(
-                        task_type="hunting" if ladder.get("target") and ladder["target"].lower() != target_low else "travel",
-                        category="hunting",
-                        reason=f"Keep ladder gate blocked '{hunt_target}' ({chk_keep['reason']}); training on {ladder.get('target')}",
-                        target=str(ladder.get("target") or player_state.get("room_area")),
-                        metadata={"action": ladder.get("action", "levelling_goal"), "keep_ladder": ladder},
+                    if self.hunting is None or not ladder.get("target") or ladder["target"].lower() == target_low:
+                        return PlannedTask(
+                            task_type="hunting" if ladder.get("target") and ladder["target"].lower() != target_low else "travel",
+                            category="hunting",
+                            reason=f"Keep ladder gate blocked '{hunt_target}' ({chk_keep['reason']}); training on {ladder.get('target')}",
+                            target=str(ladder.get("target") or player_state.get("room_area")),
+                            metadata={"action": ladder.get("action", "levelling_goal"), "keep_ladder": ladder},
+                        )
+                    resolved_k = self._plan_resolved_hunt(
+                        str(ladder["target"]),
+                        player_state,
+                        reason_prefix=f"Keep ladder gate blocked '{hunt_target}' ({chk_keep['reason']}); training on {ladder.get('target')}",
+                        preferred_area=str(player_state.get("room_area") or "Hobgoblin Keep"),
+                        extra_meta={"keep_ladder": ladder},
+                        allow_fallback=True,
+                        clear_kv_on_unavailable=False,
                     )
+                    if resolved_k is not None:
+                        return resolved_k
+                    self.db.set_kv("active_hunt_target", None)
+                    self.db.set_kv("active_hunt_keyword", None)
+                    hunt_target = None
 
-            if self.bosses is not None:
+            if hunt_target and self.bosses is not None:
                 danger = self.bosses.compute_mob_danger(
                     str(hunt_target),
                     area=player_state.get("room_area"),
@@ -1213,14 +1275,26 @@ class TaskPlanner:
                             },
                         )
 
-            short_kw = self._short_target_keyword(str(hunt_target), player_state=player_state, require_article_or_kw=True)
-            return PlannedTask(
-                task_type="hunting",
-                category="hunting",
-                reason=f"Hunting target '{hunt_target}'",
-                target=short_kw or str(hunt_target),
-                metadata={"mob_name": str(hunt_target)},
+        if hunt_target:
+            if self.hunting is None:
+                short_kw = self._short_target_keyword(str(hunt_target), player_state=player_state, require_article_or_kw=True)
+                return PlannedTask(
+                    task_type="hunting",
+                    category="hunting",
+                    reason=f"Hunting target '{hunt_target}'",
+                    target=short_kw or str(hunt_target),
+                    metadata={"mob_name": str(hunt_target)},
+                )
+            resolved_hunt = self._plan_resolved_hunt(
+                str(hunt_target),
+                player_state,
+                reason_prefix=f"Hunting target '{hunt_target}'",
+                preferred_area=player_state.get("room_area"),
+                allow_fallback=True,
+                clear_kv_on_unavailable=True,
             )
+            if resolved_hunt is not None:
+                return resolved_hunt
 
         # Active target selection in current room or routing to rooms with safe mobs
         if self.hunting is not None:
@@ -1352,6 +1426,97 @@ class TaskPlanner:
             reason="Exploring verified exits to map rooms & find safe targets",
             metadata=fallback_meta,
         )
+
+    def _plan_resolved_hunt(
+        self,
+        target_mob: str,
+        player_state: dict[str, Any],
+        *,
+        reason_prefix: str,
+        preferred_area: Optional[str] = None,
+        extra_meta: Optional[dict[str, Any]] = None,
+        allow_fallback: bool = True,
+        clear_kv_on_unavailable: bool = False,
+    ) -> Optional[PlannedTask]:
+        meta_base = dict(extra_meta or {})
+        if self.hunting is None:
+            short_kw = self._short_target_keyword(
+                str(target_mob), player_state=player_state, require_article_or_kw=True
+            )
+            return PlannedTask(
+                task_type="hunting",
+                category="hunting",
+                reason=reason_prefix,
+                target=short_kw or str(target_mob),
+                metadata={"mob_name": str(target_mob), **meta_base},
+            )
+
+        acq = self.hunting.plan_target_acquisition(
+            str(target_mob),
+            player_state,
+            preferred_area=preferred_area,
+        )
+        act = acq.get("action")
+        if act == "in_room":
+            matched_mob = str(acq.get("mob_name") or target_mob)
+            kw = str(
+                acq.get("keyword")
+                or self._short_target_keyword(matched_mob, player_state=player_state, require_article_or_kw=True)
+                or CombatEngine._keyword_from_mob(matched_mob)
+            )
+            return PlannedTask(
+                task_type="hunting",
+                category="hunting",
+                reason=f"{reason_prefix} (verified in room: '{matched_mob}')",
+                target=kw,
+                metadata={"action": "hunt_target", "mob_name": matched_mob, **meta_base},
+            )
+        if act == "move_to_mob_room":
+            return PlannedTask(
+                task_type="travel",
+                category="hunting",
+                reason=(
+                    f"{reason_prefix} -> routing to known spawn '{acq.get('title') or acq['room_key']}' "
+                    f"({acq.get('area') or 'Unknown'}, {acq.get('steps', 0)} steps)"
+                ),
+                target=str(acq["room_key"]),
+                metadata={
+                    "action": "move_to_mob_room",
+                    "dest": acq,
+                    "target_mob": str(target_mob),
+                    **meta_base,
+                },
+            )
+        if act == "discover_mob":
+            return PlannedTask(
+                task_type="travel",
+                category="hunting",
+                reason=(
+                    f"{reason_prefix} -> discovering '{target_mob}' via {acq.get('discovery_mode', 'frontier')} "
+                    f"at '{acq.get('title') or acq.get('room_key') or acq.get('area')}'"
+                ),
+                target=str(acq.get("room_key") or acq.get("area") or ""),
+                metadata={
+                    "action": "discover_mob",
+                    "dest": acq,
+                    "target_mob": str(target_mob),
+                    **meta_base,
+                },
+            )
+        if act == "wait_respawn" and not allow_fallback:
+            return PlannedTask(
+                task_type="idle",
+                category="hunting",
+                reason=f"{reason_prefix} -> waiting for respawn ({acq.get('reason')})",
+                target=str(acq.get("room_key") or target_mob),
+                metadata={"action": "wait_respawn", "acq": acq, "target_mob": str(target_mob), **meta_base},
+            )
+        if clear_kv_on_unavailable:
+            cur_kv = self.db.get_kv("active_hunt_target")
+            if cur_kv and str(cur_kv).strip().lower() == str(target_mob).strip().lower():
+                self.db.set_kv("active_hunt_target", None)
+                self.db.set_kv("active_hunt_keyword", None)
+        return None
 
     def _short_target_keyword(
         self,

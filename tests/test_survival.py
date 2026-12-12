@@ -130,7 +130,12 @@ class TestSurvivalPlanner(unittest.TestCase):
         self.assertEqual(foods["crusty loaf"]["eat_keyword"], "loaf")
 
     def test_water_planner_never_repeats_failed_option(self) -> None:
+        self.db.update_character_vitals(level=5)
         self.db.upsert_skill("Cleric", "Spell", 5, "create spring", 90)
+        self.db.upsert_character_skill(
+            char_name="TestBot", class_name="Cleric", skill_type="Spell",
+            skill_name="create spring", unlocked_level=5, current_pct=90, adept_pct=90, category="survival",
+        )
         sent: list[str] = []
 
         async def transport(cmd: str) -> list[str]:

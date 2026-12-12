@@ -52,6 +52,12 @@ PERMANENT_TABLES: frozenset[str] = frozenset(
         "knowledge_claims",
         "knowledge_claim_evidence",
         "knowledge_unparsed_segments",
+        "discovered_portals",
+        "discovered_transports",
+        "room_special_triggers",
+        "gear_swap_history",
+        "damage_verb_observations",
+        "damage_verb_stats",
     }
 )
 

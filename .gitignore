@@ -13,3 +13,7 @@ dod_local_credentials.json
 __pycache__/
 *.pyc
 .pytest_cache/
+dod_verify_brain.pid.json
+backups/
+reports/
+Verification_Report_*.txt

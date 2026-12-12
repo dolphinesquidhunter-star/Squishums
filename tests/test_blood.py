@@ -78,6 +78,16 @@ class TestBloodManagement(unittest.TestCase):
         self.db.upsert_skill("Vampire", "Skill", 55, "taedium vitae", 95)
         self.db.upsert_skill("Vampire", "Spell", 20, "bloodburn", 95)
         self.db.upsert_skill("Vampire", "Spell", 30, "hellfire", 95)
+        for sk_t, sk_l, sk_n, cat in (
+            ("Skill", 3, "feed", "survival"),
+            ("Skill", 55, "taedium vitae", "survival"),
+            ("Spell", 20, "bloodburn", "combat"),
+            ("Spell", 30, "hellfire", "combat"),
+        ):
+            self.db.upsert_character_skill(
+                char_name="Dracul", class_name="Vampire", skill_type=sk_t,
+                skill_name=sk_n, unlocked_level=sk_l, current_pct=95, adept_pct=95, category=cat,
+            )
         self.db.upsert_help_topic(
             "TAEDIUM VITAE",
             55,

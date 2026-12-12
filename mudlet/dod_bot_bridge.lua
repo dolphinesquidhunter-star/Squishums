@@ -6,9 +6,13 @@
 
 local _envBridgeHost = (type(os) == "table" and type(os.getenv) == "function") and os.getenv("DOD_BRIDGE_HOST") or nil
 local _envBridgePort = (type(os) == "table" and type(os.getenv) == "function") and tonumber(os.getenv("DOD_BRIDGE_PORT") or "") or nil
+local _envBridgeUrl = (type(os) == "table" and type(os.getenv) == "function") and os.getenv("DOD_BRIDGE_URL") or nil
 local _envBridgeToken = (type(os) == "table" and type(os.getenv) == "function") and os.getenv("DOD_BRIDGE_TOKEN") or nil
 if _envBridgeToken == "" then
   _envBridgeToken = nil
+end
+if _envBridgeUrl == "" then
+  _envBridgeUrl = nil
 end
 
 if type(math) == "table" and type(math.randomseed) == "function" and type(os) == "table" and type(os.time) == "function" then
@@ -18,11 +22,14 @@ end
 dodBot = dodBot or {
   host = (_envBridgeHost and _envBridgeHost ~= "") and _envBridgeHost or "127.0.0.1",
   port = _envBridgePort or 4765,
+  bridgeUrl = (_envBridgeUrl and _envBridgeUrl ~= "") and _envBridgeUrl:gsub("/+$", "") or nil,
   bridgeToken = _envBridgeToken, -- Optional bridge auth token (loaded from DOD_BRIDGE_TOKEN; never logged)
+  bridgeVersion = "2.1",
   luaSocketDir = nil,         -- Optional explicit Windows directory containing socket.lua / socket/core.dll
   disableHttpFallback = false,
   enabled = false,            -- Starts disabled until #botstart or explicit handshake
-  killSwitchTripped = false,  -- #botstop sets this true; blocks all sends until #botstart
+  verifyMode = false,         -- Authorized by BotBrain during autonomous verification (always halted by #botstop)
+  killSwitchTripped = false,  -- #botstop sets this true; blocks all sends until #botstart or #botverify
   intentionalQuit = false,    -- True when Python/user sent `quit` so disconnect is normal
   mudReconnectAttempts = 0,
   maxMudReconnects = 5,
@@ -108,9 +115,14 @@ dodBot = dodBot or {
 -- Ensure newly added fields exist when reloading script over an existing dodBot table
 dodBot.host = dodBot.host or ((_envBridgeHost and _envBridgeHost ~= "") and _envBridgeHost or "127.0.0.1")
 dodBot.port = dodBot.port or (_envBridgePort or 4765)
+if dodBot.bridgeUrl == nil and _envBridgeUrl ~= nil then
+  dodBot.bridgeUrl = _envBridgeUrl:gsub("/+$", "")
+end
 if dodBot.bridgeToken == nil and _envBridgeToken ~= nil then
   dodBot.bridgeToken = _envBridgeToken
 end
+dodBot.bridgeVersion = "2.1"
+dodBot.verifyMode = dodBot.verifyMode or false
 dodBot.maxMudReconnects = dodBot.maxMudReconnects or 5
 dodBot.mudReconnectAttempts = dodBot.mudReconnectAttempts or 0
 dodBot.transportMode = dodBot.transportMode or "none"
@@ -153,6 +165,9 @@ dodBot.lastStatus = dodBot.lastStatus or {
 }
 
 local function getHttpBaseUrl()
+  if type(dodBot.bridgeUrl) == "string" and dodBot.bridgeUrl ~= "" then
+    return dodBot.bridgeUrl:gsub("/+$", "")
+  end
   return string.format("http://%s:%d", tostring(dodBot.host or "127.0.0.1"), tonumber(dodBot.port or 4765))
 end
 
@@ -1271,7 +1286,7 @@ function dodBot.sendPacket(payload)
 end
 
 function dodBot.sendToMud(cmd, allowEmpty, expectQuit)
-  if not dodBot.enabled or dodBot.killSwitchTripped then
+  if (not dodBot.enabled and not dodBot.verifyMode) or dodBot.killSwitchTripped then
     dodBot.stats.cmdsBlocked = dodBot.stats.cmdsBlocked + 1
     return false
   end
@@ -1311,6 +1326,7 @@ end
 
 function dodBot.stopNow(reason)
   dodBot.enabled = false
+  dodBot.verifyMode = false
   dodBot.killSwitchTripped = true
   dodBot.outQueue = {}
   if dodBot.mudReconnectTimerId then
@@ -1321,6 +1337,7 @@ function dodBot.stopNow(reason)
     dodBot.sendPacket({
       type = "control",
       action = "botstop",
+      explicit_stop = true,
       reason = reason or "#botstop",
       ts = os.time(),
     })
@@ -1335,6 +1352,7 @@ end
 
 function dodBot.startBot()
   dodBot.killSwitchTripped = false
+  dodBot.verifyMode = false
   dodBot.enabled = true
   dodBot.intentionalQuit = false
   if not dodBot.isConnected() and not dodBot.httpConnecting then
@@ -1352,6 +1370,29 @@ function dodBot.startBot()
   dodBot.lastStatus.banner = ""
   dodBot.renderStatusPanel(dodBot.lastStatus)
   logBot("green", "Bot sending ENABLED. Type #botstop or click STOP at any moment to halt.")
+end
+
+function dodBot.startVerification()
+  dodBot.killSwitchTripped = false
+  dodBot.enabled = false
+  dodBot.verifyMode = true
+  dodBot.intentionalQuit = false
+  if not dodBot.isConnected() and not dodBot.httpConnecting then
+    dodBot.connect()
+  end
+  if dodBot.isConnected() then
+    dodBot.sendPacket({
+      type = "control",
+      action = "botverify",
+      ts = os.time(),
+    })
+  end
+  dodBot.lastStatus.state = "VERIFYING"
+  dodBot.lastStatus.kill_switch = false
+  dodBot.lastStatus.banner = "AUTONOMOUS VERIFICATION"
+  dodBot.lastStatus.reason = "Autonomous verification authorized (#botverify)"
+  dodBot.renderStatusPanel(dodBot.lastStatus)
+  logBot("cyan", "Autonomous verification mode ENABLED. Type #botstop or click STOP at any moment to halt.")
 end
 
 function dodBot.restorePrompt()
@@ -1472,6 +1513,7 @@ function dodBot.disconnect(skipRemoteNotify)
     postHttpJson(getHttpBaseUrl() .. "/bridge/disconnect", encodeJson(discBody))
   end
   dodBot.connected = false
+  dodBot.verifyMode = false
   dodBot.httpConnecting = false
   dodBot.httpPushInFlight = false
   dodBot.httpPollInFlight = false
@@ -1938,6 +1980,23 @@ function dodBot.processInboundMessage(msg)
         tostring(dodBot.transportMode)
       ))
     end
+  elseif msg.action == "verify_mode" then
+    if msg.active == true and not dodBot.killSwitchTripped then
+      dodBot.verifyMode = true
+      dodBot.lastStatus.state = "VERIFYING"
+      dodBot.lastStatus.kill_switch = false
+      dodBot.lastStatus.banner = "AUTONOMOUS VERIFICATION"
+      dodBot.renderStatusPanel(dodBot.lastStatus)
+      logBot("cyan", "Python brain started autonomous verification (#botstop halts immediately).")
+    else
+      dodBot.verifyMode = false
+      if not dodBot.enabled then
+        dodBot.lastStatus.state = "STOPPED"
+        dodBot.lastStatus.kill_switch = true
+        dodBot.lastStatus.banner = "KILL SWITCH ENGAGED"
+      end
+      dodBot.renderStatusPanel(dodBot.lastStatus)
+    end
   elseif msg.action == "halt" then
     dodBot.stopNow("python_halt")
   elseif msg.action == "map_room" then
@@ -2019,14 +2078,15 @@ function dodBot.onHttpPostDone(a, b, c)
         "Connected to Python brain at %s (transport: Mudlet HTTP bridge)",
         base
       ))
-      if dodBot.killSwitchTripped or not dodBot.enabled then
+      if dodBot.killSwitchTripped or (not dodBot.enabled and not dodBot.verifyMode) then
         dodBot.sendPacket({
           type = "control",
           action = "botstop",
+          explicit_stop = (dodBot.killSwitchTripped == true),
           reason = (dodBot.lastStatus and dodBot.lastStatus.reason) or "#botstop",
           ts = os.time(),
         })
-      else
+      elseif dodBot.enabled then
         dodBot.sendPacket({
           type = "control",
           action = "botstart",
@@ -2281,7 +2341,10 @@ function dodBot.connectHttp()
     session_id = dodBot.httpSessionId,
     transport = "mudlet_http",
     client = "Mudlet 5.0.2",
+    bridge_version = "2.1",
+    supports_verify_mode = true,
     enabled = dodBot.enabled,
+    verify_mode = dodBot.verifyMode,
     kill_switch = dodBot.killSwitchTripped,
     existing_mudlet_rooms = snap,
     existing_mudlet_rooms_hash = snapSig,
@@ -2360,7 +2423,10 @@ function dodBot.connect()
       type = "hello",
       transport = "luasocket",
       client = "Mudlet 5.0.2",
+      bridge_version = "2.1",
+      supports_verify_mode = true,
       enabled = dodBot.enabled,
+      verify_mode = dodBot.verifyMode,
       kill_switch = dodBot.killSwitchTripped,
       existing_mudlet_rooms = snap,
       existing_mudlet_rooms_hash = snapSig,
@@ -2493,21 +2559,24 @@ local function isPromptLineText(plain)
   end
   local low = s:lower()
   -- Dawn of Demise starter prompts: <20hp 278psi 100mv [night]>, <26hp 282psi 110mv (day) >, <31hp 95m 110mv [day]>
-  if low:match("^<%d+/?%d*hp%s+%d+/?%d*[a-z]+%s+%d+/?%d*mv%s+[%[%(][^%]%)]+[%]%)]%s*>$") then
+  if low:match("^<%-?%d+/?%d*hp%s+%d+/?%d*[a-z]+%s+%d+/?%d*mv%s+[%[%(][^%]%)]+[%]%)]%s*>$") then
     return true
   end
   -- Standard bracket prompt: [26/26hp 120/120Mana 110/110mv Room: <#1730> ] >
-  if low:match("^%[%d+/%d+hp%s+%d+/%d+[a-z]+%s+%d+/%d+mv%s+room:%s*<#%d+>%s*%]%s*>$") then
+  if low:match("^%[%-%d+/%d+hp%s+%d+/%d+[a-z]+%s+%d+/%d+mv%s+room:%s*<#%d+>%s*%]%s*>$")
+     or low:match("^%[%d+/%d+hp%s+%d+/%d+[a-z]+%s+%d+/%d+mv%s+room:%s*<#%d+>%s*%]%s*>$") then
     return true
   end
-  -- Bot configured prompts (any order/combination of Room:<#%d>, Style:%S, Flags:%A, Opp:...)
+  -- Bot configured prompts (any order/combination of Room:<#%d>, Style:%S, Flags:%A, Opp:...; allows negative HP)
   if low:match("^%[bot|%d+/%d+hp%s+.-%d+/%d+mv.-%]%s*>$")
+     or low:match("^%[bot|%-%d+/%d+hp%s+.-%d+/%d+mv.-%]%s*>$")
      or low:match("^<botf|%d+/%d+hp%s+.-%d+/%d+mv.-opp:.*>$")
-     or low:match("^<botf|%d+/%d+hp%s+.-%d+/%d+mv.*>$") then
+     or low:match("^<botf|%-%d+/%d+hp%s+.-%d+/%d+mv.-opp:.*>$")
+     or low:match("^<botf|%-?%d+/%d+hp%s+.-%d+/%d+mv.*>$") then
     return true
   end
   -- Default combat prompt: <4209/4209hp 110/110bp 1218mv 1470457881/29542119 -861 >[dusk]
-  if low:match("^<%d+/%d+hp%s+%d+/%d+[a-z]+%s+%d+/?%d*mv%s+%d+/%d+%s+%-?%d+%s*>%[.-%]$") then
+  if low:match("^<%-?%d+/%d+hp%s+%d+/%d+[a-z]+%s+%d+/?%d*mv%s+%d+/%d+%s+[^%s>]+%s*>%[.-%]$") then
     return true
   end
   return false
@@ -2523,7 +2592,11 @@ local function looksLikePromptText(plain)
     return false
   end
   if not (s:sub(-1) == ">" or s:sub(-3) == "] >" or s:sub(-2) == "]>") then
-    return false
+    -- Allow fused bot prompts like [BOT|... ] >Study or <BOTF|... >You nearly trip
+    local low0 = s:lower()
+    if not (low0:match("^%[bot|%-?%d+/%d+hp.-%]%s*>") or low0:match("^<botf|%-?%d+/%d+hp.->")) then
+      return false
+    end
   end
   local low = s:lower()
   return (low:find("hp", 1, true) ~= nil) and (low:find("mv", 1, true) ~= nil)
@@ -2645,8 +2718,15 @@ function dodBot.onMudLine(fromPromptTrigger)
   end
   local isPager = isPagerPromptText(plain)
   local isRecognised = (not isPager) and isPromptLineText(plain)
+  local trimmedPlain = trimSpaces(plain)
+  local trimmedLow = trimmedPlain:lower()
+  local isIncompleteBotWrap = (
+    (trimmedLow:sub(1, 5) == "[bot|" or trimmedLow:sub(1, 6) == "<botf|")
+    and not isRecognised
+    and not looksLikePromptText(trimmedPlain)
+  )
   local isPromptFlag = false
-  if not isPager then
+  if not isPager and not isIncompleteBotWrap then
     if isRecognised then
       dodBot.lastRecognisedPrompt = trimSpaces(plain)
       isPromptFlag = true
@@ -2711,6 +2791,10 @@ function dodBot.installHandlers()
     dodBot.startBot()
   end))
 
+  table.insert(dodBot.aliasIds, tempAlias("^#botverify$", function()
+    dodBot.startVerification()
+  end))
+
   table.insert(dodBot.aliasIds, tempAlias("^#botconnect$", function()
     dodBot.connect()
   end))
@@ -2752,7 +2836,7 @@ function dodBot.installHandlers()
 
   dodBot.configureLuaPaths()
   dodBot.initGeyserPanel()
-  logBot("cyan", "Bridge handlers & Geyser panel installed. Commands: #botconnect, #botcheck, #botdiag, #botstart, #botstop, #botrestoreprompt, #botstatus, #botwhy")
+  logBot("cyan", "Bridge handlers & Geyser panel installed. Commands: #botconnect, #botverify, #botcheck, #botdiag, #botstart, #botstop, #botrestoreprompt, #botstatus, #botwhy")
 end
 
 dodBot.installHandlers()

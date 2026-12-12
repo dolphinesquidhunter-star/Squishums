@@ -49,6 +49,7 @@ _INTERACTIVE_PROMPT_TAIL_RE = re.compile(
 )
 
 LineCallback = Callable[[str, str, bool], None]
+RawBytesCallback = Callable[[bytes], None]
 DisconnectCallback = Callable[[str], None]
 
 
@@ -73,6 +74,7 @@ class TelnetLineClient:
         port: int = 4000,
         *,
         on_line: Optional[LineCallback] = None,
+        on_raw_bytes: Optional[RawBytesCallback] = None,
         on_disconnect: Optional[DisconnectCallback] = None,
         prompt_flush_delay_sec: float = 0.12,
         fallback_flush_delay_sec: float = 0.35,
@@ -81,6 +83,7 @@ class TelnetLineClient:
         self.host = str(host)
         self.port = int(port)
         self._on_line = on_line
+        self._on_raw_bytes = on_raw_bytes
         self._on_disconnect = on_disconnect
         self.prompt_flush_delay_sec = max(0.02, float(prompt_flush_delay_sec))
         self.fallback_flush_delay_sec = max(
@@ -235,6 +238,8 @@ class TelnetLineClient:
 
     def _feed_bytes(self, data: bytes) -> None:
         self.bytes_received += len(data)
+        if data and self._on_raw_bytes is not None:
+            self._on_raw_bytes(bytes(data))
         self._cancel_flush_timer()
 
         for b in data:

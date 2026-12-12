@@ -53,17 +53,34 @@ COIN_ITEM_RE = re.compile(
     re.IGNORECASE,
 )
 
-# Shop list patterns (SMAUG variations)
+# Shop list patterns (SMAUG variations + DoD cp/sp/ep/gp/pp shorthands)
+_SHOP_CURR_RE = r"gold|silver|copper|platinum|electrum|mithril|gp|sp|cp|pp|ep"
+_CURRENCY_ALIAS = {
+    "cp": "copper",
+    "sp": "silver",
+    "ep": "electrum",
+    "gp": "gold",
+    "pp": "platinum",
+}
+
+
+def _norm_shop_currency(tok: Optional[str], default: str = "gold") -> str:
+    if not tok:
+        return default
+    low = tok.strip().lower()
+    return _CURRENCY_ALIAS.get(low, low)
+
+
 SHOP_BRACKET_RE = re.compile(
-    r"^\[\s*(\d+)\s+(\d+)(?:\s*(gold|silver|copper|platinum|mithril))?\s*\]\s*(?:\(\s*([^)]+)\s*\)\s*)?(.+)$",
+    rf"^\[\s*(\d+)\s+(\d+)(?:\s*({_SHOP_CURR_RE}))?\s*\]\s*(?:\(\s*([^)]+)\s*\)\s*)?(.+)$",
     re.IGNORECASE,
 )
 SHOP_NUM_RE = re.compile(
-    r"^\s*(\d+)\)\s*(?:\[\s*(?:Lv|Lvl|Level)?\s*(\d+)\s*\]\s*)?(\d+)\s*(gold|silver|copper|platinum|mithril)?\s*[-:]?\s*(.+)$",
+    rf"^\s*(\d+)\)\s*(?:\[\s*(?:Lv|Lvl|Level)?\s*(\d+)\s*\]\s*)?(\d+)\s*({_SHOP_CURR_RE})?\s*[-:]?\s*(.+)$",
     re.IGNORECASE,
 )
 SHOP_PRICE_WORD_RE = re.compile(
-    r"^\s*(?:\[\s*(\d+)\s*\]\s*)?(\d+)\s+(gold|silver|copper|platinum|mithril)\s+(?:coins?\s+)?[-:]?\s*(.+)$",
+    rf"^\s*(?:\[\s*(\d+)\s*\]\s*)?(\d+)\s+({_SHOP_CURR_RE})\s+(?:coins?\s+)?[-:]?\s*(.+)$",
     re.IGNORECASE,
 )
 
@@ -207,7 +224,7 @@ def parse_shop_list_output(lines: list[str]) -> tuple[list[dict[str, Any]], list
                 {
                     "level": int(m.group(1)),
                     "price": int(m.group(2)),
-                    "currency": (m.group(3) or "gold").lower(),
+                    "currency": _norm_shop_currency(m.group(3), "gold"),
                     "qty_text": m.group(4).strip() if m.group(4) else None,
                     "item_name": m.group(5).strip(),
                     "raw_line": s,
@@ -221,7 +238,7 @@ def parse_shop_list_output(lines: list[str]) -> tuple[list[dict[str, Any]], list
                 {
                     "level": int(m.group(2)) if m.group(2) else None,
                     "price": int(m.group(3)),
-                    "currency": (m.group(4) or "gold").lower(),
+                    "currency": _norm_shop_currency(m.group(4), "gold"),
                     "qty_text": None,
                     "item_name": m.group(5).strip(),
                     "raw_line": s,
@@ -235,13 +252,31 @@ def parse_shop_list_output(lines: list[str]) -> tuple[list[dict[str, Any]], list
                 {
                     "level": int(m.group(1)) if m.group(1) else None,
                     "price": int(m.group(2)),
-                    "currency": m.group(3).lower(),
+                    "currency": _norm_shop_currency(m.group(3), "gold"),
                     "qty_text": None,
                     "item_name": m.group(4).strip(),
                     "raw_line": s,
                 }
             )
             continue
+
+        from dod_bot_pkg.parser import DOD_SHOP_LINE_RE, parse_fare_copper
+
+        m_dod = DOD_SHOP_LINE_RE.match(s)
+        if m_dod:
+            price_cp = parse_fare_copper(m_dod.group(3))
+            if price_cp > 0:
+                items.append(
+                    {
+                        "level": int(m_dod.group(1)),
+                        "price": price_cp,
+                        "currency": "copper",
+                        "qty_text": None,
+                        "item_name": m_dod.group(2).strip(),
+                        "raw_line": s,
+                    }
+                )
+                continue
 
         unknown.append(s)
     return items, unknown
@@ -387,13 +422,18 @@ class CatalogueManager:
         room_vnum: Optional[int],
         area: str,
         aggro: Optional[bool] = None,
+        *,
+        source: str = "room_look",
+        state: str = "confirmed_present",
     ) -> None:
         clean = clean_mob_presence_name(mob_name) or mob_name.strip()
         if not clean:
             return
         eff_aggro = False if is_non_aggro_known_mob(clean) else aggro
         self.db.upsert_mob(name=clean, aggro=eff_aggro)
-        self.db.record_mob_spawn(clean, room_key, room_vnum, area)
+        self.db.record_mob_spawn(
+            clean, room_key, room_vnum, area, source=source, state=state
+        )
 
     def lookup_mob_level_from_help_or_db(self, mob_name: str) -> Optional[int]:
         clean = mob_name.strip()
@@ -663,7 +703,9 @@ class CatalogueManager:
         st = self.db.get_character_state()
         cls = st.get("class_name")
         eff_lvl = int(st.get("level") or 1)
-        if self.db.character_has_unlocked_skill(cls, "identify", eff_lvl):
+        if self.db.character_has_usable_skill(
+            cls, "identify", eff_lvl, char_name=st.get("char_name")
+        ):
             return True
         if self._has_verified_identify_book_available():
             return True
@@ -675,7 +717,9 @@ class CatalogueManager:
         st = self.db.get_character_state()
         cls = st.get("class_name")
         eff_lvl = int(st.get("level") or 1)
-        return self.db.character_has_unlocked_skill(cls, "identify", eff_lvl)
+        return self.db.character_has_usable_skill(
+            cls, "identify", eff_lvl, char_name=st.get("char_name")
+        )
 
     def _record_identified_output(
         self,
@@ -752,7 +796,9 @@ class CatalogueManager:
         st_now = self.db.get_character_state()
         cls = st_now.get("class_name")
         eff_lvl = int(st_now.get("level") or 1)
-        can_cast_identify = self.db.character_has_unlocked_skill(cls, "identify", eff_lvl)
+        can_cast_identify = self.db.character_has_usable_skill(
+            cls, "identify", eff_lvl, char_name=st_now.get("char_name")
+        )
         bp_ok, bp_reason = self.survival.can_spend_bp(self.identify_bp_cost)
         res_type_now = str(st_now.get("resource_type") or "").lower()
         res_cur_now = st_now.get("resource_cur")

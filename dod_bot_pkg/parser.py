@@ -9,23 +9,23 @@ from typing import Any, Optional
 ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07")
 
 NORMAL_PROMPT_RE = re.compile(
-    r"^\[(\d+)/(\d+)hp\s+(\d+)/(\d+)([A-Za-z]+)\s+(\d+)/(\d+)mv\s+Room:\s*<#(\d+)>\s*\]\s*>\s*$",
+    r"^\[(-?\d+)/(\d+)hp\s+(\d+)/(\d+)([A-Za-z]+)\s+(\d+)/(\d+)mv\s+Room:\s*(?:<#(-?\d+)>|(-?\d+))\s*\]\s*>\s*$",
     re.IGNORECASE,
 )
 STARTER_PROMPT_RE = re.compile(
-    r"^<(\d+)(?:/(\d+))?hp\s+(\d+)(?:/(\d+))?([A-Za-z]+)\s+(\d+)(?:/(\d+))?mv\s+[\(\[]([^)\]]+)[\)\]]\s*>\s*$",
+    r"^<(-?\d+)(?:/(\d+))?hp\s+(\d+)(?:/(\d+))?([A-Za-z]+)\s+(\d+)(?:/(\d+))?mv\s+[\(\[]([^)\]]+)[\)\]]\s*>\s*$",
     re.IGNORECASE,
 )
 COMBAT_PROMPT_RE = re.compile(
-    r"^<(\d+)/(\d+)hp\s+(\d+)/(\d+)([A-Za-z]+)\s+(\d+)mv\s+(\d+)/(\d+)\s+(-?\d+)\s*>\[([^\]]+)\]\s*$",
+    r"^<(-?\d+)/(\d+)hp\s+(\d+)/(\d+)([A-Za-z]+)\s+(\d+)mv\s+(\d+)/(\d+)\s+([^\s>]+)\s*>\[([^\]]+)\]\s*$",
     re.IGNORECASE,
 )
 BOT_PROMPT_RE = re.compile(
-    r"^\[BOT\|(\d+)/(\d+)hp\s+(\d+)/(\d+)([A-Za-z]+)\s+(\d+)/(\d+)([A-Za-z]+)\s+(\d+)/(\d+)mv\s+(-?\d+)\s+(\d+)/(\d+)\s+([^\s\]]+)(?:\s+(.*?))?\s*\]\s*>\s*$",
+    r"^\[BOT\|(-?\d+)/(\d+)hp\s+(\d+)/(\d+)([A-Za-z]+)\s+(\d+)/(\d+)([A-Za-z]+)\s+(\d+)/(\d+)mv\s+([^\s\]]+)\s+(\d+)/(\d+)\s+([^\s\]]+)(?:\s+(.*?))?\s*\]\s*>\s*$",
     re.IGNORECASE,
 )
 BOT_FPROMPT_RE = re.compile(
-    r"^<BOTF\|(\d+)/(\d+)hp\s+(\d+)/(\d+)([A-Za-z]+)\s+(\d+)/(\d+)([A-Za-z]+)\s+(\d+)/(\d+)mv\s+(-?\d+)\s+(\d+)/(\d+)\s+([^\s>]+)(?:\s+(.*?))?\s*>\s*$",
+    r"^<BOTF\|(-?\d+)/(\d+)hp\s+(\d+)/(\d+)([A-Za-z]+)\s+(\d+)/(\d+)([A-Za-z]+)\s+(\d+)/(\d+)mv\s+([^\s>]+)\s+(\d+)/(\d+)\s+([^\s>]+)(?:\s+(.*?))?\s*>\s*$",
     re.IGNORECASE,
 )
 PAGER_PROMPT_RE = re.compile(
@@ -75,11 +75,17 @@ SMAUG_DAMAGE_SEVERITY: dict[str, int] = {
     "injure": 6, "injures": 6,
     "wound": 7, "wounds": 7,
     "maul": 8, "mauls": 8,
+    "jar": 8, "jars": 8,
     "thrash": 9, "thrashes": 9,
+    "rend": 9, "rends": 9,
+    "lacerate": 10, "lacerates": 10,
     "decimate": 10, "decimates": 10,
     "devastate": 11, "devastates": 11,
+    "cleave": 11, "cleaves": 11,
     "maim": 12, "maims": 12,
+    "traumatize": 12, "traumatizes": 12,
     "mutilate": 13, "mutilates": 13,
+    "mangle": 13, "mangles": 13,
     "disembowel": 14, "disembowels": 14,
     "eviscerate": 15, "eviscerates": 15,
     "massacre": 16, "massacres": 16,
@@ -129,7 +135,7 @@ OUTGOING_DIRECT_HIT_RE = re.compile(
     re.IGNORECASE,
 )
 OUTGOING_HIT_RE = re.compile(
-    rf"^Your (.+?) ([A-Za-z]+) (.+?){_DMG_AMOUNT_TAIL}[!.]?$"
+    rf"^Your (.+?) (_?[A-Za-z]+_?) (.+?){_DMG_AMOUNT_TAIL}[!.]?$"
 )
 INCOMING_SMITE_RE = re.compile(
     rf"^(.+?)(?:'s|s') (.+?) (\*{{2,4}}\s+[A-Z]+\s+\*{{2,4}}) you{_DMG_AMOUNT_TAIL}[.!]$"
@@ -139,14 +145,15 @@ INCOMING_MULTI_WORD_HIT_RE = re.compile(
     re.IGNORECASE,
 )
 INCOMING_HIT_RE = re.compile(
-    rf"^(.+?)(?:'s|s') (.+?) ([a-zA-Z]+) you{_DMG_AMOUNT_TAIL}[.!]$"
+    rf"^(.+?)(?:'s|s') (.+?) (_?[a-zA-Z]+_?) you{_DMG_AMOUNT_TAIL}[.!]$"
 )
 INCOMING_DIRECT_HIT_RE = re.compile(
-    rf"^(.+?)\s+(barely scratches?|hits|slashes|bites|strikes|mauls|claws|attacks|"
-    rf"stings|gnaws|scratches|grazes|brushes|bruises|injures|wounds|thrashes|"
+    rf"^(.+?)\s+_?(barely scratches?|hits|slashes|bites|strikes|mauls|claws|attacks|"
+    rf"stings|gnaws|scratches|grazes|brushes|bruises|injures|wounds|thrashes|jars|"
+    rf"rends|lacerates|cleaves|traumatizes|mangles|shreds|butchers|pulverizes|"
     rf"decimates|devastates|maims|mutilates|disembowels|eviscerates|massacres|"
     rf"obliterates|annihilates|crushes|bashes|rips|tears|pummels|smites|chars|"
-    rf"burns|blasts|stabs|backstabs|kicks|breathes(?: on)?)\s+you{_DMG_AMOUNT_TAIL}[.!]?$",
+    rf"burns|blasts|stabs|backstabs|kicks|breathes(?: on)?)_?\s+you{_DMG_AMOUNT_TAIL}[.!]?$",
     re.IGNORECASE,
 )
 OUTGOING_MISS_RE = re.compile(
@@ -183,6 +190,15 @@ COMBAT_RESIST_RE = re.compile(
 COMBAT_SKILL_FAIL_RE = re.compile(
     r"^(?:"
     r"You lost your concentration[.!]?|"
+    r"Something distracts you,?\s+and you lose your concentration[.!]?|"
+    r"This round of battle is too hectic to concentrate properly[.!]?|"
+    r"There wasn't enough time this round to complete the casting[.!]?|"
+    r"You get a mental block mid-way through the casting[.!]?|"
+    r"Cast the spell on whom\?|"
+    r"This fighting style is too demanding for that!?|"
+    r"You nearly trip in a lame attempt to adopt (?:an?|the)\s+(.+?)\s+fighting style[.!]?|"
+    r"You are (?:too stunned|hurt far too bad) for that[.!]?|"
+    r"You are too stunned to do that[.!]?|"
     r"You fail(?:ed)?(?:\s+to\s+(?:cast|perform|use|land|execute)\s+(.+?)|\s+your\s+(.+?))?[.!]?|"
     r"Your\s+(?:spell|skill|attack|cast|(.+?))\s+(?:fumbles?|backfires?|fizzles?)(?:\s+(.*))?[.!]?|"
     r"You fumble(?:\s+(?:your\s+)?(.+?))?[.!]?|"
@@ -253,7 +269,10 @@ AFFECT_APPLIED_RE = re.compile(
     r")$",
     re.IGNORECASE,
 )
-PLAYER_DEATH_RE = re.compile(r"^You have been KILLED!!$", re.IGNORECASE)
+PLAYER_DEATH_RE = re.compile(
+    r"^(?:You have been KILLED!!|\.\.\.Everything begins to fade to black\.)$",
+    re.IGNORECASE,
+)
 LEVEL_UP_RE = re.compile(
     r"^You\s+(?:raise\s+a\s+level|have\s+gained\s+a\s+level|are\s+now\s+level\s+(\d+)|have\s+raised\s+to\s+level\s+(\d+))(?:\s*(.*))?$",
     re.IGNORECASE,
@@ -265,7 +284,7 @@ LEVEL_GAIN_RE = re.compile(
 MOB_DEAD_RE = re.compile(r"^(.+?) is DEAD!!$")
 XP_RE = re.compile(r"^You receive (\d+) experience points\.$")
 CORPSE_LOOT_COIN_RE = re.compile(
-    r"^You get (\d+) (copper|silver|gold|platinum|mithril) pieces? from the corpse of (.+?)\.$",
+    r"^You get (\d+) (copper|silver|electrum|gold|platinum|mithril) pieces? from the corpse of (.+?)\.$",
     re.IGNORECASE,
 )
 CORPSE_LOOT_ITEM_RE = re.compile(
@@ -289,13 +308,17 @@ _MOB_DIRS_PAT = r"(?:north|south|east|west|northeast|northwest|southeast|southwe
 MOB_ARRIVAL_RE = re.compile(
     rf"^(.+?)\s+(?:"
     rf"(?:arrives|appears)(?:\s+(?:(up|down|in)|(?:(?:up|down|in)\s+)?from\s+(?:the\s+)?({_MOB_DIRS_PAT})))?|"
-    rf"(?:floats|walks|flies|rushes|charges|slithers|crawls)\s+(?:(up|down|in)|(?:(?:up|down|in)\s+)?from\s+(?:the\s+)?({_MOB_DIRS_PAT}))|"
-    rf"has\s+arrived)\.?$",
+    rf"(?:floats|walks|flies|rushes|charges|slithers|crawls|breaks)\s+(?:through\s+the\s+floor|(?:(up|down|in)|(?:(?:up|down|in)\s+)?from\s+(?:the\s+)?({_MOB_DIRS_PAT})))|"
+    rf"has\s+arrived)[.!]$",
     re.IGNORECASE,
 )
 MOB_DEPARTURE_RE = re.compile(
     r"^(.+?)\s+(?:leaves|floats|walks|flies|rushes|slithers|crawls|heads)\s+(?:to\s+(?:the\s+)?)?"
     r"(north|south|east|west|northeast|northwest|southeast|southwest|up|down|away)\.?$",
+    re.IGNORECASE,
+)
+FOE_FLED_RE = re.compile(
+    r"^(.+?)\s+flees(?:\s+head\s+over\s+heels)?[!.]?$",
     re.IGNORECASE,
 )
 MOB_FLOAT_ARRIVAL_RE = MOB_ARRIVAL_RE
@@ -304,7 +327,7 @@ MOB_GREETING_RE = re.compile(
     re.IGNORECASE,
 )
 MOB_TELL_RE = re.compile(
-    r"^(.+?)\s+(?:tells you|whispers to you|asks you|says(?: to you)?)[,:]\s+[\"'](.+)[\"']$",
+    r"^(.+?)\s+(?:tells you|whispers to you|asks you|says(?: to you)?)[.,:]\s+[\"'](.+)[\"']$",
     re.IGNORECASE,
 )
 AMBIENT_ROOM_RE = re.compile(
@@ -312,7 +335,12 @@ AMBIENT_ROOM_RE = re.compile(
     r"The sound of a hammer against metal,?\s+comes from the [a-z]+\.|"
     r"The clash of steel can be heard in the distance\.|"
     r"The chest of armor in the corner beckons you near it\.|"
+    r"(?:(?:The|A)\s+)?magical fire crackles\.?|"
     r"You hear seagulls in the distance.*|"
+    r"The magical energies of this room are absorbed!|"
+    r"A strong magical force pulls you into one direction\.|"
+    r"However,\s+before your deity comes to collect your soul,.*|"
+    r"You feel yourself leaving your body\.\.\..*|"
     r"(?:You hear|A faint) .+ in the distance[.!]?"
     r")$",
     re.IGNORECASE,
@@ -364,7 +392,7 @@ def parse_exit_tokens(exits_inner: str) -> list[ParsedExitToken]:
     return out
 SPELL_AFFECT_RE = re.compile(
     r"^(?:"
-    r"(?:You utter|.+?\s+utters) the words,\s*['\"].+?['\"]\.?|"
+    r"(?:You utter|.+?\s+utters?) the words?,?\s*['\"].+?['\"]\.?|"
     r"You feel (?:righteous|less protected|calmer|more armored|a warm glow.*|your .+ (?:increase|decrease|fade)|someone protecting you.*|better|invigorated|healed)\.?|"
     r"You are surrounded by (?:a |an ).+ aura\.|"
     r"A warm feeling fills your body\.|"
@@ -374,9 +402,14 @@ SPELL_AFFECT_RE = re.compile(
     r"Spell:\s*['\"].+?['\"].*|"
     r"You are affected by:\s*$|"
     r"No affects\.|"
+    r"Affected:\s+.+|"
     r"You glow with a .+ light\.|"
     r"Your skin turns (?:to stone|hard as bark)\.|"
-    r"Your eyes tingle\."
+    r"Your eyes tingle\.|"
+    r"You launch yourself into a series of rigorous warm-up exercises\.|"
+    r"You launch yourself into a series of warm-up exercises but you develop cramps in your side\.|"
+    r"Your muscles have cooled down\.?|"
+    r"You adopt (?:a|an)\s+.+?\s+fighting style\.?"
     r")$",
     re.IGNORECASE,
 )
@@ -394,18 +427,33 @@ HELP_TEXT_RE = re.compile(
 COMMAND_FAILURE_LINE_RE = re.compile(
     r"^(?:"
     r"You do not see that here\.|"
+    r"You see nothing like that here\.|"
     r"You don't see .+|"
+    r"They(?:'re|\s+are|\s+aren't|\s+are not)\s+not?\s*here\.|"
+    r"They(?:'re\s+not|\s+aren't|\s+are\s+not)\s+here\.|"
     r"You do not have that item\.|"
+    r"You (?:are not|aren't) using that item\.|"
     r"You (?:cannot|can't) (?:wear|wield|hold|use) .+|"
+    r"You can't fight in this sanctuary\.|"
+    r"No way!\s*You are still fighting!|"
+    r"You are too stunned to do that!|"
+    r"You must be level \d+ to use this object\.|"
+    r".+?\s+won't fit overtop\b.*|"
+    r".+?\s*:\s*you can't carry that many items\.|"
+    r"I'm sorry .+,\s+but you don't have enough (?:copper|silver|gold|coins)\.|"
     r"Alas, you cannot go that way\.|"
     r"You cannot go that way\.|"
+    r"The door is closed\.|"
+    r"It's already open\.|"
+    r"The wall is made of .+ and seems to be quite Impenetrable\.|"
+    r"Nah\.\.\.\s+You feel too relaxed\.\.\.|"
     r"Nothing happens\.|"
     r"Huh\?"
     r")$",
     re.IGNORECASE,
 )
 MOB_BENIGN_PRESENCE_RE = re.compile(
-    r"^(.+?) (?:stands here,?\s+ready to attack|is sneaking around here|is here(?: forging weapons and armor)?)\.$",
+    r"^(.+?) (?:stands here,?\s+ready to attack|is sneaking around here|is hovering here|stands proudly before you|is here(?: forging weapons and armor)?)\.$",
     re.IGNORECASE,
 )
 CONTAINER_HEADER_RE = re.compile(r"^(.+?)\s+contains:\s*$", re.IGNORECASE)
@@ -423,17 +471,204 @@ CONDITION_RE = re.compile(
     r"looks pretty hurt|"
     r"is in awful condition|"
     r"is bleeding profusely|"
+    r"is covered in blood|"
+    r"is leaking guts|"
+    r"is almost dead|"
+    r"has massive internal bleeding|"
     r"is DYING|"
     r"is incapacitated|"
     r"is mortally wounded|"
     r"is stunned"
-    r")\.$"
+    r")\.?$",
+    re.IGNORECASE,
 )
 FLEE_SUCCESS_RE = re.compile(
     r"^You flee(?: head over heels)?(?: from combat)?!(?:\s+You lose (\d+) experience points\.)?$",
     re.IGNORECASE,
 )
 FLEE_LOST_XP_RE = re.compile(r"^You lost (\d+) exps?!$", re.IGNORECASE)
+
+SPECIAL_TRIGGER_PROMPT_RE = re.compile(
+    r"\bType\s+['\"]?([a-z][a-z0-9_ -]{1,35})['\"]?\s+(?:in\s+order\s+)?to\s+([^.\n!]+)",
+    re.IGNORECASE,
+)
+TRANSPORT_WAIT_RE = re.compile(
+    r"(?:^|\b)(?:"
+    r"In just a second|"
+    r"Please wait|"
+    r"As soon as everyone is aboard|"
+    r"The (?:ship|ferry|boat|airship|barge|vessel) (?:prepares to|sets sail|begins to|departs|casts off)"
+    r")\b",
+    re.IGNORECASE,
+)
+TRANSPORT_DOCK_RE = re.compile(
+    r"(?:^|\b)(?:"
+    r"We have docked|"
+    r"The (?:ship|ferry|boat|airship|barge|vessel) (?:docks|has arrived|arrives at|lands|pulls into port)|"
+    r"You step ashore"
+    r")\b",
+    re.IGNORECASE,
+)
+_FARE_RE = re.compile(
+    r"(\d[\d,]*)\s*(platinum|plat|pp|gold|gp|electrum|ep|silver|sp|copper|cp)\b",
+    re.IGNORECASE,
+)
+
+FOE_NEARLY_DEAD_RE = re.compile(
+    r"\b(?:awful|dying|nearly\s+dead|almost\s+dead|covered\s+in\s+blood|leaking\s+guts|bleeding\s+heavily|bleeding\s+profusely|massive\s+internal\s+bleeding)\b",
+    re.IGNORECASE,
+)
+STUN_HOLD_SEC: float = 12.0
+FUMBLE_RE = re.compile(
+    r"pick your nose instead|under a pile of other stuff|beyond your grasp|In just a second",
+    re.IGNORECASE,
+)
+LIGHT_OUT_RE = re.compile(
+    r"\b(?:lantern|lamp|torch|candle)s?\s+goes\s+out\b|your light burns out|flickers and dies",
+    re.IGNORECASE,
+)
+HALLUC_RE = re.compile(
+    r"coming to get you\.\.\.\s*coming to take you away|"
+    r"The ground\.\.\.\s*seems to be squirming|"
+    r"something is terribly wrong|"
+    r"damn little fairies keep laughing|"
+    r"You are everywhere and everything|"
+    r"you can'?t sit still|"
+    r"calm yourself down enough to sleep|"
+    r"screaming out at you|"
+    r"You feel the end is near|"
+    r"purple dragons|pink elephants|crawling with spiders|walls are breathing|"
+    r"^\s*(?:\([^)]+\)\s*)?(?:your left hand|the solution to cold fusion|your gravestone|an event horizen|the thermodynamic quantity entropy)\s*$",
+    re.IGNORECASE | re.MULTILINE,
+)
+IN_BANK_RE = re.compile(r"In the bank\s*:(.*)", re.IGNORECASE | re.DOTALL)
+DOD_SHOP_LINE_RE = re.compile(r"^\s*(\d+)\s+(.+?)\s*\.{3,}\s*\[([^\]]+)\]\s*$")
+TYPE_SKIP_CMDS: frozenset[str] = frozenset(
+    {
+        "help", "practice", "prac", "train", "config", "quit", "delete",
+        "password", "save", "who", "score", "say", "tell", "yell", "shout", "chat",
+    }
+)
+MENTAL_LINES: tuple[tuple[str, int], ...] = (
+    ("You are completely messed up", -100),
+    ("You are barely conscious", -100),
+    ("You can barely keep your eyes open", -90),
+    ("You are extremely drowsy", -80),
+    ("You feel very unmotivated", -70),
+    ("You feel sedated", -60),
+    ("You feel sleepy", -50),
+    ("You feel tired", -40),
+    ("You could use a rest", -30),
+    ("You feel a little under the weather", -20),
+    ("You feel fine", -10),
+    ("You feel great", 0),
+    ("You feel energetic", 10),
+    ("Your mind is racing", 20),
+    ("You can't think straight", 30),
+    ("Your mind is going 100 miles an hour", 40),
+    ("You are high as a kite", 50),
+    ("Your mind and body are slipping apart", 60),
+    ("Reality is slipping away", 70),
+    ("You have no idea what is real, and what is not", 80),
+    ("You feel immortal", 90),
+    ("You are a Supreme Entity", 100),
+)
+FAVOR_RANKS: tuple[str, ...] = (
+    "damned",
+    "hated",
+    "despised",
+    "abandoned",
+    "disowned",
+    "dishonored",
+    "disliked",
+    "shunned",
+    "ignored",
+    "tolerated",
+    "liked",
+    "respected",
+    "favored",
+    "praised",
+    "honored",
+    "cherished",
+    "loved",
+)
+
+
+def parse_mental_state_line(text: str) -> Optional[int]:
+    """Parse SMAUG/DoD prose mental state from `score` output into [-100..100]."""
+    clean = strip_ansi(str(text or "")).lower()
+    if not clean:
+        return None
+    for phrase, val in MENTAL_LINES:
+        if phrase.lower() in clean:
+            return val
+    return None
+
+
+def parse_favor_rank(text: str) -> Optional[dict[str, Any]]:
+    """Parse DoD favor rank word from `worth`/`score` output (`damned`=-2500 .. `loved`=+2500)."""
+    clean = strip_ansi(str(text or "")).lower()
+    if not clean:
+        return None
+    for line in clean.splitlines():
+        if not any(tok in line for tok in ("favor", "deity", "feels", "toward you", "you are")):
+            continue
+        for idx, rank in enumerate(FAVOR_RANKS):
+            if re.search(rf"\b{re.escape(rank)}\b", line):
+                approx_score = int(round(-2500 + (idx / max(1, len(FAVOR_RANKS) - 1)) * 5000))
+                return {"rank": rank, "rank_index": idx, "approx_score": approx_score}
+    return None
+
+
+def parse_fare_copper(text: str) -> int:
+    """Parse coin amounts like '5 gold' or '25 silver' into copper (platinum=1000, gold=100, electrum=50, silver=10, copper=1)."""
+    clean = strip_ansi(str(text or ""))
+    total = 0
+    for m in _FARE_RE.finditer(clean):
+        amt = int(m.group(1).replace(",", ""))
+        unit = m.group(2).lower()
+        if unit in ("platinum", "plat", "pp"):
+            total += amt * 1000
+        elif unit in ("gold", "gp"):
+            total += amt * 100
+        elif unit in ("electrum", "ep"):
+            total += amt * 50
+        elif unit in ("silver", "sp"):
+            total += amt * 10
+        else:
+            total += amt
+    return total
+
+
+def extract_special_triggers(lines_or_text: str | list[str]) -> list[dict[str, str]]:
+    """Extract Cartobot/DoD 'Type <CMD> to ...' interactive prompt commands from room/world output."""
+    if isinstance(lines_or_text, str):
+        raw_lines = lines_or_text.splitlines()
+    else:
+        raw_lines = [str(x) for x in lines_or_text]
+    found: list[dict[str, str]] = []
+    seen_cmds: set[str] = set()
+    for line in raw_lines:
+        clean = strip_ansi(line).strip()
+        if not clean:
+            continue
+        for m in SPECIAL_TRIGGER_PROMPT_RE.finditer(clean):
+            cmd = re.sub(r"\s+", " ", m.group(1).strip().lower())
+            if not cmd or cmd in seen_cmds:
+                continue
+            head_tok = cmd.split()[0].lower()
+            if head_tok in TYPE_SKIP_CMDS:
+                continue
+            seen_cmds.add(cmd)
+            purpose = m.group(2).strip()
+            found.append(
+                {
+                    "command": cmd,
+                    "purpose": purpose,
+                    "hint_text": clean,
+                }
+            )
+    return found
 
 _RESOURCE_LABEL_MAP = {
     "m": "mana",
@@ -463,7 +698,7 @@ def _bot_prompt_resource_fields(m: re.Match[str]) -> dict[str, Any]:
         if bp_cur == 0 and bp_max == 0:
             bp_cur = res1_cur
             bp_max = res1_max
-    elif res2_type == "bp" and (bp_max > 0 or bp_cur > 0):
+    elif res2_type == "bp" and (bp_max > 0 or bp_cur > 0) and res1_max == 0 and res1_cur == 0:
         resource_type = "bp"
         resource_cur = bp_cur
         resource_max = bp_max
@@ -472,6 +707,7 @@ def _bot_prompt_resource_fields(m: re.Match[str]) -> dict[str, Any]:
         resource_cur = res1_cur
         resource_max = res1_max
     return {
+        "res1_type": res1_type,
         "mana_cur": res1_cur,
         "mana_max": res1_max,
         "bp_cur": bp_cur,
@@ -494,6 +730,123 @@ def is_pager_prompt(text: str) -> bool:
     return bool(PAGER_PROMPT_RE.search(clean))
 
 
+KNOWN_PLAYER_NAMES: frozenset[str] = frozenset({
+    "kid",
+    "kidviztrex",
+    "cartobot",
+    "gangien",
+})
+
+_NON_MOB_ENTITY_EXACT: frozenset[str] = frozenset({
+    "newbie message board",
+    "message board",
+    "board",
+    "fig",
+    "fig suddenly",
+    "delicious fig",
+    "delicious honeycomb",
+    "honeycomb",
+    "delicious good berry",
+    "good berry",
+    "delicious venison steak",
+    "venison steak",
+    "delicious apple",
+    "apple",
+    "delicious piece of haggis",
+    "piece of haggis",
+    "haggis",
+    "delicious slice of wayfarer's bread",
+    "slice of wayfarer's bread",
+    "wayfarer's bread",
+    "burnt heart",
+    "magical fire",
+    "burning fire",
+    "campfire",
+    "torch",
+    "fountain",
+    "pool",
+    "chest",
+    "chest of armor",
+    "corpse",
+    "someone",
+    "something",
+    "nothing",
+})
+
+_NON_MOB_PREFIX_RE = re.compile(
+    r"^(?:(?:a|an|the|some)\s+)?(?:"
+    r"delicious\s+|corpse\s+of\s+|pool\s+of\s+|fountain\s+of\s+|"
+    r"message\s+board|newbie\s+message\s+board|chest\s+of\s+|"
+    r"slice\s+of\s+|piece\s+of\s+|vial\s+filled\s+with\s+|"
+    r"heart\s+of\s+|head\s+of\s+|foot\s+of\s+|hand\s+of\s+|"
+    r"leg\s+of\s+|arm\s+of\s+|ear\s+of\s+|scalp\s+of\s+"
+    r")\b",
+    re.IGNORECASE,
+)
+
+_NON_MOB_TAG_PREFIX_RE = re.compile(r"^(?:\([^)]+\)\s*)+")
+
+
+def is_non_mob_entity(
+    name: Optional[str],
+    online_players: Optional[set[str] | frozenset[str] | list[str]] = None,
+) -> bool:
+    """Return True if *name* is a known player, board, food item, corpse, or fixture rather than a huntable mob."""
+    raw = str(name or "").strip()
+    if not raw:
+        return True
+    cleaned = _NON_MOB_TAG_PREFIX_RE.sub("", raw).strip()
+    cleaned_no_art = re.sub(r"^(?:a|an|the|some)\s+", "", cleaned, flags=re.IGNORECASE).strip()
+    low = cleaned.lower()
+    low_no_art = cleaned_no_art.lower()
+    if not low_no_art:
+        return True
+    if low in _NON_MOB_ENTITY_EXACT or low_no_art in _NON_MOB_ENTITY_EXACT:
+        return True
+    if _NON_MOB_PREFIX_RE.match(cleaned) or _NON_MOB_PREFIX_RE.match(cleaned_no_art):
+        return True
+    if "message board" in low or "suddenly" in low_no_art.split()[-1:]:
+        return True
+    if low_no_art in KNOWN_PLAYER_NAMES or low in KNOWN_PLAYER_NAMES:
+        return True
+    first_tok = low_no_art.split()[0]
+    if first_tok in KNOWN_PLAYER_NAMES and len(low_no_art.split()) <= 2:
+        return True
+    if online_players:
+        low_players = {str(p or "").strip().lower() for p in online_players if str(p or "").strip()}
+        if low_no_art in low_players or low in low_players or first_tok in low_players:
+            return True
+    return False
+
+
+_FUSED_BOT_PROMPT_PREFIX_RE = re.compile(
+    r"^(\[BOT\|-?\d+/\d+hp\s+\d+/\d+[A-Za-z]+\s+\d+/\d+[A-Za-z]+\s+\d+/\d+mv\s+[^\s\]]+\s+\d+/\d+\s+[^\s\]]+(?:\s+[^\]]*)?\]\s*>)(.+)$",
+    re.IGNORECASE,
+)
+_FUSED_BOT_FPROMPT_PREFIX_RE = re.compile(
+    r"^(<BOTF\|-?\d+/\d+hp\s+\d+/\d+[A-Za-z]+\s+\d+/\d+[A-Za-z]+\s+\d+/\d+mv\s+[^\s>]+\s+\d+/\d+\s+[^\s>]+(?:\s+(?:[^<>\r\n]|<#-?\d+>)*)?>)(.+)$",
+    re.IGNORECASE,
+)
+_FUSED_NORMAL_PROMPT_PREFIX_RE = re.compile(
+    r"^(\[-?\d+/\d+hp\s+\d+/\d+[A-Za-z]+\s+\d+/\d+mv\s+Room:\s*(?:<#-?\d+>|-?\d+)\s*\]\s*>)(.+)$",
+    re.IGNORECASE,
+)
+
+
+def split_fused_prompt_line(text: str) -> tuple[str, Optional[str]]:
+    """Split `<prompt>trailing text` when a prompt was emitted without a newline before the next message."""
+    clean = strip_ansi(text).strip()
+    if not clean or "%" in clean:
+        return clean, None
+    for pat in (_FUSED_BOT_PROMPT_PREFIX_RE, _FUSED_BOT_FPROMPT_PREFIX_RE, _FUSED_NORMAL_PROMPT_PREFIX_RE):
+        m = pat.match(clean)
+        if m:
+            trailing = m.group(2).strip()
+            if trailing:
+                return m.group(1).strip(), trailing
+    return clean, None
+
+
 def looks_like_prompt(text: str) -> bool:
     """True if a line has prompt-like framing ([ or < ... hp ... mv ... > / ] >)."""
     clean = strip_ansi(text).strip()
@@ -504,6 +857,9 @@ def looks_like_prompt(text: str) -> bool:
     if not (clean.startswith("[") or clean.startswith("<")):
         return False
     if not (clean.endswith(">") or clean.endswith("] >") or clean.endswith("]>")):
+        head, tail = split_fused_prompt_line(clean)
+        if tail is not None and head:
+            return True
         return False
     low = clean.lower()
     return ("hp" in low) and ("mv" in low)
@@ -1013,6 +1369,7 @@ class StreamParser:
         m = BOT_PROMPT_RE.match(s)
         if m:
             tail = (m.group(15) or "").strip()
+            raw_align = m.group(11).strip()
             data: dict[str, Any] = {
                 "format": "bot_standard",
                 "in_combat": False,
@@ -1021,15 +1378,19 @@ class StreamParser:
                 **_bot_prompt_resource_fields(m),
                 "mv_cur": int(m.group(9)),
                 "mv_max": int(m.group(10)),
-                "alignment": int(m.group(11)),
                 "xp_cur": int(m.group(12)),
                 "xp_needed": int(m.group(13)),
                 "time_of_day": m.group(14),
             }
+            if re.fullmatch(r"-?\d+", raw_align):
+                data["alignment"] = int(raw_align)
+            else:
+                data["alignment_label"] = raw_align.lower()
             if tail:
-                m_room = re.search(r"\bRoom:\s*<#(\d+)>", tail, re.IGNORECASE)
+                m_room = re.search(r"\bRoom:\s*(?:<#(-?\d+)>|(-?\d+)\b)", tail, re.IGNORECASE)
                 if m_room:
-                    data["room_vnum"] = int(m_room.group(1))
+                    rv_raw = m_room.group(1) if m_room.group(1) is not None else m_room.group(2)
+                    data["room_vnum"] = int(rv_raw)
                 m_style = re.search(r"\bStyle:([^\s>\]]+)", tail, re.IGNORECASE)
                 if m_style:
                     data["combat_style"] = m_style.group(1).strip()
@@ -1046,6 +1407,7 @@ class StreamParser:
         m = BOT_FPROMPT_RE.match(s)
         if m:
             tail = (m.group(15) or "").strip()
+            raw_align_f = m.group(11).strip()
             opp_cond = ""
             m_opp = re.search(
                 r"\bOpp:(.*?)(?=\s+(?:Room:|Style:|Flags:)|$)",
@@ -1062,16 +1424,20 @@ class StreamParser:
                 **_bot_prompt_resource_fields(m),
                 "mv_cur": int(m.group(9)),
                 "mv_max": int(m.group(10)),
-                "alignment": int(m.group(11)),
                 "xp_cur": int(m.group(12)),
                 "xp_needed": int(m.group(13)),
                 "time_of_day": m.group(14),
                 "opponent_condition": opp_cond,
             }
+            if re.fullmatch(r"-?\d+", raw_align_f):
+                data_f["alignment"] = int(raw_align_f)
+            else:
+                data_f["alignment_label"] = raw_align_f.lower()
             if tail:
-                m_room = re.search(r"\bRoom:\s*<#(\d+)>", tail, re.IGNORECASE)
+                m_room = re.search(r"\bRoom:\s*(?:<#(-?\d+)>|(-?\d+)\b)", tail, re.IGNORECASE)
                 if m_room:
-                    data_f["room_vnum"] = int(m_room.group(1))
+                    rv_raw = m_room.group(1) if m_room.group(1) is not None else m_room.group(2)
+                    data_f["room_vnum"] = int(rv_raw)
                 m_style = re.search(r"\bStyle:([^\s>\]]+)", tail, re.IGNORECASE)
                 if m_style:
                     data_f["combat_style"] = m_style.group(1).strip()
@@ -1087,6 +1453,7 @@ class StreamParser:
 
         m = NORMAL_PROMPT_RE.match(s)
         if m:
+            rv_norm = m.group(8) if m.group(8) is not None else m.group(9)
             return ParsedEvent(
                 kind="prompt_standard",
                 plain=s,
@@ -1101,30 +1468,35 @@ class StreamParser:
                     "resource_type": normalize_resource_label(m.group(5)),
                     "mv_cur": int(m.group(6)),
                     "mv_max": int(m.group(7)),
-                    "room_vnum": int(m.group(8)),
+                    "room_vnum": int(rv_norm),
                 },
             )
 
         m = COMBAT_PROMPT_RE.match(s)
         if m:
+            raw_align_c = m.group(9).strip()
+            data_c: dict[str, Any] = {
+                "format": "default_combat",
+                "in_combat": True,
+                "hp_cur": int(m.group(1)),
+                "hp_max": int(m.group(2)),
+                "resource_cur": int(m.group(3)),
+                "resource_max": int(m.group(4)),
+                "resource_type": normalize_resource_label(m.group(5)),
+                "mv_cur": int(m.group(6)),
+                "xp_cur": int(m.group(7)),
+                "xp_needed": int(m.group(8)),
+                "time_of_day": m.group(10),
+            }
+            if re.fullmatch(r"-?\d+", raw_align_c):
+                data_c["alignment"] = int(raw_align_c)
+            else:
+                data_c["alignment_label"] = raw_align_c.lower()
             return ParsedEvent(
                 kind="prompt_combat",
                 plain=s,
                 raw_ansi=raw_ansi,
-                data={
-                    "format": "default_combat",
-                    "in_combat": True,
-                    "hp_cur": int(m.group(1)),
-                    "hp_max": int(m.group(2)),
-                    "resource_cur": int(m.group(3)),
-                    "resource_max": int(m.group(4)),
-                    "resource_type": normalize_resource_label(m.group(5)),
-                    "mv_cur": int(m.group(6)),
-                    "xp_cur": int(m.group(7)),
-                    "xp_needed": int(m.group(8)),
-                    "alignment": int(m.group(9)),
-                    "time_of_day": m.group(10),
-                },
+                data=data_c,
             )
 
         m = STARTER_PROMPT_RE.match(s)
@@ -1306,7 +1678,7 @@ class StreamParser:
 
     @staticmethod
     def _verb_severity_tier(verb: str) -> Optional[int]:
-        clean_v = re.sub(r"[*\s]+", " ", str(verb or "")).strip().lower()
+        clean_v = re.sub(r"[*_\s]+", " ", str(verb or "")).strip().lower()
         return SMAUG_DAMAGE_SEVERITY.get(clean_v)
 
     @staticmethod
@@ -1511,13 +1883,15 @@ class StreamParser:
 
         m = MOB_ARRIVAL_RE.match(s)
         if m:
-            dir_val = m.group(2) or m.group(3) or m.group(4) or m.group(5) or ""
-            return ParsedEvent(
-                kind="combat_arrival",
-                plain=s,
-                raw_ansi=raw_ansi,
-                data={"mob": m.group(1).strip(), "direction": dir_val.lower()},
-            )
+            raw_mob_nm = re.sub(r"\s+suddenly$", "", m.group(1).strip(), flags=re.IGNORECASE)
+            if not is_non_mob_entity(raw_mob_nm):
+                dir_val = m.group(2) or m.group(3) or m.group(4) or m.group(5) or ""
+                return ParsedEvent(
+                    kind="combat_arrival",
+                    plain=s,
+                    raw_ansi=raw_ansi,
+                    data={"mob": raw_mob_nm, "direction": dir_val.lower()},
+                )
 
         m = MOB_DEPARTURE_RE.match(s)
         if m:
@@ -1527,6 +1901,17 @@ class StreamParser:
                 raw_ansi=raw_ansi,
                 data={"mob": m.group(1).strip(), "direction": m.group(2).lower()},
             )
+
+        m = FOE_FLED_RE.match(s)
+        if m:
+            flee_mob = m.group(1).strip()
+            if flee_mob.lower() != "you" and not is_non_mob_entity(flee_mob):
+                return ParsedEvent(
+                    kind="mob_fled",
+                    plain=s,
+                    raw_ansi=raw_ansi,
+                    data={"mob": flee_mob},
+                )
 
         m = MOB_GREETING_RE.match(s)
         if m:
@@ -1651,8 +2036,10 @@ class StreamParser:
 
         m = COMBAT_SKILL_FAIL_RE.match(s)
         if m:
-            skill_hint = (m.group(1) or m.group(2) or m.group(3) or m.group(5) or m.group(6) or "").strip() or None
-            target_hint = m.group(7).strip() if m.group(7) else None
+            skill_hint = (
+                m.group(1) or m.group(2) or m.group(3) or m.group(4) or m.group(6) or m.group(7) or ""
+            ).strip() or None
+            target_hint = m.group(8).strip() if m.group(8) else None
             return ParsedEvent(
                 kind="combat_skill_fail",
                 plain=s,
@@ -1740,6 +2127,33 @@ class StreamParser:
                 data={},
             )
 
+        if TRANSPORT_DOCK_RE.search(s):
+            return ParsedEvent(
+                kind="transport_docked",
+                plain=s,
+                raw_ansi=raw_ansi,
+                data={"docked": True},
+            )
+
+        if TRANSPORT_WAIT_RE.search(s):
+            return ParsedEvent(
+                kind="transport_wait",
+                plain=s,
+                raw_ansi=raw_ansi,
+                data={"waiting": True},
+            )
+
+        m_trig = SPECIAL_TRIGGER_PROMPT_RE.search(s)
+        if m_trig:
+            cmd = re.sub(r"\s+", " ", m_trig.group(1).strip().lower())
+            if cmd and cmd.split()[0].lower() not in TYPE_SKIP_CMDS:
+                return ParsedEvent(
+                    kind="room_special_trigger",
+                    plain=s,
+                    raw_ansi=raw_ansi,
+                    data={"command": cmd, "purpose": m_trig.group(2).strip()},
+                )
+
         if COMMAND_FAILURE_LINE_RE.match(s):
             return ParsedEvent(
                 kind="command_failure",
@@ -1748,14 +2162,40 @@ class StreamParser:
                 data={"reason": s},
             )
 
-        m = MOB_BENIGN_PRESENCE_RE.match(s)
-        if m:
+        if LIGHT_OUT_RE.search(s):
             return ParsedEvent(
-                kind="mob_presence",
+                kind="light_out",
                 plain=s,
                 raw_ansi=raw_ansi,
-                data={"mob": m.group(1).strip()},
+                data={"plain": s},
             )
+
+        if HALLUC_RE.search(s):
+            return ParsedEvent(
+                kind="hallucination",
+                plain=s,
+                raw_ansi=raw_ansi,
+                data={"plain": s},
+            )
+
+        if FUMBLE_RE.search(s):
+            return ParsedEvent(
+                kind="fumble",
+                plain=s,
+                raw_ansi=raw_ansi,
+                data={"plain": s},
+            )
+
+        m = MOB_BENIGN_PRESENCE_RE.match(s)
+        if m:
+            mob_nm = m.group(1).strip()
+            if not is_non_mob_entity(mob_nm):
+                return ParsedEvent(
+                    kind="mob_presence",
+                    plain=s,
+                    raw_ansi=raw_ansi,
+                    data={"mob": mob_nm},
+                )
 
         m = OUTGOING_SMITE_RE.match(s)
         if m:
@@ -1797,8 +2237,8 @@ class StreamParser:
             )
 
         m = OUTGOING_HIT_RE.match(s)
-        if m and m.group(2).strip().lower() not in _NON_COMBAT_COPULAS:
-            verb = m.group(2).strip()
+        if m and m.group(2).strip("_").strip().lower() not in _NON_COMBAT_COPULAS:
+            verb = m.group(2).strip("_").strip()
             amt = self._opt_int_from_groups(m.group(4), m.group(5))
             return ParsedEvent(
                 kind="combat_outgoing",
@@ -1879,8 +2319,8 @@ class StreamParser:
             )
 
         m = INCOMING_HIT_RE.match(s)
-        if m and m.group(3).strip().lower() not in _NON_COMBAT_COPULAS:
-            verb = m.group(3).strip()
+        if m and m.group(3).strip("_").strip().lower() not in _NON_COMBAT_COPULAS:
+            verb = m.group(3).strip("_").strip()
             amt = self._opt_int_from_groups(m.group(4), m.group(5))
             return ParsedEvent(
                 kind="combat_incoming",

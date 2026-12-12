@@ -310,15 +310,21 @@ class BloodManager:
         cls = class_name or st.get("class_name")
         lvl = int(level if level is not None else (st.get("level") or 1))
         unlocked_names: set[str] = set()
-        if cls:
-            for sk in self.db.get_unlocked_skills(cls, lvl):
-                unlocked_names.add(sk["name"].strip().lower())
-
-        # Check character_skills too if already practiced
         char_name = st.get("char_name") or "Player"
         if cls:
+            for sk in self.db.get_unlocked_skills(cls, lvl):
+                sname = sk["name"].strip().lower()
+                if self.db.character_has_usable_skill(cls, sname, lvl, char_name=char_name):
+                    unlocked_names.add(sname)
+
+        # Include verified character_skills practiced (>0%) directly from `practice`
+        if cls:
             for cs in self.db.get_character_skills(char_name, cls):
-                unlocked_names.add(cs["skill_name"].strip().lower())
+                sname = cs["skill_name"].strip().lower()
+                if int(cs.get("current_pct") or 0) > 0 and self.db.character_has_usable_skill(
+                    cls, sname, lvl, char_name=char_name
+                ):
+                    unlocked_names.add(sname)
 
         has_taedium = any("taedium" in n for n in unlocked_names)
         has_feed = "feed" in unlocked_names

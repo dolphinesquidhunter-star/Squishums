@@ -43,42 +43,59 @@ WIS_SCORE_RE = re.compile(r"\bWisdom\s*:\s*(\d+)", re.IGNORECASE)
 CHA_SCORE_RE = re.compile(r"\bCharisma\s*:\s*(\d+)", re.IGNORECASE)
 LUCK_SCORE_RE = re.compile(r"\bLuck\s*:\s*(\d+)", re.IGNORECASE)
 ARMOR_SCORE_RE = re.compile(r"\bArmor(?:\s+Class)?\s*:\s*(-?\d+)", re.IGNORECASE)
-HP_SCORE_RE = re.compile(r"\b(?:Hitpoints|Hit\s*Points|Hp)\s*:\s*(\d+)\s*(?:of|/)\s*(\d+)", re.IGNORECASE)
+HP_SCORE_RE = re.compile(r"\b(?:Hitpoints|Hit\s*Points|Hp)\s*:\s*(-?\d+)\s*(?:of|/)\s*(\d+)", re.IGNORECASE)
 RES_SCORE_RE = re.compile(r"\b(Mana|Psi(?:onics)?|Blood(?:\s+Points?)?|BP)\s*:\s*(\d+)\s*(?:of|/)\s*(\d+)", re.IGNORECASE)
 MV_SCORE_RE = re.compile(r"\bMove(?:ment)?\s*:\s*(\d+)\s*(?:of|/)\s*(\d+)", re.IGNORECASE)
 EXP_SCORE_RE = re.compile(r"\bExp(?:erience)?\s*:\s*([\d,]+)", re.IGNORECASE)
 TOTAL_COPPER_RE = re.compile(r"\bTotal\s+Copper\s*:\s*([\d,]+)", re.IGNORECASE)
 PLATINUM_SCORE_RE = re.compile(r"\bPlatinum\s*:\s*([\d,]+)", re.IGNORECASE)
+ELECTRUM_SCORE_RE = re.compile(r"\bElectrum\s*:\s*([\d,]+)", re.IGNORECASE)
 GOLD_SCORE_RE = re.compile(r"\bGold\s*:\s*([\d,]+)", re.IGNORECASE)
 SILVER_SCORE_RE = re.compile(r"\bSilver\s*:\s*([\d,]+)", re.IGNORECASE)
 COPPER_SCORE_RE = re.compile(r"(?<!Total\s)\bCopper\s*:\s*([\d,]+)", re.IGNORECASE)
 GLORY_SCORE_RE = re.compile(r"\bGlory\s*:\s*([\d,]+)", re.IGNORECASE)
+HITROLL_SCORE_RE = re.compile(r"\bHit(?:roll)?\s*:\s*([+-]?\d+)", re.IGNORECASE)
+DAMROLL_SCORE_RE = re.compile(r"\bDam(?:roll|age)?\s*:\s*([+-]?\d+)", re.IGNORECASE)
+DEITY_SCORE_RE = re.compile(
+    r"\bDeity\s*:\s*([A-Za-z][A-Za-z0-9'\- ]*?)(?=\s{2,}|\s*\||\s+[A-Za-z]+\s*:|$|\n)",
+    re.IGNORECASE,
+)
+FAVOR_SCORE_RE = re.compile(r"\bFavor\s*:\s*([+-]?\d+)", re.IGNORECASE)
+MENTAL_STATE_SCORE_RE = re.compile(r"\bMental(?:\s+state)?\s*:\s*([+-]?\d+)", re.IGNORECASE)
 
 CURRENCY_COPPER_MULTIPLIERS: dict[str, int] = {
     "copper": 1,
+    "cp": 1,
     "c": 1,
     "silver": 10,
+    "sp": 10,
     "s": 10,
+    "electrum": 50,
+    "ep": 50,
     "gold": 100,
+    "gp": 100,
     "g": 100,
     "platinum": 1000,
     "plat": 1000,
+    "pp": 1000,
     "p": 1000,
 }
 
 
 def normalize_currency_to_copper(amount: Optional[int], currency: str = "gold") -> int:
-    """Convert any DoD coin denomination (copper=1, silver=10, gold=100, platinum=1000) to copper."""
+    """Convert any DoD coin denomination (copper=1, silver=10, electrum=50, gold=100, platinum=1000) to copper."""
     if amount is None or int(amount) <= 0:
         return 0
     cur = (currency or "gold").strip().lower()
-    if "platinum" in cur or cur in ("p", "plat"):
+    if "platinum" in cur or cur in ("p", "plat", "pp"):
         mult = 1000
-    elif "gold" in cur or cur == "g":
+    elif "electrum" in cur or cur in ("ep", "e"):
+        mult = 50
+    elif "gold" in cur or cur in ("g", "gp"):
         mult = 100
-    elif "silver" in cur or cur == "s":
+    elif "silver" in cur or cur in ("s", "sp"):
         mult = 10
-    elif "copper" in cur or cur == "c":
+    elif "copper" in cur or cur in ("c", "cp"):
         mult = 1
     else:
         mult = 100
@@ -462,7 +479,9 @@ class SuppliesManager:
         cls = st.get("class_name")
         lvl = int(st.get("level") or 1)
         ident_ok = (
-            self.db.character_has_unlocked_skill(cls, "identify", lvl)
+            self.db.character_has_usable_skill(
+                cls, "identify", lvl, char_name=st.get("char_name")
+            )
             or bool(self.db.get_kv("book_of_the_lands_verified"))
         )
         if self.db.get_item_stats_count() < 10 and not ident_ok:
@@ -723,6 +742,7 @@ class SuppliesManager:
             updates["xp_cur"] = int(m_exp.group(1).replace(",", ""))
         m_cop = TOTAL_COPPER_RE.search(joined)
         m_plat = PLATINUM_SCORE_RE.search(joined)
+        m_elec = ELECTRUM_SCORE_RE.search(joined)
         m_gold = GOLD_SCORE_RE.search(joined)
         m_silv = SILVER_SCORE_RE.search(joined)
         m_ccoin = COPPER_SCORE_RE.search(joined)
@@ -731,24 +751,26 @@ class SuppliesManager:
             copper = int(m_cop.group(1).replace(",", ""))
             updates["total_copper"] = copper
             updates["gold"] = copper // 100
-            if m_gold and not (m_plat or m_silv or m_ccoin):
+            if m_gold and not (m_plat or m_elec or m_silv or m_ccoin):
                 updates["gold"] = int(m_gold.group(1).replace(",", ""))
-        elif m_plat or m_gold or m_silv or m_ccoin:
-            if m_gold and not (m_plat or m_silv or m_ccoin):
+        elif m_plat or m_elec or m_gold or m_silv or m_ccoin:
+            if m_gold and not (m_plat or m_elec or m_silv or m_ccoin):
                 g_val = int(m_gold.group(1).replace(",", ""))
                 updates["gold"] = g_val
             else:
                 p_val = int(m_plat.group(1).replace(",", "")) if m_plat else 0
+                e_val = int(m_elec.group(1).replace(",", "")) if m_elec else 0
                 g_val = int(m_gold.group(1).replace(",", "")) if m_gold else 0
                 s_val = int(m_silv.group(1).replace(",", "")) if m_silv else 0
                 c_val = int(m_ccoin.group(1).replace(",", "")) if m_ccoin else 0
-                total_c = p_val * 1000 + g_val * 100 + s_val * 10 + c_val
+                total_c = p_val * 1000 + g_val * 100 + e_val * 50 + s_val * 10 + c_val
                 updates["total_copper"] = total_c
                 updates["gold"] = total_c // 100
                 self.db.set_kv(
                     "currency_breakdown",
                     {
                         "platinum": p_val,
+                        "electrum": e_val,
                         "gold": g_val,
                         "silver": s_val,
                         "copper": c_val,
@@ -758,6 +780,36 @@ class SuppliesManager:
         m_glory = GLORY_SCORE_RE.search(joined)
         if m_glory:
             updates["glory"] = int(m_glory.group(1).replace(",", ""))
+        m_hit = HITROLL_SCORE_RE.search(joined)
+        if m_hit:
+            updates["hitroll"] = int(m_hit.group(1))
+        m_dam = DAMROLL_SCORE_RE.search(joined)
+        if m_dam:
+            updates["damroll"] = int(m_dam.group(1))
+        m_deity = DEITY_SCORE_RE.search(joined)
+        if m_deity:
+            deity_val = m_deity.group(1).strip()
+            if deity_val and deity_val.lower() not in ("none", "n/a"):
+                updates["deity"] = deity_val
+        m_favor = FAVOR_SCORE_RE.search(joined)
+        if m_favor:
+            updates["favor"] = int(m_favor.group(1))
+        else:
+            from dod_bot_pkg.parser import parse_favor_rank
+
+            f_rank = parse_favor_rank(joined)
+            if f_rank is not None:
+                updates["favor"] = int(f_rank["approx_score"])
+                self.db.set_kv("favor_rank", f_rank["rank"])
+        m_ms = MENTAL_STATE_SCORE_RE.search(joined)
+        if m_ms:
+            updates["mental_state"] = int(m_ms.group(1))
+        else:
+            from dod_bot_pkg.parser import parse_mental_state_line
+
+            ms_prose = parse_mental_state_line(joined)
+            if ms_prose is not None:
+                updates["mental_state"] = int(ms_prose)
         m_pos = POS_SCORE_RE.search(joined)
         if m_pos:
             updates["position"] = re.sub(r"\s+", " ", m_pos.group(1).strip().lower())
@@ -1673,12 +1725,22 @@ class SuppliesManager:
                         continue
 
                 if c.get("source_type") == "shop":
+                    shop_key_cd = f"supplies:shop_shut:{src_room or cur_room or 'shop'}".lower()
+                    if hasattr(self.gate, "is_on_cooldown") and self.gate.is_on_cooldown(shop_key_cd):
+                        continue
                     cur_unit = self._shop_currency_for_item(c)
                     if c.get("price") is not None and not self.can_afford(int(c["price"]), cur_unit):
                         continue
                     kw = c["keyword"]
                     try:
                         res = await self.gate.send(f"buy {kw}", cooldown_key=f"supplies:buy:{kw}")
+                        joined_buy = "\n".join(strip_ansi(l) for l in (res.lines or [])).lower()
+                        if any(tok in joined_buy for tok in ("shop is closed", "sorry, we are closed", "come back later", "we are closed", "closed for the night")):
+                            if hasattr(self.gate, "_cooldowns"):
+                                clk = getattr(self.gate, "_clock", None)
+                                now_clk = clk() if clk is not None else self._now_utc()
+                                self.gate._cooldowns[shop_key_cd.lower()] = (1, now_clk + 300.0)
+                            continue
                         if res.outcome == "ok":
                             if c.get("price") is not None:
                                 self._debit_currency(int(c["price"]), cur_unit)
@@ -1696,7 +1758,11 @@ class SuppliesManager:
                             purchased.append(c["item_key"])
                             free_slots -= 1
                             break
-                    except FailedActionError:
+                    except FailedActionError as exc:
+                        if "closed" in str(exc).lower() and hasattr(self.gate, "_cooldowns"):
+                            clk = getattr(self.gate, "_clock", None)
+                            now_clk = clk() if clk is not None else self._now_utc()
+                            self.gate._cooldowns[shop_key_cd.lower()] = (1, now_clk + 300.0)
                         continue
                 elif c.get("source_type") in ("portal", "order_storage") and order_ok:
                     if c["item_key"] == "scarlet_embrace":

@@ -118,6 +118,7 @@ COMBAT_CRITICAL_SKILLS = frozenset(
         "disarm",
         "bash",
         "kick",
+        "pummel",
         "backstab",
         "circle",
         "trip",
@@ -220,7 +221,7 @@ TRAIN_STAT_STATE_COL: dict[str, str] = {
 }
 
 VERIFIED_COMBAT_TACTICAL_SKILLS = frozenset(
-    {"backstab", "circle", "bash", "trip", "disarm", "gouge", "kick"}
+    {"backstab", "circle", "bash", "trip", "disarm", "gouge", "kick", "pummel"}
 )
 EXCLUDED_MOB_ROTATION_SKILLS = frozenset(
     {"rescue", "steal", "hide", "sneak", "pick lock", "peek", "track", "hunt"}
@@ -232,14 +233,30 @@ PRACTICE_LEFT_RE = re.compile(
     re.IGNORECASE,
 )
 PRACTICE_PAIR_RE = re.compile(
-    r"([A-Za-z][A-Za-z0-9' -]{1,26}?)\s+(\d{1,3})%"
+    r"([A-Za-z][A-Za-z0-9' -]{1,26}?)\s+\(?(\d{1,3})%\)?"
 )
 PRACTICE_GAIN_RE = re.compile(
     r"^You practice ([^.!]+?)(?:\s*\((\d+)%\))?[.!]?$", re.IGNORECASE | re.MULTILINE
 )
+PRACTICE_NO_TRAINER_RE = re.compile(
+    r"you can't do that here|you cannot do that here|you can't practice here|you cannot practice here|"
+    r"must be at (?:a|your) (?:trainer|guildmaster|master)|need a (?:trainer|guildmaster|master)|"
+    r"no (?:trainer|guildmaster|practice master) here|no one here to practice|nobody here to practice|"
+    r"find (?:a|your) (?:trainer|guildmaster|master)",
+    re.IGNORECASE,
+)
+PRACTICE_FAILED_RE = re.compile(
+    r"you don't know|you do not know|haven't learned|have not learned|"
+    r"cannot learn that|can't learn that|not high enough level|wait until (?:you are )?level|"
+    r"practice what\?|that is not a skill|you cannot practice that|you can't practice that|"
+    r"wrong class|not of your class|you must attain level|invalid command|what\?|huh\?",
+    re.IGNORECASE,
+)
 PRACTICE_TRAINER_CAP_RE = re.compile(
     r"cannot learn any more from (?:a|your) teacher|must practice .* on your own|"
-    r"already (?:quite )?adept|can't teach you any more|trainer cannot teach",
+    r"already (?:quite )?adept|can't teach you any more|trainer cannot teach|"
+    r"i've taught you everything i can|you'll have to practice (?:it|that|them) on your own|"
+    r"practice it on your own",
     re.IGNORECASE,
 )
 PRACTICE_ADEPT_MSG_RE = re.compile(
@@ -247,7 +264,9 @@ PRACTICE_ADEPT_MSG_RE = re.compile(
     re.IGNORECASE,
 )
 PRACTICE_NO_SESSIONS_RE = re.compile(
-    r"no practice sessions|don't have enough practice|zero practice", re.IGNORECASE
+    r"no practice (?:sessions?|points?)|don't have enough practice|do not have enough practice|"
+    r"zero practice|not enough practice|\b0 practice (?:sessions?|points?)\b",
+    re.IGNORECASE,
 )
 TRAIN_LEFT_RE = re.compile(
     r"(?:you have|training sessions(?: left)?[: ]+)\s*(\d+)\s*(?:training|train|sessions?|left)?",
@@ -299,6 +318,7 @@ class CombatRotationPlan:
     heal_actions: list[str]
     excluded_for_bp: list[str] = field(default_factory=list)
     excluded_for_immunity: list[str] = field(default_factory=list)
+    excluded_unpractised: list[str] = field(default_factory=list)
     notes: str = ""
 
 
@@ -312,15 +332,34 @@ class SkillsManager:
         survival: SurvivalPlanner,
         blood: Optional[Any] = None,
         *,
+        world_intel: Optional[Any] = None,
         wall_clock: Optional[Callable[[], float]] = None,
     ) -> None:
         self.db = db
         self.gate = gate
         self.survival = survival
         self.blood = blood
+        self.world_intel = world_intel
         self._wall_clock = wall_clock
         self._train_stats_backoff_until: float = 0.0
         self._skill_training_backoff_until: float = 0.0
+        self._last_practiced_skill: Optional[str] = None
+
+    def get_recommended_training_plan(
+        self,
+        level: int,
+        classes: list[str] | str,
+        known_skills: Optional[set[str] | list[str]] = None,
+        *,
+        limit: int = 12,
+    ) -> list[dict[str, Any]]:
+        """Return prioritized skill/spell training candidates for single or multiclass characters."""
+        if self.world_intel is None:
+            return []
+        rec = self.world_intel.recommend_for_character(
+            level=level, classes=classes, known_skills=known_skills or (), limit=limit
+        )
+        return list(rec.get("abilities") or [])
 
     def _now_utc(self) -> float:
         if self._wall_clock is not None:
@@ -340,6 +379,39 @@ class SkillsManager:
         clk = getattr(self.gate, "_clock", None)
         now = clk() if clk is not None else time.monotonic()
         return now < self._skill_training_backoff_until
+
+    def note_trainer_cap_line(
+        self,
+        line: str,
+        *,
+        char_name: Optional[str] = None,
+        class_name: Optional[str] = None,
+    ) -> Optional[str]:
+        """Record one-time trainer cap if mentioned explicitly (e.g. `everything I can about warmup.`)."""
+        clean = strip_ansi(line).strip()
+        if not clean or not PRACTICE_TRAINER_CAP_RE.search(clean):
+            return None
+        skill_hint: Optional[str] = None
+        m_about = re.search(r"\babout\s+([A-Za-z][A-Za-z0-9' -]{1,30}?)[.!\"']?$", clean, re.IGNORECASE)
+        if m_about:
+            skill_hint = m_about.group(1).strip(" .!\"'")
+        elif self._last_practiced_skill:
+            skill_hint = self._last_practiced_skill
+        if not skill_hint:
+            return None
+        st = self.db.get_character_state()
+        cname = char_name or st.get("char_name")
+        cls = class_name or st.get("class_name")
+        if not cname or not cls:
+            return None
+        cur_pct = self.db.get_character_skill_pct(cname, cls, skill_hint.lower())
+        self.db.mark_skill_trainer_capped(
+            char_name=cname,
+            class_name=cls,
+            skill_name=skill_hint,
+            cap_pct=cur_pct if cur_pct is not None else 0,
+        )
+        return skill_hint
 
     # ------------------------------------------------------------------
     # 1. Read `help practice` first + classify unlocked skills
@@ -400,6 +472,7 @@ class SkillsManager:
         class_name: Optional[str] = None,
         level: Optional[int] = None,
         char_name: Optional[str] = None,
+        include_deferred: bool = True,
     ) -> list[dict[str, Any]]:
         st = self.db.get_character_state()
         cls = class_name or st.get("class_name")
@@ -408,20 +481,54 @@ class SkillsManager:
         if not cls or lvl is None:
             return []
 
-        unlocked = self.db.get_unlocked_skills(cls, int(lvl))
+        eff_lvl = int(lvl)
+        now_utc = self._now_utc()
+        unlocked = self.db.get_unlocked_skills(cls, eff_lvl)
+        existing_rows = self.db.get_character_skills(cname, cls)
         existing_map = {
             r["skill_name"].lower(): r
-            for r in self.db.get_character_skills(cname, cls)
+            for r in existing_rows
         }
-        enriched: list[dict[str, Any]] = []
+        seen_names: set[str] = set()
+        merged_entries: list[dict[str, Any]] = []
         for sk in unlocked:
+            name_low = sk["name"].strip().lower()
+            seen_names.add(name_low)
+            merged_entries.append(sk)
+        # Also include verified character_skills learned from live `practice` before `slist` crawl
+        for cs in existing_rows:
+            name_low = str(cs.get("skill_name") or "").strip().lower()
+            if not name_low or name_low in seen_names:
+                continue
+            ulvl = int(cs.get("unlocked_level") or 1)
+            if ulvl <= eff_lvl:
+                seen_names.add(name_low)
+                merged_entries.append(
+                    {
+                        "class": cls,
+                        "type": cs.get("skill_type") or "Skill",
+                        "level": ulvl,
+                        "name": name_low,
+                        "adept_pct": int(cs.get("adept_pct") or 95),
+                    }
+                )
+
+        enriched: list[dict[str, Any]] = []
+        for sk in merged_entries:
             name_low = sk["name"].strip().lower()
             cat = self.classify_skill(sk["name"], sk["type"])
             cur_row = existing_map.get(name_low)
             cur_pct = int(cur_row["current_pct"]) if cur_row else 0
             trainer_capped = bool(cur_row.get("trainer_capped")) if cur_row else False
             trainer_cap_pct = cur_row.get("trainer_cap_pct") if cur_row else None
+            practice_verified = bool(cur_row.get("practice_verified")) if cur_row else False
+            failed_reason = cur_row.get("practice_failed_reason") if cur_row else None
+            deferred_until = cur_row.get("deferred_until_utc") if cur_row else None
+            is_deferred = bool(deferred_until is not None and float(deferred_until) > now_utc)
+            if is_deferred and not include_deferred:
+                continue
             adept = int(sk["adept_pct"])
+            usable = cur_pct > 0
             enriched.append(
                 {
                     "class": sk["class"],
@@ -432,8 +539,13 @@ class SkillsManager:
                     "current_pct": cur_pct,
                     "trainer_capped": trainer_capped,
                     "trainer_cap_pct": trainer_cap_pct,
+                    "practice_verified": practice_verified,
+                    "practice_failed_reason": failed_reason,
+                    "deferred_until_utc": deferred_until,
+                    "deferred": is_deferred,
+                    "usable": usable,
                     "category": cat,
-                    "needs_training": (not trainer_capped) and (cur_pct < adept),
+                    "needs_training": (not trainer_capped) and (cur_pct < adept) and (not is_deferred),
                 }
             )
         enriched.sort(
@@ -445,6 +557,97 @@ class SkillsManager:
         )
         return enriched
 
+    def get_practiced_skills_for_character(
+        self,
+        *,
+        class_name: Optional[str] = None,
+        level: Optional[int] = None,
+        char_name: Optional[str] = None,
+    ) -> list[dict[str, Any]]:
+        """Return ONLY abilities unlocked by level AND actually practised (> 0%)."""
+        return [
+            sk
+            for sk in self.get_unlocked_skills_for_character(
+                class_name=class_name, level=level, char_name=char_name
+            )
+            if sk["usable"]
+        ]
+
+    def _equipped_weapon_skill_candidates(self) -> set[str]:
+        """Resolve candidate weapon skill names for the currently wielded weapon."""
+        candidates: set[str] = set()
+        raw_wt = str(self.db.get_kv("equipped_weapon_type") or "").strip().lower()
+        if not raw_wt:
+            for g in self.db.get_equipped_gear():
+                slot_low = str(g.get("slot") or "").lower()
+                if slot_low in ("wield", "wielded", "main_hand", "weapon") and g.get("item_name"):
+                    item_row = self.db.conn.execute(
+                        "SELECT raw_identify_text FROM items WHERE LOWER(name) = LOWER(?) LIMIT 1",
+                        (g["item_name"],),
+                    ).fetchone()
+                    txt = str((item_row["raw_identify_text"] if item_row else "") or g["item_name"]).lower()
+                    for wt in ("sword", "dagger", "pierce", "slash", "bludgeon", "mace", "axe", "whip", "polearm", "staff", "spear", "flail", "claw", "pugilism", "talon"):
+                        if wt in txt:
+                            raw_wt = wt
+                            break
+                    if raw_wt:
+                        break
+        if not raw_wt:
+            return candidates
+        candidates.add(raw_wt)
+        candidates.add(f"{raw_wt}s")
+        candidates.add(f"{raw_wt} arms")
+        alias_map: dict[str, tuple[str, ...]] = {
+            "slash": ("swords", "long blades", "slash", "bludgeon"),
+            "sword": ("swords", "long blades", "slash"),
+            "pierce": ("daggers", "pierce", "short blades"),
+            "dagger": ("daggers", "pierce", "short blades"),
+            "bludgeon": ("maces", "bludgeon", "hammers"),
+            "mace": ("maces", "bludgeon"),
+            "claw": ("talonous arms", "claw"),
+            "talon": ("talonous arms", "claw"),
+            "whip": ("whips", "whip"),
+            "pugilism": ("pugilism",),
+        }
+        for k, vals in alias_map.items():
+            if k in raw_wt:
+                candidates.update(vals)
+        return candidates
+
+    @staticmethod
+    def choose_melee_tactical_skill(
+        level: int,
+        unlocked_names: Optional[set[str]] = None,
+    ) -> str:
+        """Compare kick (avg (L+1)/2) vs pummel (L30+, min(L, 40) cap -> avg (min(L,40)+1)/2)."""
+        lvl = max(1, int(level))
+        unlocked_low = {s.strip().lower() for s in (unlocked_names or set())}
+        has_kick = (not unlocked_low) or ("kick" in unlocked_low)
+        has_pummel = (not unlocked_low) or ("pummel" in unlocked_low)
+        if lvl < 30 or not has_pummel:
+            return "kick" if has_kick else "pummel"
+        if not has_kick:
+            return "pummel"
+        kick_avg = (lvl + 1) / 2.0
+        pummel_cap = min(lvl, 40)
+        pummel_avg = (pummel_cap + 1) / 2.0
+        # Kick overtakes capped pummel above L40; inside L30..40 pummel matches kick peak cleanly.
+        return "pummel" if pummel_avg >= kick_avg else "kick"
+
+    @staticmethod
+    def get_tactical_practice_weight(
+        skill_name: str,
+        level: int,
+        unlocked_names: Optional[set[str]] = None,
+    ) -> float:
+        """Give pummel a ~33% training/priority share when weaker than kick (> L40)."""
+        low = skill_name.strip().lower()
+        lvl = max(1, int(level))
+        unlocked_low = {s.strip().lower() for s in (unlocked_names or set())}
+        if low == "pummel" and lvl > 40 and ((not unlocked_low) or ("kick" in unlocked_low)):
+            return 0.33
+        return 1.0
+
     def get_untrained_unlocked_skills(
         self,
         *,
@@ -452,13 +655,85 @@ class SkillsManager:
         level: Optional[int] = None,
         char_name: Optional[str] = None,
     ) -> list[dict[str, Any]]:
-        return [
+        untrained = [
             sk
             for sk in self.get_unlocked_skills_for_character(
-                class_name=class_name, level=level, char_name=char_name
+                class_name=class_name,
+                level=level,
+                char_name=char_name,
+                include_deferred=False,
             )
             if sk["needs_training"]
         ]
+        weapon_cands = self._equipped_weapon_skill_candidates()
+        eff_lvl = int(level if level is not None else (self.db.get_character_state().get("level") or 1))
+        unlocked_names = {s["name"].strip().lower() for s in untrained}
+        untrained.sort(
+            key=lambda x: (
+                0 if x["name"].strip().lower() in weapon_cands else 1,
+                PRIORITY_ORDER.get(x["category"], 9),
+                -self.get_tactical_practice_weight(x["name"], eff_lvl, unlocked_names),
+                x["level"],
+                x["name"].lower(),
+            )
+        )
+        return untrained
+
+    async def use_frenzy_warcry(
+        self,
+        *,
+        command: Optional[str] = None,
+    ) -> dict[str, Any]:
+        """Trigger warcry/frenzy once with 1200s success cooldown and 120s fail cooldown."""
+        st = self.db.get_character_state()
+        cls = st.get("class_name")
+        lvl = int(st.get("level") or 1)
+        cname = st.get("char_name")
+        chosen_cmd = command
+        if chosen_cmd is None:
+            for cand in ("warcry", "frenzy"):
+                if self.db.character_has_usable_skill(cls, cand, lvl, char_name=cname):
+                    chosen_cmd = cand
+                    break
+        if not chosen_cmd:
+            return {"activated": False, "reason": "no_frenzy_warcry_skill"}
+
+        now_u = self._now_utc()
+        cd_until = self.db.get_kv(f"skills:{chosen_cmd}_cooldown_until_utc")
+        if cd_until is not None:
+            try:
+                if now_u < float(cd_until):
+                    return {"activated": False, "command": chosen_cmd, "reason": "cooldown_active"}
+            except (TypeError, ValueError):
+                pass
+
+        try:
+            res = await self.gate.send(
+                chosen_cmd,
+                cooldown_key=f"skills:{chosen_cmd}",
+                respect_cooldown=False,
+            )
+        except FailedActionError as exc:
+            self.db.set_kv(f"skills:{chosen_cmd}_cooldown_until_utc", now_u + 120.0)
+            return {"activated": False, "command": chosen_cmd, "reason": str(exc)}
+
+        joined = "\n".join(strip_ansi(l) for l in (res.lines or [])).lower()
+        success_hit = (
+            "adrenaline is charged" in joined
+            or "bloodlust" in joined
+            or "filled with rage" in joined
+            or "let out a mighty" in joined
+        )
+        fail_hit = any(
+            tok in joined
+            for tok in ("too tired", "recovering", "failed", "not ready", "huh?", "can't", "cannot")
+        )
+        if success_hit or (res.outcome == "ok" and not fail_hit and joined.strip()):
+            self.db.set_kv(f"skills:{chosen_cmd}_cooldown_until_utc", now_u + 1200.0)
+            return {"activated": True, "command": chosen_cmd, "cooldown_sec": 1200.0, "lines": res.lines}
+
+        self.db.set_kv(f"skills:{chosen_cmd}_cooldown_until_utc", now_u + 120.0)
+        return {"activated": False, "command": chosen_cmd, "cooldown_sec": 120.0, "reason": joined[:120] or "failed"}
 
     # ------------------------------------------------------------------
     # 2. Discover class trainer from map + help text (never hardcoded)
@@ -539,6 +814,10 @@ class SkillsManager:
                     score += 45
                     matched_mob = mob
                     reasons.append(f"class_trainer_mob:{mob}")
+                elif any(k in m_low for k in ("skills master", "skill master", "practice master")):
+                    score += 25
+                    matched_mob = matched_mob or mob
+                    reasons.append(f"skills_master_mob:{mob}")
                 elif any(k in m_low for k in ("guildmaster", "trainer")):
                     score += 20
                     matched_mob = matched_mob or mob
@@ -557,6 +836,9 @@ class SkillsManager:
             ):
                 score += 25
                 reasons.append("class_trainer_desc")
+            elif any(k in title_low for k in ("training room", "training hall", "practice room")):
+                score += 15
+                reasons.append("training_room_title")
 
             if score <= 0:
                 continue
@@ -655,6 +937,7 @@ class SkillsManager:
         *,
         class_name: Optional[str] = None,
         char_name: Optional[str] = None,
+        authoritative: bool = False,
     ) -> dict[str, Any]:
         st = self.db.get_character_state()
         cls = class_name or st.get("class_name") or "Unknown"
@@ -671,6 +954,7 @@ class SkillsManager:
         practices_left: Optional[int] = None
         parsed_skills: dict[str, int] = {}
         unknown: list[str] = []
+        now_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(self._now_utc()))
 
         for raw in lines:
             clean = strip_ansi(raw).strip()
@@ -690,11 +974,14 @@ class SkillsManager:
             if PRACTICE_GAIN_RE.match(clean):
                 continue
 
-            if (
+            has_pct_pair = bool(PRACTICE_PAIR_RE.search(clean))
+            if (not has_pct_pair) and (
                 low.startswith("---")
                 or low.startswith("===")
                 or low.startswith("skill")
                 or low.startswith("spell")
+                or low.startswith("weapon")
+                or low.startswith("tongue")
                 or low.startswith("you have not learned")
                 or re.match(r"^\[[A-Za-z ]+\]$", clean)
             ):
@@ -706,7 +993,6 @@ class SkillsManager:
                 for m in matches:
                     sk_raw = m.group(1).strip().lower()
                     pct = int(m.group(2))
-                    # Strip leading section label if joined
                     sk_clean = re.sub(r"^(?:spell|skill|weapon|tongue)\s*:\s*", "", sk_raw).strip()
                     if not sk_clean or pct > 100:
                         consumed_ok = False
@@ -726,6 +1012,10 @@ class SkillsManager:
                         current_pct=pct,
                         adept_pct=adept,
                         category=cat,
+                        overwrite_pct=authoritative,
+                        practice_verified=True,
+                        last_verified_at=now_iso,
+                        clear_deferral=(pct > 0),
                     )
                 if consumed_ok:
                     continue
@@ -742,10 +1032,82 @@ class SkillsManager:
         if practices_left is not None:
             self.db.update_character_vitals(practice_points=practices_left)
 
+        if authoritative and (parsed_skills or practices_left is not None):
+            self.db.set_kv(
+                f"practice_sync_meta:{cname.strip().lower()}:{cls.strip().lower()}",
+                {
+                    "verified": True,
+                    "char_name": cname,
+                    "class_name": cls,
+                    "level": lvl,
+                    "practice_points": practices_left,
+                    "skill_count": len(parsed_skills),
+                    "synced_at_utc": self._now_utc(),
+                },
+            )
+
         return {
             "practice_points": practices_left,
             "skills": parsed_skills,
             "unknown_count": len(unknown),
+        }
+
+    async def sync_practice_status(
+        self,
+        *,
+        force: bool = False,
+        cooldown_key: str = "skills:sync_practice",
+    ) -> dict[str, Any]:
+        """Query `practice` to verify persisted percentages & session count (e.g. startup/reconnect)."""
+        st = self.db.get_character_state()
+        cls = st.get("class_name")
+        cname = st.get("char_name") or "Player"
+        if not cls:
+            return {"synced": False, "restricted_to_trainer": False, "reason": "missing_class"}
+
+        if (not force) and self.gate.is_on_cooldown(cooldown_key):
+            return {"synced": False, "restricted_to_trainer": False, "reason": "cooldown"}
+
+        try:
+            res = await self.gate.send(
+                "practice",
+                cooldown_key=cooldown_key,
+                respect_cooldown=(not force),
+            )
+        except FailedActionError as exc:
+            return {"synced": False, "restricted_to_trainer": False, "reason": str(exc)}
+
+        if not res.lines:
+            return {
+                "synced": False,
+                "restricted_to_trainer": False,
+                "reason": res.failure_reason or "no_output",
+            }
+
+        joined = "\n".join(strip_ansi(l) for l in res.lines)
+        if PRACTICE_NO_TRAINER_RE.search(joined):
+            self.db.set_kv("practice_query_requires_trainer", True)
+            return {
+                "synced": False,
+                "restricted_to_trainer": True,
+                "reason": "trainer_required",
+            }
+
+        parsed = self.parse_practice_output(
+            res.lines,
+            class_name=cls,
+            char_name=cname,
+            authoritative=True,
+        )
+        if parsed["skills"] or parsed["practice_points"] is not None:
+            self.db.set_kv("practice_query_requires_trainer", False)
+            self.build_combat_rotation(class_name=cls)
+            return {"synced": True, "restricted_to_trainer": False, **parsed}
+
+        return {
+            "synced": False,
+            "restricted_to_trainer": False,
+            "reason": res.failure_reason or "unparsed_practice_output",
         }
 
     async def ensure_train_help_read(self) -> Optional[str]:
@@ -913,13 +1275,36 @@ class SkillsManager:
             "reason": "ok",
         }
 
+    def _defer_skills(
+        self,
+        skills_list: list[dict[str, Any]],
+        *,
+        char_name: str,
+        class_name: str,
+        reason: str,
+        backoff_sec: float = 120.0,
+    ) -> None:
+        defer_until = self._now_utc() + float(backoff_sec)
+        for sk in skills_list:
+            self.db.record_skill_practice_outcome(
+                char_name=char_name,
+                class_name=class_name,
+                skill_name=sk["name"],
+                failed_reason=reason,
+                deferred_until_utc=defer_until,
+                skill_type=sk["type"],
+                unlocked_level=int(sk["level"]),
+                adept_pct=int(sk["adept_pct"]),
+                category=sk["category"],
+            )
+
     async def train_unlocked_skills(
         self,
         *,
         mapper: Optional[Any] = None,
         max_sessions_per_run: int = 40,
     ) -> dict[str, Any]:
-        """Read `help practice`, travel to trainer on verified path, and train skills + stats."""
+        """Read `help practice`, travel to trainer on verified path, practice & verify pct from game output."""
         await self.ensure_practice_help_read()
 
         st = self.db.get_character_state()
@@ -931,6 +1316,24 @@ class SkillsManager:
             return {"trained": [], "practice_points": st.get("practice_points"), "reason": "missing_character_state"}
 
         to_train = self.get_untrained_unlocked_skills(class_name=cls, level=int(lvl), char_name=cname)
+        pts_init = st.get("practice_points")
+        if pts_init is not None and int(pts_init) <= 0:
+            if train_pts > 0 and not self.is_stat_training_backed_off():
+                stat_res = await self.train_stats_at_trainer(mapper=mapper)
+                return {
+                    "trained": [],
+                    "stats_trained": stat_res.get("trained", []),
+                    "train_result": stat_res,
+                    "practice_points": 0,
+                    "train_points": stat_res.get("train_points"),
+                    "reason": "no_practice_points",
+                }
+            return {
+                "trained": [],
+                "practice_points": 0,
+                "reason": "no_practice_points",
+            }
+
         if (not to_train) or self.is_skill_training_backed_off():
             if train_pts > 0 and not self.is_stat_training_backed_off():
                 stat_res = await self.train_stats_at_trainer(mapper=mapper)
@@ -955,20 +1358,73 @@ class SkillsManager:
         if trainer is None:
             self._skill_training_backoff_until = now_t + 120.0
             self._train_stats_backoff_until = now_t + 120.0
-            return {"trained": [], "practice_points": st.get("practice_points"), "reason": "trainer_not_found"}
+            self._defer_skills(
+                to_train,
+                char_name=cname,
+                class_name=cls,
+                reason="trainer_not_found",
+                backoff_sec=120.0,
+            )
+            self.build_combat_rotation(class_name=cls)
+            return {
+                "trained": [],
+                "deferred": [s["name"] for s in to_train],
+                "practice_points": st.get("practice_points"),
+                "reason": "trainer_not_found",
+            }
 
         if st.get("room_key") != trainer.room_key:
             moved = await self.travel_to_trainer(trainer, mapper=mapper)
             if not moved:
                 self._skill_training_backoff_until = now_t + 120.0
                 self._train_stats_backoff_until = now_t + 120.0
-                return {"trained": [], "practice_points": st.get("practice_points"), "reason": "travel_failed"}
+                self._defer_skills(
+                    to_train,
+                    char_name=cname,
+                    class_name=cls,
+                    reason="travel_failed",
+                    backoff_sec=120.0,
+                )
+                self.build_combat_rotation(class_name=cls)
+                return {
+                    "trained": [],
+                    "deferred": [s["name"] for s in to_train],
+                    "practice_points": st.get("practice_points"),
+                    "reason": "travel_failed",
+                }
 
-        # Query `practice` to see live percentages + practice points
+        # Query `practice` to read authoritative percentages + practice points at trainer
         try:
-            pres = await self.gate.send("practice", cooldown_key="skills:practice_list")
-            if pres.outcome == "ok" and pres.lines:
-                self.parse_practice_output(pres.lines, class_name=cls, char_name=cname)
+            pres = await self.gate.send(
+                "practice",
+                cooldown_key="skills:practice_list",
+                respect_cooldown=False,
+            )
+            if pres.lines:
+                joined_list = "\n".join(strip_ansi(l) for l in pres.lines)
+                if PRACTICE_NO_TRAINER_RE.search(joined_list):
+                    self._skill_training_backoff_until = now_t + 120.0
+                    self._defer_skills(
+                        to_train,
+                        char_name=cname,
+                        class_name=cls,
+                        reason="trainer_absent_in_room",
+                        backoff_sec=120.0,
+                    )
+                    self.build_combat_rotation(class_name=cls)
+                    return {
+                        "trained": [],
+                        "deferred": [s["name"] for s in to_train],
+                        "practice_points": st.get("practice_points"),
+                        "reason": "trainer_absent_in_room",
+                    }
+                if pres.outcome == "ok":
+                    self.parse_practice_output(
+                        pres.lines,
+                        class_name=cls,
+                        char_name=cname,
+                        authoritative=True,
+                    )
         except FailedActionError:
             pass
 
@@ -976,6 +1432,7 @@ class SkillsManager:
         pts = st_after.get("practice_points")
         if pts is not None and int(pts) <= 0:
             stat_res = await self.train_stats_at_trainer(mapper=mapper) if int(st_after.get("train_points") or 0) > 0 else {}
+            self.build_combat_rotation(class_name=cls)
             return {
                 "trained": [],
                 "stats_trained": stat_res.get("trained", []),
@@ -986,14 +1443,16 @@ class SkillsManager:
 
         to_train = self.get_untrained_unlocked_skills(class_name=cls, level=int(lvl), char_name=cname)
         trained_summary: list[dict[str, Any]] = []
+        failed_skills: list[dict[str, str]] = []
         spent = 0
 
-        for sk in to_train:
+        for idx, sk in enumerate(to_train):
             sk_name = sk["name"]
             sk_low = sk_name.lower()
             adept = int(sk["adept_pct"])
             cur_pct = int(sk["current_pct"])
             safety_iters = 0
+            trainer_missing_here = False
 
             while cur_pct < adept and spent < max_sessions_per_run and safety_iters < 20:
                 safety_iters += 1
@@ -1007,22 +1466,72 @@ class SkillsManager:
                     break
 
                 try:
+                    self._last_practiced_skill = sk_name
                     res = await self.gate.send(f"practice {sk_low}", cooldown_key=cd_key)
-                except FailedActionError:
+                except FailedActionError as exc:
+                    self.db.record_skill_practice_outcome(
+                        char_name=cname,
+                        class_name=cls,
+                        skill_name=sk_name,
+                        failed_reason=str(exc),
+                        deferred_until_utc=self._now_utc() + 300.0,
+                        skill_type=sk["type"],
+                        unlocked_level=int(sk["level"]),
+                        adept_pct=adept,
+                        category=sk["category"],
+                    )
+                    failed_skills.append({"skill": sk_name, "reason": str(exc)})
                     break
 
-                if res.outcome != "ok":
+                joined = "\n".join(strip_ansi(l) for l in (res.lines or []))
+                now_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(self._now_utc()))
+
+                if PRACTICE_NO_TRAINER_RE.search(joined):
+                    self.db.record_skill_practice_outcome(
+                        char_name=cname,
+                        class_name=cls,
+                        skill_name=sk_name,
+                        failed_reason="trainer_absent_in_room",
+                        deferred_until_utc=self._now_utc() + 120.0,
+                        skill_type=sk["type"],
+                        unlocked_level=int(sk["level"]),
+                        adept_pct=adept,
+                        category=sk["category"],
+                    )
+                    failed_skills.append({"skill": sk_name, "reason": "trainer_absent_in_room"})
+                    trainer_missing_here = True
                     break
 
-                joined = "\n".join(strip_ansi(l) for l in res.lines)
                 if PRACTICE_NO_SESSIONS_RE.search(joined):
                     self.db.update_character_vitals(practice_points=0)
                     pts = 0
                     break
 
-                if PRACTICE_TRAINER_CAP_RE.search(joined) or (
-                    PRACTICE_ADEPT_MSG_RE.search(joined) and 0 < cur_pct < adept
-                ):
+                if PRACTICE_FAILED_RE.search(joined) or (res.outcome != "ok" and not PRACTICE_ADEPT_MSG_RE.search(joined) and not PRACTICE_TRAINER_CAP_RE.search(joined)):
+                    reason_msg = (res.failure_reason or joined or "practice_failed").strip()[:160]
+                    self.db.record_skill_practice_outcome(
+                        char_name=cname,
+                        class_name=cls,
+                        skill_name=sk_name,
+                        failed_reason=reason_msg,
+                        deferred_until_utc=self._now_utc() + 300.0,
+                        skill_type=sk["type"],
+                        unlocked_level=int(sk["level"]),
+                        adept_pct=adept,
+                        category=sk["category"],
+                    )
+                    failed_skills.append({"skill": sk_name, "reason": reason_msg})
+                    break
+
+                cap_msg_seen = bool(
+                    PRACTICE_TRAINER_CAP_RE.search(joined)
+                    or (PRACTICE_ADEPT_MSG_RE.search(joined) and 0 < cur_pct < adept)
+                )
+                gain_msg_seen = bool(
+                    PRACTICE_GAIN_RE.search(joined)
+                    or "you practice " in joined.lower()
+                )
+                if cap_msg_seen and not gain_msg_seen:
                     self.db.mark_skill_trainer_capped(
                         char_name=cname,
                         class_name=cls,
@@ -1035,58 +1544,119 @@ class SkillsManager:
                     )
                     break
 
-                if PRACTICE_ADEPT_MSG_RE.search(joined):
-                    cur_pct = adept
+                if PRACTICE_ADEPT_MSG_RE.search(joined) and cur_pct > 0 and not cap_msg_seen:
+                    cur_pct = max(cur_pct, adept)
                     self.db.upsert_character_skill(
                         char_name=cname,
                         class_name=cls,
                         skill_type=sk["type"],
                         skill_name=sk_name,
                         unlocked_level=sk["level"],
-                        current_pct=adept,
+                        current_pct=cur_pct,
                         adept_pct=adept,
                         category=sk["category"],
+                        practice_verified=True,
+                        last_verified_at=now_iso,
+                        clear_deferral=True,
                     )
                     break
 
-                # Parse explicit new percentage or practice gain line
-                parsed_resp = self.parse_practice_output(res.lines, class_name=cls, char_name=cname)
+                # Parse explicit new percentage or practice gain line from ACTUAL game output
+                parsed_resp = self.parse_practice_output(
+                    res.lines, class_name=cls, char_name=cname, authoritative=False
+                )
+                verified_pct: Optional[int] = None
                 if sk_low in parsed_resp["skills"]:
-                    new_pct = parsed_resp["skills"][sk_low]
+                    verified_pct = int(parsed_resp["skills"][sk_low])
                 else:
                     m_gain = PRACTICE_GAIN_RE.search(joined)
                     if m_gain and m_gain.group(2):
-                        new_pct = int(m_gain.group(2))
+                        verified_pct = int(m_gain.group(2))
                         self.db.upsert_character_skill(
                             char_name=cname,
                             class_name=cls,
                             skill_type=sk["type"],
                             skill_name=sk_name,
                             unlocked_level=sk["level"],
-                            current_pct=new_pct,
+                            current_pct=verified_pct,
                             adept_pct=adept,
                             category=sk["category"],
+                            overwrite_pct=True,
+                            practice_verified=True,
+                            last_practiced_at=now_iso,
+                            last_verified_at=now_iso,
+                            clear_deferral=True,
                         )
                     elif m_gain or "you practice" in joined.lower():
-                        # Increment estimate cleanly when MUD omits exact pct on `practice <skill>` line
-                        new_pct = min(adept, cur_pct + 15)
-                        self.db.upsert_character_skill(
+                        # MUD omitted explicit % on `practice <skill>`: query `practice` to verify real %!
+                        try:
+                            vres = await self.gate.send(
+                                "practice",
+                                cooldown_key=f"skills:practice_verify:{sk_low}:{safety_iters}",
+                                respect_cooldown=False,
+                            )
+                            if vres.outcome == "ok" and vres.lines:
+                                vparsed = self.parse_practice_output(
+                                    vres.lines,
+                                    class_name=cls,
+                                    char_name=cname,
+                                    authoritative=True,
+                                )
+                                if sk_low in vparsed["skills"]:
+                                    verified_pct = int(vparsed["skills"][sk_low])
+                                else:
+                                    verified_pct = self.db.get_character_skill_pct(cname, cls, sk_low)
+                                if vparsed["practice_points"] is not None:
+                                    parsed_resp["practice_points"] = vparsed["practice_points"]
+                        except FailedActionError:
+                            verified_pct = None
+                    else:
+                        reason_msg = (joined or "unrecognized_practice_reply").strip()[:160]
+                        self.db.record_skill_practice_outcome(
                             char_name=cname,
                             class_name=cls,
-                            skill_type=sk["type"],
                             skill_name=sk_name,
-                            unlocked_level=sk["level"],
-                            current_pct=new_pct,
+                            failed_reason=reason_msg,
+                            deferred_until_utc=self._now_utc() + 300.0,
+                            skill_type=sk["type"],
+                            unlocked_level=int(sk["level"]),
                             adept_pct=adept,
                             category=sk["category"],
                         )
-                    else:
-                        # Unrecognized trainer line already logged by parse_practice_output
+                        failed_skills.append({"skill": sk_name, "reason": reason_msg})
                         break
 
-                if new_pct <= cur_pct:
-                    new_pct = min(adept, cur_pct + 1)
-                cur_pct = new_pct
+                if verified_pct is None or verified_pct <= cur_pct:
+                    # Never fabricate an increase if game output did not verify a gain
+                    self.db.record_skill_practice_outcome(
+                        char_name=cname,
+                        class_name=cls,
+                        skill_name=sk_name,
+                        failed_reason="practice_pct_unverified_or_no_gain",
+                        deferred_until_utc=self._now_utc() + 180.0,
+                        skill_type=sk["type"],
+                        unlocked_level=int(sk["level"]),
+                        adept_pct=adept,
+                        category=sk["category"],
+                        practiced_now=True,
+                    )
+                    failed_skills.append({"skill": sk_name, "reason": "practice_pct_unverified_or_no_gain"})
+                    break
+
+                cur_pct = verified_pct
+                self.db.record_skill_practice_outcome(
+                    char_name=cname,
+                    class_name=cls,
+                    skill_name=sk_name,
+                    current_pct=cur_pct,
+                    practice_verified=True,
+                    skill_type=sk["type"],
+                    unlocked_level=int(sk["level"]),
+                    adept_pct=adept,
+                    category=sk["category"],
+                    practiced_now=True,
+                    clear_deferral=True,
+                )
                 spent += 1
 
                 if parsed_resp["practice_points"] is not None:
@@ -1101,14 +1671,40 @@ class SkillsManager:
                         "category": sk["category"],
                         "pct": cur_pct,
                         "adept_pct": adept,
+                        "verified": True,
+                        "trainer_capped": cap_msg_seen,
                     }
                 )
+                if cap_msg_seen:
+                    self.db.mark_skill_trainer_capped(
+                        char_name=cname,
+                        class_name=cls,
+                        skill_name=sk_name,
+                        cap_pct=cur_pct,
+                        skill_type=sk["type"],
+                        unlocked_level=sk["level"],
+                        adept_pct=adept,
+                        category=sk["category"],
+                    )
+                    break
 
+            if trainer_missing_here:
+                remaining_skills = to_train[idx + 1 :]
+                if remaining_skills:
+                    self._defer_skills(
+                        remaining_skills,
+                        char_name=cname,
+                        class_name=cls,
+                        reason="trainer_absent_in_room",
+                        backoff_sec=120.0,
+                    )
+                self._skill_training_backoff_until = now_t + 120.0
+                break
             if pts is not None and int(pts) <= 0:
                 break
 
         stat_res: dict[str, Any] = {}
-        if int(self.db.get_character_state().get("train_points") or 0) > 0:
+        if int(self.db.get_character_state().get("train_points") or 0) > 0 and not trainer_missing_here:
             stat_res = await self.train_stats_at_trainer(mapper=mapper)
 
         # Auto re-plan combat rotation whenever training completes
@@ -1118,13 +1714,21 @@ class SkillsManager:
             self._skill_training_backoff_until = now_t + 120.0
 
         self.build_combat_rotation(class_name=cls)
+        reason_out = "ok"
+        if not trained_summary and any(f.get("reason") == "trainer_absent_in_room" for f in failed_skills):
+            reason_out = "trainer_absent_in_room"
+        elif not trained_summary and not failed_skills and pts is not None and int(pts) <= 0:
+            reason_out = "no_practice_points"
+        elif failed_skills:
+            reason_out = "partial_or_deferred"
         return {
             "trained": trained_summary,
+            "failed": failed_skills,
             "stats_trained": stat_res.get("trained", []),
             "trainer_room": trainer.room_key,
             "practice_points": self.db.get_character_state().get("practice_points"),
             "train_points": self.db.get_character_state().get("train_points"),
-            "reason": "ok",
+            "reason": reason_out,
         }
 
     # ------------------------------------------------------------------
@@ -1155,9 +1759,16 @@ class SkillsManager:
                 triggered = True
 
         st = self.db.get_character_state()
+        leveled_up = False
         if new_level is not None and (st.get("level") is None or new_level > int(st["level"])):
             self.db.update_character_vitals(level=new_level)
             triggered = True
+            leveled_up = True
+
+        if leveled_up and int(st.get("practice_points") or 0) <= 0:
+            # Level-up grants class practice points even if line omitted exact count; clear stale 0
+            self.db.conn.execute("UPDATE character_state SET practice_points = NULL WHERE id = 1")
+            self.db.conn.commit()
 
         untrained = self.get_untrained_unlocked_skills()
         if not triggered and not untrained:
@@ -1365,6 +1976,7 @@ class SkillsManager:
         scored_combat: list[tuple[float, CombatActionSpec]] = []
         excluded_bp: list[str] = []
         excluded_immunity: list[str] = []
+        excluded_unpractised: list[str] = []
 
         eff_wtype = (
             equipped_weapon_type
@@ -1378,6 +1990,12 @@ class SkillsManager:
             name = sk["name"].strip()
             low = name.lower()
             sk_type = sk["type"]
+
+            # Strictly exclude any ability whose actual practice percentage is 0% (unlearned/unpractised)
+            if int(sk.get("current_pct") or 0) <= 0:
+                excluded_unpractised.append(name)
+                continue
+
             cost = self._estimate_skill_cost(name, sk_type)
 
             # NEVER put Mudlet alias `tae` or initiate-only `taedium vitae` in mid-fight combat rotation
@@ -1459,6 +2077,9 @@ class SkillsManager:
                 # Slightly favor higher-level newly unlocked combat skills when unbenchmarked
                 if p.get("samples", 0.0) == 0:
                     base_eff += (sk["level"] / 100.0) + (1.0 / max(1, cost))
+                if low == "pummel":
+                    unlocked_set = {u["name"].strip().lower() for u in unlocked}
+                    base_eff *= self.get_tactical_practice_weight("pummel", lvl, unlocked_set)
                 if low == "backstab":
                     base_eff += 5.0
                 elif low == "circle":
@@ -1498,9 +2119,10 @@ class SkillsManager:
             heal_actions=heals,
             excluded_for_bp=excluded_bp,
             excluded_for_immunity=excluded_immunity,
+            excluded_unpractised=excluded_unpractised,
             notes=(
                 f"level={lvl}, uses_bp={uses_bp}, excluded_bp={len(excluded_bp)}, "
-                f"excluded_immunity={len(excluded_immunity)}"
+                f"excluded_immunity={len(excluded_immunity)}, excluded_unpractised={len(excluded_unpractised)}"
             ),
         )
         self.db.set_kv(
@@ -1523,6 +2145,7 @@ class SkillsManager:
                 "heal_actions": heals,
                 "excluded_for_bp": excluded_bp,
                 "excluded_for_immunity": excluded_immunity,
+                "excluded_unpractised": excluded_unpractised,
             },
         )
         return plan

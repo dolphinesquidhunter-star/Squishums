@@ -1029,10 +1029,14 @@ class QuestCatalogManager:
         if not int(entry.get("puzzle_solvable", 1)):
             return False, -9999.0, f"unsupported_puzzle_type:{entry.get('puzzle_type')}"
 
-        # Skip already completed quests matching title/keyword
+        # Skip already completed or needs_review/blocked/abandoned quests matching title/keyword
         done_q = self.db.get_quest(entry["title"]) or self.db.get_quest(entry["keyword"])
-        if done_q and str(done_q.get("status") or "").lower() == "completed":
-            return False, -9999.0, "already_completed"
+        if done_q and (
+            str(done_q.get("status") or "").lower()
+            in ("completed", "blocked", "abandoned", "needs_review")
+            or int(done_q.get("needs_review") or 0) == 1
+        ):
+            return False, -9999.0, "already_completed_or_needs_review"
 
         lvl = int(player_state.get("level") or 1)
         m_cap, p_cap = self._bot_difficulty_caps(

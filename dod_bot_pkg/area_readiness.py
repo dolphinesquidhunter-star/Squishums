@@ -50,6 +50,22 @@ RATING_RANK_WORDS: dict[str, int] = {
 
 
 @dataclass
+class AreaSafetyPolicy:
+    area_name: str
+    allowed: bool
+    aggression_risk: str = "unknown"
+    recall_policy: str = "unknown"
+    escape_behavior: str = "unknown"
+    verified_escape_methods: list[str] = field(default_factory=list)
+    safe_return_route: list[dict[str, Any]] = field(default_factory=list)
+    entry_restrictions: dict[str, Any] = field(default_factory=dict)
+    quarantined: bool = False
+    quarantine_reason: Optional[str] = None
+    is_protected_hub: bool = False
+    reasons: list[str] = field(default_factory=list)
+
+
+@dataclass
 class AreaReadinessReport:
     area_name: str
     safe: bool
@@ -96,11 +112,13 @@ class AreaReadinessManager:
     def _uses_blood_points(self, state: dict[str, Any]) -> bool:
         if self.survival is not None and hasattr(self.survival, "uses_blood_points"):
             return bool(self.survival.uses_blood_points())
-        if (state.get("resource_type") or "").lower() == "bp":
+        cls = (state.get("class_name") or "").strip().lower()
+        race = (state.get("race") or "").strip().lower()
+        if cls in BP_CLASSES or race in BP_CLASSES:
             return True
-        cls = (state.get("class_name") or "").lower()
-        race = (state.get("race") or "").lower()
-        return cls in BP_CLASSES or race in BP_CLASSES
+        if cls:
+            return False
+        return (state.get("resource_type") or "").strip().lower() == "bp"
 
     def _get_area_row(self, area_name: str) -> Optional[dict[str, Any]]:
         return self.db.get_area(area_name.strip())
@@ -138,7 +156,9 @@ class AreaReadinessManager:
         best_casts = 0
         best_spell: Optional[str] = None
         for sp_name, mana_cost in OOC_HEAL_SPELLS:
-            if not self.db.character_has_unlocked_skill(cls, sp_name, lvl):
+            if not self.db.character_has_usable_skill(
+                cls, sp_name, lvl, char_name=state.get("char_name")
+            ):
                 continue
             if res_cur is None:
                 casts = 2
@@ -171,7 +191,9 @@ class AreaReadinessManager:
         cls = state.get("class_name")
         lvl = int(state.get("level") or 1)
         if cls and not self._uses_blood_points(state):
-            if self.db.character_has_unlocked_skill(cls, "word of recall", lvl):
+            if self.db.character_has_usable_skill(
+                cls, "word of recall", lvl, char_name=state.get("char_name")
+            ):
                 res_cur = state.get("resource_cur")
                 if res_cur is None or int(res_cur) >= 5:
                     return True
@@ -213,6 +235,228 @@ class AreaReadinessManager:
                     continue
             total += float(eq.get("item_level") or 1) * 2.0
         return round(total, 2)
+
+    def evaluate_area_safety(
+        self,
+        area_name: str,
+        *,
+        char_level: Optional[int] = None,
+        allow_unverified_escape: bool = True,
+    ) -> AreaSafetyPolicy:
+        """Evaluate Cartobot-grade explicit safety policy (aggression, norecall, escape, quarantine)."""
+        area = (area_name or "Unknown Area").strip()
+        row = self._get_area_row(area)
+        now_utc = self._now_utc()
+        st = self.db.get_character_state()
+        eff_lvl = int(char_level) if char_level is not None else int(st.get("level") or 1)
+        is_hub = self.db.is_area_protected_hub(area)
+
+        aggro_risk = str((row or {}).get("aggression_risk") or "unknown").strip().lower()
+        recall_pol = str((row or {}).get("recall_policy") or "unknown").strip().lower()
+        escape_beh = str((row or {}).get("escape_behavior") or "unknown").strip().lower()
+
+        def _load_json(raw: Any, default: Any) -> Any:
+            if isinstance(raw, type(default)):
+                return raw
+            if isinstance(raw, str) and raw.strip():
+                try:
+                    val = json.loads(raw)
+                    if isinstance(val, type(default)):
+                        return val
+                except Exception:
+                    pass
+            return default
+
+        escape_methods = [
+            str(m) for m in _load_json((row or {}).get("verified_escape_methods_json"), [])
+        ]
+        safe_route = list(_load_json((row or {}).get("safe_return_route_json"), []))
+        entry_rest = dict(_load_json((row or {}).get("entry_restrictions_json"), {}))
+
+        q_until = (row or {}).get("quarantined_until_utc")
+        q_reason = (row or {}).get("quarantine_reason")
+        avoid_lvl_map = self.db.get_kv("area_avoid_until_level", {}) or {}
+        avoid_until_lvl = avoid_lvl_map.get(area.lower()) if isinstance(avoid_lvl_map, dict) else None
+        if (not is_hub) and q_until is not None and avoid_until_lvl is not None:
+            if eff_lvl >= int(avoid_until_lvl) + 2:
+                # Re-open avoided area after advancing REOPEN_MARGIN = 2 levels past recorded failure level
+                self.db.update_area_safety(area, quarantined_until_utc=None, quarantine_reason=None, deaths_recent_count=0)
+                avoid_lvl_map.pop(area.lower(), None)
+                self.db.set_kv("area_avoid_until_level", avoid_lvl_map)
+                q_until = None
+                q_reason = None
+        quarantined = bool((not is_hub) and q_until is not None and now_utc < float(q_until))
+        deaths_recent = int((row or {}).get("deaths_recent_count") or 0)
+
+        reasons: list[str] = []
+        allowed = True
+        if quarantined:
+            allowed = False
+            reasons.append(f"area_quarantined:{q_reason or 'auto_avoid'}")
+        elif (not is_hub) and deaths_recent >= 2:
+            self.db.quarantine_area(area, reason="deaths_recent_threshold", now_utc=now_utc)
+            quarantined = True
+            allowed = False
+            reasons.append(f"auto_avoid_deaths:{deaths_recent}")
+
+        min_lvl_req = entry_rest.get("min_level")
+        if min_lvl_req is not None and eff_lvl < int(min_lvl_req):
+            allowed = False
+            reasons.append(f"entry_min_level:{eff_lvl}<{min_lvl_req}")
+        if entry_rest.get("requires_fly"):
+            ab = {
+                str(r["skill_name"]).strip().lower()
+                for r in self.db.conn.execute(
+                    "SELECT skill_name FROM character_skills WHERE current_pct > 0"
+                ).fetchall()
+            }
+            if not any(k in s for s in ab for k in ("fly", "flight", "levitate")):
+                allowed = False
+                reasons.append("entry_requires_fly")
+
+        has_verified_escape = bool(escape_beh == "verified" or escape_methods or safe_route)
+        if not is_hub:
+            if escape_beh == "restricted":
+                allowed = False
+                reasons.append("area_escape_restricted")
+            elif recall_pol == "restricted" and not has_verified_escape:
+                allowed = False
+                reasons.append("norecall_without_verified_escape")
+            elif aggro_risk in ("high", "lethal") and not has_verified_escape:
+                allowed = False
+                reasons.append(f"dangerous_area_unverified_escape:{aggro_risk}")
+            elif (not allow_unverified_escape) and not has_verified_escape:
+                allowed = False
+                reasons.append("unverified_escape_behavior")
+
+        return AreaSafetyPolicy(
+            area_name=area,
+            allowed=allowed,
+            aggression_risk=aggro_risk,
+            recall_policy=recall_pol,
+            escape_behavior=escape_beh,
+            verified_escape_methods=escape_methods,
+            safe_return_route=safe_route,
+            entry_restrictions=entry_rest,
+            quarantined=quarantined,
+            quarantine_reason=q_reason,
+            is_protected_hub=is_hub,
+            reasons=reasons,
+        )
+
+    def can_enter_area(
+        self,
+        area_name: str,
+        *,
+        char_level: Optional[int] = None,
+        allow_unknown_escape: bool = False,
+    ) -> tuple[bool, list[str], AreaSafetyPolicy]:
+        """Pre-entry safety gate before entering any unmapped or restricted area."""
+        pol = self.evaluate_area_safety(
+            area_name,
+            char_level=char_level,
+            allow_unverified_escape=allow_unknown_escape,
+        )
+        rep = self.evaluate_area_for_mapping(area_name)
+        reasons = list(dict.fromkeys(pol.reasons + ([r for r in rep.reasons if not rep.safe])))
+        ok = pol.allowed and rep.safe
+        return ok, reasons, pol
+
+    REOPEN_MARGIN: int = 2
+
+    def auto_avoid_area_if_needed(
+        self,
+        area_name: str,
+        *,
+        reason: str = "repeated_deaths",
+        deaths_increment: int = 1,
+        threshold: int = 2,
+        duration_sec: float = 1800.0,
+        until_level: Optional[int] = None,
+    ) -> dict[str, Any]:
+        """Auto-quarantine hazardous non-hub areas after repeated deaths or severe burst (with reopen margin)."""
+        area = (area_name or "").strip()
+        if not area or self.db.is_area_protected_hub(area):
+            return {"quarantined": False, "protected_hub": True, "area": area}
+        row = self._get_area_row(area) or {}
+        new_cnt = int(row.get("deaths_recent_count") or 0) + max(0, int(deaths_increment))
+        self.db.update_area_safety(area, deaths_recent_count=new_cnt)
+        if new_cnt >= max(1, int(threshold)):
+            did_q = self.db.quarantine_area(
+                area,
+                duration_sec=duration_sec,
+                reason=reason,
+                now_utc=self._now_utc(),
+            )
+            eff_until_lvl = until_level
+            if eff_until_lvl is None:
+                st = self.db.get_character_state()
+                if st.get("level") is not None:
+                    eff_until_lvl = int(st["level"])
+            if did_q and eff_until_lvl is not None:
+                avoid_map = dict(self.db.get_kv("area_avoid_until_level", {}) or {})
+                avoid_map[area.lower()] = int(eff_until_lvl)
+                self.db.set_kv("area_avoid_until_level", avoid_map)
+            return {
+                "quarantined": did_q,
+                "protected_hub": False,
+                "area": area,
+                "deaths_recent_count": new_cnt,
+                "reason": reason,
+                "reopen_at_level": (int(eff_until_lvl) + self.REOPEN_MARGIN) if eff_until_lvl is not None else None,
+            }
+        return {
+            "quarantined": False,
+            "protected_hub": False,
+            "area": area,
+            "deaths_recent_count": new_cnt,
+        }
+
+    def record_verified_area_escape(
+        self,
+        area_name: str,
+        *,
+        method: str = "walk_out",
+        safe_return_route: Optional[list[dict[str, Any]]] = None,
+    ) -> None:
+        row = self._get_area_row(area_name) or {}
+        try:
+            methods = json.loads(row.get("verified_escape_methods_json") or "[]")
+            if not isinstance(methods, list):
+                methods = []
+        except Exception:
+            methods = []
+        if method and method not in methods:
+            methods.append(method)
+        upd: dict[str, Any] = {
+            "escape_behavior": "verified",
+            "verified_escape_methods": methods,
+        }
+        if safe_return_route is not None:
+            upd["safe_return_route"] = safe_return_route
+        self.db.update_area_safety(area_name, **upd)
+
+    def get_cartobot_advisories_for_vnum(
+        self,
+        room_vnum: Optional[int],
+        *,
+        player_level: Optional[int] = None,
+    ) -> list[dict[str, Any]]:
+        """Query persisted unverified Cartobot world_hazard advisories matching `room_vnum`."""
+        if room_vnum is None:
+            return []
+        eff_lvl = player_level
+        if eff_lvl is None:
+            st = self.db.get_character_state()
+            if st.get("level") is not None:
+                eff_lvl = int(st["level"])
+        from dod_bot_pkg.cartobot_importer import get_cartobot_avoid_advisory_for_vnum
+
+        return get_cartobot_avoid_advisory_for_vnum(
+            self.db,
+            int(room_vnum),
+            player_level=eff_lvl,
+        )
 
     def evaluate_area_for_mapping(self, area_name: str) -> AreaReadinessReport:
         """Evaluate whether `area_name` is safe, equipped, heal-ready, and resource-ready to map."""
@@ -319,9 +563,16 @@ class AreaReadinessManager:
             """,
             (area, max(1, char_level - 1)),
         ).fetchone()
-        if recent_deaths and int(recent_deaths["c"] or 0) >= 2:
+        if recent_deaths and int(recent_deaths["c"] or 0) >= 2 and not self.db.is_area_protected_hub(area):
             safe = False
             reasons.append(f"recent_deaths_in_area:{recent_deaths['c']}")
+
+        safety_policy = self.evaluate_area_safety(area, char_level=char_level, allow_unverified_escape=True)
+        if not safety_policy.allowed:
+            safe = False
+            for r in safety_policy.reasons:
+                if r not in reasons:
+                    reasons.append(r)
 
         # ---------------- Gate 2: equipped_ok ----------------
         eff_area_lvl = int(

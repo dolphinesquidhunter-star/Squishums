@@ -430,6 +430,10 @@ class TestBootstrapAndDataGates(unittest.TestCase):
     def test_data_gates_queue_drain_and_book_of_the_lands(self) -> None:
         # Mage Lv 1: identify unlocks at Lv 10; < 10 item_stats -> all gear/boss/charisma gates skip!
         self.db.upsert_skill("Mage", "spell", 10, "identify", 80)
+        self.db.upsert_character_skill(
+            char_name="Apprentice", class_name="Mage", skill_type="spell",
+            skill_name="identify", unlocked_level=10, current_pct=80, adept_pct=80, category="utility",
+        )
         r_town = self.db.upsert_room(100, "Town Square", "Knat", visited=True)
         r_shop = self.db.upsert_room(101, "Nestor's Curios", "Knat", visited=True)
         self.db.upsert_room_exit(from_room_key=r_town, direction="east", to_room_key=r_shop, to_vnum=101, verified=True)

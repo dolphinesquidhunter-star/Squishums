@@ -869,6 +869,10 @@ class TestCleanMobNamesNoDoubleKillAndHaltSignals(unittest.TestCase):
             self.assertFalse(any(m["eat_keyword"] == "pear" for m in no_pear))
 
             brain.db.upsert_skill("Cleric", "spell", 1, "create food", 75)
+            brain.db.upsert_character_skill(
+                char_name="Loriska", class_name="Cleric", skill_type="spell",
+                skill_name="create food", unlocked_level=1, current_pct=75, adept_pct=75, category="survival",
+            )
             brain.db.update_character_vitals(char_name="Loriska", class_name="Cleric", level=3, hp_cur=41, hp_max=41)
             sent_cf: list[str] = []
             cf_state = {"casts": 0, "got_fig": False}
@@ -937,6 +941,10 @@ class TestCleanMobNamesNoDoubleKillAndHaltSignals(unittest.TestCase):
             brain.db.upsert_help_topic("SEARCH", 1, ["SEARCH"], "SEARCH", "Syntax: search", "Syntax: search")
             brain.db.upsert_help_topic("EXAMINE", 1, ["EXAMINE"], "EXAMINE", "Syntax: examine", "Syntax: examine")
             brain.db.upsert_skill("Cleric", "spell", 1, "detect traps", 75)
+            brain.db.upsert_character_skill(
+                char_name="Loriska", class_name="Cleric", skill_type="spell",
+                skill_name="detect traps", unlocked_level=1, current_pct=75, adept_pct=75, category="utility",
+            )
             mapper = WorldMapper(brain.db, CommandGate(brain.db, hid_transport))
             asyncio.run(mapper._scan_hidden_content("1716::Room::Area", "A stone wall stands here."))
             asyncio.run(mapper._scan_hidden_content("1716::Room::Area", "A stone wall stands here."))

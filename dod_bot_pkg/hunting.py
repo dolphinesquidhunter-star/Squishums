@@ -22,9 +22,9 @@ import time
 from typing import Any, Callable, Optional
 
 from dod_bot_pkg.command_gate import CommandGate, FailedActionError
-from dod_bot_pkg.db import BotDatabase
-from dod_bot_pkg.mapper import CLERK_MOB_RE, find_shortest_path, parse_look_block
-from dod_bot_pkg.parser import MOB_GREETING_RE, strip_ansi
+from dod_bot_pkg.db import BotDatabase, clean_mob_presence_name, normalize_mob_identity
+from dod_bot_pkg.mapper import CLERK_MOB_RE, find_shortest_path, parse_look_block, parse_where_area
+from dod_bot_pkg.parser import MOB_GREETING_RE, is_non_mob_entity, strip_ansi
 
 logger = logging.getLogger("dod_hunting")
 
@@ -48,6 +48,7 @@ FAR_STRONGER_CONSIDER_RE = re.compile(
 PRESENCE_SUFFIX_RE = re.compile(
     r"\s+(?:is\s+sneaking\s+around\s+here|is\s+standing\s+here|is\s+resting\s+here|"
     r"is\s+sleeping\s+here|is\s+sitting\s+here|is\s+waiting\s+here|waits\s+here|"
+    r"is\s+hovering\s+here|stands\s+proudly\s+before\s+you|"
     r"is\s+ready\s+to\s+attack|is\s+forging\s+weapons(?:\s+and\s+armor)?|"
     r"wanders\s+around\s+here|hops\s+around\s+here|floats\s+here|"
     r"hovers\s+here|stands\s+here|is\s+here(?:\s+forging\s+weapons)?)\b.*$",
@@ -257,6 +258,10 @@ class HuntingManager:
             self._wall_clock = bosses._wall_clock
         else:
             self._wall_clock = time.time
+        # (area_low, room_key, mob_event_epoch, ts, cached_rows)
+        self._last_where_snapshot: Optional[tuple[str, str, int, float, list[dict[str, str]]]] = None
+        self._where_same_room_ttl_sec: float = 45.0
+        self._where_same_area_ttl_sec: float = 15.0
 
     def _now_utc(self) -> float:
         return float(self._wall_clock())
@@ -326,14 +331,16 @@ class HuntingManager:
 
         if rk and hasattr(self.db, "is_room_no_combat") and self.db.is_room_no_combat(rk):
             return True, "no_combat_room"
+        if any(tok in low for tok in ("traveling merchant", "wandering merchant", "peddler")):
+            return True, "harmless_merchant"
         if self._is_shopkeeper_name(clean):
             return True, "shopkeeper_or_service_npc"
         if self._is_quest_giver_name(clean):
             return True, "quest_giver"
         if self._is_guard_name(clean):
             return True, "guard_hunting_disabled"
-        if self._is_known_player_name(clean):
-            return True, "player_character"
+        if self._is_known_player_name(clean) or is_non_mob_entity(clean) or is_non_mob_entity(mob_name):
+            return True, "non_mob_or_player_entity"
         if self.ladder is not None and self.ladder.is_roaming_aggro_mob(clean):
             return True, "roaming_aggro"
         if self.db.match_roaming_aggro(clean) is not None:
@@ -344,6 +351,8 @@ class HuntingManager:
             return True, "fled_previously_wait_level_up"
         if hasattr(self.db, "is_mob_zero_xp") and self.db.is_mob_zero_xp(clean, lvl):
             return True, "zero_xp_mob"
+        if self.is_mob_killtrack_exhausted(clean):
+            return True, "killtrack_repeat_exhausted"
 
         if "ankheg" in low:
             if self.bosses is not None and hasattr(self.bosses, "can_farm_ankheg"):
@@ -409,6 +418,11 @@ class HuntingManager:
             )
             if danger.far_stronger:
                 return True, "boss_engine_far_stronger"
+            if (
+                danger.historical_kill_level is not None
+                and int(danger.historical_kill_level) >= lvl + 4
+            ):
+                return True, f"historical_kill_level_{danger.historical_kill_level}_too_high_for_{lvl}"
             if danger.is_boss_or_hard:
                 rd = self.bosses.check_readiness(bare or clean, target_room_key=rk)
                 if not rd.get("ready"):
@@ -794,6 +808,9 @@ class HuntingManager:
         """Select safest highest-XP/min mob in room, confirm via `consider`, and set `active_hunt_target`."""
         rk = player_state.get("room_key")
         lvl = int(player_state.get("level") or 1)
+        last_recheck_lvl = self.db.get_kv("last_outleveled_recheck_level")
+        if last_recheck_lvl is None or lvl > int(last_recheck_lvl):
+            self.recheck_outleveled_targets(lvl)
         if rk and hasattr(self.db, "is_room_no_combat") and self.db.is_room_no_combat(rk):
             self.db.set_kv("active_hunt_target", None)
             self.db.set_kv("active_hunt_keyword", None)
@@ -905,6 +922,7 @@ class HuntingManager:
                         consider_text=consider_text or None,
                         mob_level=parsed_lvl,
                     )
+                    self.record_consider_timestamp(mob_name)
                     if self._consider_marks_far_stronger(consider_text, lvl):
                         far_stronger_detected = True
                         excluded.append({"mob_name": mob_name, "reason": "consider_far_stronger"})
@@ -946,6 +964,776 @@ class HuntingManager:
         }
 
     @staticmethod
+    def _mob_matches_target(candidate_mob: str, target_mob: str) -> bool:
+        c_clean = clean_mob_name_from_presence(candidate_mob) or str(candidate_mob or "").strip()
+        t_clean = clean_mob_name_from_presence(target_mob) or str(target_mob or "").strip()
+        if not c_clean or not t_clean:
+            return False
+        if c_clean.lower() == t_clean.lower():
+            return True
+        c_norm, _, _ = normalize_mob_identity(c_clean)
+        t_norm, _, _ = normalize_mob_identity(t_clean)
+        if c_norm and t_norm and c_norm == t_norm:
+            return True
+        c_words = set(re.findall(r"[a-z0-9']+", c_norm or c_clean.lower())) - ARTICLE_STOPWORDS
+        t_words = set(re.findall(r"[a-z0-9']+", t_norm or t_clean.lower())) - ARTICLE_STOPWORDS
+        if t_words and t_words.issubset(c_words):
+            return True
+        return False
+
+    @staticmethod
+    def compute_killtrack_size(level: int) -> int:
+        """SMAUG pcdata->killed FIFO ring size: URANGE(2, (level + 3) * 25 / 50, 25)."""
+        return max(2, min(25, (max(1, int(level)) + 3) * 25 // 50))
+
+    def record_kill_in_ring(
+        self,
+        mob_name: str,
+        *,
+        level: Optional[int] = None,
+        xp_gained: Optional[int] = None,
+    ) -> dict[str, Any]:
+        """Track recent kills in a SMAUG-sized FIFO ring (distinguishing repeat exhaustion from noxp)."""
+        clean = clean_mob_name_from_presence(mob_name) or str(mob_name or "").strip()
+        if not clean:
+            return {"count": 0, "cap": 2, "exhausted": False}
+        bare = re.sub(r"^(?:a|an|the)\s+", "", clean, flags=re.IGNORECASE).strip().lower()
+        eff_lvl = int(level if level is not None else (self.db.get_character_state().get("level") or 1))
+        cap = self.compute_killtrack_size(eff_lvl)
+        ring = self.db.get_kv("killtrack_fifo_ring")
+        if not isinstance(ring, list):
+            ring = []
+        ring.append({"mob": bare, "xp": xp_gained, "ts": self._now_utc()})
+        if len(ring) > cap:
+            ring = ring[-cap:]
+        self.db.set_kv("killtrack_fifo_ring", ring)
+        cnt = sum(1 for item in ring if isinstance(item, dict) and item.get("mob") == bare)
+        return {"mob": bare, "count": cnt, "cap": cap, "exhausted": cnt >= 16}
+
+    def get_repeat_kill_count(self, mob_name: str) -> int:
+        clean = clean_mob_name_from_presence(mob_name) or str(mob_name or "").strip()
+        bare = re.sub(r"^(?:a|an|the)\s+", "", clean, flags=re.IGNORECASE).strip().lower()
+        if not bare:
+            return 0
+        ring = self.db.get_kv("killtrack_fifo_ring")
+        if not isinstance(ring, list):
+            return 0
+        return sum(1 for item in ring if isinstance(item, dict) and item.get("mob") == bare)
+
+    def is_mob_killtrack_exhausted(self, mob_name: str, *, threshold: int = 16) -> bool:
+        """True when a mob hits >= threshold inside the SMAUG pcdata->killed ring without permanent noxp."""
+        return self.get_repeat_kill_count(mob_name) >= int(threshold)
+
+    def record_consider_timestamp(self, mob_name: str, now_utc: Optional[float] = None) -> None:
+        clean = clean_mob_name_from_presence(mob_name) or str(mob_name or "").strip()
+        bare = re.sub(r"^(?:a|an|the)\s+", "", clean, flags=re.IGNORECASE).strip().lower()
+        if not bare:
+            return
+        ts_map = self.db.get_kv("mob_consider_ts")
+        if not isinstance(ts_map, dict):
+            ts_map = {}
+        ts_map[bare] = float(now_utc if now_utc is not None else self._now_utc())
+        self.db.set_kv("mob_consider_ts", ts_map)
+
+    def is_consider_stale(self, mob_name: str, *, max_age_sec: float = 3600.0) -> bool:
+        clean = clean_mob_name_from_presence(mob_name) or str(mob_name or "").strip()
+        bare = re.sub(r"^(?:a|an|the)\s+", "", clean, flags=re.IGNORECASE).strip().lower()
+        if not bare:
+            return True
+        ts_map = self.db.get_kv("mob_consider_ts")
+        if not isinstance(ts_map, dict) or bare not in ts_map:
+            return True
+        try:
+            return (self._now_utc() - float(ts_map[bare])) >= float(max_age_sec)
+        except (TypeError, ValueError):
+            return True
+
+    def mark_room_unreachable(
+        self, room_key: str, *, reason: str = "move_failed", cooldown_sec: float = 180.0
+    ) -> None:
+        if not room_key:
+            return
+        if hasattr(self.gate, "_cooldowns"):
+            gate_clk = getattr(self.gate, "_clock", None)
+            now_g = float(gate_clk()) if callable(gate_clk) else self._now_utc()
+            self.gate._cooldowns[f"hunting:unreach:{room_key}"] = (
+                1,
+                now_g + float(cooldown_sec),
+            )
+
+    def is_room_temporarily_unreachable(self, room_key: Optional[str]) -> bool:
+        if not room_key:
+            return False
+        if hasattr(self.gate, "is_on_cooldown"):
+            return bool(self.gate.is_on_cooldown(f"hunting:unreach:{room_key}"))
+        return False
+
+    def _forbidden_room_keys(
+        self, player_state: dict[str, Any]
+    ) -> tuple[set[str], dict[str, dict[str, Any]]]:
+        lvl = int(player_state.get("level") or 1)
+        now_utc = self._now_utc()
+        forbidden_keys: set[str] = set()
+        all_rooms = self.db.conn.execute("SELECT * FROM rooms").fetchall()
+        room_map: dict[str, dict[str, Any]] = {str(r["room_key"]): dict(r) for r in all_rooms}
+        for r_key, r_data in room_map.items():
+            if (
+                r_data.get("dangerous")
+                or r_data.get("aggro_on_entry")
+                or (hasattr(self.db, "is_room_no_combat") and self.db.is_room_no_combat(r_key))
+                or (hasattr(self.db, "is_room_quarantined") and self.db.is_room_quarantined(r_key, now_utc=now_utc))
+            ):
+                forbidden_keys.add(r_key)
+                continue
+            if self.db.is_yigos_room(r_key) and lvl < self.ankheg_min_level:
+                east_ex = self.db.get_room_exit(r_key, "east")
+                if east_ex and east_ex.get("to_room_key"):
+                    forbidden_keys.add(str(east_ex["to_room_key"]))
+            if lvl < self.ankheg_min_level and self.is_keep_eastern_wing_room(r_data):
+                forbidden_keys.add(r_key)
+        return forbidden_keys, room_map
+
+    def recheck_outleveled_targets(
+        self, new_level: Optional[int] = None
+    ) -> dict[str, Any]:
+        """Re-evaluate previously avoided mobs after leveling up (preserving permanent/zero-XP avoids)."""
+        st = self.db.get_character_state()
+        eff_lvl = int(new_level if new_level is not None else (st.get("level") or 1))
+        self.db.set_kv("last_outleveled_recheck_level", eff_lvl)
+
+        flee_map = self.db.get_kv("flee_avoid_mobs")
+        unlocked: list[str] = []
+        if isinstance(flee_map, dict) and flee_map:
+            kept: dict[str, Any] = {}
+            for m_key, f_entry in flee_map.items():
+                if isinstance(f_entry, dict):
+                    raw_lvl = f_entry.get("char_level")
+                    if raw_lvl is None:
+                        raw_lvl = f_entry.get("level")
+                    f_lvl_int = int(raw_lvl or 0)
+                else:
+                    f_lvl_int = int(f_entry or 0)
+                if eff_lvl > f_lvl_int:
+                    unlocked.append(str(m_key))
+                else:
+                    kept[str(m_key)] = f_entry
+            if unlocked:
+                self.db.set_kv("flee_avoid_mobs", kept)
+
+        recheck_eligible: list[str] = []
+        rows = self.db.conn.execute(
+            "SELECT name, mob_level, kill_level FROM mobs WHERE COALESCE(kill_level, mob_level) IS NOT NULL"
+        ).fetchall()
+        for r in rows:
+            mname = str(r["name"])
+            if hasattr(self.db, "is_mob_permanently_avoided") and self.db.is_mob_permanently_avoided(mname):
+                continue
+            if hasattr(self.db, "is_mob_zero_xp") and self.db.is_mob_zero_xp(mname, eff_lvl):
+                continue
+            eff_kl = (
+                self.bosses.compute_effective_mob_kill_level(mname, player_state={**st, "level": eff_lvl})
+                if (self.bosses is not None and hasattr(self.bosses, "compute_effective_mob_kill_level"))
+                else (r["kill_level"] if r["kill_level"] is not None else r["mob_level"])
+            )
+            if eff_kl is not None and (int(eff_kl) <= eff_lvl + 1 or self.is_consider_stale(mname)):
+                recheck_eligible.append(mname)
+
+        return {
+            "level": eff_lvl,
+            "unlocked_flee_avoids": unlocked,
+            "recheck_eligible": recheck_eligible,
+        }
+
+    async def pursue_fleeing_target(
+        self,
+        mob_name: str,
+        direction: str,
+        player_state: Optional[dict[str, Any]] = None,
+        *,
+        mapper: Optional[Any] = None,
+    ) -> dict[str, Any]:
+        """Safely pursue a fleeing target ONLY when HP >= 70%, exit is verified, and destination is safe."""
+        st = player_state if player_state is not None else self.db.get_character_state()
+        clean_mob = clean_mob_name_from_presence(mob_name) or strip_ansi(str(mob_name or "")).strip()
+        dir_low = str(direction or "").strip().lower()
+        if not clean_mob or not dir_low:
+            return {"pursued": False, "reason": "invalid_target_or_direction"}
+
+        hp_cur = st.get("hp_cur")
+        hp_max = st.get("hp_max")
+        if hp_cur is not None and hp_max and int(hp_max) > 0:
+            if (float(hp_cur) / float(hp_max)) < 0.70:
+                return {"pursued": False, "reason": "hp_below_70pct"}
+
+        cur_rk = st.get("room_key")
+        excl, excl_why = self.is_excluded_mob(clean_mob, st, room_key=cur_rk)
+        if excl:
+            return {"pursued": False, "reason": f"target_excluded:{excl_why}"}
+
+        if not cur_rk:
+            return {"pursued": False, "reason": "unknown_current_room"}
+
+        ex = self.db.get_room_exit(str(cur_rk), dir_low)
+        if not ex or not ex.get("verified") or ex.get("is_locked") or ex.get("blocked_reason"):
+            return {"pursued": False, "reason": f"exit_not_verified_or_blocked:{dir_low}"}
+        now_utc = self._now_utc()
+        if ex.get("failure_cooldown_until_utc") and float(ex["failure_cooldown_until_utc"]) > now_utc:
+            return {"pursued": False, "reason": f"exit_on_cooldown:{dir_low}"}
+
+        dest_rk = ex.get("to_room_key")
+        lvl = int(st.get("level") or 1)
+        if dest_rk:
+            dest_room = self.db.get_room(str(dest_rk))
+            if not dest_room:
+                return {"pursued": False, "reason": "unmapped_destination"}
+            if dest_room.get("dangerous") or dest_room.get("aggro_on_entry"):
+                return {"pursued": False, "reason": "destination_dangerous_or_aggro"}
+            if hasattr(self.db, "is_room_no_combat") and self.db.is_room_no_combat(str(dest_rk)):
+                return {"pursued": False, "reason": "destination_no_combat"}
+            if hasattr(self.db, "is_room_quarantined") and self.db.is_room_quarantined(str(dest_rk), now_utc=now_utc):
+                return {"pursued": False, "reason": "destination_quarantined"}
+            if lvl < self.ankheg_min_level and self.is_keep_eastern_wing_room(dest_room):
+                return {"pursued": False, "reason": "destination_eastern_keep_hazard"}
+            dest_area = str(dest_room.get("area") or "").strip()
+            if dest_area and self.area_readiness is not None:
+                rep = self.area_readiness.evaluate_area_for_mapping(dest_area)
+                if not rep.safe:
+                    why_list = getattr(rep, "reasons", None) or []
+                    why_txt = ",".join(str(r) for r in why_list) if why_list else "area_unsafe"
+                    return {"pursued": False, "reason": f"destination_area_unsafe:{why_txt}"}
+        else:
+            return {"pursued": False, "reason": "destination_room_unknown"}
+
+        if mapper is not None:
+            ok, mv_res = await mapper.step_move(dir_low)
+            return {
+                "pursued": bool(ok),
+                "mob_name": clean_mob,
+                "direction": dir_low,
+                "to_room_key": dest_rk,
+                "reason": "moved" if ok else f"move_failed:{getattr(mv_res, 'outcome', 'error')}",
+            }
+
+        try:
+            res = await self.gate.send(dir_low, cooldown_key=f"hunting:pursue:{cur_rk}:{dir_low}")
+        except FailedActionError as exc:
+            return {"pursued": False, "reason": str(exc)}
+        return {
+            "pursued": res.outcome == "ok",
+            "mob_name": clean_mob,
+            "direction": dir_low,
+            "to_room_key": dest_rk,
+            "reason": res.outcome,
+        }
+
+    def _evaluate_spawn_respawn_readiness(
+        self,
+        spawn_row: dict[str, Any],
+        *,
+        now_utc: Optional[float] = None,
+    ) -> tuple[bool, float, str]:
+        now_ts = float(now_utc if now_utc is not None else self._now_utc())
+        state = str(spawn_row.get("state") or "observed_in_room")
+        if state in ("confirmed_present", "respawn_confirmed", "observed_in_room"):
+            return True, 0.0, state
+        if state == "absent_or_killed":
+            kill_ts = spawn_row.get("last_confirmed_kill_ts")
+            absent_ts = spawn_row.get("last_absent_at_ts")
+            obs_interval = spawn_row.get("observed_respawn_interval_sec")
+            if kill_ts is not None:
+                elapsed = max(0.0, now_ts - float(kill_ts))
+                if obs_interval is not None and float(obs_interval) > 0.0:
+                    ready_at = float(obs_interval) * 0.90
+                    if elapsed >= ready_at:
+                        return True, 0.0, "respawn_due"
+                    return False, round(ready_at - elapsed, 1), "respawn_cooling"
+                # Killed once without observed interval yet: brief circuit cooldown before re-checking
+                if elapsed >= 25.0:
+                    return True, 0.0, "respawn_unmeasured_recheck"
+                return False, round(25.0 - elapsed, 1), "kill_cooldown"
+            if absent_ts is not None:
+                elapsed_abs = max(0.0, now_ts - float(absent_ts))
+                if elapsed_abs >= 45.0:
+                    return True, 0.0, "absent_recheck_due"
+                return False, round(45.0 - elapsed_abs, 1), "recent_absent_cooldown"
+            return False, 30.0, "absent_unknown_ts"
+        return True, 0.0, state
+
+    def find_target_spawn_locations(
+        self,
+        target_mob: str,
+        player_state: dict[str, Any],
+        *,
+        include_current_room: bool = False,
+    ) -> list[dict[str, Any]]:
+        """Resolve all reachable safe spawn rooms for target_mob, ranked by presence, respawn, XP & steps."""
+        cur_key = player_state.get("room_key")
+        if not cur_key or not target_mob:
+            return []
+        cur_area = str(player_state.get("room_area") or "").strip()
+        lvl = int(player_state.get("level") or 1)
+        now_utc = self._now_utc()
+        forbidden_keys, room_map = self._forbidden_room_keys(player_state)
+
+        candidates_by_room: dict[str, dict[str, Any]] = {}
+
+        if hasattr(self.db, "get_mob_spawns"):
+            spawn_rows = self.db.get_mob_spawns(target_mob)
+        else:
+            spawn_rows = self.db.conn.execute(
+                "SELECT * FROM mob_spawns ORDER BY seen_count DESC"
+            ).fetchall()
+
+        for sr in spawn_rows:
+            sdict = dict(sr)
+            rk_s = str(sdict.get("room_key") or "")
+            if not rk_s or rk_s not in room_map or rk_s in forbidden_keys:
+                continue
+            if not include_current_room and rk_s == cur_key:
+                continue
+            if self.is_room_temporarily_unreachable(rk_s):
+                continue
+            cname = clean_mob_presence_name(str(sdict.get("mob_name") or "")) or str(sdict.get("mob_name") or "").strip()
+            if not self._mob_matches_target(cname, target_mob):
+                continue
+            ready, wait_rem, ready_reason = self._evaluate_spawn_respawn_readiness(
+                sdict, now_utc=now_utc
+            )
+            prev = candidates_by_room.get(rk_s)
+            if prev is None or (ready and not prev["respawn_ready"]) or float(sdict.get("confidence") or 0) > prev["confidence"]:
+                candidates_by_room[rk_s] = {
+                    "room_key": rk_s,
+                    "mob_name": cname,
+                    "state": str(sdict.get("state") or "observed_in_room"),
+                    "confidence": float(sdict.get("confidence") or 0.5),
+                    "respawn_confidence": float(sdict.get("respawn_confidence") or 0.0),
+                    "observed_respawn_interval_sec": sdict.get("observed_respawn_interval_sec"),
+                    "respawn_sample_count": int(sdict.get("respawn_sample_count") or 0),
+                    "respawn_ready": ready,
+                    "cooldown_remaining": wait_rem,
+                    "readiness_reason": ready_reason,
+                    "seen_count": int(sdict.get("seen_count") or 1),
+                    "live_room_seen": False,
+                }
+
+        for r_key, r_data in room_map.items():
+            if (not include_current_room and r_key == cur_key) or r_key in forbidden_keys:
+                continue
+            if self.is_room_temporarily_unreachable(r_key):
+                continue
+            if not r_data.get("mobs_seen_json"):
+                continue
+            try:
+                raw = json.loads(r_data["mobs_seen_json"])
+            except Exception:
+                continue
+            if not isinstance(raw, list):
+                continue
+            for m in raw:
+                cname = clean_mob_presence_name(str(m))
+                if not cname or not self._mob_matches_target(cname, target_mob):
+                    continue
+                if r_key in candidates_by_room:
+                    candidates_by_room[r_key]["live_room_seen"] = True
+                    candidates_by_room[r_key]["respawn_ready"] = True
+                    candidates_by_room[r_key]["cooldown_remaining"] = 0.0
+                    candidates_by_room[r_key]["state"] = "confirmed_present"
+                else:
+                    candidates_by_room[r_key] = {
+                        "room_key": r_key,
+                        "mob_name": cname,
+                        "state": "confirmed_present",
+                        "confidence": 0.75,
+                        "respawn_confidence": 0.0,
+                        "observed_respawn_interval_sec": None,
+                        "respawn_sample_count": 0,
+                        "respawn_ready": True,
+                        "cooldown_remaining": 0.0,
+                        "readiness_reason": "live_room_seen",
+                        "seen_count": 1,
+                        "live_room_seen": True,
+                    }
+
+        leave_keep_lvl = (
+            self.ladder.get_leave_keep_level()
+            if (self.ladder is not None and hasattr(self.ladder, "get_leave_keep_level"))
+            else 12
+        )
+        results: list[dict[str, Any]] = []
+        for rk_cand, info in candidates_by_room.items():
+            r_data = room_map[rk_cand]
+            area_cand = str(r_data.get("area") or "")
+            if self.area_readiness is not None and area_cand:
+                try:
+                    if not self.area_readiness.evaluate_area_for_mapping(area_cand).safe:
+                        continue
+                except Exception:
+                    pass
+            band_bonus = self._score_area_level_fit(area_cand, lvl)
+            if band_bonus <= -400.0:
+                continue
+            excl, _ = self.is_excluded_mob(info["mob_name"], player_state, room_key=rk_cand)
+            if excl:
+                continue
+
+            if rk_cand == cur_key:
+                path: list[tuple[str, str]] = []
+            else:
+                path = find_shortest_path(
+                    self.db,
+                    cur_key,
+                    rk_cand,
+                    avoid_dangerous=True,
+                    char_level=lvl,
+                    ankheg_min_level=self.ankheg_min_level,
+                    now_utc=now_utc,
+                )
+                if not path or any(step_key in forbidden_keys for _, step_key in path):
+                    continue
+
+            mob_score = self.score_mob_xp_per_min(info["mob_name"], player_state)
+            presence_bonus = 220.0 if info["state"] in ("confirmed_present", "respawn_confirmed") else (80.0 if info["respawn_ready"] else -260.0)
+            conf_bonus = (info["confidence"] * 45.0) + (info["respawn_confidence"] * 35.0)
+            same_area_bonus = 60.0 if (cur_area and area_cand.lower() == cur_area.lower()) else 0.0
+            keep_west_bonus = 120.0 if (lvl <= leave_keep_lvl and self.is_keep_western_wing_room(r_data)) else 0.0
+            total_score = (
+                mob_score
+                + presence_bonus
+                + conf_bonus
+                + same_area_bonus
+                + keep_west_bonus
+                + band_bonus
+                - (len(path) * 15.0)
+            )
+            kws = derive_mob_keywords(info["mob_name"])
+            results.append(
+                {
+                    **info,
+                    "area": area_cand,
+                    "title": r_data.get("title"),
+                    "keyword": kws[0] if kws else info["mob_name"].split()[-1],
+                    "xp_per_min": mob_score,
+                    "path": path,
+                    "steps": len(path),
+                    "score": round(total_score, 2),
+                    "western_wing": self.is_keep_western_wing_room(r_data),
+                }
+            )
+
+        results.sort(
+            key=lambda x: (
+                0 if x["respawn_ready"] else 1,
+                -float(x["score"]),
+                int(x["steps"]),
+                str(x["room_key"]),
+            )
+        )
+        return results
+
+    def find_target_area_discovery_destination(
+        self,
+        target_mob: Optional[str],
+        player_state: dict[str, Any],
+        *,
+        preferred_area: Optional[str] = None,
+    ) -> Optional[dict[str, Any]]:
+        """Find nearest reachable safe unexplored frontier or unsearched room in target/safe areas."""
+        cur_key = player_state.get("room_key")
+        if not cur_key:
+            return None
+        cur_area = str(player_state.get("room_area") or "").strip()
+        lvl = int(player_state.get("level") or 1)
+        now_utc = self._now_utc()
+        forbidden_keys, room_map = self._forbidden_room_keys(player_state)
+
+        preferred_areas: list[str] = []
+        seen_a: set[str] = set()
+
+        def _add_area(a: Optional[str]) -> None:
+            s = str(a or "").strip()
+            if s and s.lower() not in seen_a and s != "Unknown Area":
+                seen_a.add(s.lower())
+                preferred_areas.append(s)
+
+        _add_area(preferred_area)
+        if target_mob and hasattr(self.db, "get_mob_areas"):
+            for ma in self.db.get_mob_areas(target_mob):
+                _add_area(ma.get("area"))
+        _add_area(cur_area)
+
+        def _area_allowed(area_name: str) -> bool:
+            if not area_name:
+                return True
+            if "ankheg" in area_name.lower() and lvl < self.ankheg_min_level:
+                return False
+            if self.area_readiness is not None:
+                try:
+                    if not self.area_readiness.evaluate_area_for_mapping(area_name).safe:
+                        return False
+                except Exception:
+                    pass
+            return self._score_area_level_fit(area_name, lvl) > -400.0
+
+        # 1. Reachable frontier rooms with safe unexplored exits
+        frontier_rows = self.db.conn.execute(
+            """
+            SELECT DISTINCT r.room_key, r.area, r.title
+            FROM rooms r
+            JOIN room_exits re ON re.from_room_key = r.room_key
+            WHERE re.to_room_key IS NULL
+              AND re.blocked_reason IS NULL
+              AND COALESCE(re.is_permanent, 0) = 0
+              AND (re.failure_cooldown_until_utc IS NULL OR re.failure_cooldown_until_utc <= ?)
+              AND r.dangerous = 0
+              AND r.aggro_on_entry = 0
+            """,
+            (now_utc,),
+        ).fetchall()
+
+        best_frontier: Optional[dict[str, Any]] = None
+        best_frontier_rank = (-999999.0, 999999)
+        for fr in frontier_rows:
+            rk_f = str(fr["room_key"])
+            area_f = str(fr["area"] or "")
+            if self.is_room_temporarily_unreachable(rk_f):
+                continue
+            if not _area_allowed(area_f):
+                continue
+            if rk_f in forbidden_keys and rk_f != cur_key:
+                continue
+            if lvl < self.ankheg_min_level and rk_f in room_map and self.is_keep_eastern_wing_room(room_map[rk_f]):
+                continue
+            if rk_f == cur_key:
+                path: list[tuple[str, str]] = []
+            else:
+                path = find_shortest_path(
+                    self.db,
+                    cur_key,
+                    rk_f,
+                    avoid_dangerous=True,
+                    char_level=lvl,
+                    ankheg_min_level=self.ankheg_min_level,
+                    now_utc=now_utc,
+                )
+                if not path or any(step_key in forbidden_keys for _, step_key in path):
+                    continue
+            area_match_bonus = 200.0 if area_f.lower() in seen_a else 0.0
+            pref_bonus = 120.0 if (preferred_area and area_f.lower() == preferred_area.strip().lower()) else 0.0
+            fit = self._score_area_level_fit(area_f, lvl)
+            rank_score = pref_bonus + area_match_bonus + fit - len(path) * 15.0
+            cand = {
+                "action": "discover_mob",
+                "discovery_mode": "frontier",
+                "room_key": rk_f,
+                "area": area_f,
+                "title": fr["title"],
+                "target_mob": target_mob,
+                "path": path,
+                "steps": len(path),
+                "score": round(rank_score, 2),
+            }
+            if (rank_score, -len(path)) > best_frontier_rank:
+                best_frontier_rank = (rank_score, -len(path))
+                best_frontier = cand
+        if best_frontier is not None:
+            return best_frontier
+
+        # 2. If no unexplored exit is mapped yet, navigate to a different safe room in preferred/current area
+        for area_cand in preferred_areas:
+            if not _area_allowed(area_cand):
+                continue
+            rooms_in_a = self.db.conn.execute(
+                """
+                SELECT room_key, area, title, last_seen
+                FROM rooms
+                WHERE LOWER(area) = LOWER(?) AND dangerous = 0 AND aggro_on_entry = 0
+                ORDER BY last_seen ASC, vnum ASC
+                """,
+                (area_cand,),
+            ).fetchall()
+            for rr in rooms_in_a:
+                rk_r = str(rr["room_key"])
+                if rk_r == cur_key or rk_r in forbidden_keys or self.is_room_temporarily_unreachable(rk_r):
+                    continue
+                if hasattr(self.gate, "is_on_cooldown") and target_mob:
+                    norm_t, _, _ = normalize_mob_identity(target_mob)
+                    if self.gate.is_on_cooldown(f"hunting:discover_checked:{norm_t}:{rk_r}"):
+                        continue
+                path = find_shortest_path(
+                    self.db,
+                    cur_key,
+                    rk_r,
+                    avoid_dangerous=True,
+                    char_level=lvl,
+                    ankheg_min_level=self.ankheg_min_level,
+                    now_utc=now_utc,
+                )
+                if not path or any(step_key in forbidden_keys for _, step_key in path):
+                    continue
+                return {
+                    "action": "discover_mob",
+                    "discovery_mode": "area_sweep",
+                    "room_key": rk_r,
+                    "area": str(rr["area"] or area_cand),
+                    "title": rr["title"],
+                    "target_mob": target_mob,
+                    "path": path,
+                    "steps": len(path),
+                }
+        return None
+
+    def plan_target_acquisition(
+        self,
+        target_mob: str,
+        player_state: dict[str, Any],
+        *,
+        preferred_area: Optional[str] = None,
+    ) -> dict[str, Any]:
+        """Determine whether target_mob can be fought here, routed to, discovered, or is unavailable."""
+        cur_key = player_state.get("room_key")
+        if not cur_key:
+            kws = derive_mob_keywords(target_mob)
+            return {
+                "action": "in_room",
+                "reason": "no_room_context",
+                "mob_name": target_mob,
+                "keyword": kws[0] if kws else target_mob,
+            }
+
+        cur_room = self.db.get_room(str(cur_key))
+        no_combat_here = (
+            (hasattr(self.db, "is_room_no_combat") and self.db.is_room_no_combat(cur_key))
+            or bool(cur_room and (cur_room.get("dangerous") or cur_room.get("aggro_on_entry")))
+            or (
+                cur_room is not None
+                and int(player_state.get("level") or 1) < self.ankheg_min_level
+                and self.is_keep_eastern_wing_room(cur_room)
+            )
+        )
+
+        if not no_combat_here:
+            mobs_here = self._mobs_in_current_room(player_state)
+            bystander_why = self._has_dangerous_room_bystander(
+                mobs_here, player_state, room_key=cur_key
+            )
+            if not bystander_why:
+                for m_here in mobs_here:
+                    if not self._mob_matches_target(m_here, target_mob):
+                        continue
+                    excl, why_ex = self.is_excluded_mob(m_here, player_state, room_key=cur_key)
+                    if not excl:
+                        kws = derive_mob_keywords(m_here)
+                        return {
+                            "action": "in_room",
+                            "mob_name": m_here,
+                            "keyword": kws[0] if kws else m_here.split()[-1],
+                            "room_key": cur_key,
+                            "reason": "target_present_in_room",
+                        }
+
+        # Not in current safe combat room -> resolve known spawn rooms first
+        spawns = self.find_target_spawn_locations(
+            target_mob, player_state, include_current_room=False
+        )
+        ready_spawns = [s for s in spawns if s.get("respawn_ready")]
+        if ready_spawns:
+            best = ready_spawns[0]
+            return {
+                "action": "move_to_mob_room",
+                **best,
+                "candidates": ready_spawns,
+                "reason": f"spawn_{best.get('readiness_reason') or best.get('state')}",
+            }
+
+        # No ready spawn room -> try discovery in target/safe frontier
+        disc = self.find_target_area_discovery_destination(
+            target_mob,
+            player_state,
+            preferred_area=preferred_area,
+        )
+        if disc is not None:
+            return disc
+
+        # Only cooling spawns left: short bounded wait ONLY if safe here and due soon
+        if spawns and not no_combat_here:
+            soonest = min(spawns, key=lambda x: float(x.get("cooldown_remaining") or 999.0))
+            wait_sec = float(soonest.get("cooldown_remaining") or 999.0)
+            if wait_sec <= 15.0:
+                return {
+                    "action": "wait_respawn",
+                    "target_mob": target_mob,
+                    "wait_sec": wait_sec,
+                    "room_key": soonest["room_key"],
+                    "reason": f"respawn_due_in_{wait_sec:.1f}s",
+                }
+
+        return {
+            "action": "unavailable",
+            "target_mob": target_mob,
+            "reason": "no_reachable_spawn_or_frontier",
+        }
+
+    async def query_where_targets(self, target_mob: Optional[str] = None) -> list[dict[str, str]]:
+        """Run `where` ONLY if verified in command_registry and new area/target information is expected."""
+        if not hasattr(self.db, "is_command_verified") or not self.db.is_command_verified("where"):
+            return []
+        if self.gate.is_on_cooldown("hunting:where"):
+            return []
+        st_pre = self.db.get_character_state()
+        area_pre = str(st_pre.get("room_area") or "").strip().lower()
+        rk_pre = str(st_pre.get("room_key") or "")
+        live_intel = getattr(self.gate, "live_intel", None)
+        mob_epoch = int(getattr(live_intel, "mob_event_epoch", 0) or 0)
+        now_ts = self._now_utc()
+        if self._last_where_snapshot is not None:
+            old_area, old_rk, old_epoch, old_ts, old_rows = self._last_where_snapshot
+            age = now_ts - old_ts
+            if old_area == area_pre and old_epoch == mob_epoch:
+                ttl = self._where_same_room_ttl_sec if old_rk == rk_pre else self._where_same_area_ttl_sec
+                if age < ttl:
+                    return list(old_rows)
+        try:
+            res = await self.gate.send("where", cooldown_key="hunting:where")
+        except FailedActionError:
+            return []
+        if res.outcome != "ok" or not res.lines:
+            self._last_where_snapshot = (area_pre, rk_pre, mob_epoch, self._now_utc(), [])
+            return []
+
+        plain_lines = [strip_ansi(l).rstrip() for l in res.lines if strip_ansi(l).strip()]
+        area_name = parse_where_area(plain_lines, self.db)
+        st = self.db.get_character_state()
+        self_name = str(st.get("char_name") or "").strip().lower()
+        found: list[dict[str, str]] = []
+
+        for line in plain_lines:
+            low = line.lower().strip()
+            if (
+                low.startswith("players near you")
+                or low.startswith("you are ")
+                or low.startswith("area:")
+                or low == "none"
+            ):
+                continue
+            m_row = re.match(r"^([A-Za-z][A-Za-z' -]{1,36}?)\s{2,}(.+?)\s*$", line.strip())
+            if not m_row:
+                continue
+            ent = clean_mob_presence_name(m_row.group(1))
+            room_title = m_row.group(2).strip()
+            if not ent or not room_title:
+                continue
+            if self_name and ent.lower() == self_name:
+                continue
+            if self._is_known_player_name(ent):
+                continue
+            if area_name and hasattr(self.db, "record_mob_area_inhabitant"):
+                self.db.record_mob_area_inhabitant(ent, area_name, source="where", confidence=0.45)
+            found.append({"mob_name": ent, "room_title": room_title, "area": area_name or ""})
+        eff_area = str(area_name or area_pre).strip().lower()
+        self._last_where_snapshot = (eff_area, rk_pre, mob_epoch, self._now_utc(), list(found))
+        return found
+
+    @staticmethod
     def is_keep_eastern_wing_room(room: dict[str, Any]) -> bool:
         area_low = str(room.get("area") or "").lower()
         if "hobgoblin keep" not in area_low:
@@ -975,59 +1763,60 @@ class HuntingManager:
     def find_mob_room_destination(
         self,
         player_state: dict[str, Any],
+        target_mob: Optional[str] = None,
     ) -> Optional[dict[str, Any]]:
-        """Find nearest reachable safe room containing huntable mobs (Keep western wing preferred)."""
+        """Find nearest reachable safe room containing huntable mobs (honoring respawn & circuit efficiency)."""
         cur_key = player_state.get("room_key")
         if not cur_key:
             return None
+        if target_mob:
+            spawns = self.find_target_spawn_locations(
+                target_mob, player_state, include_current_room=False
+            )
+            ready = [s for s in spawns if s.get("respawn_ready")]
+            return ready[0] if ready else (spawns[0] if spawns else None)
+
         cur_area = str(player_state.get("room_area") or "").strip()
         lvl = int(player_state.get("level") or 1)
+        now_utc = self._now_utc()
+        forbidden_keys, room_map = self._forbidden_room_keys(player_state)
 
-        # Rooms directly adjacent east of Yigos are Ankheg hazard below threshold level
-        forbidden_keys: set[str] = set()
-        all_rooms = self.db.conn.execute("SELECT * FROM rooms").fetchall()
-        room_map: dict[str, dict[str, Any]] = {str(r["room_key"]): dict(r) for r in all_rooms}
+        # Collect candidate rooms with mobs from rooms.mobs_seen_json or ready mob_spawns
+        candidate_mobs: dict[str, list[tuple[str, float]]] = {}
         for r_key, r_data in room_map.items():
-            if (
-                r_data.get("dangerous")
-                or r_data.get("aggro_on_entry")
-                or (hasattr(self.db, "is_room_no_combat") and self.db.is_room_no_combat(r_key))
-            ):
-                forbidden_keys.add(r_key)
-                continue
-            if self.db.is_yigos_room(r_key) and lvl < self.ankheg_min_level:
-                east_ex = self.db.get_room_exit(r_key, "east")
-                if east_ex and east_ex.get("to_room_key"):
-                    forbidden_keys.add(str(east_ex["to_room_key"]))
-            if lvl < self.ankheg_min_level and self.is_keep_eastern_wing_room(r_data):
-                forbidden_keys.add(r_key)
-
-        # Collect candidate rooms with mobs from rooms.mobs_seen_json or mob_spawns
-        candidate_mobs: dict[str, list[str]] = {}
-        for r_key, r_data in room_map.items():
-            if r_key == cur_key or r_key in forbidden_keys:
+            if r_key == cur_key or r_key in forbidden_keys or self.is_room_temporarily_unreachable(r_key):
                 continue
             if r_data.get("mobs_seen_json"):
                 try:
                     raw = json.loads(r_data["mobs_seen_json"])
                     if isinstance(raw, list):
                         for m in raw:
-                            cname = clean_mob_name_from_presence(str(m))
+                            cname = clean_mob_presence_name(str(m))
                             if cname:
-                                candidate_mobs.setdefault(r_key, []).append(cname)
+                                candidate_mobs.setdefault(r_key, []).append((cname, 220.0))
                 except json.JSONDecodeError:
                     pass
 
         spawn_rows = self.db.conn.execute(
-            "SELECT mob_name, room_key FROM mob_spawns ORDER BY seen_count DESC"
+            "SELECT * FROM mob_spawns ORDER BY confidence DESC, seen_count DESC"
         ).fetchall()
         for sr in spawn_rows:
-            rk_s = str(sr["room_key"])
-            if rk_s == cur_key or rk_s in forbidden_keys or rk_s not in room_map:
+            sdict = dict(sr)
+            rk_s = str(sdict.get("room_key") or "")
+            if rk_s == cur_key or rk_s in forbidden_keys or rk_s not in room_map or self.is_room_temporarily_unreachable(rk_s):
                 continue
-            cname = clean_mob_name_from_presence(str(sr["mob_name"]))
-            if cname and cname not in candidate_mobs.get(rk_s, []):
-                candidate_mobs.setdefault(rk_s, []).append(cname)
+            cname = clean_mob_presence_name(str(sdict.get("mob_name") or ""))
+            if not cname:
+                continue
+            ready, _, _ = self._evaluate_spawn_respawn_readiness(sdict, now_utc=now_utc)
+            if not ready and sdict.get("state") == "absent_or_killed":
+                # Keep as low-priority fallback ONLY if never marked absent recently
+                bonus = -260.0
+            else:
+                bonus = 220.0 if sdict.get("state") in ("confirmed_present", "respawn_confirmed") else 80.0
+            bonus += float(sdict.get("confidence") or 0.5) * 40.0
+            if not any(existing_m == cname for existing_m, _ in candidate_mobs.get(rk_s, [])):
+                candidate_mobs.setdefault(rk_s, []).append((cname, bonus))
 
         best_choice: Optional[dict[str, Any]] = None
         best_score = -1e9
@@ -1035,10 +1824,10 @@ class HuntingManager:
         for rk_cand, mob_list in candidate_mobs.items():
             r_data = room_map[rk_cand]
             safe_mobs: list[tuple[float, str]] = []
-            for mname in mob_list:
+            for mname, pres_bonus in mob_list:
                 excl, _ = self.is_excluded_mob(mname, player_state, room_key=rk_cand)
                 if not excl:
-                    safe_mobs.append((self.score_mob_xp_per_min(mname, player_state), mname))
+                    safe_mobs.append((self.score_mob_xp_per_min(mname, player_state) + pres_bonus, mname))
             if not safe_mobs:
                 continue
 
@@ -1049,17 +1838,16 @@ class HuntingManager:
                 avoid_dangerous=True,
                 char_level=lvl,
                 ankheg_min_level=self.ankheg_min_level,
-                now_utc=self._now_utc(),
+                now_utc=now_utc,
             )
             if not path:
                 continue
-
-            # Never traverse a path that steps into forbidden eastern wing / danger rooms
             if any(step_key in forbidden_keys for _, step_key in path):
                 continue
 
             safe_mobs.sort(key=lambda x: (-x[0], x[1]))
-            top_xp, top_mob = safe_mobs[0]
+            top_combined, top_mob = safe_mobs[0]
+            top_xp = self.score_mob_xp_per_min(top_mob, player_state)
             area_cand = str(r_data.get("area") or "")
             if self.area_readiness is not None and area_cand:
                 rep = self.area_readiness.evaluate_area_for_mapping(area_cand)
@@ -1079,7 +1867,7 @@ class HuntingManager:
                 if (lvl <= leave_keep_lvl and self.is_keep_western_wing_room(r_data))
                 else 0.0
             )
-            score = top_xp + same_area_bonus + keep_west_bonus + band_bonus - (len(path) * 15.0)
+            score = top_combined + same_area_bonus + keep_west_bonus + band_bonus - (len(path) * 15.0)
             if score > best_score:
                 best_score = score
                 best_choice = {

@@ -511,6 +511,99 @@ class TestLoginStartupAndPromptTracking(unittest.TestCase):
         finally:
             brain.db.close()
 
+    def test_cleric_prompt_with_nonzero_bp_max_stays_mana_and_heals_stale_bp_state(self) -> None:
+        loriska_prompt = (
+            "[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 48724/45026 dusk Room:<#1716>  Style:E Flags:] >"
+        )
+        sp = StreamParser()
+        evt = sp.try_parse_prompt(loriska_prompt, loriska_prompt)
+        self.assertIsNotNone(evt)
+        self.assertEqual(evt.data["resource_type"], "mana")
+        self.assertEqual(evt.data["resource_cur"], 146)
+        self.assertEqual(evt.data["resource_max"], 146)
+        self.assertEqual(evt.data["bp_cur"], 0)
+        self.assertEqual(evt.data["bp_max"], 15)
+
+        cfg = BotConfig(
+            db_path=str(Path(self.tmp.name) / "loriska_stage1.db"),
+            profiles_path=str(Path(self.tmp.name) / "missing_profiles.json"),
+        )
+        brain = BotBrain(cfg, clock=self.clock)
+        try:
+            # Simulate stale Stage 1 DB row before fix + Cleric score/practice
+            brain.db.upsert_skill("Cleric", "Spell", 1, "cure light", 0)
+            brain.db.upsert_skill("Cleric", "Spell", 1, "armor", 0)
+            brain.db.update_character_vitals(
+                char_name="Loriska",
+                class_name="Cleric",
+                race="Drow",
+                level=5,
+                hp_cur=64,
+                hp_max=64,
+                resource_type="bp",
+                resource_cur=0,
+                resource_max=15,
+                practice_points=1,
+            )
+            brain.skills.parse_practice_output(
+                [
+                    "[SPELLS]",
+                    "armor                 0% bless                19% blindness             0%",
+                    "cure light           21% cure serious         19% cause light          24%",
+                    "You have 1 practice sessions left.",
+                ],
+                authoritative=True,
+            )
+            self.assertFalse(brain.survival.uses_blood_points())
+            self.assertFalse(brain.blood.uses_blood())
+            self.assertFalse(brain.blood.is_low_bp())
+            self.assertFalse(brain.area_readiness._uses_blood_points(brain.db.get_character_state()))
+
+            # Receiving live Cleric prompt self-heals character_state back to mana 146/146
+            brain.on_incoming_line(loriska_prompt, loriska_prompt, is_prompt_hint=True)
+            st = brain.db.get_character_state()
+            self.assertEqual(st["resource_type"], "mana")
+            self.assertEqual(st["resource_cur"], 146)
+            self.assertEqual(st["resource_max"], 146)
+
+            lacks, _, needs_summary = brain.orchestrator._compute_needs(st)
+            self.assertNotIn("low_bp", lacks)
+            self.assertNotIn("low_bp", needs_summary)
+            self.assertIn("pending_training", needs_summary)
+            plan = brain.planner.plan_next_task(st)
+            self.assertNotEqual(plan.task_type, "bp_refill")
+            self.assertEqual(plan.task_type, "training")
+
+            # Conversely, Vampire with +mana gear (20/20m 90/110bp) stays on bp
+            brain.db.update_character_vitals(
+                char_name="Dracul",
+                class_name="Vampire",
+                race="Vampire",
+                resource_type="bp",
+                resource_cur=90,
+                resource_max=110,
+            )
+            vamp_mana_gear_prompt = (
+                "[BOT|400/400hp 20/20m 90/110bp 200/200mv -700 1000/5000 Night Room:<#1716> ] >"
+            )
+            brain.on_incoming_line(vamp_mana_gear_prompt, vamp_mana_gear_prompt, is_prompt_hint=True)
+            vst = brain.db.get_character_state()
+            self.assertTrue(brain.survival.uses_blood_points())
+            self.assertEqual(vst["resource_type"], "bp")
+            self.assertEqual(vst["resource_cur"], 90)
+            self.assertEqual(vst["resource_max"], 110)
+
+            # Shared #1716 vnum rooms produce distinct CommandGate fingerprints via room_key
+            rk1 = brain.db.upsert_room(1716, "Underground Hideout", "Hobgoblin Keep")
+            rk2 = brain.db.upsert_room(1716, "The Reading Room", "Hobgoblin Keep")
+            brain.db.update_character_vitals(room_vnum=1716, room_key=rk1, last_prompt=loriska_prompt)
+            fp1 = brain.gate.current_fingerprint()
+            brain.db.update_character_vitals(room_vnum=1716, room_key=rk2, last_prompt=loriska_prompt)
+            fp2 = brain.gate.current_fingerprint()
+            self.assertNotEqual(fp1, fp2)
+        finally:
+            brain.db.close()
+
 
 if __name__ == "__main__":
     unittest.main()
