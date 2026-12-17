@@ -206,6 +206,33 @@ class BotOrchestrator:
         self._last_review_encounter_count: int = 0
         self.live_intel: Optional[Any] = None
         self._active_obj_cm: Optional[Any] = None
+        self.integration: Optional[Any] = None
+
+    def reset_transient_state(self) -> None:
+        """Reset transient per-character/session planning telemetry across session switches."""
+        now = self._clock()
+        self.paused_stuck = False
+        self.watchdog_paused = False
+        self.idle_warning_pending = False
+        self.panel_alert = ""
+        self.blocked_reason = ""
+        self.decision_history.clear()
+        self._no_task_recovery_idx = 0
+        self._bootstrap_step_active = False
+        self._active_bootstrap_step = None
+        self._last_progress_signature = None
+        self._last_status_task_emitted = None
+        self._active_run_signature = None
+        self._last_discovery_sig = None
+        self._last_logged_state_sig = None
+        self._last_logged_needs_sig = None
+        self._last_logged_goal_sig = None
+        self._last_logged_fix_sig = None
+        self._last_logged_fixes.clear()
+        self._last_no_task_warn_key = None
+        self._last_no_task_warn_ts = 0.0
+        self._last_review_encounter_count = 0
+        self._last_progress_ts = now
 
     def _now_utc(self) -> float:
         if self._wall_clock is not None:
@@ -2154,31 +2181,106 @@ class BotOrchestrator:
                 )
                 steps = 1 if trig_res.get("moved") else 0
                 move_failed = not bool(trig_res.get("executed"))
-            elif action == "move_to_mob_room":
-                for d, nxt in (dest.get("path") or meta_tr.get("path") or []):
-                    if self.is_stopped():
-                        break
-                    ok_m, _ = await self.mapper.step_move(d, expected_to_key=nxt)
-                    if ok_m:
-                        steps += 1
-                    else:
-                        move_failed = True
-                        if dest_rk and self.hunting is not None and hasattr(self.hunting, "mark_room_unreachable"):
-                            self.hunting.mark_room_unreachable(dest_rk)
-                        break
+            async def _walk_path_with_recovery(
+                initial_path: list[tuple[str, str]],
+                goal_rk_opt: Optional[str],
+                *,
+                goal_area_opt: Optional[str] = None,
+            ) -> tuple[int, bool]:
+                from dod_bot_pkg.mapper import find_shortest_path
+
+                walked = 0
+                excluded_edges: set[tuple[str, str]] = set()
+                cur_path = list(initial_path or [])
+                reroutes_left = 2
+                char_lvl_r = (
+                    int(player_state["level"])
+                    if player_state.get("level") is not None
+                    else None
+                )
+                allow_cb_flag = bool(meta_tr.get("uses_cartobot") or dest.get("uses_cartobot"))
+
+                while cur_path and not self.is_stopped():
+                    failed_edge_dir: Optional[str] = None
+                    failed_from_rk: Optional[str] = None
+                    for d, nxt in cur_path:
+                        if self.is_stopped():
+                            break
+                        cur_from = str(self.db.get_character_state().get("room_key") or "")
+                        ok_m, _ = await self.mapper.step_move(d, expected_to_key=nxt)
+                        if ok_m:
+                            walked += 1
+                        else:
+                            failed_edge_dir = str(d).strip().lower()
+                            failed_from_rk = cur_from
+                            break
+
+                    if failed_edge_dir is None:
+                        return walked, False
+
+                    if failed_from_rk:
+                        excluded_edges.add((failed_from_rk, failed_edge_dir))
+                    if reroutes_left <= 0 or self.is_stopped():
+                        return walked, True
+                    reroutes_left -= 1
+
+                    # Recompute alternative route from live current room excluding broken edges
+                    now_rk = str(self.db.get_character_state().get("room_key") or "")
+                    if not now_rk:
+                        return walked, True
+                    new_path: Optional[list[tuple[str, str]]] = None
+                    if goal_rk_opt and now_rk != goal_rk_opt:
+                        new_path = find_shortest_path(
+                            self.db,
+                            now_rk,
+                            goal_rk_opt,
+                            avoid_dangerous=True,
+                            char_level=char_lvl_r,
+                            now_utc=self._now_utc(),
+                            exclude_edges=excluded_edges,
+                            allow_cartobot=allow_cb_flag,
+                        )
+                    elif goal_rk_opt and now_rk == goal_rk_opt:
+                        return walked, False
+                    elif goal_area_opt:
+                        area_rooms = self.db.conn.execute(
+                            "SELECT room_key FROM rooms WHERE LOWER(area) = LOWER(?) AND dangerous = 0 ORDER BY vnum ASC",
+                            (goal_area_opt,),
+                        ).fetchall()
+                        for ar in area_rooms:
+                            p_alt = find_shortest_path(
+                                self.db,
+                                now_rk,
+                                ar["room_key"],
+                                avoid_dangerous=True,
+                                char_level=char_lvl_r,
+                                now_utc=self._now_utc(),
+                                exclude_edges=excluded_edges,
+                                allow_cartobot=allow_cb_flag,
+                            )
+                            if p_alt is not None:
+                                new_path = p_alt
+                                break
+                    if not new_path:
+                        return walked, True
+                    cur_path = list(new_path)
+                return walked, False
+
+            if action == "move_to_mob_room":
+                steps, move_failed = await _walk_path_with_recovery(
+                    list(dest.get("path") or meta_tr.get("path") or []),
+                    dest_rk or None,
+                )
+                if move_failed and dest_rk and self.hunting is not None and hasattr(self.hunting, "mark_room_unreachable"):
+                    self.hunting.mark_room_unreachable(dest_rk)
             elif action == "discover_mob":
-                path_d = dest.get("path") or meta_tr.get("path") or []
-                for d, nxt in path_d:
-                    if self.is_stopped():
-                        break
-                    ok_m, _ = await self.mapper.step_move(d, expected_to_key=nxt)
-                    if ok_m:
-                        steps += 1
-                    else:
-                        move_failed = True
-                        if dest_rk and self.hunting is not None and hasattr(self.hunting, "mark_room_unreachable"):
-                            self.hunting.mark_room_unreachable(dest_rk)
-                        break
+                path_d = list(dest.get("path") or meta_tr.get("path") or [])
+                steps, move_failed = await _walk_path_with_recovery(
+                    path_d,
+                    dest_rk or None,
+                )
+                if move_failed and dest_rk and self.hunting is not None and hasattr(self.hunting, "mark_room_unreachable"):
+                    self.hunting.mark_room_unreachable(dest_rk)
                 if not move_failed and not self.is_stopped():
                     mid_st = self.db.get_character_state()
                     already_here = False
@@ -2193,17 +2295,13 @@ class BotOrchestrator:
                         exp_steps = await self.mapper.explore(max_steps=1)
                         steps += exp_steps
             elif action in ("relocate_zone", "sweep_low_coverage") and plan.target and player_state.get("room_key"):
-                pre_path = meta_tr.get("path") or []
+                pre_path = list(meta_tr.get("path") or [])
                 if pre_path:
-                    for d, nxt in pre_path:
-                        if self.is_stopped():
-                            break
-                        ok_m, _ = await self.mapper.step_move(d, expected_to_key=nxt)
-                        if ok_m:
-                            steps += 1
-                        else:
-                            move_failed = True
-                            break
+                    steps, move_failed = await _walk_path_with_recovery(
+                        pre_path,
+                        dest_rk or None,
+                        goal_area_opt=str(plan.target),
+                    )
                 if steps == 0 and not pre_path and not move_failed:
                     from dod_bot_pkg.mapper import find_shortest_path
 
@@ -2227,15 +2325,11 @@ class BotOrchestrator:
                             now_utc=now_utc,
                         )
                         if p:
-                            for d, nxt in p:
-                                if self.is_stopped():
-                                    break
-                                ok_m, _ = await self.mapper.step_move(d, expected_to_key=nxt)
-                                if ok_m:
-                                    steps += 1
-                                else:
-                                    move_failed = True
-                                    break
+                            steps, move_failed = await _walk_path_with_recovery(
+                                p,
+                                str(tr["room_key"]),
+                                goal_area_opt=str(plan.target),
+                            )
                             break
             if (
                 steps == 0
@@ -2496,6 +2590,12 @@ class BotOrchestrator:
                     continue
             if post_loot_results and isinstance(outcome, dict):
                 outcome["post_kill_loot"] = post_loot_results
+                hub = getattr(self, "integration", None)
+                if hub is not None and hasattr(hub, "emit"):
+                    if any(bool((p.get("equip") or {}).get("equipped")) for p in post_loot_results):
+                        hub.emit("equipment_changed", {"source": "post_kill_loot", "count": len(post_loot_results)}, source="orchestrator")
+                    else:
+                        hub.emit("inventory_changed", {"source": "post_kill_loot", "count": len(post_loot_results)}, source="orchestrator")
             if (
                 not self.is_stopped()
                 and not after_state.get("in_combat")
@@ -2647,6 +2747,7 @@ class BotOrchestrator:
         if not after_state.get("in_combat") and not self.is_stopped():
             sig_now = self._discovery_signature()
             if self._last_discovery_sig is None or sig_now != self._last_discovery_sig:
+                prev_dsig = self._last_discovery_sig
                 self._last_discovery_sig = sig_now
                 if self.knowledge is not None and hasattr(self.knowledge, "extract_from_all_help_topics"):
                     try:
@@ -2658,6 +2759,10 @@ class BotOrchestrator:
                         self.world_intel.index_all_help_topics(max_topics=15, incremental=True)
                     except Exception:
                         pass
+                if prev_dsig is not None:
+                    hub = getattr(self, "integration", None)
+                    if hub is not None and hasattr(hub, "emit"):
+                        hub.emit("discovery_updated", {"signature": sig_now}, source="orchestrator")
                 if self.self_improver is not None and hasattr(self.self_improver, "recheck_blocked_goals"):
                     try:
                         self.self_improver.recheck_blocked_goals()
@@ -2701,6 +2806,37 @@ class BotOrchestrator:
                     self._emit_fix_log(f"stalled_objective:{t}", f"alt_recovery:{alt}")
             except Exception:
                 pass
+
+        hub = getattr(self, "integration", None)
+        if hub is not None and hasattr(hub, "emit"):
+            out_dict_ev = outcome if isinstance(outcome, dict) else {}
+            out_str_ev = str(out_dict_ev.get("outcome") or out_dict_ev.get("reason") or "ok")
+            step_failed_ev = (
+                out_str_ev in ("no_action_available", "blocked", "travel_incomplete", "hub_travel_incomplete", "no_target")
+                or bool(out_dict_ev.get("move_failed"))
+            )
+            if step_failed_ev:
+                hub.emit(
+                    "action_failed",
+                    {
+                        "task_key": f"{t}:{plan.target or (plan.metadata or {}).get('action') or 'step'}",
+                        "task_type": t,
+                        "reason": out_str_ev,
+                        "target": plan.target,
+                    },
+                    source="orchestrator",
+                )
+            hub.emit(
+                "task_completed",
+                {
+                    "task": t,
+                    "reason": plan.reason,
+                    "target": plan.target,
+                    "area": after_state.get("room_area"),
+                    "outcome_status": "failed" if step_failed_ev else "ok",
+                },
+                source="orchestrator",
+            )
 
         return {"executed": True, "task": t, "reason": plan.reason, "outcome": outcome}
 

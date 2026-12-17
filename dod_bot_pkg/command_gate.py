@@ -96,6 +96,7 @@ FAILURE_REGISTRY: tuple[str, ...] = (
     "Huh?",
     "Invalid Command...",
     "Invalid Command",
+    "Config which option?",
     "Nothing happens",
     "You failed",
     # Combat-specific refusals/failures: resource, position, target, style, stun, unknown skill
@@ -220,9 +221,17 @@ class CommandGate:
         self.transmit_count: int = 0
         # Optional LiveIntelligenceEngine for semantic anti-loop & decision tracing
         self.live_intel: Optional[Any] = None
+        self.integration: Optional[Any] = None
 
     def set_live_intelligence(self, live_intel: Optional[Any]) -> None:
         self.live_intel = live_intel
+
+    def reset_transient_state(self) -> None:
+        """Reset transient anti-spam/cooldown state safely when switching character profiles."""
+        self._recent_sends.clear()
+        self._transient_pops.clear()
+        self._cooldowns.clear()
+        self._lockout_until = 0.0
 
     def _emit_live_trace(
         self,
@@ -416,6 +425,7 @@ class CommandGate:
         respect_cooldown: bool = True,
         allow_empty: bool = False,
         log_as: Optional[str] = None,
+        allow_repeat_during_chargen: bool = False,
     ) -> GateResult:
         cmd_clean = "" if (command == "" and allow_empty) else command.strip()
         display_cmd = log_as if log_as is not None else (cmd_clean if cmd_clean != "" else "<ENTER>")
@@ -498,7 +508,8 @@ class CommandGate:
             else:
                 break
 
-        if same_fp_count >= MAX_SAME_FINGERPRINT_IN_WINDOW:
+        chargen_repeat_allowed = bool(allow_repeat_during_chargen and cd_key.startswith("creation:"))
+        if (not chargen_repeat_allowed) and same_fp_count >= MAX_SAME_FINGERPRINT_IN_WINDOW:
             cd_sec = self._apply_failure_cooldown(cd_key, now)
             msg = "Blocked 4th identical command in 30s without state change"
             self.db.log_command_outcome(

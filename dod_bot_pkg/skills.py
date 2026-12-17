@@ -26,9 +26,9 @@ from typing import Any, Optional
 
 from dod_bot_pkg.combat import CombatActionSpec
 from dod_bot_pkg.command_gate import CommandGate, FailedActionError
-from dod_bot_pkg.db import BotDatabase
+from dod_bot_pkg.db import BotDatabase, split_class_names
 from dod_bot_pkg.mapper import find_shortest_path
-from dod_bot_pkg.parser import strip_ansi
+from dod_bot_pkg.parser import parse_slist_block, strip_ansi
 from dod_bot_pkg.survival import SurvivalPlanner
 
 logger = logging.getLogger("dod_skills")
@@ -344,6 +344,13 @@ class SkillsManager:
         self._train_stats_backoff_until: float = 0.0
         self._skill_training_backoff_until: float = 0.0
         self._last_practiced_skill: Optional[str] = None
+        self.integration: Optional[Any] = None
+
+    def reset_transient_state(self) -> None:
+        """Reset transient skill/stat backoff timers when switching character sessions."""
+        self._train_stats_backoff_until = 0.0
+        self._skill_training_backoff_until = 0.0
+        self._last_practiced_skill = None
 
     def get_recommended_training_plan(
         self,
@@ -359,7 +366,23 @@ class SkillsManager:
         rec = self.world_intel.recommend_for_character(
             level=level, classes=classes, known_skills=known_skills or (), limit=limit
         )
-        return list(rec.get("abilities") or [])
+        abilities = list(rec.get("abilities") or [])
+        if hasattr(self.world_intel, "get_discovery_guidance"):
+            for item in abilities:
+                nm = str(item.get("name") or "").strip()
+                if not nm:
+                    continue
+                try:
+                    dg = self.world_intel.get_discovery_guidance(entity_type="spell", entity_name=nm)
+                    ver = [
+                        f for f in (dg.get("verified_facts") or [])
+                        if f.get("provenance") != "player_supplied"
+                    ]
+                    item["verified_discovery_facts"] = len(ver)
+                    item["untested_help_claims"] = len(dg.get("untested_claims") or [])
+                except Exception:
+                    pass
+        return abilities
 
     def _now_utc(self) -> float:
         if self._wall_clock is not None:
@@ -559,10 +582,10 @@ class SkillsManager:
 
     def get_practiced_skills_for_character(
         self,
+        char_name: Optional[str] = None,
         *,
         class_name: Optional[str] = None,
         level: Optional[int] = None,
-        char_name: Optional[str] = None,
     ) -> list[dict[str, Any]]:
         """Return ONLY abilities unlocked by level AND actually practised (> 0%)."""
         return [
@@ -572,6 +595,63 @@ class SkillsManager:
             )
             if sk["usable"]
         ]
+
+    async def sync_slist_for_character(
+        self,
+        *,
+        class_name: Optional[str] = None,
+        force: bool = False,
+    ) -> dict[str, Any]:
+        """Fetch and persist `slist` for each component class when missing in DB (no invented skills)."""
+        st = self.db.get_character_state()
+        cls_raw = class_name or st.get("class_name")
+        cls_parts = split_class_names(cls_raw)
+        if not cls_parts:
+            return {"synced": False, "classes": [], "skills_upserted": 0, "reason": "missing_class"}
+
+        total_upserted = 0
+        synced_classes: list[str] = []
+        for one_cls in cls_parts:
+            existing_all = self.db.get_unlocked_skills(one_cls, 100)
+            if existing_all and not force:
+                continue
+            cd_key = f"skills:slist:{one_cls.lower()}"
+            if (not force) and self.gate.is_on_cooldown(cd_key):
+                continue
+            cmd = f"slist {one_cls.lower()}"
+            try:
+                res = await self.gate.send(cmd, cooldown_key=cd_key, respect_cooldown=(not force))
+            except FailedActionError:
+                continue
+            lines = [strip_ansi(l) for l in (res.lines or [])]
+            joined_low = "\n".join(lines).lower()
+            if (not lines or "huh?" in joined_low or "no such class" in joined_low or "syntax" in joined_low) and len(cls_parts) == 1:
+                try:
+                    res = await self.gate.send("slist", cooldown_key=f"{cd_key}:bare", respect_cooldown=False)
+                    lines = [strip_ansi(l) for l in (res.lines or [])]
+                except FailedActionError:
+                    lines = []
+            if not lines:
+                continue
+            entries, _unknown = parse_slist_block(one_cls, lines)
+            if entries:
+                for ent in entries:
+                    self.db.upsert_skill(
+                        class_name=one_cls,
+                        entry_type=str(ent.get("type") or "Skill"),
+                        level=int(ent.get("level") or 1),
+                        name=str(ent["name"]),
+                        adept_pct=int(ent.get("adept_pct") or 95),
+                    )
+                    total_upserted += 1
+                synced_classes.append(one_cls)
+        if total_upserted > 0:
+            self.build_combat_rotation(class_name=cls_raw)
+        return {
+            "synced": bool(synced_classes),
+            "classes": synced_classes,
+            "skills_upserted": total_upserted,
+        }
 
     def _equipped_weapon_skill_candidates(self) -> set[str]:
         """Resolve candidate weapon skill names for the currently wielded weapon."""
@@ -739,21 +819,25 @@ class SkillsManager:
     # 2. Discover class trainer from map + help text (never hardcoded)
     # ------------------------------------------------------------------
     def _extract_help_trainer_hints(self, class_name: str) -> tuple[list[str], list[str]]:
+        cls_parts = split_class_names(class_name) or [class_name]
         npc_hints: list[str] = []
-        place_hints: list[str] = [class_name.lower(), "guild", "trainer", "guildmaster"]
-        for topic in (class_name, "practice", "guild", "train"):
+        place_hints: list[str] = [*(c.lower() for c in cls_parts), "guild", "trainer", "guildmaster"]
+        topics = [*cls_parts, "practice", "guild", "train"]
+        for topic in topics:
             body = self.db.get_help_topic_body(topic)
             if not body:
                 continue
             for m in TRAINER_HELP_NPC_RE.finditer(body):
                 cand = (m.group(1) or m.group(2) or "").strip()
-                if cand and len(cand) >= 3:
+                if cand and len(cand) >= 3 and cand.lower() not in npc_hints:
                     npc_hints.append(cand.lower())
             for m_place in re.finditer(
                 r"(?:in|at|visit)\s+(?:the\s+)?([A-Z][A-Za-z' -]{3,35}(?:Guild|Hall|Temple|Sanctuary|Academy|School|Tower|Vault))",
                 body,
             ):
-                place_hints.append(m_place.group(1).strip().lower())
+                ph = m_place.group(1).strip().lower()
+                if ph not in place_hints:
+                    place_hints.append(ph)
         return npc_hints, place_hints
 
     async def find_class_trainer(
@@ -768,12 +852,15 @@ class SkillsManager:
         if not cls:
             return None
 
+        cls_parts = split_class_names(cls) or [cls]
+        cls_lows = [c.lower() for c in cls_parts]
+
         # Read help practice & help <class> before searching
         await self.ensure_practice_help_read()
-        await self._ensure_help_topic_read(cls, cd_prefix="skills:help_class")
+        for one_cls in cls_parts:
+            await self._ensure_help_topic_read(one_cls, cd_prefix="skills:help_class")
 
         npc_hints, place_hints = self._extract_help_trainer_hints(cls)
-        cls_low = cls.lower()
 
         rooms = self.db.conn.execute("SELECT * FROM rooms").fetchall()
         spawn_rows = self.db.conn.execute(
@@ -810,7 +897,7 @@ class SkillsManager:
                     score += 50
                     matched_mob = mob
                     reasons.append(f"help_npc_match:{mob}")
-                if cls_low in m_low and any(k in m_low for k in ("guildmaster", "trainer", "master", "mentor")):
+                if any(cl in m_low for cl in cls_lows) and any(k in m_low for k in ("guildmaster", "trainer", "master", "mentor")):
                     score += 45
                     matched_mob = mob
                     reasons.append(f"class_trainer_mob:{mob}")
@@ -823,15 +910,15 @@ class SkillsManager:
                     matched_mob = matched_mob or mob
                     reasons.append(f"trainer_mob:{mob}")
 
-            if cls_low in title_low and any(
+            if any(cl in title_low for cl in cls_lows) and any(
                 k in title_low for k in ("guild", "trainer", "training", "academy", "school", "hall", "sanctuary")
             ):
                 score += 40
                 reasons.append("class_guild_title")
-            elif any(h != cls_low and h not in ("guild", "trainer", "guildmaster") and h in title_low for h in place_hints):
+            elif any(h not in cls_lows and h not in ("guild", "trainer", "guildmaster") and h in title_low for h in place_hints):
                 score += 35
                 reasons.append("help_place_title")
-            elif cls_low in desc_low and any(
+            elif any(cl in desc_low for cl in cls_lows) and any(
                 k in desc_low for k in ("guildmaster", "trainer", "practice", "train")
             ):
                 score += 25
@@ -872,6 +959,60 @@ class SkillsManager:
                     reason=", ".join(reasons),
                     path=path,
                 )
+
+        # Optional Cartobot fallback trainer hint if local rooms/spawns yielded nothing
+        if best_loc is None:
+            try:
+                cb_rooms = self.db.list_cartobot_rooms()
+                cb_mobs = self.db.list_cartobot_mobs()
+                trainer_areas = {
+                    str(ga).strip().lower()
+                    for mb in cb_mobs
+                    if any(k in str(mb.get("mob_line") or "").lower() for k in ("trainer", "guildmaster", "master", *cls_lows))
+                    for ga in (mb.get("guessed_areas") or [])
+                }
+                for cr in cb_rooms:
+                    v_int = int(cr["vnum"])
+                    c_title = str(cr.get("name") or "")
+                    c_area = str(cr.get("area") or "")
+                    ct_low = c_title.lower()
+                    if not (
+                        v_int == 1729
+                        or any(k in ct_low for k in ("training room", "training hall", "practice room", "guildmaster", "academy"))
+                        or (any(cl in ct_low for cl in cls_lows) and any(k in ct_low for k in ("guild", "trainer", "hall")))
+                    ):
+                        continue
+                    rk_cb = f"{v_int}::{c_title}::{c_area}"
+                    loc_rows = self.db.get_rooms_by_vnum(v_int)
+                    target_rk = loc_rows[0]["room_key"] if loc_rows else rk_cb
+                    path_cb: list[tuple[str, str]] = []
+                    if start_key and start_key != target_rk:
+                        st_tr = self.db.get_character_state()
+                        char_lvl = int(st_tr["level"]) if st_tr.get("level") is not None else None
+                        found_cb = find_shortest_path(
+                            self.db,
+                            start_key,
+                            target_rk,
+                            avoid_dangerous=True,
+                            char_level=char_lvl,
+                            now_utc=self._now_utc(),
+                            allow_cartobot=True,
+                        )
+                        if found_cb is None:
+                            continue
+                        path_cb = found_cb
+                    best_loc = TrainerLocation(
+                        room_key=target_rk,
+                        vnum=v_int,
+                        title=c_title,
+                        area=c_area,
+                        mob_name=next((mb.get("mob_line") for mb in cb_mobs if c_area.lower() in [a.lower() for a in (mb.get("guessed_areas") or [])]), None),
+                        reason="cartobot_trainer_hint" + (":known_mob" if c_area.lower() in trainer_areas else ""),
+                        path=path_cb,
+                    )
+                    break
+            except Exception:
+                pass
 
         return best_loc
 
@@ -944,16 +1085,27 @@ class SkillsManager:
         cname = char_name or st.get("char_name") or "Player"
         lvl = int(st.get("level") or 0)
 
+        cls_parts = split_class_names(cls)
+        cls_keys = list(dict.fromkeys([cls.strip().lower(), *(c.lower() for c in cls_parts)]))
+        placeholders = ",".join("LOWER(?)" for _ in cls_keys)
         slist_rows = {
             r["name"].strip().lower(): r
             for r in self.db.conn.execute(
-                "SELECT * FROM skills WHERE LOWER(class) = LOWER(?)", (cls,)
+                f"SELECT * FROM skills WHERE LOWER(class) IN ({placeholders})", tuple(cls_keys)
             ).fetchall()
         }
 
         practices_left: Optional[int] = None
         parsed_skills: dict[str, int] = {}
         unknown: list[str] = []
+        current_section: Optional[str] = None
+        section_map = {
+            "spells": "Spell",
+            "skills": "Skill",
+            "weapons": "Weapon",
+            "traps": "Trap",
+            "tongues": "Tongue",
+        }
         now_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(self._now_utc()))
 
         for raw in lines:
@@ -961,6 +1113,13 @@ class SkillsManager:
             if not clean:
                 continue
             low = clean.lower()
+
+            m_sec = re.match(r"^\[([A-Za-z ]+)\]$", clean)
+            if m_sec:
+                sec_key = m_sec.group(1).strip().lower()
+                if sec_key in section_map:
+                    current_section = section_map[sec_key]
+                continue
 
             m_left = PRACTICE_LEFT_RE.search(clean)
             if m_left and any(w in low for w in ("practice", "session")):
@@ -983,7 +1142,6 @@ class SkillsManager:
                 or low.startswith("weapon")
                 or low.startswith("tongue")
                 or low.startswith("you have not learned")
-                or re.match(r"^\[[A-Za-z ]+\]$", clean)
             ):
                 continue
 
@@ -999,7 +1157,12 @@ class SkillsManager:
                         continue
                     parsed_skills[sk_clean] = pct
                     smeta = slist_rows.get(sk_clean)
-                    sk_type = smeta["type"] if smeta else "Skill"
+                    if current_section in ("Weapon", "Tongue", "Trap"):
+                        sk_type = current_section
+                    elif smeta:
+                        sk_type = smeta["type"]
+                    else:
+                        sk_type = current_section or "Skill"
                     adept = int(smeta["adept_pct"]) if smeta else 95
                     ulvl = int(smeta["level"]) if smeta else lvl
                     cat = self.classify_skill(sk_clean, sk_type)
@@ -1102,6 +1265,19 @@ class SkillsManager:
         if parsed["skills"] or parsed["practice_points"] is not None:
             self.db.set_kv("practice_query_requires_trainer", False)
             self.build_combat_rotation(class_name=cls)
+            hub = getattr(self, "integration", None)
+            if hub is not None and hasattr(hub, "emit"):
+                try:
+                    hub.emit(
+                        "practice_synced",
+                        {
+                            "practice_points": parsed.get("practice_points"),
+                            "skill_count": len(parsed.get("skills") or []),
+                        },
+                        source="skills.sync_practice_status",
+                    )
+                except Exception:
+                    pass
             return {"synced": True, "restricted_to_trainer": False, **parsed}
 
         return {
@@ -1195,8 +1371,19 @@ class SkillsManager:
         except FailedActionError:
             pass
 
-        pref_order = list(CLASS_TRAIN_PRIORITY.get(cls.strip().lower(), ("str", "con", "dex", "hp")))
-        ordered_stats = [s for s in pref_order if s in verified_stats]
+        cls_parts = split_class_names(cls) or [cls]
+        merged_pref: list[str] = []
+        # Interleave priority positions across all classes in a multi-class combo
+        max_len = max(
+            len(CLASS_TRAIN_PRIORITY.get(c.strip().lower(), ("str", "con", "dex", "hp")))
+            for c in cls_parts
+        )
+        for pos in range(max_len):
+            for c in cls_parts:
+                seq = CLASS_TRAIN_PRIORITY.get(c.strip().lower(), ("str", "con", "dex", "hp"))
+                if pos < len(seq) and seq[pos] not in merged_pref:
+                    merged_pref.append(seq[pos])
+        ordered_stats = [s for s in merged_pref if s in verified_stats]
         for s in verified_stats:
             if s not in ordered_stats:
                 ordered_stats.append(s)
@@ -1714,6 +1901,35 @@ class SkillsManager:
             self._skill_training_backoff_until = now_t + 120.0
 
         self.build_combat_rotation(class_name=cls)
+        hub = getattr(self, "integration", None)
+        if hub is not None and hasattr(hub, "emit"):
+            if trained_summary:
+                try:
+                    hub.emit(
+                        "skill_unlocked",
+                        {
+                            "level": int(lvl),
+                            "trained": [t["skill"] for t in trained_summary],
+                            "count": len(trained_summary),
+                        },
+                        source="skills.train_unlocked_skills",
+                    )
+                except Exception:
+                    pass
+            if trained_summary or stat_res.get("trained"):
+                try:
+                    hub.emit(
+                        "practice_synced",
+                        {
+                            "trained_count": len(trained_summary),
+                            "stats_trained_count": len(stat_res.get("trained", [])),
+                            "practice_points": self.db.get_character_state().get("practice_points"),
+                            "train_points": self.db.get_character_state().get("train_points"),
+                        },
+                        source="skills.train_unlocked_skills",
+                    )
+                except Exception:
+                    pass
         reason_out = "ok"
         if not trained_summary and any(f.get("reason") == "trainer_absent_in_room" for f in failed_skills):
             reason_out = "trainer_absent_in_room"
@@ -1729,6 +1945,41 @@ class SkillsManager:
             "practice_points": self.db.get_character_state().get("practice_points"),
             "train_points": self.db.get_character_state().get("train_points"),
             "reason": reason_out,
+        }
+
+    def assess_skill_progression(
+        self, player_state: Optional[dict[str, Any]] = None
+    ) -> dict[str, Any]:
+        """Return a complete assessment of unlocked skills, untrained candidates, points, and trainer readiness."""
+        st = player_state or self.db.get_character_state()
+        cls = st.get("class_name")
+        cname = st.get("char_name") or "Player"
+        lvl = int(st.get("level") or 1)
+        prac = int(st.get("practice_points") or 0)
+        trains = int(st.get("train_points") or 0)
+        unlocked = (
+            self.get_unlocked_skills_for_character(class_name=cls, level=lvl, char_name=cname)
+            if cls
+            else []
+        )
+        untrained = (
+            self.get_untrained_unlocked_skills(class_name=cls, level=lvl, char_name=cname)
+            if cls
+            else []
+        )
+        now_t = self._now_utc()
+        backoff_active = now_t < float(getattr(self, "_skill_training_backoff_until", 0.0) or 0.0)
+        return {
+            "class_name": cls,
+            "level": lvl,
+            "practice_points": prac,
+            "train_points": trains,
+            "unlocked_count": len(unlocked),
+            "untrained_count": len(untrained),
+            "untrained_skills": [s.get("name") for s in untrained],
+            "needs_skill_training": bool(prac > 0 and untrained and not backoff_active),
+            "needs_stat_training": bool(trains > 0),
+            "backoff_active": backoff_active,
         }
 
     # ------------------------------------------------------------------
@@ -2084,6 +2335,26 @@ class SkillsManager:
                     base_eff += 5.0
                 elif low == "circle":
                     base_eff += 3.0
+
+                if self.world_intel is not None and hasattr(self.world_intel, "get_verified_discovery_fact"):
+                    try:
+                        for f_field, delta in (("xp_efficiency", 1.5), ("damage_tier", 1.0), ("fizzle_rate", -1.5)):
+                            vf = self.world_intel.get_verified_discovery_fact("spell", low, f_field)
+                            if (
+                                vf
+                                and vf.get("status") in ("validated", "context-dependent")
+                                and vf.get("provenance") != "player_supplied"
+                            ):
+                                if f_field == "fizzle_rate":
+                                    try:
+                                        if float(json.loads(vf.get("fact_value_json") or "0")) > 0.25:
+                                            base_eff = max(0.05, base_eff + delta)
+                                    except Exception:
+                                        pass
+                                else:
+                                    base_eff = max(0.05, base_eff + delta)
+                    except Exception:
+                        pass
 
                 cmd_tmpl = f"cast '{name}' {{target}}" if sk_type.lower() == "spell" else f"{name} {{target}}"
                 spec = CombatActionSpec(

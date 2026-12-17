@@ -99,7 +99,7 @@ class PromptManager:
             # Match +/-option mentions or bulleted/spaced option names in help config
             for m in re.finditer(r"(?:^|\s)[+-]?([a-z][a-z0-9_]{1,20})\b", s, re.IGNORECASE):
                 tok = m.group(1).lower()
-                if tok in {"pager", "prompt", "autoexit", "telnetga", "autosac", "autoloot", "autogold", "autoassist", "brief", "compact", "ansi", "color", "fprompt", "blank", "combine"}:
+                if tok in {"pager", "prompt", "autoexit", "telnetga", "telntga", "autosac", "autoloot", "autogold", "autoassist", "brief", "compact", "ansi", "color", "fprompt", "blank", "combine"}:
                     confirmed.add(tok)
         self.db.set_kv("confirmed_config_options", sorted(confirmed))
         return confirmed
@@ -175,13 +175,22 @@ class PromptManager:
         self, desired_flags: Optional[tuple[str, ...]] = None
     ) -> list[str]:
         """Read `help config`, verify options, and apply only confirmed flags."""
-        await self.load_and_verify_config_help()
+        confirmed = await self.load_and_verify_config_help()
         flags = desired_flags or self.REQUIRED_CONFIG_FLAGS
         applied: list[str] = []
         for flag in flags:
-            if self.is_config_option_confirmed(flag):
-                await self.apply_config_option(flag)
-                applied.append(flag)
+            eff_flag = flag
+            if desired_flags is None and flag.lower() == "+telnetga" and "telnetga" not in confirmed and "telntga" in confirmed:
+                eff_flag = "+telntga"
+            if self.is_config_option_confirmed(eff_flag):
+                try:
+                    await self.apply_config_option(eff_flag)
+                    applied.append(eff_flag)
+                except FailedActionError as exc:
+                    # Do not abort remaining config / prompt setup if optional telnetga alias is rejected
+                    if desired_flags is None and self._parse_flag_name(eff_flag) in ("telnetga", "telntga"):
+                        continue
+                    raise exc
         return applied
 
     # ------------------------------------------------------------------
@@ -229,12 +238,45 @@ class PromptManager:
             return cls._strip_prompt_quotes(non_empty[0])
         return None
 
+    @staticmethod
+    def _is_tutorial_banner_prompt(raw: Optional[str]) -> bool:
+        s = strip_ansi(str(raw or "")).strip().lower()
+        return not s or "type help start" in s or s == "<type help start>"
+
+    @staticmethod
+    def _prompt_confirmed_bot_format(lines: list[str], last_prompt: str = "") -> bool:
+        candidates = [strip_ansi(l).strip() for l in lines if strip_ansi(l).strip()]
+        lp = strip_ansi(last_prompt or "").strip()
+        all_items = list(candidates) + ([lp] if lp else [])
+        for cand in all_items:
+            low = cand.lower()
+            if "%r" in low or "type help start" in low:
+                return False
+        for cand in all_items:
+            up = cand.upper()
+            if up.startswith("[BOT|") or up.startswith("<BOTF|"):
+                return True
+        if lp:
+            return False
+        for cand in candidates:
+            low = cand.lower()
+            if re.search(r"<\d+\s*hp\b", low) or (cand.startswith("<") and cand.endswith(">")):
+                return False
+        return any(
+            c.lower() in ("ok.", "ok", "prompt set.", "fprompt set.", "set.")
+            or "prompt set" in c.lower()
+            for c in candidates
+        )
+
     def save_original_prompts(
         self, prompt_str: Optional[str], fprompt_str: Optional[str]
     ) -> None:
         st = self.db.get_character_state()
         updates = {}
-        if prompt_str and not st.get("prompt_original"):
+        cur_p = st.get("prompt_original")
+        if prompt_str and not self._is_tutorial_banner_prompt(prompt_str) and (
+            not cur_p or self._is_tutorial_banner_prompt(cur_p)
+        ):
             updates["prompt_original"] = prompt_str
         if fprompt_str and not st.get("fprompt_original"):
             updates["fprompt_original"] = fprompt_str
@@ -247,14 +289,30 @@ class PromptManager:
         orig_p = st.get("prompt_original")
         orig_fp = st.get("fprompt_original")
 
-        if not orig_p:
+        if not orig_p or self._is_tutorial_banner_prompt(orig_p):
+            orig_p = None
             res_p = await self.gate.send("prompt", cooldown_key="prompt_mgr:inspect_prompt")
             if res_p.outcome == "ok":
-                orig_p = self._extract_prompt_value(res_p.lines)
-                if not orig_p and len([l for l in (res_p.lines or []) if strip_ansi(l).strip()]) == 0:
+                extracted = self._extract_prompt_value(res_p.lines)
+                if extracted and not self._is_tutorial_banner_prompt(extracted):
+                    orig_p = extracted
+                elif len([l for l in (res_p.lines or []) if strip_ansi(l).strip()]) == 0:
                     orig_p = "(default prompt)"
-                if orig_p:
-                    self.db.update_character_vitals(prompt_original=orig_p)
+            elif str(res_p.failure_reason or "").strip().lower() in ("huh?", "what?", "huh", "what"):
+                lp = strip_ansi(str(st.get("last_prompt") or "")).strip()
+                orig_p = (
+                    lp
+                    if (
+                        lp
+                        and not self._is_tutorial_banner_prompt(lp)
+                        and not lp.upper().startswith("[BOT|")
+                        and not lp.upper().startswith("<BOTF|")
+                    )
+                    else "(default prompt)"
+                )
+            if not orig_p:
+                orig_p = "(default prompt)"
+            self.db.update_character_vitals(prompt_original=orig_p)
 
         if not orig_fp:
             res_fp = await self.gate.send("fprompt", cooldown_key="prompt_mgr:inspect_fprompt")
@@ -262,8 +320,11 @@ class PromptManager:
                 orig_fp = self._extract_prompt_value(res_fp.lines)
                 if not orig_fp and len([l for l in (res_fp.lines or []) if strip_ansi(l).strip()]) == 0:
                     orig_fp = "(default prompt)"
-                if orig_fp:
-                    self.db.update_character_vitals(fprompt_original=orig_fp)
+            elif str(res_fp.failure_reason or "").strip().lower() in ("huh?", "what?", "huh", "what"):
+                orig_fp = "(default prompt)"
+            if not orig_fp:
+                orig_fp = "(default prompt)"
+            self.db.update_character_vitals(fprompt_original=orig_fp)
 
         return orig_p, orig_fp
 
@@ -424,16 +485,33 @@ class PromptManager:
                 "failed_action: refusing to modify prompts because original prompt/fprompt could not be saved"
             )
 
+        st_before = self.db.get_character_state()
+        lp_before = strip_ansi(str(st_before.get("last_prompt") or "")).strip()
+
         res_p = await self.gate.send(f"prompt {prompt_fmt}", cooldown_key="prompt_mgr:set_prompt")
         res_fp = await self.gate.send(f"fprompt {fprompt_fmt}", cooldown_key="prompt_mgr:set_fprompt")
         if res_p.outcome != "ok" or res_fp.outcome != "ok":
             return False
 
+        def _effective_lp(cand_lp: str) -> str:
+            cur = strip_ansi(cand_lp or "").strip()
+            if not cur:
+                return ""
+            up = cur.upper()
+            if up.startswith("[BOT|") or up.startswith("<BOTF|"):
+                return cur
+            if cur != lp_before:
+                return cur
+            if "%r" in cur.lower() or "type help start" in cur.lower():
+                return cur
+            return ""
+
         uses_room_token = any(tok in prompt_fmt or tok in fprompt_fmt for tok in ("%r", "%R"))
+        all_lines = list(res_p.lines or []) + list(res_fp.lines or [])
+        st_after = self.db.get_character_state()
+        lp_after = str(st_after.get("last_prompt") or "")
         if uses_room_token:
-            all_lines = list(res_p.lines or []) + list(res_fp.lines or [])
-            st_after = self.db.get_character_state()
-            r_status = self._inspect_r_resolution(all_lines, str(st_after.get("last_prompt") or ""))
+            r_status = self._inspect_r_resolution(all_lines, lp_after)
             if isinstance(r_status, int):
                 self.db.update_character_vitals(
                     prompt_verified=1,
@@ -485,13 +563,23 @@ class PromptManager:
                 self.db.set_kv("active_bot_prompt_format", fb_p)
                 self.db.set_kv("active_bot_fprompt_format", fb_fp)
                 self.db.set_kv("bot_prompt_r_verified", False)
-                if res_fb_p.outcome == "ok" and res_fb_fp.outcome == "ok":
+                fb_lines = list(res_fb_p.lines or []) + list(res_fb_fp.lines or [])
+                st_fb = self.db.get_character_state()
+                if (
+                    res_fb_p.outcome == "ok"
+                    and res_fb_fp.outcome == "ok"
+                    and self._prompt_confirmed_bot_format(
+                        fb_lines, _effective_lp(str(st_fb.get("last_prompt") or ""))
+                    )
+                ):
                     self.db.update_character_vitals(prompt_verified=1, prompt_has_vnum=0)
                     return True
+                self.db.update_character_vitals(prompt_verified=0, prompt_has_vnum=0)
                 return False
 
-        self.db.update_character_vitals(prompt_verified=1)
-        return True
+        confirmed = self._prompt_confirmed_bot_format(all_lines, _effective_lp(lp_after))
+        self.db.update_character_vitals(prompt_verified=1 if confirmed else 0)
+        return confirmed
 
     async def restore_prompts(self) -> PromptRestoreResult:
         """Restore exact original `prompt` and `fprompt` strings (#botrestoreprompt)."""

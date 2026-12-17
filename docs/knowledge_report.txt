@@ -1,6 +1,6 @@
 === Dawn of Demise Bot — Knowledge Report ===
-Generated: 2026-12-11T22:43:36.221797+00:00
-Character: Lyra (Mage) Lv 18
+Generated: 2026-12-16T20:17:17.229155+00:00
+Character: Unknown (Unknown) Lv ?
 
 === Top 10 Wanted Upgrades ===
   - (no upgrade candidates catalogued yet)

@@ -1365,6 +1365,26 @@ def get_cartobot_import_summary(target: KnowledgeManager | BotDatabase) -> dict[
     }
 
 
+from dod_bot_pkg.cartobot_web import (  # noqa: E402,F401
+    CartobotSyncConfig,
+    CartobotSyncManager,
+    DEFAULT_CARTOBOT_BASE_URL,
+    get_cartobot_area_intelligence,
+    import_cartobot_web_snapshot,
+    is_town_of_blackmoor,
+    load_cartobot_web_cache,
+    parse_cartobot_areas_html,
+    parse_cartobot_dot_map,
+    parse_cartobot_exits_text,
+    parse_cartobot_index_html,
+    parse_cartobot_items_html,
+    parse_cartobot_mobs_html,
+    parse_cartobot_vnums_html,
+    reconcile_cartobot_with_local,
+    sanitize_cartobot_room_flags,
+)
+
+
 if __name__ == "__main__":
     import argparse
 

@@ -586,6 +586,7 @@ class ActivePlaySupervisor:
         self._blocked_seconds: float = 0.0
         self._stall_count: int = 0
         self._changes_made: list[str] = []
+        self.integration: Optional[Any] = None
 
     def _now_utc(self) -> float:
         if self._wall_clock is not None:
@@ -890,6 +891,26 @@ class ActivePlaySupervisor:
         self._recovery_last_gain_ts = None
         self._recovery_last_vitals = None
         self._recovery_escalation_idx = 0
+
+    def reset_transient_state(self) -> None:
+        """Reset transient supervisor mode/snapshot/blacklist caches across session switches."""
+        self.mode = "ACTIVE"
+        self.activity = "exploring"
+        self.ladder_level = 0
+        self.blocked_reason = ""
+        self._blocked_area = ""
+        self.latest_needs_summary = "none"
+        self._last_logged_sup_fix_sig = None
+        self._last_snapshot = None
+        self._recent_rooms.clear()
+        self._progress_events.clear()
+        self._task_blacklist.clear()
+        self._goal_failures.clear()
+        self._decisions.clear()
+        now = self._clock()
+        self._last_tick_ts = now
+        self._last_progress_ts = now
+        self.reset_recovery()
 
     async def run_recovery_cycle(self, player_state: dict[str, Any]) -> dict[str, Any]:
         """Execute safe-room recovery, preferring fast regen spots & escalating after 90s of no gain."""

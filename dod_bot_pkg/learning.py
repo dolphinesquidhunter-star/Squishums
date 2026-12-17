@@ -23,7 +23,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-from dod_bot_pkg.db import BotDatabase
+from dod_bot_pkg.db import BotDatabase, valid_utc_epoch
 
 logger = logging.getLogger("dod_learning")
 
@@ -54,6 +54,7 @@ class LearningEngine:
         mastery: Optional[Any] = None,
         live_intel: Optional[Any] = None,
         clock: Optional[Callable[[], float]] = None,
+        wall_clock: Optional[Callable[[], float]] = None,
         report_interval_sec: float = PROGRESS_REPORT_INTERVAL_SEC,
     ) -> None:
         self.db = db
@@ -67,10 +68,13 @@ class LearningEngine:
         self.live_intel = live_intel
         self._monotonic_clock = clock
         self._clock = clock or time.monotonic
+        self._wall_clock = wall_clock
         self.report_interval_sec = float(report_interval_sec)
         self._last_report_ts: Optional[float] = None
 
     def _now_utc(self) -> float:
+        if self._wall_clock is not None:
+            return float(self._wall_clock())
         if self._monotonic_clock is None or self._monotonic_clock is time.monotonic:
             return float(time.time())
         val = float(self._clock())
@@ -335,13 +339,12 @@ class LearningEngine:
             grouped.setdefault((mob, area), []).append(d)
 
         st_now = self.db.get_character_state()
-        rt_until = self.db.get_kv("race_trouble_until")
+        rt_until = valid_utc_epoch(self.db.get_kv("race_trouble_until"))
         prefer_align_lower = False
         if rt_until is not None and int(st_now.get("alignment") or 0) > 0:
-            try:
-                prefer_align_lower = float(self._clock()) < float(rt_until)
-            except (TypeError, ValueError):
-                prefer_align_lower = bool(self.db.get_kv("race_trouble_active"))
+            prefer_align_lower = self._now_utc() < rt_until
+        elif self.db.get_kv("race_trouble_until") is None and self.db.get_kv("race_trouble_active") and int(st_now.get("alignment") or 0) > 0:
+            prefer_align_lower = True
 
         align_rows: dict[str, int] = {}
         if prefer_align_lower:
@@ -898,8 +901,8 @@ class LearningEngine:
         target.parent.mkdir(parents=True, exist_ok=True)
         text = self.build_progress_report_text(task=task, reason=reason)
         target.write_text(text, encoding="utf-8")
-        self._last_report_ts = self._clock()
-        self.db.set_kv("last_progress_report_ts", self._last_report_ts)
+        self._last_report_ts = self._now_utc()
+        self.db.set_kv("last_progress_report_ts_utc", self._last_report_ts)
         return target
 
     def maybe_write_progress_report(
@@ -909,17 +912,20 @@ class LearningEngine:
         reason: str = "",
         report_path: Optional[str | Path] = None,
     ) -> Optional[Path]:
-        now = self._clock()
+        now_u = self._now_utc()
         if self._last_report_ts is None:
-            saved = self.db.get_kv("last_progress_report_ts")
-            if saved is not None:
-                self._last_report_ts = float(saved)
+            saved_utc = valid_utc_epoch(self.db.get_kv("last_progress_report_ts_utc"))
+            if saved_utc is None:
+                saved_legacy = valid_utc_epoch(self.db.get_kv("last_progress_report_ts"))
+                saved_utc = saved_legacy
+            if saved_utc is not None and saved_utc <= (now_u + 300.0):
+                self._last_report_ts = float(saved_utc)
             else:
-                self._last_report_ts = now
-                self.db.set_kv("last_progress_report_ts", now)
+                self._last_report_ts = now_u
+                self.db.set_kv("last_progress_report_ts_utc", now_u)
                 return None
 
-        if (now - self._last_report_ts) >= self.report_interval_sec:
+        if (now_u - self._last_report_ts) >= self.report_interval_sec:
             p = self.write_progress_report(task=task, reason=reason, report_path=report_path)
             self.write_knowledge_report()
             if self.mastery is not None and hasattr(self.mastery, "write_mastery_report"):

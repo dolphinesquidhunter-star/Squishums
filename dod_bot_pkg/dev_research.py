@@ -35,6 +35,7 @@ from dod_bot_pkg.config import (
     is_placeholder_profile,
     resolve_mud_connection_config,
     scrub_log_text,
+    validate_startup_credentials,
 )
 from dod_bot_pkg.db import VALID_RESEARCH_EVIDENCE_PROVENANCES
 from dod_bot_pkg.login import LoginState
@@ -47,7 +48,7 @@ DEFAULT_SAFE_INSPECT_COMMANDS: tuple[str, ...] = (
     "look",
     "where",
     "score",
-    "affects",
+    "affected",
     "exits",
     "commands",
     "areas",
@@ -100,12 +101,24 @@ def check_dev_research_readiness(
     base["has_credentials"] = has_creds
     if not sess or not sess.profile or not str(sess.profile.name or "").strip():
         base["reason"] = "missing_session_profile"
+        base["credentials_status"] = validate_startup_credentials(
+            brain.config.profiles_path,
+            brain.config.credentials_path,
+            env_path=brain.config.env_file,
+            env=env,
+        )
         return base
     if is_placeholder_profile(sess.profile):
         base["reason"] = "placeholder_profile"
         return base
     if not has_creds:
         base["reason"] = "missing_credentials"
+        base["credentials_status"] = validate_startup_credentials(
+            brain.config.profiles_path,
+            brain.config.credentials_path,
+            env_path=brain.config.env_file,
+            env=env,
+        )
         return base
     base["ready"] = True
     base["reason"] = "ok"
@@ -113,7 +126,32 @@ def check_dev_research_readiness(
 
 
 async def probe_tcp_endpoint(host: str, port: int, *, timeout_sec: float = 5.0) -> dict[str, Any]:
-    """Perform a non-authenticated TCP reachability check without transmitting any bytes."""
+    """Perform a non-authenticated DNS + TCP reachability check without transmitting any bytes."""
+    loop = asyncio.get_running_loop()
+    dns_resolved = False
+    try:
+        infos = await asyncio.wait_for(
+            loop.getaddrinfo(host, int(port), type=socket.SOCK_STREAM),
+            timeout=max(0.5, float(timeout_sec)),
+        )
+        dns_resolved = bool(infos)
+    except (asyncio.TimeoutError, TimeoutError):
+        return {
+            "reachable": False,
+            "dns_resolved": False,
+            "host": host,
+            "port": int(port),
+            "error": "dns_timeout",
+        }
+    except socket.gaierror as exc:
+        return {
+            "reachable": False,
+            "dns_resolved": False,
+            "host": host,
+            "port": int(port),
+            "error": f"dns_error:{exc.errno}",
+        }
+
     try:
         reader, writer = await asyncio.wait_for(
             asyncio.open_connection(host, int(port)),
@@ -128,17 +166,36 @@ async def probe_tcp_endpoint(host: str, port: int, *, timeout_sec: float = 5.0) 
         _ = reader
         return {
             "reachable": True,
+            "dns_resolved": dns_resolved,
             "host": host,
             "port": int(port),
             "resolved_port": int(peer[1]) if isinstance(peer, tuple) and len(peer) >= 2 else int(port),
             "error": None,
         }
     except (asyncio.TimeoutError, TimeoutError):
-        return {"reachable": False, "host": host, "port": int(port), "error": "connect_timeout"}
+        return {
+            "reachable": False,
+            "dns_resolved": dns_resolved,
+            "host": host,
+            "port": int(port),
+            "error": "connect_timeout",
+        }
     except socket.gaierror as exc:
-        return {"reachable": False, "host": host, "port": int(port), "error": f"dns_error:{exc.errno}"}
+        return {
+            "reachable": False,
+            "dns_resolved": False,
+            "host": host,
+            "port": int(port),
+            "error": f"dns_error:{exc.errno}",
+        }
     except OSError as exc:
-        return {"reachable": False, "host": host, "port": int(port), "error": f"os_error:{exc.errno or type(exc).__name__}"}
+        return {
+            "reachable": False,
+            "dns_resolved": dns_resolved,
+            "host": host,
+            "port": int(port),
+            "error": f"os_error:{exc.errno or type(exc).__name__}",
+        }
 
 
 class DevTelnetResearchSession:
@@ -313,7 +370,8 @@ class DevTelnetResearchSession:
 
     def on_botstop(self, reason: str) -> None:
         """Halt reconnect attempts immediately when `#botstop` is engaged."""
-        self.last_error = f"botstop:{reason}"
+        if not self.last_error or reason.startswith("user") or "botstop" in reason.lower():
+            self.last_error = f"botstop:{reason}"
         if self._reconnect_task is not None and not self._reconnect_task.done():
             self._reconnect_task.cancel()
         self._sync_session_row(status="botstop")
@@ -383,6 +441,53 @@ class DevTelnetResearchSession:
             is_reconnect=False,
             timeout_override=login_timeout_sec,
         )
+
+    def adopt_authenticated_client(
+        self,
+        client: TelnetLineClient,
+        *,
+        capture_id: Optional[str] = None,
+    ) -> dict[str, Any]:
+        """Bind an already-authenticated TelnetLineClient (from character creation) without quitting."""
+        self._assert_research_allowed()
+        if not client.is_connected() or not self.brain.login.is_logged_in:
+            return {
+                "connected": bool(client.is_connected()),
+                "authenticated": bool(self.brain.login.is_logged_in),
+                "session_id": self.session_id,
+                "status": "auth_failed",
+                "error": "client_not_ready_for_handoff",
+            }
+        readiness = check_dev_research_readiness(self.brain, env=self._env)
+        client._on_line = self._on_line
+        client._on_raw_bytes = self._on_raw_bytes
+        client._on_disconnect = self._on_disconnect
+        self.client = client
+        self._closing = False
+        self.last_error = None
+        self.brain.attach_dev_research_telnet(client, research_session=self)
+        self._connected_event.set()
+        self.capture_id = capture_id or self.brain.ensure_live_capture_started(
+            label=f"dev_research_{self.session_id}",
+            source="dev_telnet_research",
+        )
+        self.brain.db.start_research_session(
+            self.session_id,
+            host=self.host,
+            port=self.port,
+            char_name=readiness.get("character_name") or self._char_name(),
+            status="active",
+            capture_id=self.capture_id,
+        )
+        self._sync_session_row(status="active", mark_authenticated=True)
+        return {
+            "connected": True,
+            "authenticated": True,
+            "session_id": self.session_id,
+            "status": "active",
+            "capture_id": self.capture_id,
+            "error": None,
+        }
 
     async def _open_and_login(
         self, *, is_reconnect: bool, timeout_override: Optional[float] = None
@@ -694,6 +799,212 @@ class DevTelnetResearchSession:
         )
         return self.brain.db.get_research_experiment(exp_id) or {"experiment_id": exp_id, "status": status}
 
+    async def verify_cartobot_claims_live(
+        self,
+        *,
+        vnums: Optional[list[int]] = None,
+        area_name: Optional[str] = None,
+        max_rooms: int = 8,
+    ) -> dict[str, Any]:
+        """Verify Cartobot room & exit claims through CommandGate on live Telnet session."""
+        self._assert_research_allowed()
+        if not self.is_authenticated:
+            raise RuntimeError("Direct Telnet research session must be authenticated to verify Cartobot claims")
+
+        target_vnums = {int(v) for v in (vnums or []) if v is not None}
+        cb_rooms = self.brain.db.list_cartobot_rooms(area=area_name)
+        if target_vnums:
+            cb_rooms = [r for r in cb_rooms if int(r["vnum"]) in target_vnums]
+        cb_by_vnum = {int(r["vnum"]): r for r in cb_rooms}
+
+        verified_rooms: list[int] = []
+        confirmed_exits: list[dict[str, Any]] = []
+        conflicts: list[dict[str, Any]] = []
+        observations: list[dict[str, Any]] = []
+
+        # Start with live inspection of current room via CommandGate
+        obs_look = await self.send_research_command(
+            "look",
+            cooldown_key="dev_cartobot_verify:look",
+            respect_cooldown=False,
+        )
+        observations.append(obs_look)
+        if hasattr(self.brain, "mapper") and self.brain.mapper is not None:
+            try:
+                await self.brain.mapper.sync_current_room()
+            except Exception:
+                pass
+
+        st = self.brain.db.get_character_state()
+        cur_rk = st.get("room_key")
+        cur_vnum = st.get("room_vnum")
+        checked = 0
+
+        if cur_vnum is not None and int(cur_vnum) in cb_by_vnum and checked < max(1, int(max_rooms)):
+            v_int = int(cur_vnum)
+            checked += 1
+            cb_r = cb_by_vnum[v_int]
+            local_r = self.brain.db.get_room(str(cur_rk)) if cur_rk else None
+            l_title = str((local_r or {}).get("title") or st.get("room_title") or "").strip()
+            l_area = str((local_r or {}).get("area") or st.get("room_area") or "").strip()
+            c_title = str(cb_r.get("name") or "").strip()
+            c_area = str(cb_r.get("area") or "").strip()
+
+            title_ok = l_title.lower() == c_title.lower()
+            area_ok = l_area.lower() == c_area.lower()
+            if title_ok and area_ok:
+                self.brain.db.conn.execute(
+                    "UPDATE cartobot_rooms SET reconciled_status = 'verified_live' WHERE vnum = ?",
+                    (v_int,),
+                )
+                self.brain.db.conn.commit()
+                verified_rooms.append(v_int)
+            else:
+                if not title_ok:
+                    self.brain.db.upsert_cartobot_discrepancy(
+                        discrepancy_id=f"title_mismatch:{v_int}",
+                        category="title_mismatch",
+                        vnum=v_int,
+                        room_key=cur_rk,
+                        local_value=l_title,
+                        cartobot_value=c_title,
+                        resolution_status="verified_local",
+                        evidence_raw="\n".join(obs_look.get("plain_lines") or [])[:500],
+                        commit=True,
+                    )
+                    conflicts.append({"vnum": v_int, "category": "title_mismatch", "local": l_title, "cartobot": c_title})
+                if not area_ok:
+                    self.brain.db.upsert_cartobot_discrepancy(
+                        discrepancy_id=f"area_mismatch:{v_int}",
+                        category="area_mismatch",
+                        vnum=v_int,
+                        room_key=cur_rk,
+                        local_value=l_area,
+                        cartobot_value=c_area,
+                        resolution_status="verified_local",
+                        evidence_raw="\n".join(obs_look.get("plain_lines") or [])[:500],
+                        commit=True,
+                    )
+                    conflicts.append({"vnum": v_int, "category": "area_mismatch", "local": l_area, "cartobot": c_area})
+
+            # Probe up to `max_rooms - checked` adjacent exits claimed by Cartobot
+            cb_exits = self.brain.db.list_cartobot_exits(from_vnum=v_int)
+            local_exits = {
+                str(ex.get("direction") or "").lower(): ex
+                for ex in (self.brain.db.get_room_exits(str(cur_rk)) if cur_rk else [])
+            }
+            for ce in cb_exits:
+                if checked >= max(1, int(max_rooms)):
+                    break
+                d_low = str(ce.get("direction") or "").strip().lower()
+                if not d_low or int(ce.get("is_locked") or 0) == 1:
+                    continue
+                if d_low in local_exits and int(local_exits[d_low].get("verified") or 0) == 1:
+                    l_to = local_exits[d_low].get("to_vnum")
+                    c_to = ce.get("to_vnum")
+                    if c_to is not None and l_to is not None and int(l_to) == int(c_to):
+                        self.brain.db.upsert_cartobot_exit(
+                            from_vnum=v_int,
+                            direction=d_low,
+                            to_vnum=int(c_to),
+                            is_locked=bool(ce.get("is_locked")),
+                            is_incomplete=bool(ce.get("is_incomplete")),
+                            raw_token=str(ce.get("raw_token") or ""),
+                            conflict_status="verified_match",
+                            local_verified=True,
+                            commit=True,
+                        )
+                        confirmed_exits.append({"from_vnum": v_int, "direction": d_low, "to_vnum": int(c_to)})
+                    elif c_to is not None and l_to is not None and int(l_to) != int(c_to):
+                        self.brain.db.upsert_cartobot_exit(
+                            from_vnum=v_int,
+                            direction=d_low,
+                            to_vnum=int(c_to),
+                            is_locked=bool(ce.get("is_locked")),
+                            is_incomplete=bool(ce.get("is_incomplete")),
+                            raw_token=str(ce.get("raw_token") or ""),
+                            conflict_status="confirmed_conflict",
+                            local_verified=True,
+                            commit=True,
+                        )
+                        self.brain.db.resolve_cartobot_discrepancy(
+                            f"exit_conflict:{v_int}:{d_low}",
+                            resolution_status="verified_local",
+                            evidence_raw=f"live verified={l_to} vs cartobot={c_to}",
+                        )
+                        conflicts.append({"from_vnum": v_int, "direction": d_low, "local_to": l_to, "cartobot_to": c_to})
+                    continue
+
+                # Probe unverified adjacent Cartobot direction via CommandGate
+                obs_move = await self.send_research_command(
+                    d_low,
+                    cooldown_key=f"dev_cartobot_verify:move:{v_int}:{d_low}",
+                    respect_cooldown=False,
+                )
+                observations.append(obs_move)
+                checked += 1
+                if hasattr(self.brain, "mapper") and self.brain.mapper is not None:
+                    try:
+                        await self.brain.mapper.sync_current_room()
+                    except Exception:
+                        pass
+                after_st = self.brain.db.get_character_state()
+                new_vnum = after_st.get("room_vnum")
+                c_to = ce.get("to_vnum")
+                if new_vnum is not None and int(new_vnum) != v_int:
+                    match = c_to is None or int(new_vnum) == int(c_to)
+                    status_ex = "verified_match" if match else "confirmed_conflict"
+                    self.brain.db.upsert_cartobot_exit(
+                        from_vnum=v_int,
+                        direction=d_low,
+                        to_vnum=int(new_vnum),
+                        is_locked=False,
+                        is_incomplete=False,
+                        raw_token=str(ce.get("raw_token") or ""),
+                        conflict_status=status_ex,
+                        local_verified=True,
+                        commit=True,
+                    )
+                    if match:
+                        confirmed_exits.append({"from_vnum": v_int, "direction": d_low, "to_vnum": int(new_vnum)})
+                        self.brain.db.resolve_cartobot_discrepancy(
+                            f"missing_local_exit:{v_int}:{d_low}",
+                            resolution_status="verified_cartobot",
+                            evidence_raw=f"live move {d_low} -> #{new_vnum}",
+                        )
+                    else:
+                        conflicts.append({"from_vnum": v_int, "direction": d_low, "local_to": int(new_vnum), "cartobot_to": c_to})
+                        self.brain.db.resolve_cartobot_discrepancy(
+                            f"exit_conflict:{v_int}:{d_low}",
+                            resolution_status="verified_local",
+                            evidence_raw=f"live move {d_low} -> #{new_vnum} != cartobot #{c_to}",
+                        )
+                    # Return cleanly if opposite direction exists
+                    from dod_bot_pkg.mapper import OPPOSITE_DIR
+
+                    opp = OPPOSITE_DIR.get(d_low)
+                    if opp:
+                        await self.send_research_command(
+                            opp,
+                            cooldown_key=f"dev_cartobot_verify:ret:{v_int}:{opp}",
+                            respect_cooldown=False,
+                        )
+                        if hasattr(self.brain, "mapper") and self.brain.mapper is not None:
+                            try:
+                                await self.brain.mapper.sync_current_room()
+                            except Exception:
+                                pass
+
+        unresolved = self.brain.db.list_cartobot_discrepancies(status="open", limit=200)
+        return {
+            "checked_rooms": checked,
+            "verified_rooms": verified_rooms,
+            "confirmed_exits": confirmed_exits,
+            "conflicts": conflicts,
+            "unresolved_open_count": len(unresolved),
+            "observations": observations,
+        }
+
     async def transition_to_mudlet_gameplay(
         self, *, reason: str = "autonomous_gameplay_enabled"
     ) -> dict[str, Any]:
@@ -916,11 +1227,390 @@ async def auto_start_research_progression(
     }
 
 
+def load_explicit_dev_research_session(
+    brain: Any,
+    *,
+    character_id: Optional[str] = None,
+    env: Optional[Mapping[str, str]] = None,
+) -> Optional[Any]:
+    """Explicitly resolve either a named profile or the dedicated `research_character` without silent substitution."""
+    from dod_bot_pkg.config import (
+        load_active_character_session,
+        load_research_character_session,
+    )
+
+    if character_id == "research":
+        sess = load_research_character_session(
+            brain.config.profiles_path,
+            brain.config.credentials_path,
+            env_path=brain.config.env_file,
+            env=env,
+        )
+        if sess is not None:
+            brain.use_character_session(sess)
+        return sess
+    if character_id:
+        sess = load_active_character_session(
+            brain.config.profiles_path,
+            brain.config.credentials_path,
+            character_id=character_id,
+            env_path=brain.config.env_file,
+            env=env,
+        )
+        if sess is not None:
+            brain.use_character_session(sess)
+        return sess
+    return getattr(brain, "session", None)
+
+
+async def ensure_research_character_and_run(
+    brain: Any,
+    *,
+    preferred_name: Optional[str] = None,
+    sex: str = "M",
+    force_new: bool = False,
+    max_rerolls: int = 18,
+    crawl_hlist: bool = True,
+    max_hlist_fetches: Optional[int] = 25,
+    max_cycles: int = 8,
+    max_duration_sec: float = 300.0,
+    target_level: int = 100,
+    connect_timeout_sec: float = 10.0,
+    login_timeout_sec: float = 30.0,
+    close_when_done: bool = True,
+    env: Optional[Mapping[str, str]] = None,
+) -> dict[str, Any]:
+    """End-to-end Phase 1 workflow: optimize/create dedicated research character if needed, verify it live,
+    then run HLIST acquisition, world inspection, and adaptive progression cycles."""
+    from dod_bot_pkg.character_creation import ResearchCharacterCreator
+    from dod_bot_pkg.config import load_research_character_session
+    from dod_bot_pkg.research_progression import ResearchProgressionController
+
+    if brain.is_mudlet_gameplay_locked():
+        raise ResearchTransportDisabledError(
+            "Direct Telnet research is disabled because Mudlet-only gameplay mode is active."
+        )
+    if getattr(brain, "_simulation_isolated", False):
+        raise RuntimeError("Direct Telnet research cannot run under simulation isolation.")
+
+    mud_cfg = resolve_mud_connection_config(brain.config, env=env)
+    host = str(mud_cfg.get("mud_host") or "").strip()
+    port = int(mud_cfg.get("mud_port") or 0)
+    tcp = (
+        await probe_tcp_endpoint(host, port, timeout_sec=connect_timeout_sec)
+        if host and (1 <= port <= 65535)
+        else {"reachable": False, "error": "invalid_mud_endpoint"}
+    )
+    if not tcp.get("reachable"):
+        return {
+            "started": False,
+            "created": False,
+            "authenticated": False,
+            "reason": str(tcp.get("error") or "network_unreachable"),
+            "tcp_probe": tcp,
+        }
+
+    creator = ResearchCharacterCreator(
+        brain,
+        host=host,
+        port=port,
+        env=env,
+        max_rerolls=max_rerolls,
+        connect_timeout_sec=connect_timeout_sec,
+    )
+
+    creation_res = await creator.ensure_research_character(
+        preferred_name=preferred_name,
+        sex=sex,
+        force_new=force_new,
+        close_after_verify=False,
+    )
+    active_client = creation_res.pop("active_client", None)
+    handed_capture_id = creation_res.pop("capture_id", None)
+
+    # Explicitly bind the dedicated research character session (preserving active_character in profiles)
+    res_sess = load_research_character_session(
+        brain.config.profiles_path,
+        brain.config.credentials_path,
+        env_path=brain.config.env_file,
+        env=env,
+    )
+    if res_sess is not None:
+        brain.use_character_session(res_sess)
+
+    if creation_res.get("recovery_required"):
+        if active_client is not None:
+            try:
+                await active_client.close(reason="recovery_required", notify_disconnect=False)
+            except Exception:
+                pass
+        readiness = check_dev_research_readiness(brain, env=env)
+        return {
+            "started": False,
+            "created": False,
+            "reused": False,
+            "recovery_required": True,
+            "creation": creation_res,
+            "authenticated": False,
+            "reason": str(creation_res.get("reason") or readiness.get("reason") or "missing_credentials"),
+            "readiness": readiness,
+            "tcp_probe": tcp,
+        }
+
+    readiness = check_dev_research_readiness(brain, env=env)
+    if not readiness["ready"]:
+        if active_client is not None:
+            try:
+                await active_client.close(reason="not_ready", notify_disconnect=False)
+            except Exception:
+                pass
+        return {
+            "started": False,
+            "created": bool(creation_res.get("created")),
+            "reused": bool(creation_res.get("reused")),
+            "creation": creation_res,
+            "authenticated": False,
+            "reason": readiness["reason"],
+            "readiness": readiness,
+            "tcp_probe": tcp,
+        }
+
+    session = DevTelnetResearchSession(
+        brain,
+        host=readiness["mud_host"],
+        port=readiness["mud_port"],
+        env=env,
+        connect_timeout_sec=connect_timeout_sec,
+        login_timeout_sec=login_timeout_sec,
+    )
+    if active_client is not None and active_client.is_connected() and brain.login.is_logged_in:
+        auth = session.adopt_authenticated_client(active_client, capture_id=handed_capture_id)
+    else:
+        auth = await session.connect_and_authenticate(login_timeout_sec=login_timeout_sec)
+
+    # If a previously un-leveled level-1 character was discarded on quit by the server, recreate seamlessly
+    # NEVER recreate on wrong/rejected passwords or recovery_required states.
+    auth_err_low = f"{auth.get('error') or ''} {brain.login.last_error or ''}".lower()
+    if (
+        not auth.get("authenticated")
+        and bool(creation_res.get("reused"))
+        and not creation_res.get("recovery_required")
+        and not getattr(brain, "_user_botstop_tripped", False)
+        and "password" not in auth_err_low
+        and ("no such player" in auth_err_low or "start a new player" in auth_err_low)
+    ):
+        logger.warning("Reused character was not persisted on server (%s) — creating fresh research character.", auth.get("error"))
+        brain.kill_switch_active = False
+        creation_res = await creator.ensure_research_character(
+            preferred_name=preferred_name,
+            sex=sex,
+            force_new=True,
+            close_after_verify=False,
+        )
+        active_client = creation_res.pop("active_client", None)
+        handed_capture_id = creation_res.pop("capture_id", None)
+        res_sess = load_research_character_session(
+            brain.config.profiles_path,
+            brain.config.credentials_path,
+            env_path=brain.config.env_file,
+            env=env,
+        )
+        if res_sess is not None:
+            brain.use_character_session(res_sess)
+        readiness = check_dev_research_readiness(brain, env=env)
+        if active_client is not None and active_client.is_connected() and brain.login.is_logged_in:
+            auth = session.adopt_authenticated_client(active_client, capture_id=handed_capture_id)
+        else:
+            auth = await session.connect_and_authenticate(login_timeout_sec=login_timeout_sec)
+
+    if not auth.get("authenticated"):
+        return {
+            "started": True,
+            "created": bool(creation_res.get("created")),
+            "reused": bool(creation_res.get("reused")),
+            "creation": creation_res,
+            "connected": bool(auth.get("connected")),
+            "authenticated": False,
+            "session_id": session.session_id,
+            "reason": str(auth.get("error") or "auth_failed"),
+            "readiness": readiness,
+            "tcp_probe": tcp,
+        }
+
+    controller = ResearchProgressionController(brain, session, target_level=target_level)
+    hlist_res: Optional[dict[str, Any]] = None
+    init_res: Optional[dict[str, Any]] = None
+    loop_res: Optional[dict[str, Any]] = None
+    try:
+        init_res = await controller.initialize_character(
+            crawl_hlist_if_empty=crawl_hlist,
+            max_hlist_fetches=max_hlist_fetches,
+        )
+        if crawl_hlist:
+            # Continue advancing HLIST archive even if partially populated
+            hlist_res = await session.run_hlist_crawl(max_fetches=max_hlist_fetches)
+            if hasattr(brain, "world_intel"):
+                brain.world_intel.index_all_help_topics(incremental=True)
+                brain.world_intel.ingest_structured_tables()
+                brain.world_intel.reconcile_maps_with_live_rooms()
+        loop_res = await controller.run_progression_loop(
+            max_cycles=max_cycles,
+            max_duration_sec=max_duration_sec,
+            target_level=target_level,
+        )
+    finally:
+        if close_when_done:
+            await session.close(reason="first_run_research_complete", send_quit=True)
+
+    return {
+        "started": True,
+        "created": bool(creation_res.get("created")),
+        "reused": bool(creation_res.get("reused")),
+        "creation": creation_res,
+        "connected": True,
+        "authenticated": True,
+        "session_id": session.session_id,
+        "reason": "ok",
+        "readiness": readiness,
+        "tcp_probe": tcp,
+        "hlist_completeness": hlist_res or brain.db.get_hlist_completeness_report(include_missing_limit=10),
+        "initialization": {
+            "char_name": (init_res or {}).get("char_name"),
+            "commands_executed": (init_res or {}).get("commands_executed", []),
+            "assessment": (init_res or {}).get("assessment", {}),
+        },
+        "progression": loop_res,
+    }
+
+
+async def inspect_character_readonly(
+    brain: Any,
+    *,
+    character_id: str,
+    commands: tuple[str, ...] = ("score", "look", "where", "quests"),
+    connect_timeout_sec: float = 10.0,
+    login_timeout_sec: float = 30.0,
+    env: Optional[Mapping[str, str]] = None,
+) -> dict[str, Any]:
+    """Authenticate an existing character (never creating/altering passwords) and run read-only inspection."""
+    sess = load_explicit_dev_research_session(brain, character_id=character_id, env=env)
+    readiness = check_dev_research_readiness(brain, env=env)
+    tcp = (
+        await probe_tcp_endpoint(readiness["mud_host"], readiness["mud_port"], timeout_sec=connect_timeout_sec)
+        if readiness["mud_host"] and readiness["mud_port"]
+        else {"reachable": False, "error": "invalid_mud_endpoint"}
+    )
+    if sess is None:
+        return {
+            "authenticated": False,
+            "connected": False,
+            "character_id": character_id,
+            "reason": "missing_session_profile",
+            "readiness": readiness,
+            "tcp_probe": tcp,
+        }
+    if not readiness["ready"]:
+        return {
+            "authenticated": False,
+            "connected": False,
+            "character_id": character_id,
+            "char_name": sess.profile.name,
+            "reason": readiness["reason"],
+            "readiness": readiness,
+            "tcp_probe": tcp,
+        }
+    if not tcp.get("reachable"):
+        return {
+            "authenticated": False,
+            "connected": False,
+            "character_id": character_id,
+            "char_name": sess.profile.name,
+            "reason": str(tcp.get("error") or "network_unreachable"),
+            "readiness": readiness,
+            "tcp_probe": tcp,
+        }
+
+    t_sess = DevTelnetResearchSession(
+        brain,
+        host=readiness["mud_host"],
+        port=readiness["mud_port"],
+        env=env,
+        auto_reconnect=False,
+        connect_timeout_sec=connect_timeout_sec,
+        login_timeout_sec=login_timeout_sec,
+    )
+    auth = await t_sess.connect_and_authenticate(login_timeout_sec=login_timeout_sec)
+    if not auth.get("authenticated"):
+        return {
+            "authenticated": False,
+            "connected": bool(auth.get("connected")),
+            "character_id": character_id,
+            "char_name": sess.profile.name,
+            "session_id": t_sess.session_id,
+            "reason": str(auth.get("error") or "auth_failed"),
+            "readiness": readiness,
+            "tcp_probe": tcp,
+        }
+    try:
+        inspect_out = await t_sess.inspect_world(commands=commands, index_after=False)
+        st = dict(brain.db.get_character_state() or {})
+    finally:
+        await t_sess.close(reason="readonly_inspection_complete", send_quit=True)
+
+    return {
+        "authenticated": True,
+        "connected": True,
+        "character_id": character_id,
+        "char_name": st.get("char_name") or sess.profile.name,
+        "session_id": t_sess.session_id,
+        "reason": "ok",
+        "tcp_probe": tcp,
+        "character_state": {
+            "char_name": st.get("char_name"),
+            "level": st.get("level"),
+            "class_name": st.get("class_name"),
+            "race": st.get("race"),
+            "hp_cur": st.get("hp_cur"),
+            "hp_max": st.get("hp_max"),
+            "resource_type": st.get("resource_type"),
+            "resource_cur": st.get("resource_cur"),
+            "resource_max": st.get("resource_max"),
+            "mv_cur": st.get("mv_cur"),
+            "mv_max": st.get("mv_max"),
+            "alignment": st.get("alignment"),
+            "alignment_label": st.get("alignment_label"),
+            "room_vnum": st.get("room_vnum"),
+            "room_title": st.get("room_title"),
+            "room_area": st.get("room_area"),
+            "total_copper": st.get("total_copper"),
+            "last_prompt": st.get("last_prompt"),
+        },
+        "commands_executed": inspect_out.get("commands_executed", 0),
+        "outputs": [
+            {
+                "command": r.get("command"),
+                "outcome": r.get("outcome"),
+                "provenance": r.get("provenance"),
+                "plain_lines": list(r.get("plain_lines") or [])[:40],
+            }
+            for r in (inspect_out.get("results") or [])
+        ],
+    }
+
+
 def _main() -> int:
     parser = argparse.ArgumentParser(description="Dawn of Demise development-only direct Telnet research runner")
     parser.add_argument("--db", default="dod_master.db", help="Path to SQLite BotDatabase")
     parser.add_argument("--profiles", default="dod_profiles.json", help="Path to profiles JSON")
     parser.add_argument("--credentials", default="dod_local_credentials.json", help="Path to local credentials JSON")
+    parser.add_argument("--character", default=None, help="Explicit profile ID or 'research' to load for this run")
+    parser.add_argument("--validate-credentials", action="store_true", help="Validate local credentials, 0o600 permissions, and gitignore exclusions without exposing secrets")
+    parser.add_argument("--inspect-readonly", action="store_true", help="Authenticate existing character and run strictly read-only inspection (score, look, where, quests)")
+    parser.add_argument("--create-and-research", action="store_true", help="Create/verify dedicated research character and run initial live research")
+    parser.add_argument("--preferred-name", default=None, help="Optional pure-alpha preferred candidate name for research character creation")
+    parser.add_argument("--sex", default="M", choices=("M", "F"), help="Sex choice for new research character")
+    parser.add_argument("--force-new", action="store_true", help="Create a new research character even if one exists")
+    parser.add_argument("--show-creation", action="store_true", help="Show persisted character optimization & creation records")
     parser.add_argument("--crawl-hlist", action="store_true", help="Run/resume exhaustive HLIST help crawl")
     parser.add_argument("--max-fetches", type=int, default=None, help="Optional cap on help entries fetched in one run")
     parser.add_argument("--run-progression", action="store_true", help="Run autonomous Phase 1 research progression loop")
@@ -930,10 +1620,13 @@ def _main() -> int:
     parser.add_argument("--progress-report", action="store_true", help="Print persisted research progression report")
     parser.add_argument("--char", default=None, help="Character name filter for --progress-report")
     parser.add_argument("--compare-characters", action="store_true", help="Compare persisted research characters by class/race")
+    parser.add_argument("--recover-credentials", action="store_true", help="Securely persist user-supplied password for an existing profile in gitignored dod_local_credentials.json")
+    parser.add_argument("--password-stdin", action="store_true", help="Read password from stdin (one line) when using --recover-credentials")
     parser.add_argument("--activate-mudlet-gameplay", action="store_true", help="Transition permanently to Mudlet-only autonomous gameplay mode")
     args = parser.parse_args()
 
     from dod_bot_pkg.brain import BotBrain
+    from dod_bot_pkg.config import recover_character_credentials
     from dod_bot_pkg.research_progression import (
         build_saved_progress_report,
         compare_saved_characters,
@@ -947,12 +1640,89 @@ def _main() -> int:
         )
     )
     try:
-        if args.activate_mudlet_gameplay:
+        if args.character:
+            load_explicit_dev_research_session(brain, character_id=args.character)
+        if args.validate_credentials:
+            res = {
+                "validation": validate_startup_credentials(
+                    args.profiles,
+                    args.credentials,
+                ),
+                "readiness": check_dev_research_readiness(brain),
+            }
+        elif args.inspect_readonly:
+            target_char = args.character or "research"
+            res = asyncio.run(
+                inspect_character_readonly(
+                    brain,
+                    character_id=target_char,
+                )
+            )
+        elif args.recover_credentials:
+            import getpass
+            import os
+            import sys
+
+            target_char = args.character or "research"
+            target_name_low = (
+                str(brain.session.profile.name).strip().lower()
+                if getattr(brain, "session", None) and getattr(brain.session, "profile", None)
+                else str(target_char).strip().lower()
+            )
+            env_r_name = str(os.environ.get("DOD_RESEARCH_CHAR_NAME") or "").strip().lower()
+            env_c_name = str(os.environ.get("DOD_CHAR_NAME") or "").strip().lower()
+            supplied_pw = ""
+            if args.password_stdin:
+                supplied_pw = sys.stdin.readline().rstrip("\r\n")
+            elif os.environ.get("DOD_RESEARCH_CHAR_PASSWORD") and (
+                not env_r_name or env_r_name == target_name_low
+            ):
+                supplied_pw = str(os.environ["DOD_RESEARCH_CHAR_PASSWORD"])
+            elif os.environ.get("DOD_CHAR_PASSWORD") and env_c_name and env_c_name == target_name_low:
+                supplied_pw = str(os.environ["DOD_CHAR_PASSWORD"])
+            elif sys.stdin.isatty():
+                supplied_pw = getpass.getpass(f"Enter existing MUD password for '{target_char}': ")
+            else:
+                raise SystemExit(
+                    "Non-interactive shell: supply password via --password-stdin or matching DOD_RESEARCH_CHAR_PASSWORD env var."
+                )
+            rec_res = recover_character_credentials(
+                args.profiles,
+                args.credentials,
+                character_id=target_char,
+                password=supplied_pw,
+            )
+            load_explicit_dev_research_session(brain, character_id=target_char)
+            res = {
+                **rec_res,
+                "readiness_after": check_dev_research_readiness(brain),
+                "validation_after": validate_startup_credentials(args.profiles, args.credentials),
+            }
+        elif args.activate_mudlet_gameplay:
             res = asyncio.run(brain.activate_mudlet_gameplay_mode(reason="cli_transition"))
+        elif args.show_creation:
+            res = {
+                "latest_completed": brain.db.get_latest_completed_creation(),
+                "creations": brain.db.list_character_creations(limit=20),
+            }
         elif args.compare_characters:
             res = compare_saved_characters(brain.db)
         elif args.progress_report:
             res = build_saved_progress_report(brain.db, args.char)
+        elif args.create_and_research:
+            res = asyncio.run(
+                ensure_research_character_and_run(
+                    brain,
+                    preferred_name=args.preferred_name,
+                    sex=args.sex,
+                    force_new=args.force_new,
+                    crawl_hlist=args.crawl_hlist,
+                    max_hlist_fetches=args.max_fetches if args.max_fetches is not None else 25,
+                    max_cycles=args.max_cycles,
+                    max_duration_sec=args.max_duration,
+                    target_level=args.target_level,
+                )
+            )
         elif args.run_progression:
             res = asyncio.run(
                 auto_start_research_progression(
@@ -980,3 +1750,4 @@ def _main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(_main())
+

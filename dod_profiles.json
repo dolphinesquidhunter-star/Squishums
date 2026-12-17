@@ -6,6 +6,21 @@
     "loriska": {
       "name": "Loriska",
       "preferred_prompt_style": "bot"
+    },
+    "vaelorik": {
+      "name": "Vaelorik",
+      "preferred_prompt_style": "bot",
+      "role": "dev_research",
+      "race": "Half-elf",
+      "class_name": "Ranger"
+    },
+    "kaelindra": {
+      "name": "Kaelindra",
+      "preferred_prompt_style": "bot",
+      "role": "dev_research",
+      "race": "Half-elf",
+      "class_name": "Ranger"
     }
-  }
+  },
+  "research_character": "kaelindra"
 }

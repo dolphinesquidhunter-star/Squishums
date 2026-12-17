@@ -6,6 +6,7 @@ Resumable across restarts via SQLite checkpoints in `dod_master.db`.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import re
@@ -107,6 +108,13 @@ def _extract_hlist_declared_total(plain_lines: list[str]) -> int:
         if m:
             declared = max(declared, int(m.group(1)))
     return declared
+
+
+def _has_hlist_footer(plain_lines: list[str]) -> bool:
+    for ln in plain_lines:
+        if _HLIST_TOTAL_RE.match(strip_ansi(ln).strip()):
+            return True
+    return False
 
 
 def _strip_pager_lines(lines: list[str]) -> list[str]:
@@ -350,6 +358,8 @@ class MasterCrawler:
             )
             if existing_body is None:
                 self.db.add_help_topic_stub_if_missing(hk, min_level=int(min_lvl or 0))
+        if hasattr(self.world_intel, "extract_command_claims"):
+            self.world_intel.extract_command_claims("commands", plain_block, entries=entries)
         return len(entries)
 
     async def _crawl_essential_help_topics(
@@ -451,7 +461,14 @@ class MasterCrawler:
         if self.db.get_classes_to_crawl(char_class):
             return True
         hlist_cov = self.db.get_crawl_coverage("hlist")
-        if hlist_cov.get("status") != "done" or int(hlist_cov.get("max_level_covered", -1)) < char_level:
+        hlist_state = self.db.get_kv("hlist_range_state", {}) or {}
+        has_pending_ranges = bool(isinstance(hlist_state, dict) and hlist_state.get("pending_ranges"))
+        hlist_status = str(hlist_cov.get("status") or "")
+        if (
+            has_pending_ranges
+            or hlist_status not in ("done", "incomplete")
+            or int(hlist_cov.get("max_level_covered", -1)) < char_level
+        ):
             return True
         if self.db.get_help_topics_missing_body() or self.db.get_hlist_manifest_queue(limit=1):
             return True
@@ -495,13 +512,17 @@ class MasterCrawler:
                 await self._crawl_one_slist_row(row, char_class)
                 advanced += 1
 
-            # 2. `hlist 0 <max_level>`
+            # 2. `hlist 0 <max_level>` (resumable scrolling / range bisection)
             hlist_cov = self.db.get_crawl_coverage("hlist")
+            hlist_state = self.db.get_kv("hlist_range_state", {}) or {}
+            has_pending_ranges = bool(isinstance(hlist_state, dict) and hlist_state.get("pending_ranges"))
+            hlist_status = str(hlist_cov.get("status") or "")
             if (
                 not self.is_stopped()
                 and advanced < max_items
                 and (
-                    hlist_cov.get("status") != "done"
+                    has_pending_ranges
+                    or hlist_status not in ("done", "incomplete")
                     or int(hlist_cov.get("max_level_covered", -1)) < char_level
                 )
             ):
@@ -650,6 +671,10 @@ class MasterCrawler:
             self.db.set_class_crawl_status(
                 cls_name, "done", last_character_class=char_class
             )
+            if hasattr(self.world_intel, "extract_command_claims"):
+                self.world_intel.extract_command_claims(
+                    f"slist {cls_name}", "\n".join(plain_lines), entries=entries
+                )
             for u in unknown:
                 self.db.log_unknown_line(u, u, f"crawl_slist_{cls_name}")
         else:
@@ -672,6 +697,16 @@ class MasterCrawler:
                 return
             await self._crawl_one_slist_row(row, char_class)
 
+    def _merge_aliases(self, existing: list[str], incoming: list[str]) -> list[str]:
+        merged: list[str] = []
+        seen: set[str] = set()
+        for a in list(existing) + list(incoming):
+            tok = str(a).strip().upper()
+            if tok and tok not in seen:
+                seen.add(tok)
+                merged.append(tok)
+        return merged
+
     async def _crawl_hlist(
         self,
         char_level: int,
@@ -679,79 +714,249 @@ class MasterCrawler:
         run_id: Optional[str] = None,
         char_name: Optional[str] = None,
         max_level_override: Optional[int] = None,
+        refresh: bool = False,
+        max_ranges: int = 256,
     ) -> dict[str, Any]:
         target_max = int(max_level_override if max_level_override is not None else self.max_hlist_level)
-        cmd = f"hlist 0 {target_max}"
         rid = run_id or self._active_hlist_run_id or f"hlist_{uuid.uuid4().hex[:12]}"
         self._active_hlist_run_id = rid
-        self.db.start_hlist_crawl_run(
-            rid, source_command=cmd, expected_total=0, char_name=char_name, char_level=char_level
+        saved_state = self.db.get_kv("hlist_range_state", None)
+        can_resume = (
+            not refresh
+            and isinstance(saved_state, dict)
+            and int(saved_state.get("target_max", -1)) == target_max
+            and bool(saved_state.get("pending_ranges"))
         )
-        self.db.set_crawl_coverage("hlist", "in_progress", max_level_covered=char_level)
-        lines = await self._send_gate(cmd, f"crawl:hlist:{char_level}")
-        if lines is None:
-            self.db.update_hlist_crawl_run(rid, status="interrupted", notes="HLIST command returned no response")
-            return {"run_id": rid, "listed": 0, "declared_total": 0, "received": False}
-        filtered_raw = _strip_pager_lines(lines)
-        raw_block = "\n".join(filtered_raw)
-        plain_lines = [strip_ansi(l) for l in filtered_raw]
-        plain_block = "\n".join(plain_lines)
-        self.db.save_command_capture(cmd, raw_block, plain_block)
-        declared_total = _extract_hlist_declared_total(plain_lines)
-        lvl_range, entries, unknown = parse_hlist_block(plain_lines)
-        for u in unknown:
-            self.db.log_unknown_line(u, u, "crawl_hlist")
-        seen_keys: set[str] = set()
-        for e in entries:
-            kw = str(e["primary_keyword"]).strip().upper()
-            if not kw or kw in seen_keys:
-                continue
-            seen_keys.add(kw)
-            self.db.upsert_help_topic(
-                primary_keyword=kw,
-                min_level=e["min_level"],
-                aliases=e["aliases"],
-                keywords_raw=e["keywords_raw"],
-                hlist_level_seen=char_level,
+        if can_resume:
+            pending_ranges = [
+                [int(r[0]), int(r[1])]
+                for r in (saved_state.get("pending_ranges") or [])
+                if isinstance(r, (list, tuple)) and len(r) == 2
+            ]
+            completed_ranges = list(saved_state.get("completed_ranges") or [])
+            blocked_ranges = list(saved_state.get("blocked_ranges") or [])
+            seen_sigs = dict(saved_state.get("seen_signatures") or {})
+            declared_root_total = int(saved_state.get("declared_root_total") or 0)
+            duplicates_deduped = int(saved_state.get("duplicates_deduped") or 0)
+            truncated_chunks = int(saved_state.get("truncated_chunks") or 0)
+            covered_max = int(saved_state.get("covered_max") or char_level)
+            if saved_state.get("run_id") and run_id is None:
+                rid = str(saved_state["run_id"])
+                self._active_hlist_run_id = rid
+        else:
+            pending_ranges = [[0, target_max]]
+            completed_ranges = []
+            blocked_ranges = []
+            seen_sigs = {}
+            declared_root_total = 0
+            duplicates_deduped = 0
+            truncated_chunks = 0
+            covered_max = char_level
+
+        def _save_state(status_val: str, last_cmd: str = f"hlist 0 {target_max}") -> None:
+            self.db.set_kv(
+                "hlist_range_state",
+                {
+                    "run_id": rid,
+                    "target_max": target_max,
+                    "status": status_val,
+                    "pending_ranges": pending_ranges,
+                    "completed_ranges": completed_ranges,
+                    "blocked_ranges": blocked_ranges,
+                    "seen_signatures": seen_sigs,
+                    "declared_root_total": declared_root_total,
+                    "duplicates_deduped": duplicates_deduped,
+                    "truncated_chunks": truncated_chunks,
+                    "covered_max": covered_max,
+                    "last_cmd": last_cmd,
+                },
             )
-            self.db.upsert_hlist_manifest_entry(
-                kw,
-                min_level=int(e["min_level"] or 0),
-                aliases=e["aliases"],
-                keywords_raw=e["keywords_raw"],
-                hlist_level_seen=char_level,
-                hlist_run_id=rid,
-                source_command=cmd,
-                max_attempts=self.max_help_attempts,
-            )
-            existing_body = self.db.get_help_topic_body(kw)
-            if existing_body is not None and _classify_help_response(existing_body) == "captured":
-                row_raw = self.db.conn.execute(
-                    "SELECT body_raw_ansi FROM help_topics WHERE primary_keyword = ?", (kw,)
-                ).fetchone()
-                sha = self.world_intel.archive_verbatim_help_entry(
-                    kw,
-                    row_raw["body_raw_ansi"] if (row_raw and row_raw["body_raw_ansi"] is not None) else existing_body,
-                    existing_body,
-                    captured_by_char=char_name,
-                    source_command=_format_help_cmd(kw),
+
+        self.db.start_hlist_crawl_run(
+            rid,
+            source_command=f"hlist 0 {target_max}",
+            expected_total=declared_root_total,
+            char_name=char_name,
+            char_level=char_level,
+        )
+        self.db.set_crawl_coverage("hlist", "in_progress", max_level_covered=covered_max)
+        _save_state("in_progress")
+
+        received_any = False
+        new_topics_total = 0
+        interrupted_flag = False
+        steps = 0
+
+        while pending_ranges and steps < max(1, int(max_ranges)):
+            if self.is_stopped():
+                interrupted_flag = True
+                break
+            lo, hi = pending_ranges[0]
+            cmd = f"hlist {lo} {hi}"
+            steps += 1
+            lines = await self._send_gate(cmd, f"crawl:hlist:{lo}_{hi}")
+            if lines is None or (not lines and self.is_stopped()):
+                interrupted_flag = True
+                break
+            received_any = True
+            pending_ranges.pop(0)
+
+            filtered_raw = _strip_pager_lines(lines)
+            raw_block = "\n".join(filtered_raw)
+            plain_lines = [strip_ansi(l) for l in filtered_raw]
+            plain_block = "\n".join(plain_lines)
+            self.db.save_command_capture(cmd, raw_block, plain_block)
+
+            has_footer = _has_hlist_footer(plain_lines)
+            declared_total = _extract_hlist_declared_total(plain_lines)
+            if lo == 0 and hi == target_max:
+                declared_root_total = max(declared_root_total, declared_total)
+            elif declared_root_total == 0 and declared_total > 0:
+                declared_root_total = declared_total
+
+            lvl_range, entries, unknown = parse_hlist_block(plain_lines)
+            for u in unknown:
+                self.db.log_unknown_line(u, u, "crawl_hlist")
+            if lvl_range is not None:
+                covered_max = max(covered_max, int(lvl_range[1]))
+
+            range_keys: set[str] = set()
+            range_new_count = 0
+            sig_parts: list[str] = []
+            for e in entries:
+                kw = str(e["primary_keyword"]).strip().upper()
+                if not kw:
+                    continue
+                sig_parts.append(f"{int(e.get('min_level') or 0)}:{kw}")
+                if kw in range_keys:
+                    duplicates_deduped += 1
+                else:
+                    range_keys.add(kw)
+
+                existing_manifest = self.db.get_hlist_manifest_entry(kw)
+                merged_aliases = list(e.get("aliases") or [kw])
+                if existing_manifest is not None:
+                    duplicates_deduped += 1
+                    old_aliases = _json_loads_safe(str(existing_manifest.get("aliases_json") or "[]"), [kw])
+                    merged_aliases = self._merge_aliases(old_aliases, merged_aliases)
+                else:
+                    range_new_count += 1
+                    new_topics_total += 1
+
+                self.db.upsert_help_topic(
+                    primary_keyword=kw,
+                    min_level=e["min_level"],
+                    aliases=merged_aliases,
+                    keywords_raw=e["keywords_raw"],
+                    hlist_level_seen=char_level,
                 )
-                self.db.update_hlist_manifest_status(kw, "captured", body_sha256=sha)
-        expected = max(len(seen_keys), declared_total)
-        covered_max = lvl_range[1] if lvl_range else char_level
-        gap_note = f" gap={declared_total - len(seen_keys)}" if declared_total > len(seen_keys) else ""
+                self.db.upsert_hlist_manifest_entry(
+                    kw,
+                    min_level=int(e["min_level"] or 0),
+                    aliases=merged_aliases,
+                    keywords_raw=e["keywords_raw"],
+                    hlist_level_seen=char_level,
+                    hlist_run_id=rid,
+                    source_command=cmd,
+                    max_attempts=self.max_help_attempts,
+                )
+                existing_body = self.db.get_help_topic_body(kw)
+                if existing_body is not None and _classify_help_response(existing_body) == "captured":
+                    row_raw = self.db.conn.execute(
+                        "SELECT body_raw_ansi FROM help_topics WHERE primary_keyword = ?", (kw,)
+                    ).fetchone()
+                    sha = self.world_intel.archive_verbatim_help_entry(
+                        kw,
+                        row_raw["body_raw_ansi"] if (row_raw and row_raw["body_raw_ansi"] is not None) else existing_body,
+                        existing_body,
+                        captured_by_char=char_name,
+                        source_command=_format_help_cmd(kw),
+                    )
+                    self.db.update_hlist_manifest_status(kw, "captured", body_sha256=sha)
+
+            sig = hashlib.sha256("\n".join(sorted(sig_parts)).encode("utf-8")).hexdigest()[:16]
+            missing_footer = (not has_footer) and bool(plain_lines)
+            short_vs_declared = (declared_total > len(range_keys)) or (
+                lo == 0 and hi == target_max and declared_root_total > len(range_keys)
+            )
+            empty_no_footer = (len(entries) == 0) and (not has_footer)
+            needs_bisect = missing_footer or short_vs_declared or empty_no_footer
+
+            if needs_bisect:
+                truncated_chunks += 1
+                prev_sig = seen_sigs.get(sig) if isinstance(seen_sigs.get(sig), dict) else {}
+                sig_hits = int(prev_sig.get("hits") or (1 if sig in seen_sigs else 0)) + 1
+                if sig in seen_sigs and range_new_count == 0 and (short_vs_declared or sig_hits >= 3):
+                    # Server ignored level sub-range (returned identical truncated list): do not loop infinitely
+                    blocked_ranges.append([lo, hi])
+                    blocked_ranges.extend(pending_ranges)
+                    pending_ranges.clear()
+                    _save_state("incomplete", cmd)
+                    break
+                seen_sigs[sig] = {"range": [lo, hi], "count": len(range_keys), "hits": sig_hits}
+                if lo < hi:
+                    mid = (lo + hi) // 2
+                    pending_ranges = [[lo, mid], [mid + 1, hi]] + pending_ranges
+                else:
+                    blocked_ranges.append([lo, hi])
+            else:
+                prev_sig = seen_sigs.get(sig) if isinstance(seen_sigs.get(sig), dict) else {}
+                seen_sigs[sig] = {
+                    "range": [lo, hi],
+                    "count": len(range_keys),
+                    "hits": int(prev_sig.get("hits") or 0) + 1,
+                }
+                completed_ranges.append([lo, hi])
+
+            _save_state("interrupted" if self.is_stopped() else "in_progress", cmd)
+
+        manifest_total = int(
+            self.db.conn.execute("SELECT COUNT(*) AS c FROM hlist_manifest").fetchone()["c"]
+        )
+        expected = max(manifest_total, declared_root_total)
+        gap = max(0, expected - manifest_total)
+        if interrupted_flag or (not received_any and self.is_stopped()):
+            cov_status = "interrupted"
+            run_status = "interrupted"
+        elif pending_ranges or blocked_ranges or gap > 0:
+            cov_status = "incomplete"
+            run_status = "incomplete"
+        else:
+            cov_status = "done"
+            run_status = "running"  # topic bodies still fetched next
+        _save_state(cov_status)
+        gap_note = f" gap={gap}" if gap > 0 else ""
+        dup_note = f" deduped={duplicates_deduped}" if duplicates_deduped > 0 else ""
+        trunc_note = f" truncated_chunks={truncated_chunks}" if truncated_chunks > 0 else ""
+        note_msg = (
+            f"Listed {manifest_total} unique topics "
+            f"(declared_total={declared_root_total}{gap_note}{dup_note}{trunc_note})"
+        )
         self.db.update_hlist_crawl_run(
             rid,
             expected_total=expected,
-            notes=f"Listed {len(seen_keys)} unique topics (declared_total={declared_total}{gap_note})",
+            status=run_status if cov_status != "done" else None,
+            notes=note_msg,
         )
         self.db.set_crawl_coverage(
             "hlist",
-            "done",
+            cov_status,
             max_level_covered=covered_max,
-            notes=f"Listed {len(seen_keys)} unique topics (declared={declared_total}{gap_note})",
+            notes=note_msg,
         )
-        return {"run_id": rid, "listed": len(seen_keys), "declared_total": declared_total, "received": True}
+        return {
+            "run_id": rid,
+            "listed": manifest_total,
+            "new_topics": new_topics_total,
+            "declared_total": declared_root_total,
+            "received": received_any,
+            "interrupted": interrupted_flag,
+            "pending_ranges": len(pending_ranges),
+            "blocked_ranges": len(blocked_ranges),
+            "duplicates_deduped": duplicates_deduped,
+            "truncated_chunks": truncated_chunks,
+            "coverage_status": cov_status,
+        }
 
     async def _crawl_missing_help_bodies(
         self,
@@ -827,11 +1032,20 @@ class MasterCrawler:
         )
         self._active_hlist_run_id = run_id
 
-        if refresh_hlist or prior_report["manifest_total"] == 0:
-            await self._crawl_hlist(
-                eff_level, run_id=run_id, char_name=eff_char, max_level_override=max_level
+        saved_range_state = self.db.get_kv("hlist_range_state", None)
+        has_unfinished_ranges = bool(
+            isinstance(saved_range_state, dict) and saved_range_state.get("pending_ranges")
+        )
+        if refresh_hlist or prior_report["manifest_total"] == 0 or has_unfinished_ranges:
+            hlist_res = await self._crawl_hlist(
+                eff_level,
+                run_id=run_id,
+                char_name=eff_char,
+                max_level_override=max_level,
+                refresh=bool(refresh_hlist),
             )
         else:
+            hlist_res = None
             self.db.start_hlist_crawl_run(
                 run_id,
                 expected_total=prior_report["expected_total"],
@@ -850,15 +1064,22 @@ class MasterCrawler:
             self.world_intel.reconcile_maps_with_live_rooms()
 
         report = self.get_completeness_report()
+        was_interrupted = bool(
+            self.is_stopped()
+            or fetch_stats["interrupted"] > 0
+            or (hlist_res and hlist_res.get("interrupted"))
+        )
         run_status = (
             "complete"
             if report["is_complete"]
-            else ("interrupted" if (self.is_stopped() or fetch_stats["interrupted"] > 0) else "incomplete")
+            else ("interrupted" if was_interrupted else "incomplete")
         )
         self.db.update_hlist_crawl_run(run_id, status=run_status, completed=report["is_complete"])
         report = self.get_completeness_report()
         report["run_id"] = run_id
         report["fetch_stats"] = fetch_stats
+        if hlist_res is not None:
+            report["hlist_crawl"] = hlist_res
         return report
 
     def get_completeness_report(self, *, include_missing_limit: int = 200) -> dict[str, Any]:
@@ -960,3 +1181,5 @@ class MasterCrawler:
                     self.db.upsert_simple_entity(cmd, s, s)
                 else:
                     self.db.log_unknown_line(raw, s, f"crawl_{cmd}")
+        if cmd == "areas" and hasattr(self.world_intel, "extract_command_claims"):
+            self.world_intel.extract_command_claims("areas", "\n".join(plain_lines))

@@ -205,6 +205,92 @@ class AreaLadderManager:
         if auto_seed:
             self.seed_defaults()
 
+    def sync_area_ladder_from_world_knowledge(self, *, max_target_level: int = 100) -> int:
+        """Populate/extend area_ladder across Lv 1..100 using persisted areas & world knowledge."""
+        existing_rows = {r["area"].strip().lower(): r for r in self.db.get_area_ladder()}
+        candidates: dict[str, dict[str, Any]] = {}
+
+        for row in self.db.conn.execute(
+            "SELECT name, rec_min_level, rec_max_level, avg_mob_level FROM areas"
+        ).fetchall():
+            name = str(row["name"] or "").strip()
+            if not name:
+                continue
+            mn = row["rec_min_level"]
+            mx = row["rec_max_level"]
+            if mn is None and mx is None:
+                continue
+            lo = max(1, int(mn if mn is not None else 1))
+            hi = min(max(lo, int(mx if mx is not None else lo + 10)), 115)
+            candidates[name.lower()] = {
+                "area": name,
+                "min_level": lo,
+                "max_level": hi,
+                "avg_mob_level": row["avg_mob_level"],
+                "source": "areas_table",
+            }
+
+        for ae in self.db.get_world_knowledge_entries(category="area", limit=400):
+            name = str(ae.get("name") or "").strip()
+            if not name:
+                continue
+            st = ae.get("structured") or {}
+            mn = st.get("min_level")
+            mx = st.get("max_level")
+            if mn is None and mx is None:
+                continue
+            lo = max(1, int(mn if mn is not None else 1))
+            hi = min(max(lo, int(mx if mx is not None else lo + 10)), 115)
+            kl = name.lower()
+            if kl not in candidates or ae.get("provenance") == "live_observation":
+                candidates[kl] = {
+                    "area": name,
+                    "min_level": lo,
+                    "max_level": hi,
+                    "avg_mob_level": candidates.get(kl, {}).get("avg_mob_level"),
+                    "source": f"world_intel:{ae.get('provenance') or 'documented'}",
+                }
+
+        hub_or_non_hunt_markers = (
+            "limbo",
+            "arena",
+            "void",
+            "immortal",
+            "guild",
+            "clan",
+            "cq",
+        )
+        added = 0
+        for kl, info in candidates.items():
+            if kl in existing_rows and str(existing_rows[kl].get("source") or "") == "user_seed":
+                continue
+            lo = int(info["min_level"])
+            hi = int(info["max_level"])
+            if lo > max_target_level + 5:
+                continue
+            # Skip ultra-wide catch-alls (e.g. 0-115 global towns) unless already seeded
+            if lo <= 1 and hi >= 90 and kl not in existing_rows:
+                continue
+            if any(m in kl for m in hub_or_non_hunt_markers) and kl not in existing_rows:
+                continue
+            mid = (lo + min(hi, max_target_level)) / 2.0
+            est_xp = round(max(800.0, 900.0 + mid * 280.0), 1)
+            prev = existing_rows.get(kl)
+            self.db.upsert_area_ladder(
+                area=info["area"],
+                min_level=lo,
+                max_level=min(max_target_level + 15, hi),
+                hub=(prev.get("hub") if prev else "Knat"),
+                source=str(info["source"]),
+                verified=bool(prev.get("verified")) if prev else ("live_observation" in str(info["source"])),
+                route_hint=prev.get("route_hint") if prev else None,
+                notes=(prev.get("notes") if prev else f"Auto-synced Lv {lo}-{hi} from {info['source']}"),
+                est_xp_per_hour=(float(prev["est_xp_per_hour"]) if (prev and float(prev.get("est_xp_per_hour") or 0) > 0) else est_xp),
+            )
+            if prev is None:
+                added += 1
+        return added
+
     def seed_defaults(self) -> None:
         for row in SEEDED_AREA_LADDER:
             self.db.upsert_area_ladder(
@@ -218,6 +304,7 @@ class AreaLadderManager:
                 notes=row["notes"],
                 est_xp_per_hour=row["est_xp_per_hour"],
             )
+        self.sync_area_ladder_from_world_knowledge(max_target_level=100)
         existing_roaming = {r["mob_pattern"] for r in self.db.get_roaming_aggro()}
         for rm in SEEDED_ROAMING_AGGRO:
             if rm["mob_pattern"] not in existing_roaming:
@@ -257,13 +344,14 @@ class AreaLadderManager:
                 ranked = learning.rank_zones_by_xp_per_minute(player_level=level)
                 for r in ranked:
                     a_low = str(r.get("area") or "").strip().lower()
-                    if a_low:
-                        out[a_low] = round(float(r.get("xp_per_minute") or 0.0) * 60.0, 2)
+                    xp_hr = round(float(r.get("xp_per_minute") or 0.0) * 60.0, 2)
+                    if a_low and xp_hr > 0.0:
+                        out[a_low] = xp_hr
             except Exception:
                 pass
         for z in self.db.get_zone_metrics():
             a_low = str(z.get("area") or "").strip().lower()
-            if not a_low or a_low in out:
+            if not a_low or (a_low in out and out[a_low] > 0.0):
                 continue
             val = z.get("recent_xp_per_hour")
             if val is None or float(val) <= 0.0:
@@ -279,6 +367,7 @@ class AreaLadderManager:
         area_readiness: Optional[Any] = None,
     ) -> dict[str, Any]:
         """Choose next area by level window + penalized XP/hr, leaving Keep on drop or level pass."""
+        self.sync_area_ladder_from_world_knowledge(max_target_level=100)
         st = player_state or self.db.get_character_state()
         level = int(st.get("level") or 1)
         cur_area = str(st.get("room_area") or "").strip()
@@ -287,6 +376,16 @@ class AreaLadderManager:
 
         ladder_rows = self.db.get_area_ladder()
         measured = self._measured_xp_per_hour_by_area(learning=learning, level=level)
+
+        # Offline gear opportunity map from Cartobot + world_knowledge item entries
+        gear_opp_by_area: dict[str, int] = {}
+        try:
+            for ci in self.db.list_cartobot_items():
+                an = str(ci.get("area_name") or "").strip().lower()
+                if an:
+                    gear_opp_by_area[an] = gear_opp_by_area.get(an, 0) + 1
+        except Exception:
+            pass
 
         candidates: list[dict[str, Any]] = []
         current_entry: Optional[dict[str, Any]] = None
@@ -300,6 +399,7 @@ class AreaLadderManager:
             est_xp = float(row.get("est_xp_per_hour") or 0.0)
             meas_xp = measured.get(a_low)
             eff_xp = meas_xp if meas_xp is not None else est_xp
+            gear_bonus = min(300.0, float(gear_opp_by_area.get(a_low, 0)) * 50.0)
 
             is_hub_only = (a_low == "knat" and meas_xp is None and est_xp <= 0.0)
             entry = {
@@ -307,6 +407,8 @@ class AreaLadderManager:
                 "effective_max_level": max_l,
                 "measured_xp_per_hour": meas_xp,
                 "effective_xp_per_hour": eff_xp,
+                "gear_opportunity_count": int(gear_opp_by_area.get(a_low, 0)),
+                "gear_opportunity_bonus": gear_bonus,
                 "is_hub_only": is_hub_only,
             }
             if a_low == cur_low:
@@ -315,6 +417,8 @@ class AreaLadderManager:
             if is_hub_only:
                 continue
             if self._area_is_all_dangerous(a_name):
+                continue
+            if self.gate is not None and self.gate.is_on_cooldown(f"planner:unreachable_zone:{a_low}"):
                 continue
             if area_readiness is not None:
                 try:
@@ -331,7 +435,9 @@ class AreaLadderManager:
         candidates.sort(
             key=lambda c: (
                 1 if c["min_level"] <= level <= c["effective_max_level"] else 0,
-                c["effective_xp_per_hour"],
+                1 if c["effective_max_level"] - c["min_level"] <= 60 else 0,
+                c["effective_xp_per_hour"] + c.get("gear_opportunity_bonus", 0.0),
+                -abs(((c["min_level"] + c["effective_max_level"]) / 2.0) - level),
                 c["min_level"],
             ),
             reverse=True,

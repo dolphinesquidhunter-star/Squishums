@@ -16,6 +16,10 @@ STARTER_PROMPT_RE = re.compile(
     r"^<(-?\d+)(?:/(\d+))?hp\s+(\d+)(?:/(\d+))?([A-Za-z]+)\s+(\d+)(?:/(\d+))?mv\s+[\(\[]([^)\]]+)[\)\]]\s*>\s*$",
     re.IGNORECASE,
 )
+TYPE_HELP_START_PROMPT_RE = re.compile(
+    r"^<\s*Type\s+HELP\s+START\s*>\s*(?:>\s*)?$",
+    re.IGNORECASE,
+)
 COMBAT_PROMPT_RE = re.compile(
     r"^<(-?\d+)/(\d+)hp\s+(\d+)/(\d+)([A-Za-z]+)\s+(\d+)mv\s+(\d+)/(\d+)\s+([^\s>]+)\s*>\[([^\]]+)\]\s*$",
     re.IGNORECASE,
@@ -38,7 +42,9 @@ PAGER_PROMPT_RE = re.compile(
 HLIST_HEADER_RE = re.compile(r"^Help Topics in level range (\d+) to (\d+):$")
 HLIST_FOOTER_RE = re.compile(r"^\s*\d+\s+pages?\s+found\.?\s*$", re.IGNORECASE)
 HLIST_ENTRY_START_RE = re.compile(r"^\s*(\d+)\s+(.+)$")
-KEYWORD_TOKEN_RE = re.compile(r"'([^']+)'|(\S+)")
+KEYWORD_TOKEN_RE = re.compile(
+    r"'([^']+)'|\"([^\"]+)\"|(?<!\S)['\"]([^'\"\n]+)$|(\S+)"
+)
 SLIST_ENTRY_RE = re.compile(
     r"(Spell|Skill|Weapon|Tongue)\s+(\d+):\s+(.+?)\s*\((\d+)%\)"
 )
@@ -183,7 +189,8 @@ COMBAT_RESIST_RE = re.compile(
     r"(.+?)\s+(?:is|seems)\s+(?:completely\s+)?(unaffected)|"
     r"(.+?)\s+(resists|saves against)\s+(?:your\s+)?([^.!]+?)|"
     r"Your\s+([^.!]+?)\s+has\s+(no effect)\s+on\s+([^.!]+?)|"
-    r"You\s+(resist|save against)\s+(.+?)(?:'s\s+([^.!]+?))?"
+    r"You\s+(resist|save against)\s+(.+?)(?:'s\s+([^.!]+?))?|"
+    r"(.+?)\s+makes?\s+(?:a|its|their|his|her)\s+(saving\s+throw)(?:\s+against\s+(?:your\s+)?([^.!]+?))?"
     r")[.!]?$",
     re.IGNORECASE,
 )
@@ -201,6 +208,8 @@ COMBAT_SKILL_FAIL_RE = re.compile(
     r"You are too stunned to do that[.!]?|"
     r"You fail(?:ed)?(?:\s+to\s+(?:cast|perform|use|land|execute)\s+(.+?)|\s+your\s+(.+?))?[.!]?|"
     r"Your\s+(?:spell|skill|attack|cast|(.+?))\s+(?:fumbles?|backfires?|fizzles?)(?:\s+(.*))?[.!]?|"
+    r"(?:The\s+spell|Your\s+casting)\s+fizzles?(?:\s+away)?[.!]?|"
+    r"You\s+fizzle(?:\s+(?:the|your)\s+(.+?))?[.!]?|"
     r"You fumble(?:\s+(?:your\s+)?(.+?))?[.!]?|"
     r"You\s+(?:don't|do not)\s+have\s+enough\s+(?:mana|blood|bp|psi|movement)[.!]?|"
     r"Not enough\s+(?:mana|blood|bp|psi)(?:\s+to\s+cast.*)?[.!]?|"
@@ -831,6 +840,10 @@ _FUSED_NORMAL_PROMPT_PREFIX_RE = re.compile(
     r"^(\[-?\d+/\d+hp\s+\d+/\d+[A-Za-z]+\s+\d+/\d+mv\s+Room:\s*(?:<#-?\d+>|-?\d+)\s*\]\s*>)(.+)$",
     re.IGNORECASE,
 )
+_FUSED_TYPE_HELP_START_PREFIX_RE = re.compile(
+    r"^(<\s*Type\s+HELP\s+START\s*>)(.+)$",
+    re.IGNORECASE,
+)
 
 
 def split_fused_prompt_line(text: str) -> tuple[str, Optional[str]]:
@@ -838,7 +851,12 @@ def split_fused_prompt_line(text: str) -> tuple[str, Optional[str]]:
     clean = strip_ansi(text).strip()
     if not clean or "%" in clean:
         return clean, None
-    for pat in (_FUSED_BOT_PROMPT_PREFIX_RE, _FUSED_BOT_FPROMPT_PREFIX_RE, _FUSED_NORMAL_PROMPT_PREFIX_RE):
+    for pat in (
+        _FUSED_BOT_PROMPT_PREFIX_RE,
+        _FUSED_BOT_FPROMPT_PREFIX_RE,
+        _FUSED_NORMAL_PROMPT_PREFIX_RE,
+        _FUSED_TYPE_HELP_START_PREFIX_RE,
+    ):
         m = pat.match(clean)
         if m:
             trailing = m.group(2).strip()
@@ -854,6 +872,8 @@ def looks_like_prompt(text: str) -> bool:
         return False
     if "%" in clean:
         return False
+    if TYPE_HELP_START_PROMPT_RE.match(clean):
+        return True
     if not (clean.startswith("[") or clean.startswith("<")):
         return False
     if not (clean.endswith(">") or clean.endswith("] >") or clean.endswith("]>")):
@@ -868,7 +888,10 @@ def looks_like_prompt(text: str) -> bool:
 def extract_keywords(keyword_str: str) -> list[str]:
     tokens: list[str] = []
     for m in KEYWORD_TOKEN_RE.finditer(keyword_str):
-        tokens.append(m.group(1) if m.group(1) is not None else m.group(2))
+        tok = next((g for g in m.groups() if g is not None), "")
+        tok = tok.strip()
+        if tok:
+            tokens.append(tok)
     return tokens
 
 
@@ -1523,6 +1546,17 @@ class StreamParser:
                 data=data,
             )
 
+        if TYPE_HELP_START_PROMPT_RE.match(s):
+            return ParsedEvent(
+                kind="prompt_standard",
+                plain=s,
+                raw_ansi=raw_ansi,
+                data={
+                    "format": "starter_help_banner",
+                    "in_combat": False,
+                },
+            )
+
         return None
 
     def feed_line(self, raw_ansi: str, is_prompt_hint: bool = False) -> list[ParsedEvent]:
@@ -1693,9 +1727,17 @@ class StreamParser:
         if m_lvl:
             lvl_num = m_lvl.group(1) or m_lvl.group(2)
             lvl_data: dict[str, Any] = {"raised": True}
+            trailing = (m_lvl.group(3) or "").strip()
+            if not lvl_num and trailing:
+                m_trail = re.search(
+                    r"(?:welcome\s+to|advance\s+to|now|raised\s+to)\s+level\s+(\d+)",
+                    trailing,
+                    re.IGNORECASE,
+                )
+                if m_trail:
+                    lvl_num = m_trail.group(1)
             if lvl_num:
                 lvl_data["level"] = int(lvl_num)
-            trailing = (m_lvl.group(3) or "").strip()
             if trailing:
                 lvl_data.update(parse_level_gain_text(trailing))
             return ParsedEvent(kind="level_up", plain=s, raw_ansi=raw_ansi, data=lvl_data)
@@ -2016,6 +2058,8 @@ class StreamParser:
                 r_type, r_target, r_actor, r_eff = "resist", m.group(9).strip(), "player", m.group(11).strip()
             elif m.group(12) and m.group(13):
                 r_type, r_target, r_actor, r_eff = "unaffected", m.group(14).strip(), "player", m.group(12).strip()
+            elif m.group(18) and m.group(19):
+                r_type, r_target, r_actor, r_eff = "saving_throw", m.group(18).strip(), "player", (m.group(20).strip() if m.group(20) else None)
             else:
                 r_type = "resist"
                 r_target = "player"
@@ -2037,9 +2081,9 @@ class StreamParser:
         m = COMBAT_SKILL_FAIL_RE.match(s)
         if m:
             skill_hint = (
-                m.group(1) or m.group(2) or m.group(3) or m.group(4) or m.group(6) or m.group(7) or ""
+                m.group(1) or m.group(2) or m.group(3) or m.group(4) or m.group(6) or m.group(7) or m.group(8) or ""
             ).strip() or None
-            target_hint = m.group(8).strip() if m.group(8) else None
+            target_hint = m.group(9).strip() if m.group(9) else None
             return ParsedEvent(
                 kind="combat_skill_fail",
                 plain=s,
@@ -2437,6 +2481,10 @@ def classify_combat_event(
     if not target and category in ("player_damage_received", "healing", "regeneration", "dot_damage"):
         target = "player"
 
+    uncertainty_note = None
+    if category in ("player_damage_dealt", "player_damage_received", "healing", "dot_damage") and not amount_known:
+        uncertainty_note = "qualitative_verb_only_numeric_damage_unobserved"
+
     return {
         "category": category,
         "event_kind": evt.kind,
@@ -2447,6 +2495,8 @@ def classify_combat_event(
         "severity_tier": int(d["severity_tier"]) if d.get("severity_tier") is not None else None,
         "amount": amt,
         "amount_known": amount_known,
+        "is_exact_numeric": amount_known,
+        "uncertainty_note": uncertainty_note,
         "affect_name": str(d.get("affect_name") or "").strip() or None,
         "affect_polarity": str(d.get("affect_polarity") or "").strip() or None,
         "plain": evt.plain,

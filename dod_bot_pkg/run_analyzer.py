@@ -58,6 +58,12 @@ PERMANENT_TABLES: frozenset[str] = frozenset(
         "gear_swap_history",
         "damage_verb_observations",
         "damage_verb_stats",
+        "help_claims",
+        "mechanic_hypotheses",
+        "experiment_protocols",
+        "experiment_trials",
+        "discovery_facts",
+        "contradictions",
     }
 )
 

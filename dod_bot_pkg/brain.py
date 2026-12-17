@@ -55,6 +55,7 @@ from dod_bot_pkg.hunting import (
     HuntingManager,
     record_npc_instruction_from_line,
 )
+from dod_bot_pkg.integration import BotIntegrationHub
 from dod_bot_pkg.knowledge import (
     KnowledgeManager,
     seed_cartobot_knowledge,
@@ -65,6 +66,7 @@ from dod_bot_pkg.ladder import AreaLadderManager, KnatSurveyManager
 from dod_bot_pkg.learning import LearningEngine
 from dod_bot_pkg.login import (
     FADING_WORLD_RE,
+    HILOREX_NEW_CHAR_RE,
     LoginManager,
     LoginState,
     NAME_PROMPT_RE,
@@ -307,6 +309,7 @@ class BotBrain:
         self.runtime_phase: str = "mudlet_gameplay"
         self._dev_research_telnet: Optional[Any] = None
         self._dev_research_session: Optional[Any] = None
+        self._char_creation_handler: Optional[Any] = None
         self.kill_switch_active: bool = True  # Requires #botstart from Mudlet
         self._pending_capture: Optional[_PendingCapture] = None
         self._cmd_lock = asyncio.Lock()
@@ -383,6 +386,17 @@ class BotBrain:
         self.knowledge_seed_summary = seed_player_knowledge(self.knowledge)
         self.world_intel = WorldIntelligenceEngine(self.db, wall_clock=self._wall_clock)
         self.cartobot_bundle_import_summary: Optional[dict[str, Any]] = None
+        from dod_bot_pkg.cartobot_web import CartobotSyncConfig, CartobotSyncManager
+
+        self.cartobot_sync = CartobotSyncManager(
+            self.db,
+            config=CartobotSyncConfig(
+                enabled=bool(getattr(self.config, "cartobot_sync_enabled", True)),
+            ),
+            clock=self._clock,
+            world_intel=self.world_intel,
+        )
+        self.cartobot_web_sync_summary: Optional[dict[str, Any]] = None
         self.survival = SurvivalPlanner(
             db=self.db,
             gate=self.gate,
@@ -391,6 +405,7 @@ class BotBrain:
             bp_safety_buffer=self.config.bp_safety_buffer,
             run_analyzer=self.run_analyzer,
             knowledge=self.knowledge,
+            world_intel=self.world_intel,
         )
         self.prompt_manager = PromptManager(db=self.db, gate=self.gate)
         self.crawler = MasterCrawler(
@@ -468,6 +483,7 @@ class BotBrain:
             bosses=self.bosses,
             blood=self.blood,
             supplies=self.supplies,
+            world_intel=self.world_intel,
             ankheg_min_level=self.config.ankheg_min_level,
             wall_clock=self._wall_clock,
         )
@@ -532,6 +548,7 @@ class BotBrain:
             equipment=self.equipment,
             bosses=self.bosses,
             clock=self._clock,
+            wall_clock=self._wall_clock,
         )
         self.quests = QuestManager(
             db=self.db,
@@ -557,6 +574,7 @@ class BotBrain:
             run_analyzer=self.run_analyzer,
             catalogue=self.catalogue,
             knowledge=self.knowledge,
+            world_intel=self.world_intel,
             clock=self._clock,
             wall_clock=self._wall_clock,
         )
@@ -588,6 +606,7 @@ class BotBrain:
             learning=self.learning,
             catalogue=self.catalogue,
             knowledge=self.knowledge,
+            world_intel=self.world_intel,
             ankheg_min_level=self.config.ankheg_min_level,
             wall_clock=self._wall_clock,
         )
@@ -716,6 +735,52 @@ class BotBrain:
         self.learning.live_intel = self.live_intel
         self.orchestrator.live_intel = self.live_intel
         self.verifier = VerificationCoordinator(self)
+        self.integration = BotIntegrationHub(self, clock=self._clock)
+        init_st = self.db.get_character_state()
+        self.integration._last_room_key = init_st.get("room_key")
+        self.integration._last_area = init_st.get("room_area")
+        self.integration._last_level = int(init_st["level"]) if init_st.get("level") is not None else None
+
+    def bind_command_gate(self, gate: CommandGate) -> CommandGate:
+        """Bind a CommandGate consistently across BotBrain and every participating subsystem."""
+        self.gate = gate
+        gate.set_live_intelligence(getattr(self, "live_intel", None))
+        for attr in (
+            "survival",
+            "prompt_manager",
+            "crawler",
+            "catalogue",
+            "blood",
+            "skills",
+            "equipment",
+            "supplies",
+            "bosses",
+            "mapper",
+            "ladder",
+            "knat_survey",
+            "combat",
+            "quests",
+            "login",
+            "lesson_engine",
+            "hunting",
+            "bootstrap",
+            "supervisor",
+            "mastery",
+            "orchestrator",
+            "planner",
+        ):
+            obj = getattr(self, attr, None)
+            if obj is not None and hasattr(obj, "gate"):
+                try:
+                    setattr(obj, "gate", gate)
+                except Exception:
+                    pass
+        sup_lessons = getattr(getattr(self, "supervisor", None), "lessons", None)
+        if sup_lessons is not None:
+            sup_lessons.gate = gate
+        if getattr(self, "integration", None) is not None:
+            self.integration.attach_subsystems()
+        return gate
 
     def ensure_live_capture_started(self, *, label: str = "live_mud_session", source: str = "mudlet_bridge") -> Optional[str]:
         """Start an automatic raw incoming stream capture session once for live (non-isolated) runs."""
@@ -803,6 +868,54 @@ class BotBrain:
         _ = reason
         self._dev_research_telnet = None
         self.runtime_phase = "mudlet_gameplay"
+
+    def attach_char_creation_handler(self, handler: Optional[Any]) -> None:
+        """Attach a pre-login interactive character-creation line consumer."""
+        self._char_creation_handler = handler
+
+    def detach_char_creation_handler(self) -> None:
+        """Detach the pre-login interactive character-creation handler."""
+        self._char_creation_handler = None
+
+    def use_character_session(self, session: Optional[Any]) -> None:
+        """Explicitly switch BotBrain's in-memory session (e.g. Loriska <-> Vaelorik) with full transient reset."""
+        next_name: Optional[str] = None
+        if session is not None and getattr(session, "profile", None) is not None:
+            next_name = getattr(session.profile, "name", None)
+            if next_name and hasattr(self.db, "switch_active_character_snapshot"):
+                try:
+                    self.db.switch_active_character_snapshot(str(next_name))
+                except Exception:
+                    pass
+        self.session = session
+        trusted = set(x.lower() for x in self.config.trusted_players)
+        if session is not None:
+            trusted |= set(session.trusted_players)
+        self.trusted_players = frozenset(trusted)
+
+        # Reset transient in-memory parser & subsystem caches so zero state leaks between characters
+        self.parser = StreamParser()
+        self._pending_capture = None
+        self._wrapped_prompt_buf = None
+        self._in_passive_prac = False
+        self._passive_prac_lines = []
+        self._seen_unrecognised_prompts.clear()
+        self.online_players.clear()
+        self.last_reconnect_sync_status = None
+        for attr in ("combat", "catalogue", "hunting", "skills", "supervisor", "orchestrator", "gate", "live_intel"):
+            obj = getattr(self, attr, None)
+            if obj is not None and hasattr(obj, "reset_transient_state"):
+                try:
+                    obj.reset_transient_state()
+                except Exception:
+                    pass
+        hub = getattr(self, "integration", None)
+        if hub is not None:
+            hub.emit(
+                "session_changed",
+                {"char_name": next_name or self.db.get_character_state().get("char_name")},
+                source="brain",
+            )
 
     async def activate_mudlet_gameplay_mode(
         self, *, reason: str = "autonomous_gameplay_enabled"
@@ -942,6 +1055,8 @@ class BotBrain:
             xp_penalty_detected=bool(summary.get("xp_penalty_detected", False)),
         )
         self.learning.feed_into_systems(skills=self.skills, combat=self.combat)
+        if getattr(self, "integration", None) is not None:
+            self.integration.emit("fight_finished", dict(summary), source="combat")
 
     # ------------------------------------------------------------------
     # Global Rule 7 & 8 behavioral guards
@@ -1109,7 +1224,11 @@ class BotBrain:
                 if self.login.is_logged_in
                 else min(self.capture_idle_timeout, 2.5)
             )
-            max_sec = self.capture_max_timeout if self.login.is_logged_in else 15.0
+            max_sec = (
+                (max(self.capture_max_timeout, 300.0) if cap.command.lower().startswith("hlist") else self.capture_max_timeout)
+                if self.login.is_logged_in
+                else 15.0
+            )
             start_ts = self._clock()
             timed_out = False
             try:
@@ -1131,8 +1250,11 @@ class BotBrain:
                         logger.warning("Command capture timed out for: %s", safe_cmd)
                         break
                     has_lines = (cap.first_reply_ts is not None) or (len(cap.lines) > 0)
+                    post_line_limit = self.capture_post_line_idle_timeout
+                    if cap.command.lower().startswith("hlist") and post_line_limit >= 1.0:
+                        post_line_limit = max(post_line_limit, 4.0)
                     current_idle_limit = (
-                        min(idle_sec, self.capture_post_line_idle_timeout)
+                        min(idle_sec, post_line_limit)
                         if has_lines
                         else idle_sec
                     )
@@ -1278,6 +1400,8 @@ class BotBrain:
             except Exception:
                 pass
         self.db.set_kv("kill_switch_active", True)
+        if getattr(self, "integration", None) is not None:
+            self.integration.emit("botstop", {"reason": reason}, source="brain")
         logger.warning("KILL SWITCH ENGAGED (%s) — all bot sending halted.", reason)
 
     async def _inspect_score_step(self) -> tuple[bool, Optional[dict[str, Any]]]:
@@ -1321,7 +1445,9 @@ class BotBrain:
                 if self.kill_switch_active or not self.login.is_logged_in:
                     break
                 if res.outcome == "ok" and res.lines:
-                    handler(res.lines)
+                    parsed_out = handler(res.lines)
+                    if cmd == "equipment" and isinstance(parsed_out, dict):
+                        self.db.set_kv("equipped_slot_count", len(parsed_out))
                     steps[cmd] = True
                 else:
                     logger.info("Startup %s inspection incomplete (%s)", cmd, res.outcome)
@@ -1343,6 +1469,11 @@ class BotBrain:
                         steps["mapper"] = bool(room_res)
             except Exception as exc:
                 logger.info("Skipping startup room sync (%s)", exc)
+        if getattr(self, "integration", None) is not None:
+            if steps.get("equipment"):
+                self.integration.emit("equipment_changed", {"source": "startup_inspect"}, source="brain")
+            if steps.get("inventory"):
+                self.integration.emit("inventory_changed", {"source": "startup_inspect"}, source="brain")
         return steps
 
     async def _inspect_live_character_state(self) -> dict[str, Any]:
@@ -1411,6 +1542,8 @@ class BotBrain:
                             self.crawler._ingest_generic_index_lines("areas", res.lines, plain_lines)
                         except Exception:
                             pass
+                    if getattr(self, "integration", None) is not None:
+                        self.integration.emit("discovery_updated", {"command": cmd, "topic": help_kw}, source="brain")
             except Exception as exc:
                 logger.info("Skipping startup %s (%s)", cmd, exc)
 
@@ -1526,6 +1659,10 @@ class BotBrain:
                         )
                 except Exception as exc:
                     logger.debug("Skipping Cartobot bundle import (%s)", exc)
+                try:
+                    self.cartobot_web_sync_summary = self.cartobot_sync.sync_if_due()
+                except Exception as exc:
+                    logger.debug("Skipping Cartobot web sync (%s)", exc)
                 self.survival.learn_regen_rooms_from_help()
                 self.self_improver.recheck_blocked_goals()
             if self.login.is_logged_in and not self.kill_switch_active:
@@ -1596,6 +1733,8 @@ class BotBrain:
                 "Reconnect state reconciliation incomplete (failed=%s)",
                 ",".join(failed_steps),
             )
+        if getattr(self, "integration", None) is not None:
+            self.integration.emit("reconnected", status, source="brain")
         return status
 
     def start_autonomous_if_ready(self) -> None:
@@ -1638,10 +1777,11 @@ class BotBrain:
             self.combat.feed_line(evt.raw_ansi, is_prompt_hint=True)
             d = evt.data
             updates: dict[str, Any] = {
-                "hp_cur": d["hp_cur"],
-                "in_combat": 1 if d["in_combat"] else 0,
+                "in_combat": 1 if d.get("in_combat") else 0,
                 "last_prompt": evt.plain,
             }
+            if d.get("hp_cur") is not None:
+                updates["hp_cur"] = d["hp_cur"]
             if "hp_max" in d:
                 updates["hp_max"] = d["hp_max"]
             if "resource_type" in d:
@@ -1691,7 +1831,7 @@ class BotBrain:
                     xp_cur_seen=d.get("xp_cur"),
                 )
 
-            if prev_hp is not None and d["in_combat"]:
+            if prev_hp is not None and d.get("in_combat") and d.get("hp_cur") is not None:
                 loss = int(prev_hp) - int(d["hp_cur"])
                 if loss > 0:
                     self.catalogue.record_hp_damage_tick(loss)
@@ -1707,9 +1847,23 @@ class BotBrain:
             if isinstance(entry_ctx, dict) and entry_ctx.get("round_open"):
                 entry_ctx["round_open"] = False
                 self.db.set_kv("last_room_entry", entry_ctx)
+            if getattr(self, "integration", None) is not None:
+                self.integration.emit(
+                    "prompt_parsed",
+                    {
+                        "kind": evt.kind,
+                        "room_vnum": d.get("room_vnum"),
+                        "hp_cur": d.get("hp_cur"),
+                        "hp_max": d.get("hp_max"),
+                        "in_combat": bool(d.get("in_combat")),
+                    },
+                    source="parser",
+                )
             return
 
         if evt.kind in ("level_up", "level_up_gains"):
+            if self._pending_capture is not None:
+                self.combat.mark_streamed_line(evt.raw_ansi)
             d = evt.data
             lvl_updates: dict[str, Any] = {}
             if evt.kind == "level_up":
@@ -1732,6 +1886,16 @@ class BotBrain:
                 lvl_updates["train_points"] = int(state.get("train_points") or 0) + int(d["trains_gain"])
             if lvl_updates:
                 self.db.update_character_vitals(**lvl_updates)
+                if "level" in lvl_updates and getattr(self, "integration", None) is not None:
+                    self.integration.emit(
+                        "level_up",
+                        {
+                            "new_level": int(lvl_updates["level"]),
+                            "previous_level": state.get("level"),
+                            "via": evt.kind,
+                        },
+                        source="parser",
+                    )
             return
 
         if evt.kind == "hunger":
@@ -1782,10 +1946,31 @@ class BotBrain:
             record_npc_instruction_from_line(self.db, evt.plain, context=ctx_tag)
 
         if evt.kind == "command_failure":
-            self.lesson_engine.apply_fix(
+            fix_res = self.lesson_engine.apply_fix(
                 evt.plain,
                 context={"room_key": room_key},
             )
+            if getattr(self, "integration", None) is not None:
+                if fix_res:
+                    self.integration.emit(
+                        "lesson_recorded",
+                        {
+                            "text": evt.plain,
+                            "room_key": room_key,
+                            "fix_action": fix_res.get("fix_action") if isinstance(fix_res, dict) else None,
+                        },
+                        source="parser",
+                    )
+                self.integration.emit(
+                    "action_failed",
+                    {
+                        "task_key": "command",
+                        "task_type": "command",
+                        "reason": evt.plain,
+                        "failure_text": evt.plain,
+                    },
+                    source="parser",
+                )
 
         if evt.kind in ("help_text", "command_output"):
             return
@@ -1810,6 +1995,8 @@ class BotBrain:
         if evt.kind == "combat_death":
             self._feed_combat_line(evt.raw_ansi)
             self.survival.clear_sleep_fever_block()
+            if getattr(self, "integration", None) is not None:
+                self.integration.emit("death", {"room_key": room_key, "room_vnum": room_vnum}, source="parser")
             self.halt_with_alert(
                 "PLAYER KILLED: bot stopped",
                 reason="player_killed",
@@ -1833,6 +2020,8 @@ class BotBrain:
             if "you have been killed" in low:
                 self._feed_combat_line(evt.raw_ansi)
                 self.survival.clear_sleep_fever_block()
+                if getattr(self, "integration", None) is not None:
+                    self.integration.emit("death", {"room_key": room_key, "room_vnum": room_vnum}, source="parser")
                 self.halt_with_alert(
                     "PLAYER KILLED: bot stopped",
                     reason="player_killed",
@@ -2041,8 +2230,9 @@ class BotBrain:
             self.on_incoming_line(fused_tail, fused_tail, is_prompt_hint=False, _reentrant_split=True)
             return
 
+        creation_mode = bool(self._char_creation_handler is not None and not self.login.is_logged_in)
         _passive_output_recognized = False
-        if stripped_in:
+        if stripped_in and not creation_mode:
             self.last_raw_lines.append(stripped_in)
             m_who = _WHO_ENTRY_RE.match(stripped_in)
             if m_who:
@@ -2070,6 +2260,8 @@ class BotBrain:
                             self._passive_prac_lines,
                             authoritative=cap_is_prac,
                         )
+                        if getattr(self, "integration", None) is not None:
+                            self.integration.emit("practice_synced", {"authoritative": cap_is_prac}, source="parser")
                     except Exception:
                         pass
                     self._passive_prac_lines = []
@@ -2195,7 +2387,7 @@ class BotBrain:
                     _passive_output_recognized = True
         self.gate.inspect_incoming_line(clean_plain)
 
-        idle_info = self.orchestrator.handle_hallucination_or_idle_text(clean_plain)
+        idle_info = None if creation_mode else self.orchestrator.handle_hallucination_or_idle_text(clean_plain)
         if idle_info and idle_info.get("kind") == "idle_kick":
             self.login.quit_requested = False
             self.login.on_mud_disconnected("idle_kick")
@@ -2208,7 +2400,7 @@ class BotBrain:
             or FADING_WORLD_RE.search(clean_plain)
         )
         prompt_evt = None if (pager_hit or is_explicit_login_line) else self.parser.try_parse_prompt(clean_plain, scrubbed_raw)
-        unrecognised_prompt = (not pager_hit) and (not is_explicit_login_line) and (prompt_evt is None) and looks_like_prompt(clean_plain)
+        unrecognised_prompt = (not creation_mode) and (not pager_hit) and (not is_explicit_login_line) and (prompt_evt is None) and looks_like_prompt(clean_plain)
         is_prompt = (not pager_hit) and (not is_explicit_login_line) and (prompt_evt is not None or (is_prompt_hint and not unrecognised_prompt))
 
         if prompt_evt is not None:
@@ -2258,6 +2450,51 @@ class BotBrain:
                 pass
             return
 
+        if creation_mode:
+            if self._pending_capture is not None:
+                now_in = self._clock()
+                if self._pending_capture.first_reply_ts is None:
+                    self._pending_capture.first_reply_ts = now_in
+                self._pending_capture.last_activity_ts = now_in
+                self._pending_capture.activity.set()
+                if prompt_evt is not None:
+                    self._pending_capture.done.set()
+                else:
+                    self._pending_capture.lines.append(scrubbed_raw)
+            if prompt_evt is not None or HILOREX_NEW_CHAR_RE.search(clean_plain):
+                self._enqueue_login_line(clean_plain)
+            try:
+                done_hint = bool(
+                    self._char_creation_handler(
+                        scrubbed_raw, clean_plain, is_prompt=(prompt_evt is not None)
+                    )
+                )
+            except Exception as exc:
+                done_hint = False
+                logger.warning("Character creation line handler error: %s", exc)
+            if done_hint and self._pending_capture is not None:
+                self._pending_capture.done.set()
+            if self._capture_recorder is not None and not _reentrant_split:
+                try:
+                    self._capture_recorder.record_line_event(
+                        db=self.db,
+                        raw_ansi=scrubbed_raw,
+                        plain_text=clean_plain,
+                        is_prompt_hint=(prompt_evt is not None),
+                        parsed_kind="creation_stream",
+                        pre_state=None,
+                        pre_room=None,
+                    )
+                except Exception:
+                    pass
+            if getattr(self, "live_intel", None) is not None:
+                try:
+                    self.live_intel.observe_processed_line(clean_plain, parsed_kind="creation_stream")
+                except Exception:
+                    pass
+            if prompt_evt is None:
+                return
+
         if self._pending_capture is not None:
             now_in = self._clock()
             if self._pending_capture.first_reply_ts is None:
@@ -2268,7 +2505,7 @@ class BotBrain:
                 if (
                     self.login.is_logged_in
                     and not self.kill_switch_active
-                    and self._pending_capture.pager_advances < 200
+                    and self._pending_capture.pager_advances < 1000
                 ):
                     self._pending_capture.pager_advances += 1
                     try:
@@ -2294,6 +2531,11 @@ class BotBrain:
         pre_prompt_unknown_login = (
             not self.login._world_prompt_seen and bool(UNKNOWN_LOGIN_SCREEN_RE.search(clean_plain))
         )
+        pending_hilorex_reply = bool(
+            self.login.is_logged_in
+            and not self.login.hilorex_answered
+            and HILOREX_NEW_CHAR_RE.search(clean_plain)
+        )
         is_login_trigger = (
             not self.login.is_logged_in
             or bool(NAME_PROMPT_RE.search(clean_plain))
@@ -2301,6 +2543,7 @@ class BotBrain:
             or bool(PRESS_ENTER_RE.search(clean_plain))
             or bool(FADING_WORLD_RE.search(clean_plain))
             or pre_prompt_unknown_login
+            or pending_hilorex_reply
         )
         if is_login_trigger:
             if self._pending_capture is not None and (
@@ -2312,7 +2555,7 @@ class BotBrain:
             ):
                 self._pending_capture.done.set()
             self._enqueue_login_line(clean_plain)
-            if not is_prompt:
+            if not is_prompt and not pending_hilorex_reply:
                 if self._capture_recorder is not None and not _reentrant_split:
                     try:
                         self._capture_recorder.record_line_event(
@@ -2394,8 +2637,8 @@ class BotBrain:
                     or capture_cmd_low in DIRECTION_COMMANDS
                 ):
                     evt.kind = "room_look"
-                elif capture_cmd_low in ("affects", "affect") or capture_cmd_low.startswith(
-                    ("affects ", "affect ", "cast ", "c ")
+                elif capture_cmd_low in ("affected", "affects", "affect", "af") or capture_cmd_low.startswith(
+                    ("affected ", "affects ", "affect ", "af ", "cast ", "c ")
                 ):
                     evt.kind = "spell_affect"
                 elif capture_cmd_low.startswith("consider "):
@@ -2550,6 +2793,8 @@ class BotBrain:
                 if ev_name == "unexpected_disconnect":
                     self.login.quit_requested = False
                 self.login.on_mud_disconnected(ev_name)
+                if getattr(self, "integration", None) is not None:
+                    self.integration.emit("disconnected", {"reason": ev_name}, source="bridge")
                 await self.orchestrator.push_status_now()
             elif ev_name == "reconnect_exhausted":
                 self.login.on_reconnect_exhausted(

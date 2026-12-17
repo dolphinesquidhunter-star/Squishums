@@ -6,8 +6,12 @@ from pathlib import Path
 
 from dod_bot_pkg.config import (
     ConfigSecurityError,
+    enforce_credentials_permissions,
     load_active_character_session,
     load_profiles,
+    load_research_character_session,
+    recover_character_credentials,
+    validate_startup_credentials,
 )
 
 
@@ -87,6 +91,78 @@ class TestConfigAndCredentials(unittest.TestCase):
             self.assertNotIn(secret, str(session.credentials))
             for record in cm.output:
                 self.assertNotIn(secret, record)
+
+    def test_enforce_permissions_and_validate_startup_credentials_isolated(self) -> None:
+        secret_active = "ActiveSecret_ABC123!"
+        secret_research = "ResearchSecret_XYZ789!"
+        with tempfile.TemporaryDirectory() as tmp:
+            tdir = Path(tmp)
+            (tdir / ".gitignore").write_text("dod_local_credentials.json\n", encoding="utf-8")
+            prof_path = tdir / "dod_profiles.json"
+            cred_path = tdir / "dod_local_credentials.json"
+            prof_path.write_text(
+                json.dumps(
+                    {
+                        "active_character": "loriska",
+                        "research_character": "kaelindra",
+                        "credentials_file": "dod_local_credentials.json",
+                        "profiles": {
+                            "loriska": {"name": "Loriska", "preferred_prompt_style": "bot"},
+                            "kaelindra": {
+                                "name": "Kaelindra",
+                                "race": "Half-Elf",
+                                "class_name": "Ranger",
+                                "role": "dev_research",
+                            },
+                        },
+                    }
+                ),
+                encoding="utf-8",
+            )
+            cred_path.write_text(
+                json.dumps({"characters": {"kaelindra": {"account_or_name": "Kaelindra", "password": secret_research}}}),
+                encoding="utf-8",
+            )
+            cred_path.chmod(0o644)
+
+            before = validate_startup_credentials(prof_path, cred_path, env={})
+            self.assertTrue(before["credentials_file_exists"])
+            self.assertEqual(before["file_mode"], "0o600")
+            self.assertTrue(before["permissions_ok"])
+            self.assertTrue(before["gitignore_excludes_credentials"])
+            self.assertEqual(before["missing_credentials_for"], ["loriska"])
+            self.assertFalse(before["all_required_ready"])
+            self.assertNotIn(secret_research, json.dumps(before))
+
+            # Recover active character ("loriska") without clobbering research credentials
+            rec = recover_character_credentials(
+                prof_path,
+                cred_path,
+                character_id="active",
+                password=secret_active,
+            )
+            self.assertEqual(rec["profile_id"], "loriska")
+            self.assertEqual(rec["file_mode"], "0o600")
+            self.assertEqual(rec["active_character_preserved"], "loriska")
+            self.assertEqual(rec["research_character"], "kaelindra")
+            self.assertNotIn(secret_active, json.dumps(rec))
+
+            after = validate_startup_credentials(prof_path, cred_path, env={})
+            self.assertTrue(after["all_required_ready"])
+            self.assertEqual(after["missing_credentials_for"], [])
+            self.assertEqual(enforce_credentials_permissions(cred_path), "0o600")
+            serialized = json.dumps(after)
+            self.assertNotIn(secret_active, serialized)
+            self.assertNotIn(secret_research, serialized)
+
+            act_sess = load_active_character_session(prof_path, cred_path, env={})
+            res_sess = load_research_character_session(prof_path, cred_path, env={})
+            assert act_sess is not None and act_sess.credentials is not None
+            assert res_sess is not None and res_sess.credentials is not None
+            self.assertEqual(act_sess.profile.profile_id, "loriska")
+            self.assertEqual(act_sess.credentials.get_password_for_login(), secret_active)
+            self.assertEqual(res_sess.profile.profile_id, "kaelindra")
+            self.assertEqual(res_sess.credentials.get_password_for_login(), secret_research)
 
 
 if __name__ == "__main__":

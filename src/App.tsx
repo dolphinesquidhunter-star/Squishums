@@ -4,20 +4,23 @@ import {
   Database,
   Download,
   FileCode2,
+  KeyRound,
   ListChecks,
   Terminal,
 } from 'lucide-react';
 import { DELIVERABLE_FILES } from './data/deliverables';
+import { CredentialsAndLiveView } from './components/CredentialsAndLiveView';
 import { DeliverablesView, downloadTextFile } from './components/DeliverablesView';
 import { InstallChecklistView } from './components/InstallChecklistView';
 import { ParserTesterView } from './components/ParserTesterView';
 import { SafetySchemaView } from './components/SafetySchemaView';
 import { SampleRequestsView } from './components/SampleRequestsView';
 
-type NavSection = 'overview' | 'tester' | 'files' | 'safety' | 'checklist';
+type NavSection = 'overview' | 'credentials' | 'tester' | 'files' | 'safety' | 'checklist';
 
 const NAV_ITEMS: Array<{ id: NavSection; label: string; icon: typeof ListChecks }> = [
   { id: 'overview', label: 'Sample Gate & Spec', icon: ListChecks },
+  { id: 'credentials', label: 'Credentials & Live Ops', icon: KeyRound },
   { id: 'tester', label: 'Parser & Log Tester', icon: Terminal },
   { id: 'files', label: 'Deliverable Files', icon: FileCode2 },
   { id: 'safety', label: 'SQLite & Safety Guards', icon: Database },
@@ -104,6 +107,7 @@ export default function App() {
               onOpenFiles={() => setSection('files')}
             />
           )}
+          {section === 'credentials' && <CredentialsAndLiveView />}
           {section === 'tester' && <ParserTesterView />}
           {section === 'files' && <DeliverablesView />}
           {section === 'safety' && <SafetySchemaView />}

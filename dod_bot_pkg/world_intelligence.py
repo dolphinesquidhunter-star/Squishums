@@ -24,16 +24,398 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
+import uuid
 from typing import Any, Callable, Optional
 
 from dod_bot_pkg.config import KNOWN_CLASSES, KNOWN_RACES
 from dod_bot_pkg.db import (
     BotDatabase,
+    VALID_CLAIM_PROVENANCES,
+    VALID_DISCOVERY_STATUSES,
     WORLD_INTEL_CATEGORIES,
     WORLD_INTEL_PROVENANCE_RANK,
 )
 from dod_bot_pkg.parser import strip_ansi
+
+# Conservative two-sided ~95% t critical values (df = n - 1) for small sample validation
+_T_CRIT_95: dict[int, float] = {
+    1: 12.706, 2: 4.303, 3: 3.182, 4: 2.776, 5: 2.571,
+    6: 2.447, 7: 2.365, 8: 2.306, 9: 2.262, 10: 2.228,
+    11: 2.201, 12: 2.179, 13: 2.160, 14: 2.145, 15: 2.131,
+    20: 2.086, 25: 2.060, 30: 2.042,
+}
+
+
+def _t_critical_95(n: int) -> float:
+    if n <= 1:
+        return 12.706
+    df = n - 1
+    if df in _T_CRIT_95:
+        return _T_CRIT_95[df]
+    if df > 30:
+        return 1.96
+    keys = sorted(_T_CRIT_95.keys())
+    for k in keys:
+        if k >= df:
+            return _T_CRIT_95[k]
+    return 1.96
+
+
+def compute_sample_stats(values: list[float]) -> dict[str, Any]:
+    """Compute sample mean, sample variance, stddev, standard error, and 95% CI."""
+    clean = [float(v) for v in values if v is not None and not math.isnan(float(v))]
+    n = len(clean)
+    if n == 0:
+        return {
+            "n": 0,
+            "mean": None,
+            "min": None,
+            "max": None,
+            "variance": None,
+            "stddev": None,
+            "std_error": None,
+            "ci95_half_width": None,
+            "ci_low": None,
+            "ci_high": None,
+        }
+    mean = sum(clean) / float(n)
+    mn = min(clean)
+    mx = max(clean)
+    if n == 1:
+        return {
+            "n": 1,
+            "mean": round(mean, 4),
+            "min": round(mn, 4),
+            "max": round(mx, 4),
+            "variance": 0.0,
+            "stddev": 0.0,
+            "std_error": None,
+            "ci95_half_width": None,
+            "ci_low": round(mn, 4),
+            "ci_high": round(mx, 4),
+        }
+    var = sum((x - mean) ** 2 for x in clean) / float(n - 1)
+    std = math.sqrt(max(0.0, var))
+    se = std / math.sqrt(float(n))
+    hw = _t_critical_95(n) * se
+    return {
+        "n": n,
+        "mean": round(mean, 4),
+        "min": round(mn, 4),
+        "max": round(mx, 4),
+        "variance": round(var, 4),
+        "stddev": round(std, 4),
+        "std_error": round(se, 4),
+        "ci95_half_width": round(hw, 4),
+        "ci_low": round(mean - hw, 4),
+        "ci_high": round(mean + hw, 4),
+    }
+
+
+def detect_trial_confounders(
+    pre_state: Optional[dict[str, Any]],
+    post_state: Optional[dict[str, Any]],
+    plain_lines: list[str],
+    *,
+    command: str = "",
+    expected_target: Optional[str] = None,
+    allow_gear_swap: bool = False,
+) -> tuple[bool, list[str]]:
+    """Detect regeneration, healing, extra combatants, gear swaps, or missing vitals in a trial."""
+    reasons: list[str] = []
+    pre = pre_state or {}
+    post = post_state or {}
+    lines = [strip_ansi(str(l)).strip() for l in (plain_lines or []) if strip_ansi(str(l)).strip()]
+    joined = "\n".join(lines).lower()
+
+    if not lines:
+        reasons.append("empty_server_response")
+    if pre.get("hp_cur") is None or post.get("hp_cur") is None:
+        reasons.append("missing_vitals_or_prompt")
+    if re.search(
+        r"\b(?:you regenerate|natural regeneration|tick of regeneration|feel regenerated|wounds? regenerates?)\b",
+        joined,
+    ) or (re.search(r"\bregeneration\b", joined) and "regeneration" not in command.lower()):
+        reasons.append("regeneration_tick")
+    if re.search(r"\b(?:heals you|light wounds mend|restore \d+ (?:hit ?points?|hp)|feel much better)\b", joined):
+        reasons.append("healing_tick")
+    if (
+        pre.get("hp_cur") is not None
+        and post.get("hp_cur") is not None
+        and int(post["hp_cur"]) > int(pre["hp_cur"])
+        and "heal" not in command.lower()
+        and "rest" not in command.lower()
+        and "sleep" not in command.lower()
+    ):
+        reasons.append("unexpected_hp_increase")
+
+    if re.search(r"\b(?:arrives from|joins the fight|is fighting you)\b", joined) and len(lines) >= 2:
+        # Check if multiple distinct attackers hit the player
+        attackers: set[str] = set()
+        for ln in lines:
+            m_inc = re.match(r"^(.+?)(?:'s|s')\s+.+?\s+you\b", ln, flags=re.IGNORECASE)
+            if m_inc:
+                attackers.add(m_inc.group(1).strip().lower())
+        if len(attackers) >= 2:
+            reasons.append("multiple_combatants")
+        elif expected_target and attackers and all(expected_target.lower() not in a for a in attackers):
+            reasons.append("unexpected_combatant")
+
+    if not allow_gear_swap:
+        if re.match(r"^(?:wear|wield|remove|hold|swap)\b", command.strip(), flags=re.IGNORECASE):
+            reasons.append("equipment_swap")
+        elif pre.get("armor") is not None and post.get("armor") is not None and pre.get("armor") != post.get("armor"):
+            reasons.append("armor_changed_mid_trial")
+
+    if re.search(r"\b(?:lost your concentration|you have been killed|you flee|too stunned|disconnected)\b", joined):
+        reasons.append("trial_interrupted")
+
+    deduped = list(dict.fromkeys(reasons))
+    return bool(deduped), deduped
+
+
+def evaluate_controlled_hypothesis(
+    control_values: list[float],
+    treatment_values: list[float],
+    *,
+    expected_value: Optional[float] = None,
+    direction: str = "match_expected",
+    min_trials: int = 3,
+    min_controls: int = 2,
+    tolerance_abs: Optional[float] = None,
+    context_groups: Optional[dict[str, list[float]]] = None,
+) -> dict[str, Any]:
+    """Evaluate statistical validity over clean control & treatment trial samples.
+
+    Returns status in ('untested', 'piloted', 'validated', 'refuted', 'context-dependent').
+    """
+    ctrl_stats = compute_sample_stats(control_values)
+    treat_stats = compute_sample_stats(treatment_values)
+    n_c = int(ctrl_stats["n"])
+    n_t = int(treat_stats["n"])
+
+    if n_t == 0 and n_c == 0:
+        return {
+            "status": "untested",
+            "confidence": 0.0,
+            "control_stats": ctrl_stats,
+            "treatment_stats": treat_stats,
+            "effect_delta": None,
+            "pooled_std_error": None,
+            "uncertainty_bound": None,
+            "context_stats": {},
+            "note": "No clean trials recorded yet.",
+        }
+
+    # Analyze context variation across clean groups if provided
+    ctx_stats: dict[str, dict[str, Any]] = {}
+    if context_groups:
+        for ck, vals in context_groups.items():
+            st_c = compute_sample_stats(vals)
+            if st_c["n"] > 0:
+                ctx_stats[str(ck)] = st_c
+
+    significant_ctx_diff = False
+    if len(ctx_stats) >= 2:
+        qualified = [s for s in ctx_stats.values() if int(s["n"]) >= 2 and s["mean"] is not None]
+        if len(qualified) >= 2:
+            qualified.sort(key=lambda s: float(s["mean"]))
+            lo_s, hi_s = qualified[0], qualified[-1]
+            diff = abs(float(hi_s["mean"]) - float(lo_s["mean"]))
+            se_lo = float(lo_s["std_error"] or 0.0)
+            se_hi = float(hi_s["std_error"] or 0.0)
+            comb_se = math.sqrt(se_lo ** 2 + se_hi ** 2)
+            rel_threshold = max(0.5, 0.15 * max(abs(float(hi_s["mean"])), 1.0))
+            if comb_se > 0.0:
+                significant_ctx_diff = diff > max(rel_threshold, 2.0 * comb_se)
+            else:
+                significant_ctx_diff = diff > rel_threshold
+
+    eff_delta = None
+    pooled_se = None
+    if ctrl_stats["mean"] is not None and treat_stats["mean"] is not None:
+        eff_delta = round(float(treat_stats["mean"]) - float(ctrl_stats["mean"]), 4)
+        se_c = float(ctrl_stats["std_error"] or 0.0)
+        se_t = float(treat_stats["std_error"] or 0.0)
+        pooled_se = round(math.sqrt(se_c ** 2 + se_t ** 2), 4)
+
+    unc_bound = treat_stats["ci95_half_width"]
+    if pooled_se is not None and pooled_se > 0:
+        unc_bound = round(1.96 * pooled_se, 4)
+
+    need_controls = max(0, int(min_controls))
+    need_treat = max(2, int(min_trials))
+    if n_t < need_treat or (need_controls > 0 and n_c < need_controls and direction in ("higher_better", "lower_better")):
+        conf = round(min(0.49, (n_t / float(need_treat)) * 0.45), 4)
+        return {
+            "status": "piloted",
+            "confidence": conf,
+            "control_stats": ctrl_stats,
+            "treatment_stats": treat_stats,
+            "effect_delta": eff_delta,
+            "pooled_std_error": pooled_se,
+            "uncertainty_bound": unc_bound,
+            "context_stats": ctx_stats,
+            "note": f"Insufficient clean sample size (treatment={n_t}/{need_treat}, control={n_c}/{need_controls}).",
+        }
+
+    if significant_ctx_diff:
+        conf = round(min(0.92, 0.55 + min(n_t, 12) * 0.03), 4)
+        return {
+            "status": "context-dependent",
+            "confidence": conf,
+            "control_stats": ctrl_stats,
+            "treatment_stats": treat_stats,
+            "effect_delta": eff_delta,
+            "pooled_std_error": pooled_se,
+            "uncertainty_bound": unc_bound,
+            "context_stats": ctx_stats,
+            "note": "Clean outcomes diverge significantly across contexts; scoped by context.",
+        }
+
+    t_mean = float(treat_stats["mean"])
+    t_se = float(treat_stats["std_error"] or 0.0)
+    t_hw = float(treat_stats["ci95_half_width"] or 0.0)
+
+    if direction == "higher_better" and eff_delta is not None:
+        margin = max(0.0, 1.5 * float(pooled_se or 0.0))
+        if eff_delta > margin and eff_delta > 0.0:
+            z = (eff_delta / float(pooled_se)) if (pooled_se and pooled_se > 0) else float(n_t)
+            conf = round(min(0.99, 0.65 + min(0.34, z * 0.06)), 4)
+            return {
+                "status": "validated",
+                "confidence": conf,
+                "control_stats": ctrl_stats,
+                "treatment_stats": treat_stats,
+                "effect_delta": eff_delta,
+                "pooled_std_error": pooled_se,
+                "uncertainty_bound": unc_bound,
+                "context_stats": ctx_stats,
+                "note": f"Treatment improved over control by {eff_delta:+.3f} (n_treat={n_t}, n_ctrl={n_c}).",
+            }
+        if eff_delta <= -margin and eff_delta < 0.0:
+            return {
+                "status": "refuted",
+                "confidence": round(min(0.95, 0.65 + min(0.30, n_t * 0.05)), 4),
+                "control_stats": ctrl_stats,
+                "treatment_stats": treat_stats,
+                "effect_delta": eff_delta,
+                "pooled_std_error": pooled_se,
+                "uncertainty_bound": unc_bound,
+                "context_stats": ctx_stats,
+                "note": f"Treatment underperformed control by {eff_delta:+.3f}.",
+            }
+        return {
+            "status": "piloted",
+            "confidence": round(min(0.55, 0.30 + n_t * 0.03), 4),
+            "control_stats": ctrl_stats,
+            "treatment_stats": treat_stats,
+            "effect_delta": eff_delta,
+            "pooled_std_error": pooled_se,
+            "uncertainty_bound": unc_bound,
+            "context_stats": ctx_stats,
+            "note": "Effect within noise/confidence interval; gather more samples.",
+        }
+
+    if direction == "lower_better" and eff_delta is not None:
+        margin = max(0.0, 1.5 * float(pooled_se or 0.0))
+        if eff_delta < -margin and eff_delta < 0.0:
+            z = (abs(eff_delta) / float(pooled_se)) if (pooled_se and pooled_se > 0) else float(n_t)
+            conf = round(min(0.99, 0.65 + min(0.34, z * 0.06)), 4)
+            return {
+                "status": "validated",
+                "confidence": conf,
+                "control_stats": ctrl_stats,
+                "treatment_stats": treat_stats,
+                "effect_delta": eff_delta,
+                "pooled_std_error": pooled_se,
+                "uncertainty_bound": unc_bound,
+                "context_stats": ctx_stats,
+                "note": f"Treatment reduced metric vs control by {eff_delta:+.3f} (n_treat={n_t}, n_ctrl={n_c}).",
+            }
+        if eff_delta >= margin and eff_delta > 0.0:
+            return {
+                "status": "refuted",
+                "confidence": round(min(0.95, 0.65 + min(0.30, n_t * 0.05)), 4),
+                "control_stats": ctrl_stats,
+                "treatment_stats": treat_stats,
+                "effect_delta": eff_delta,
+                "pooled_std_error": pooled_se,
+                "uncertainty_bound": unc_bound,
+                "context_stats": ctx_stats,
+                "note": f"Treatment worsened metric vs control by {eff_delta:+.3f}.",
+            }
+        return {
+            "status": "piloted",
+            "confidence": round(min(0.55, 0.30 + n_t * 0.03), 4),
+            "control_stats": ctrl_stats,
+            "treatment_stats": treat_stats,
+            "effect_delta": eff_delta,
+            "pooled_std_error": pooled_se,
+            "uncertainty_bound": unc_bound,
+            "context_stats": ctx_stats,
+            "note": "Difference within confidence interval; gather more samples.",
+        }
+
+    # Single-arm or expected-value hypothesis (e.g., mana cost, duration, binary success rate)
+    if expected_value is not None:
+        exp_f = float(expected_value)
+        tol = float(tolerance_abs) if tolerance_abs is not None else max(0.5, 0.1 * abs(exp_f), t_hw)
+        if abs(t_mean - exp_f) <= tol:
+            conf = round(min(0.99, 0.68 + min(0.31, n_t * 0.05)), 4)
+            return {
+                "status": "validated",
+                "confidence": conf,
+                "control_stats": ctrl_stats,
+                "treatment_stats": treat_stats,
+                "effect_delta": round(t_mean - exp_f, 4),
+                "pooled_std_error": round(t_se, 4),
+                "uncertainty_bound": unc_bound or 0.0,
+                "context_stats": ctx_stats,
+                "note": f"Observed mean {t_mean:.3f} matches expected {exp_f:.3f} within +/-{tol:.3f} (n={n_t}).",
+            }
+        margin_refute = max(tol, 1.5 * float(t_se or 0.0))
+        if abs(t_mean - exp_f) > margin_refute:
+            return {
+                "status": "refuted",
+                "confidence": round(min(0.97, 0.70 + min(0.27, n_t * 0.05)), 4),
+                "control_stats": ctrl_stats,
+                "treatment_stats": treat_stats,
+                "effect_delta": round(t_mean - exp_f, 4),
+                "pooled_std_error": round(t_se, 4),
+                "uncertainty_bound": unc_bound or 0.0,
+                "context_stats": ctx_stats,
+                "note": f"Observed mean {t_mean:.3f} contradicts expected {exp_f:.3f} (n={n_t}).",
+            }
+
+    # Pure empirical discovery with consistent repeated trials and no expected_value constraint
+    rel_se = (t_se / max(abs(t_mean), 1.0)) if n_t >= 2 else 1.0
+    if rel_se <= 0.35 or float(treat_stats["stddev"] or 0.0) <= max(1.0, 0.5 * abs(t_mean)):
+        conf = round(min(0.98, 0.65 + min(0.33, n_t * 0.05)), 4)
+        return {
+            "status": "validated",
+            "confidence": conf,
+            "control_stats": ctrl_stats,
+            "treatment_stats": treat_stats,
+            "effect_delta": eff_delta if eff_delta is not None else round(t_mean, 4),
+            "pooled_std_error": pooled_se if pooled_se is not None else round(t_se, 4),
+            "uncertainty_bound": unc_bound or 0.0,
+            "context_stats": ctx_stats,
+            "note": f"Empirical estimate mean={t_mean:.3f}, std={treat_stats['stddev']} across n={n_t} clean trials.",
+        }
+    return {
+        "status": "piloted",
+        "confidence": round(min(0.55, 0.30 + n_t * 0.04), 4),
+        "control_stats": ctrl_stats,
+        "treatment_stats": treat_stats,
+        "effect_delta": eff_delta,
+        "pooled_std_error": pooled_se,
+        "uncertainty_bound": unc_bound,
+        "context_stats": ctx_stats,
+        "note": "High variance across trials; additional replication required.",
+    }
 
 # ---------------------------------------------------------------------------
 # Extraction regexes (grounded strictly in MUD help formatting)
@@ -1320,12 +1702,36 @@ class WorldIntelligenceEngine:
                     source_topic=kw, provenance="documented", confidence=0.80,
                 )
 
+        claims_extracted = self.extract_help_claims_for_topic(
+            kw,
+            plain,
+            source_sha256=doc_sha,
+            syntaxes=syntaxes,
+            costs=costs,
+            min_level=min_level,
+            level_range=level_range,
+            requirements=requirements + prereqs,
+            restrictions=restrictions,
+            immunities=immunities,
+            resistances=resistances,
+            vulnerabilities=vulnerabilities,
+            wear_slots=wear_slots,
+            item_stats=item_stats,
+            travel_methods=travel_methods_found,
+            is_spell=is_spell,
+            is_skill=is_skill,
+            is_area=is_area,
+            is_mob=is_mob,
+            is_item=is_item,
+        )
+
         return {
             "keyword": kw,
             "indexed": True,
             "sha256": doc_sha,
             "categories": sorted(categories_written),
             "maps_extracted": len(maps),
+            "claims_extracted": len(claims_extracted),
         }
 
     def index_all_help_topics(self, *, incremental: bool = True, max_topics: Optional[int] = None) -> dict[str, int]:
@@ -2093,3 +2499,1092 @@ class WorldIntelligenceEngine:
             if v is not None:
                 vnums.add(v)
         return sorted(vnums)
+
+    # ------------------------------------------------------------------
+    # 8. Scientific Discovery Pipeline: Claims, Hypotheses, Experiments & Facts
+    # ------------------------------------------------------------------
+    @staticmethod
+    def _claim_id(topic: str, provenance: str, entity_type: str, entity_name: str, predicate: str, value_key: str) -> str:
+        raw = f"{topic.upper()}|{provenance}|{entity_type.lower()}|{entity_name.lower()}|{predicate.lower()}|{value_key.lower()}"
+        return "clm_" + hashlib.sha1(raw.encode("utf-8")).hexdigest()[:16]
+
+    @staticmethod
+    def _find_snippet(plain_text: str, needle: str, fallback: str = "") -> str:
+        nlow = needle.strip().lower()
+        for ln in (plain_text or "").splitlines():
+            s = ln.strip()
+            if s and nlow and nlow in s.lower():
+                return s[:280]
+        return (fallback or needle)[:280]
+
+    def extract_help_claims_for_topic(
+        self,
+        keyword: str,
+        plain_text: str,
+        *,
+        source_sha256: str = "",
+        syntaxes: Optional[list[str]] = None,
+        costs: Optional[dict[str, str]] = None,
+        min_level: int = 0,
+        level_range: Optional[tuple[int, int]] = None,
+        requirements: Optional[list[str]] = None,
+        restrictions: Optional[list[str]] = None,
+        immunities: Optional[list[str]] = None,
+        resistances: Optional[list[str]] = None,
+        vulnerabilities: Optional[list[str]] = None,
+        wear_slots: Optional[list[str]] = None,
+        item_stats: Optional[dict[str, int]] = None,
+        travel_methods: Optional[list[str]] = None,
+        is_spell: bool = False,
+        is_skill: bool = False,
+        is_area: bool = False,
+        is_mob: bool = False,
+        is_item: bool = False,
+    ) -> list[dict[str, Any]]:
+        """Extract explicit documented claims vs inferred mechanics into `help_claims`.
+
+        All newly extracted claims begin with `verification_status='untested'` so they
+        are never confused with live empirically validated mechanics.
+        """
+        kw = str(keyword or "").strip().upper()
+        plain = str(plain_text or "").strip()
+        if not kw or not plain:
+            return []
+        sha = source_sha256 or _sha256_text(plain)
+        ent_type = (
+            "spell" if is_spell else (
+                "skill" if is_skill else (
+                    "area" if is_area else (
+                        "mob" if is_mob else (
+                            "item" if is_item else "mechanic"
+                        )
+                    )
+                )
+            )
+        )
+        ent_name = kw.title()
+        cmd = f"help {kw.lower()}"
+        written: list[dict[str, Any]] = []
+
+        def _add_claim(
+            *,
+            provenance: str,
+            category: str,
+            predicate: str,
+            claim_text: str,
+            structured: dict[str, Any],
+            snippet: str,
+            value_key: str,
+            confidence: float,
+        ) -> None:
+            cid = self._claim_id(kw, provenance, ent_type, ent_name, predicate, value_key)
+            rec = self.db.upsert_help_claim(
+                cid,
+                topic=kw,
+                entity_type=ent_type,
+                entity_name=ent_name,
+                category=category,
+                predicate=predicate,
+                claim_text=claim_text,
+                structured=structured,
+                source_snippet=snippet,
+                source_table="help_topics",
+                source_command=cmd,
+                source_sha256=sha,
+                provenance=provenance,
+                verification_status="untested",
+                confidence=confidence,
+            )
+            if rec:
+                written.append(rec)
+
+        for syn in (syntaxes or []):
+            _add_claim(
+                provenance="documented_help",
+                category="syntax",
+                predicate="syntax",
+                claim_text=f"{ent_name} documented syntax: {syn}",
+                structured={"syntax": syn},
+                snippet=self._find_snippet(plain, syn, syn),
+                value_key=syn,
+                confidence=0.75,
+            )
+
+        for unit, val_str in (costs or {}).items():
+            m_num = re.search(r"(\d+)", str(val_str))
+            num_val = int(m_num.group(1)) if m_num else None
+            _add_claim(
+                provenance="documented_help",
+                category="resource_cost",
+                predicate=f"{unit}_cost" if "cost" not in unit else unit,
+                claim_text=f"{ent_name} documents {unit} cost: {val_str}",
+                structured={"unit": unit, "raw": val_str, "numeric": num_val},
+                snippet=self._find_snippet(plain, str(val_str), f"{unit}: {val_str}"),
+                value_key=f"{unit}:{val_str}",
+                confidence=0.75,
+            )
+
+        if int(min_level or 0) > 0:
+            _add_claim(
+                provenance="documented_help",
+                category="requirement",
+                predicate="min_level",
+                claim_text=f"{ent_name} documents minimum level {int(min_level)}",
+                structured={"min_level": int(min_level)},
+                snippet=self._find_snippet(plain, str(min_level), f"min_level {min_level}"),
+                value_key=f"min_level:{min_level}",
+                confidence=0.75,
+            )
+
+        if level_range:
+            _add_claim(
+                provenance="documented_help",
+                category="level_range",
+                predicate="level_range",
+                claim_text=f"{ent_name} documents level range {level_range[0]}-{level_range[1]}",
+                structured={"min_level": int(level_range[0]), "max_level": int(level_range[1])},
+                snippet=self._find_snippet(plain, str(level_range[0]), f"{level_range[0]}-{level_range[1]}"),
+                value_key=f"{level_range[0]}-{level_range[1]}",
+                confidence=0.75,
+            )
+
+        for req in (requirements or []):
+            _add_claim(
+                provenance="documented_help",
+                category="requirement",
+                predicate="requires",
+                claim_text=f"{ent_name} requires: {req}",
+                structured={"requirement": req},
+                snippet=self._find_snippet(plain, req, req),
+                value_key=req,
+                confidence=0.70,
+            )
+
+        for rst in (restrictions or []):
+            _add_claim(
+                provenance="documented_help",
+                category="restriction",
+                predicate="restriction",
+                claim_text=f"{ent_name} restriction: {rst}",
+                structured={"restriction": rst},
+                snippet=self._find_snippet(plain, rst, rst),
+                value_key=rst,
+                confidence=0.70,
+            )
+
+        for imm in (immunities or []):
+            _add_claim(
+                provenance="documented_help",
+                category="combat_trait",
+                predicate="immune_to",
+                claim_text=f"{ent_name} is documented immune to {imm}",
+                structured={"trait": imm.lower(), "polarity": "immune"},
+                snippet=self._find_snippet(plain, imm, f"immune to {imm}"),
+                value_key=f"imm:{imm}",
+                confidence=0.70,
+            )
+
+        for res in (resistances or []):
+            _add_claim(
+                provenance="documented_help",
+                category="combat_trait",
+                predicate="resistant_to",
+                claim_text=f"{ent_name} is documented resistant to {res}",
+                structured={"trait": res.lower(), "polarity": "resistant"},
+                snippet=self._find_snippet(plain, res, f"resistant to {res}"),
+                value_key=f"res:{res}",
+                confidence=0.70,
+            )
+
+        for vuln in (vulnerabilities or []):
+            _add_claim(
+                provenance="documented_help",
+                category="combat_trait",
+                predicate="vulnerable_to",
+                claim_text=f"{ent_name} is documented vulnerable to {vuln}",
+                structured={"trait": vuln.lower(), "polarity": "vulnerable"},
+                snippet=self._find_snippet(plain, vuln, f"vulnerable to {vuln}"),
+                value_key=f"vuln:{vuln}",
+                confidence=0.70,
+            )
+
+        for stat_k, stat_v in (item_stats or {}).items():
+            _add_claim(
+                provenance="documented_help",
+                category="item_property",
+                predicate=f"stat_{stat_k}",
+                claim_text=f"{ent_name} documents stat {stat_k}={stat_v}",
+                structured={"stat": stat_k, "value": int(stat_v)},
+                snippet=self._find_snippet(plain, stat_k, f"{stat_k} {stat_v}"),
+                value_key=f"{stat_k}:{stat_v}",
+                confidence=0.70,
+            )
+
+        for tm in (travel_methods or []):
+            _add_claim(
+                provenance="documented_help",
+                category="area_travel",
+                predicate="travel_method",
+                claim_text=f"{ent_name} mentions travel method '{tm}'",
+                structured={"travel_method": tm},
+                snippet=self._find_snippet(plain, tm, tm),
+                value_key=tm,
+                confidence=0.65,
+            )
+
+        # Distinguish inferred mechanics implied in prose (must be empirically tested)
+        inference_patterns = (
+            ("works_only_outdoors", re.compile(r"\b(?:only\s+(?:work|cast|used)\s+outdoors?|must\s+be\s+outside)\b", re.I)),
+            ("cannot_flee", re.compile(r"\b(?:no\s+flee|cannot\s+flee|prevent(?:s)?\s+fleeing|no-recall)\b", re.I)),
+            ("passive_mechanic", re.compile(r"\b(?:automatically\s+(?:triggers?|activates?)|passive(?:ly)?)\b", re.I)),
+            ("damage_scaling", re.compile(r"\b(?:scales?\s+with|more\s+damage\s+(?:at|against)|bonus\s+against)\s+([a-z0-9 '\-]{2,32})", re.I)),
+            ("duration_hint", re.compile(r"\b(?:lasts?\s+(?:for\s+)?(?:around\s+|approx(?:imately)?\s+)?(\d+)\s+(?:ticks?|rounds?|seconds?|minutes?|hours?))\b", re.I)),
+        )
+        for pred, pat in inference_patterns:
+            m_inf = pat.search(plain)
+            if m_inf:
+                snip = self._find_snippet(plain, m_inf.group(0), m_inf.group(0))
+                _add_claim(
+                    provenance="inferred_from_help",
+                    category="inferred_mechanic",
+                    predicate=pred,
+                    claim_text=f"Inferred from {kw}: {snip}",
+                    structured={"match": m_inf.group(0), "captured": list(m_inf.groups())},
+                    snippet=snip,
+                    value_key=m_inf.group(0),
+                    confidence=0.45,
+                )
+
+        return written
+
+    def extract_all_help_claims(self, *, max_topics: Optional[int] = None) -> dict[str, int]:
+        rows = self.db.conn.execute(
+            "SELECT primary_keyword, body_plain FROM help_topics WHERE body_plain IS NOT NULL ORDER BY primary_keyword ASC"
+        ).fetchall()
+        topics = 0
+        claims = 0
+        for r in rows:
+            if max_topics is not None and topics >= max_topics:
+                break
+            kw = str(r["primary_keyword"]).upper()
+            res = self.extract_help_entry(kw)
+            if res.get("indexed"):
+                topics += 1
+                claims += int(res.get("claims_extracted") or 0)
+        return {"topics_processed": topics, "claims_extracted": claims}
+
+    def extract_command_claims(
+        self,
+        command: str,
+        plain_text: str,
+        *,
+        entries: Optional[list[dict[str, Any]]] = None,
+    ) -> list[dict[str, Any]]:
+        """Extract structured claims from command responses (`commands`, `areas`, `slist`)."""
+        cmd_clean = str(command or "").strip().lower()
+        plain = str(plain_text or "").strip()
+        if not cmd_clean or not plain:
+            return []
+        sha = _sha256_text(plain)
+        written: list[dict[str, Any]] = []
+
+        if cmd_clean == "commands" and entries:
+            for e in entries:
+                cname = str(e.get("command_name") or "").strip().lower()
+                if not cname:
+                    continue
+                min_lvl = int(e.get("min_level") or 0)
+                cid = self._claim_id("COMMANDS", "command_response", "command", cname, "available_at_level", str(min_lvl))
+                rec = self.db.upsert_help_claim(
+                    cid,
+                    topic="COMMANDS",
+                    entity_type="command",
+                    entity_name=cname,
+                    category="command_unlock",
+                    predicate="min_level",
+                    claim_text=f"Command '{cname}' listed in `commands` at min_level={min_lvl}",
+                    structured={"command": cname, "min_level": min_lvl, "category": e.get("category")},
+                    source_snippet=f"{cname} (min_level={min_lvl})",
+                    source_table="command_registry",
+                    source_command=cmd_clean,
+                    source_sha256=sha,
+                    provenance="command_response",
+                    verification_status="untested",
+                    confidence=0.80,
+                )
+                if rec:
+                    written.append(rec)
+        elif cmd_clean.startswith("slist ") and entries:
+            for e in entries:
+                sname = str(e.get("name") or "").strip().lower()
+                cls_n = str(e.get("class") or cmd_clean.split(None, 1)[1]).strip()
+                lvl = int(e.get("level") or 0)
+                etype = str(e.get("type") or "skill").lower()
+                if not sname:
+                    continue
+                cid = self._claim_id(f"SLIST:{cls_n}", "command_response", etype, sname, "unlocked_at", f"{cls_n}:{lvl}")
+                rec = self.db.upsert_help_claim(
+                    cid,
+                    topic=f"SLIST:{cls_n.upper()}",
+                    entity_type=etype if etype in ("skill", "spell") else "skill",
+                    entity_name=sname,
+                    category="class_skill",
+                    predicate="unlock_level",
+                    claim_text=f"{cls_n} unlocks {etype} '{sname}' at level {lvl}",
+                    structured={"class": cls_n, "type": etype, "level": lvl, "adept_pct": e.get("adept_pct")},
+                    source_snippet=f"{cls_n} Level {lvl}: {sname} ({e.get('adept_pct')}% adept)",
+                    source_table="skills",
+                    source_command=cmd_clean,
+                    source_sha256=sha,
+                    provenance="command_response",
+                    verification_status="untested",
+                    confidence=0.85,
+                )
+                if rec:
+                    written.append(rec)
+        elif cmd_clean == "areas":
+            for ln in plain.splitlines():
+                s = ln.strip()
+                if not s:
+                    continue
+                m_pipe = re.match(
+                    r"^([^|]+?)\s*\|\s*([^|]+?)\s*\|\s*(\d+)\s*\|\s*(\d+)\s*-\s*(\d+)\s*\|?\s*$",
+                    s,
+                )
+                if m_pipe:
+                    aname = m_pipe.group(2).strip()
+                    avg_l = int(m_pipe.group(3))
+                    rmin, rmax = int(m_pipe.group(4)), int(m_pipe.group(5))
+                    cid = self._claim_id("AREAS", "command_response", "area", aname, "level_range", f"{rmin}-{rmax}")
+                    rec = self.db.upsert_help_claim(
+                        cid,
+                        topic="AREAS",
+                        entity_type="area",
+                        entity_name=aname,
+                        category="area_index",
+                        predicate="recommended_level_range",
+                        claim_text=f"Area '{aname}' lists recommended levels {rmin}-{rmax} (avg mob lvl {avg_l})",
+                        structured={"area": aname, "min_level": rmin, "max_level": rmax, "avg_mob_level": avg_l},
+                        source_snippet=s[:280],
+                        source_table="areas",
+                        source_command=cmd_clean,
+                        source_sha256=sha,
+                        provenance="command_response",
+                        verification_status="untested",
+                        confidence=0.80,
+                    )
+                    if rec:
+                        written.append(rec)
+        return written
+
+    def create_hypothesis_from_claim(
+        self,
+        claim_or_id: str | dict[str, Any],
+        *,
+        test_commands: Optional[list[str]] = None,
+        control_commands: Optional[list[str]] = None,
+        min_clean_trials: int = 3,
+        min_control_trials: int = 0,
+        safety_requirements: Optional[dict[str, Any]] = None,
+    ) -> dict[str, Any]:
+        claim: Optional[dict[str, Any]] = None
+        if isinstance(claim_or_id, dict):
+            claim = claim_or_id
+        else:
+            row = self.db.conn.execute(
+                "SELECT * FROM help_claims WHERE claim_id = ?", (str(claim_or_id),)
+            ).fetchone()
+            if row:
+                claim = dict(row)
+                claim["structured"] = self.db._decode_json_field(claim.get("structured_json"), {})
+        if not claim:
+            raise KeyError(f"Unknown help_claim: {claim_or_id}")
+
+        cid = str(claim["claim_id"])
+        ent_type = str(claim["entity_type"])
+        ent_name = str(claim["entity_name"])
+        pred = str(claim["predicate"])
+        hid = "mhyp_" + hashlib.sha1(f"claim:{cid}".encode("utf-8")).hexdigest()[:16]
+        existing = self.db.get_mechanic_hypothesis(hid)
+        if existing:
+            return existing
+
+        st = claim.get("structured") or {}
+        if test_commands:
+            treat_cmds = list(test_commands)
+        elif ent_type == "spell":
+            treat_cmds = [f"cast '{ent_name.lower()}'"]
+        elif ent_type in ("skill", "command"):
+            treat_cmds = [ent_name.lower()]
+        else:
+            treat_cmds = [ent_name.lower()]
+
+        ctrl_cmds = list(control_commands or [])
+        prediction = f"Executing {treat_cmds[0]} will confirm {claim['claim_text']}"
+        hyp = self.db.upsert_mechanic_hypothesis(
+            hid,
+            entity_type=ent_type,
+            entity_name=ent_name,
+            field_name=pred,
+            statement=str(claim["claim_text"]),
+            prediction=prediction,
+            variables={"claim_structured": st, "topic": claim.get("topic"), "provenance": claim.get("provenance")},
+            controls={"control_commands": ctrl_cmds, "require_unconfounded": True},
+            expected_observation=json.dumps(st, sort_keys=True),
+            safety_requirements=safety_requirements or {"min_hp_pct": 0.65, "command_gate": True, "safe_room_preferred": True},
+            source_claim_id=cid,
+            undocumented=False,
+            status="untested",
+            confidence=0.0,
+        )
+        pid = "prot_" + hid
+        self.db.upsert_experiment_protocol(
+            pid,
+            hypothesis_id=hid,
+            name=f"Verify {ent_name}.{pred}",
+            entity_type=ent_type,
+            entity_name=ent_name,
+            field_name=pred,
+            control_commands=ctrl_cmds,
+            treatment_commands=treat_cmds,
+            variables=st,
+            confound_checks=["regeneration_tick", "healing_tick", "multiple_combatants", "equipment_swap", "missing_vitals_or_prompt"],
+            safety_bounds=safety_requirements or {"min_hp_pct": 0.65, "abort_on_botstop": True},
+            min_clean_trials=min_clean_trials,
+            min_control_trials=min_control_trials,
+        )
+        return hyp
+
+    def create_undocumented_hypothesis(
+        self,
+        *,
+        entity_type: str,
+        entity_name: str,
+        field_name: str,
+        statement: str,
+        prediction: str,
+        treatment_commands: list[str],
+        control_commands: Optional[list[str]] = None,
+        char_key: Optional[str] = None,
+        variables: Optional[dict[str, Any]] = None,
+        expected_observation: str = "",
+        safety_requirements: Optional[dict[str, Any]] = None,
+        min_clean_trials: int = 3,
+        min_control_trials: int = 2,
+    ) -> dict[str, Any]:
+        """Register an explicitly undocumented mechanic hypothesis (e.g., emergent live observation)."""
+        hid = "mhyp_" + hashlib.sha1(
+            f"undoc:{entity_type.lower()}:{entity_name.lower()}:{field_name.lower()}:{statement.lower()}".encode("utf-8")
+        ).hexdigest()[:16]
+        existing = self.db.get_mechanic_hypothesis(hid)
+        if existing:
+            return existing
+        hyp = self.db.upsert_mechanic_hypothesis(
+            hid,
+            char_key=char_key,
+            entity_type=entity_type,
+            entity_name=entity_name,
+            field_name=field_name,
+            statement=statement,
+            prediction=prediction,
+            variables=variables or {},
+            controls={"control_commands": list(control_commands or []), "require_unconfounded": True},
+            expected_observation=expected_observation,
+            safety_requirements=safety_requirements or {"min_hp_pct": 0.65, "command_gate": True},
+            source_claim_id=None,
+            undocumented=True,
+            status="untested",
+            confidence=0.0,
+        )
+        self.db.upsert_experiment_protocol(
+            "prot_" + hid,
+            hypothesis_id=hid,
+            name=f"Probe undocumented {entity_name}.{field_name}",
+            entity_type=entity_type,
+            entity_name=entity_name,
+            field_name=field_name,
+            control_commands=list(control_commands or []),
+            treatment_commands=list(treatment_commands),
+            variables=variables or {},
+            confound_checks=["regeneration_tick", "healing_tick", "multiple_combatants", "equipment_swap"],
+            safety_bounds=safety_requirements or {"min_hp_pct": 0.65, "abort_on_botstop": True},
+            min_clean_trials=min_clean_trials,
+            min_control_trials=min_control_trials,
+        )
+        return hyp
+
+    def generate_hypotheses_from_claims(
+        self,
+        *,
+        limit: int = 50,
+        provenances: tuple[str, ...] = ("documented_help", "inferred_from_help", "command_response"),
+    ) -> list[dict[str, Any]]:
+        """Convert untested help/command claims into durable hypothesis + protocol pairs."""
+        claims = self.db.query_help_claims(verification_status="untested", limit=max(1, int(limit) * 2))
+        created: list[dict[str, Any]] = []
+        for c in claims:
+            if len(created) >= limit:
+                break
+            if str(c.get("provenance")) not in provenances:
+                continue
+            if str(c.get("category")) not in ("resource_cost", "syntax", "combat_trait", "inferred_mechanic", "class_skill"):
+                continue
+            created.append(self.create_hypothesis_from_claim(c))
+        return created
+
+    def record_controlled_trial(
+        self,
+        hypothesis_id: str,
+        *,
+        char_key: str,
+        trial_arm: str,
+        command: str,
+        pre_state: Optional[dict[str, Any]],
+        raw_response: str,
+        plain_response: str,
+        post_state: Optional[dict[str, Any]],
+        observed_metric: Optional[float] = None,
+        observed_label: str = "",
+        started_utc: Optional[float] = None,
+        completed_utc: Optional[float] = None,
+        context_key: str = "",
+        expected_target: Optional[str] = None,
+        allow_gear_swap: bool = False,
+        extra_confound_reasons: Optional[list[str]] = None,
+        provenance: str = "live_observation",
+        auto_evaluate: bool = True,
+    ) -> dict[str, Any]:
+        """Persist one controlled trial, auto-detect confounders, and re-evaluate hypothesis."""
+        hyp = self.db.get_mechanic_hypothesis(hypothesis_id)
+        if not hyp:
+            raise KeyError(f"Unknown mechanic_hypothesis: {hypothesis_id}")
+        lines = [ln for ln in str(plain_response or "").splitlines() if ln.strip()]
+        confounded, reasons = detect_trial_confounders(
+            pre_state,
+            post_state,
+            lines,
+            command=command,
+            expected_target=expected_target,
+            allow_gear_swap=allow_gear_swap,
+        )
+        for er in (extra_confound_reasons or []):
+            if er and er not in reasons:
+                reasons.append(er)
+                confounded = True
+
+        pre = pre_state or {}
+        post = post_state or {}
+        delta: dict[str, Any] = {}
+        for k in ("hp_cur", "resource_cur", "mv_cur", "xp_cur", "level", "armor"):
+            if pre.get(k) is not None and post.get(k) is not None:
+                try:
+                    delta[f"{k}_delta"] = int(post[k]) - int(pre[k])
+                except (TypeError, ValueError):
+                    pass
+
+        st_u = float(started_utc) if started_utc is not None else float(self._wall_clock())
+        end_u = float(completed_utc) if completed_utc is not None else float(self._wall_clock())
+        trial_id = "trl_" + uuid.uuid4().hex[:16]
+        prot_id = "prot_" + hypothesis_id
+        if self.db.get_experiment_protocol(prot_id) is None:
+            prot_id = None
+        trial = self.db.record_experiment_trial(
+            trial_id,
+            protocol_id=prot_id,
+            hypothesis_id=hypothesis_id,
+            char_key=char_key,
+            trial_arm=trial_arm,
+            command=command,
+            pre_state=pre,
+            raw_response=raw_response,
+            plain_response=plain_response,
+            post_state=post,
+            delta=delta,
+            observed_metric=observed_metric,
+            observed_label=observed_label,
+            started_utc=st_u,
+            completed_utc=end_u,
+            elapsed_sec=max(0.0, end_u - st_u),
+            confounded=confounded,
+            confound_reasons=reasons,
+            context_key=context_key,
+            provenance=provenance,
+        )
+        evaluation = self.evaluate_hypothesis_trials(hypothesis_id) if auto_evaluate else None
+        return {"trial": trial, "evaluation": evaluation}
+
+    def evaluate_hypothesis_trials(
+        self,
+        hypothesis_id: str,
+        *,
+        expected_value: Optional[float] = None,
+        direction: str = "match_expected",
+        min_trials: Optional[int] = None,
+        min_controls: Optional[int] = None,
+    ) -> dict[str, Any]:
+        """Statistically evaluate all persisted trials for `hypothesis_id`, promote
+        verified findings into `discovery_facts`, update `help_claims`, and log any
+        contradictions against documented claims."""
+        hyp = self.db.get_mechanic_hypothesis(hypothesis_id)
+        if not hyp:
+            raise KeyError(f"Unknown mechanic_hypothesis: {hypothesis_id}")
+        prot = self.db.get_experiment_protocol("prot_" + hypothesis_id)
+        eff_min_trials = int(min_trials if min_trials is not None else ((prot or {}).get("min_clean_trials") or 3))
+        eff_min_ctrl = int(min_controls if min_controls is not None else ((prot or {}).get("min_control_trials") or 0))
+
+        all_trials = self.db.list_experiment_trials(hypothesis_id=hypothesis_id, limit=500)
+        total_cnt = len(all_trials)
+        conf_cnt = sum(1 for t in all_trials if t.get("confounded"))
+        clean_trials = [t for t in all_trials if not t.get("confounded")]
+
+        ctrl_vals: list[float] = []
+        treat_vals: list[float] = []
+        ctx_groups: dict[str, list[float]] = {}
+        for t in clean_trials:
+            if t.get("observed_metric") is None:
+                continue
+            val = float(t["observed_metric"])
+            if t.get("trial_arm") == "control":
+                ctrl_vals.append(val)
+            else:
+                treat_vals.append(val)
+                ck = str(t.get("context_key") or "").strip()
+                if ck:
+                    ctx_groups.setdefault(ck, []).append(val)
+
+        # Infer expected numeric value from linked claim if not passed explicitly
+        eff_exp = expected_value
+        claim_doc: Optional[dict[str, Any]] = None
+        if hyp.get("source_claim_id"):
+            crow = self.db.conn.execute(
+                "SELECT * FROM help_claims WHERE claim_id = ?", (str(hyp["source_claim_id"]),)
+            ).fetchone()
+            if crow:
+                claim_doc = dict(crow)
+                claim_doc["structured"] = self.db._decode_json_field(claim_doc.get("structured_json"), {})
+                if eff_exp is None:
+                    num = claim_doc["structured"].get("numeric")
+                    if num is not None:
+                        eff_exp = float(num)
+
+        ev = evaluate_controlled_hypothesis(
+            ctrl_vals,
+            treat_vals,
+            expected_value=eff_exp,
+            direction=direction,
+            min_trials=eff_min_trials,
+            min_controls=eff_min_ctrl,
+            context_groups=ctx_groups if len(ctx_groups) >= 2 else None,
+        )
+        t_stats = ev["treatment_stats"]
+        status = ev["status"]
+        conf = float(ev["confidence"])
+
+        updated_hyp = self.db.upsert_mechanic_hypothesis(
+            hypothesis_id,
+            char_key=hyp.get("char_key"),
+            entity_type=hyp["entity_type"],
+            entity_name=hyp["entity_name"],
+            field_name=hyp["field_name"],
+            statement=hyp["statement"],
+            prediction=hyp.get("prediction") or "",
+            variables=hyp.get("variables") or {},
+            controls=hyp.get("controls") or {},
+            expected_observation=hyp.get("expected_observation") or "",
+            safety_requirements=hyp.get("safety_requirements") or {},
+            source_claim_id=hyp.get("source_claim_id"),
+            undocumented=bool(hyp.get("undocumented")),
+            status=status,
+            confidence=conf,
+            trial_count=total_cnt,
+            clean_trial_count=len(clean_trials),
+            confounded_trial_count=conf_cnt,
+            control_count=len(ctrl_vals),
+            treatment_count=len(treat_vals),
+            mean_effect=t_stats.get("mean"),
+            variance_effect=t_stats.get("variance"),
+            stddev_effect=t_stats.get("stddev"),
+            uncertainty_bound=ev.get("uncertainty_bound"),
+            context_summary=ev.get("context_stats") or {},
+            resolution_note=str(ev.get("note") or ""),
+        )
+
+        # Update linked help_claim status
+        if claim_doc is not None:
+            self.db.upsert_help_claim(
+                claim_doc["claim_id"],
+                topic=claim_doc["topic"],
+                entity_type=claim_doc["entity_type"],
+                entity_name=claim_doc["entity_name"],
+                category=claim_doc["category"],
+                predicate=claim_doc["predicate"],
+                claim_text=claim_doc["claim_text"],
+                structured=claim_doc["structured"],
+                source_snippet=claim_doc["source_snippet"],
+                source_table=claim_doc["source_table"],
+                source_command=claim_doc["source_command"],
+                source_sha256=claim_doc.get("source_sha256"),
+                provenance=claim_doc["provenance"],
+                verification_status=status,
+                confidence=conf,
+            )
+
+        # Promote ONLY validated or context-dependent clean findings into discovery_facts
+        if status in ("validated", "context-dependent") and t_stats.get("mean") is not None:
+            if status == "context-dependent" and ev.get("context_stats"):
+                for ck, cst in ev["context_stats"].items():
+                    if int(cst["n"]) < 2:
+                        continue
+                    fid = "fct_" + hashlib.sha1(
+                        f"{hyp['entity_type']}|{hyp['entity_name']}|{hyp['field_name']}|{ck}".encode("utf-8")
+                    ).hexdigest()[:16]
+                    self.db.upsert_discovery_fact(
+                        fid,
+                        entity_type=hyp["entity_type"],
+                        entity_name=hyp["entity_name"],
+                        field_name=hyp["field_name"],
+                        fact_value=cst["mean"],
+                        summary=f"Context '{ck}': {hyp['entity_name']}.{hyp['field_name']}={cst['mean']} (n={cst['n']})",
+                        context_key=ck,
+                        status="context-dependent",
+                        provenance="empirical_validated",
+                        confidence=conf,
+                        sample_count=int(cst["n"]),
+                        clean_sample_count=int(cst["n"]),
+                        mean_val=cst.get("mean"),
+                        variance_val=cst.get("variance"),
+                        stddev_val=cst.get("stddev"),
+                        uncertainty_low=cst.get("ci_low"),
+                        uncertainty_high=cst.get("ci_high"),
+                        context_conditions={"context_key": ck},
+                        supporting_hypothesis_id=hypothesis_id,
+                        source_claim_id=hyp.get("source_claim_id"),
+                    )
+            else:
+                fid = "fct_" + hashlib.sha1(
+                    f"{hyp['entity_type']}|{hyp['entity_name']}|{hyp['field_name']}|".encode("utf-8")
+                ).hexdigest()[:16]
+                self.db.upsert_discovery_fact(
+                    fid,
+                    entity_type=hyp["entity_type"],
+                    entity_name=hyp["entity_name"],
+                    field_name=hyp["field_name"],
+                    fact_value=t_stats["mean"],
+                    summary=f"Validated {hyp['entity_name']}.{hyp['field_name']}={t_stats['mean']} +/- {ev.get('uncertainty_bound') or 0.0} (n={t_stats['n']})",
+                    context_key="",
+                    status="validated",
+                    provenance="empirical_validated",
+                    confidence=conf,
+                    sample_count=total_cnt,
+                    clean_sample_count=len(clean_trials),
+                    mean_val=t_stats.get("mean"),
+                    variance_val=t_stats.get("variance"),
+                    stddev_val=t_stats.get("stddev"),
+                    uncertainty_low=t_stats.get("ci_low"),
+                    uncertainty_high=t_stats.get("ci_high"),
+                    supporting_hypothesis_id=hypothesis_id,
+                    source_claim_id=hyp.get("source_claim_id"),
+                )
+            # Also sync into world_knowledge_entries at verified_mechanic tier
+            self.record_fact(
+                hyp["entity_type"],
+                hyp["entity_name"],
+                hyp["field_name"],
+                t_stats["mean"],
+                source=f"hypothesis:{hypothesis_id}",
+                provenance="verified_mechanic",
+                confidence=conf,
+            )
+
+        # If refuted against a documented help claim, persist structured contradiction
+        if status == "refuted" and t_stats.get("mean") is not None:
+            doc_val_str = str(eff_exp if eff_exp is not None else hyp.get("expected_observation") or "documented")
+            doc_src = str((claim_doc or {}).get("source_command") or (claim_doc or {}).get("topic") or "help")
+            doc_prov = str((claim_doc or {}).get("provenance") or "documented_help")
+            self.db.record_discovery_contradiction(
+                entity_type=hyp["entity_type"],
+                entity_name=hyp["entity_name"],
+                field_name=hyp["field_name"],
+                documented_value=doc_val_str,
+                documented_source=doc_src,
+                documented_provenance=doc_prov,
+                observed_value=f"{t_stats['mean']} (n={t_stats['n']}, std={t_stats['stddev']})",
+                observed_source=f"hypothesis:{hypothesis_id}",
+                observed_provenance="empirical_validated",
+                claim_id=hyp.get("source_claim_id"),
+                hypothesis_id=hypothesis_id,
+                status="open",
+                severity=conf,
+                notes=str(ev.get("note") or "Live repeated trials refuted documented expectation."),
+            )
+            self.db.record_knowledge_contradiction(
+                entity_type=hyp["entity_type"],
+                entity_name=hyp["entity_name"],
+                field_name=hyp["field_name"],
+                claim_a_value=doc_val_str,
+                claim_a_provenance="documented",
+                claim_a_source=doc_src,
+                claim_a_confidence=0.70,
+                claim_b_value=str(t_stats["mean"]),
+                claim_b_provenance="verified_mechanic",
+                claim_b_source=f"hypothesis:{hypothesis_id}",
+                claim_b_confidence=conf,
+                status="open",
+                resolution_note=str(ev.get("note") or ""),
+            )
+
+        return {"hypothesis": updated_hyp, "evaluation": ev}
+
+    def record_affect_duration_sample(
+        self,
+        affect_name: str,
+        duration_sec: float,
+        *,
+        polarity: str = "buff",
+        char_level: Optional[int] = None,
+        char_class: Optional[str] = None,
+    ) -> dict[str, Any]:
+        """Record an elapsed UTC buff/debuff duration observation and promote once n >= 3."""
+        norm = str(affect_name or "").strip().lower()
+        if not norm:
+            return {"recorded": False}
+        dur = round(max(0.0, float(duration_sec)), 3)
+        samples_map = dict(self.db.get_kv("affect_duration_samples", {}) or {})
+        series = list(samples_map.get(norm) or [])
+        series.append(dur)
+        series = series[-30:]
+        samples_map[norm] = series
+        self.db.set_kv("affect_duration_samples", samples_map)
+
+        stats = compute_sample_stats(series)
+        n = int(stats["n"])
+        status = "validated" if n >= 3 else "piloted"
+        conf = round(min(0.98, 0.55 + n * 0.08), 4) if n >= 3 else round(0.25 + n * 0.1, 4)
+        fid = "fct_" + hashlib.sha1(f"spell|{norm}|duration_sec|".encode("utf-8")).hexdigest()[:16]
+        fact = self.db.upsert_discovery_fact(
+            fid,
+            entity_type="spell",
+            entity_name=norm.title(),
+            field_name="duration_sec",
+            fact_value=stats["mean"],
+            summary=f"{norm} observed duration {stats['mean']}s (n={n}, min={stats['min']}s, max={stats['max']}s)",
+            status=status,
+            provenance="empirical_validated",
+            confidence=conf,
+            sample_count=n,
+            clean_sample_count=n,
+            mean_val=stats.get("mean"),
+            variance_val=stats.get("variance"),
+            stddev_val=stats.get("stddev"),
+            uncertainty_low=stats.get("ci_low"),
+            uncertainty_high=stats.get("ci_high"),
+            context_conditions={"polarity": polarity, "last_level": char_level, "last_class": char_class},
+        )
+        return {"recorded": True, "affect": norm, "status": status, "stats": stats, "fact": fact}
+
+    def get_verified_discovery_fact(
+        self,
+        entity_type: str,
+        entity_name: str,
+        field_name: str,
+        *,
+        context_key: str = "",
+        include_piloted: bool = False,
+    ) -> Optional[dict[str, Any]]:
+        """Return strictly verified (`validated` / `context-dependent`) empirical facts,
+        never conflating untested help claims or player_supplied reports."""
+        rows = self.db.query_discovery_facts(
+            entity_type=entity_type,
+            entity_name=entity_name,
+            field_name=field_name,
+            validated_only=not include_piloted,
+            limit=20,
+        )
+        if not rows:
+            return None
+        if context_key:
+            for r in rows:
+                if str(r.get("context_key") or "").lower() == context_key.lower():
+                    return r
+        for r in rows:
+            if not r.get("context_key"):
+                return r
+        return rows[0]
+
+    def get_discovery_guidance(
+        self,
+        *,
+        entity_type: Optional[str] = None,
+        entity_name: Optional[str] = None,
+    ) -> dict[str, Any]:
+        """Return verified empirical facts separated cleanly from untested help claims."""
+        verified = self.db.query_discovery_facts(
+            entity_type=entity_type,
+            entity_name=entity_name,
+            validated_only=True,
+            limit=100,
+        )
+        untested = self.db.query_help_claims(
+            entity_type=entity_type,
+            entity_name=entity_name,
+            verification_status="untested",
+            limit=100,
+        )
+        contradictions = self.db.list_discovery_contradictions(
+            entity_type=entity_type,
+            entity_name=entity_name,
+            status="open",
+            limit=50,
+        )
+        return {
+            "verified_facts": verified,
+            "untested_claims": untested,
+            "open_contradictions": contradictions,
+        }
+
+    def sync_from_cartobot_tables(self) -> dict[str, int]:
+        """Project offline Cartobot web tables into WorldIntelligence strictly as unverified priors.
+
+        Never overwrites empirical `live_observation` entries, filters AFK player rows via
+        `is_non_mob_entity`, and guards Town of Blackmoor against false `danger` hazards.
+        """
+        from dod_bot_pkg.cartobot_web import is_town_of_blackmoor, sanitize_cartobot_room_flags
+        from dod_bot_pkg.parser import is_non_mob_entity
+
+        counts = {"areas": 0, "mobs": 0, "items": 0, "passages": 0}
+
+        def _has_stronger_entry(category: str, name: str) -> bool:
+            row = self.db.conn.execute(
+                "SELECT provenance FROM world_knowledge WHERE category = ? AND LOWER(name) = LOWER(?) LIMIT 1",
+                (category, name),
+            ).fetchone()
+            if not row:
+                return False
+            existing_rank = WORLD_INTEL_PROVENANCE_RANK.get(str(row["provenance"] or ""), 0)
+            return existing_rank > WORLD_INTEL_PROVENANCE_RANK.get("map_inferred", 1)
+
+        for ar in self.db.list_cartobot_areas():
+            a_name = str(ar.get("area") or "").strip()
+            if not a_name or _has_stronger_entry("area", a_name):
+                continue
+            danger_rooms = 0 if is_town_of_blackmoor(a_name) else int(ar.get("danger_rooms") or 0)
+            self.db.upsert_world_knowledge(
+                category="area",
+                name=a_name,
+                summary=f"Cartobot area #{ar.get('vnum_min')}-#{ar.get('vnum_max')} ({ar.get('room_count', 0)} rooms)",
+                structured={
+                    "vnum_min": ar.get("vnum_min"),
+                    "vnum_max": ar.get("vnum_max"),
+                    "room_count": ar.get("room_count", 0),
+                    "unexplored_exits": ar.get("unexplored_exits", 0),
+                    "danger_rooms": danger_rooms,
+                    "status_text": ar.get("status_text") or "",
+                    "cartobot_source": True,
+                },
+                source_topic="cartobot_web",
+                provenance="map_inferred",
+                confidence=0.45,
+            )
+            counts["areas"] += 1
+
+        # Record room-level healer/no-fight landmarks cleanly
+        for rm in self.db.list_cartobot_rooms():
+            r_area = str(rm.get("area") or "").strip()
+            flags = sanitize_cartobot_room_flags(r_area, str(rm.get("flags") or ""))
+            if "healer" in flags.lower() and r_area:
+                self.db.upsert_world_relationship(
+                    "area",
+                    r_area,
+                    "has_healer_room",
+                    "room",
+                    f"#{rm['vnum']} {rm['name']}",
+                    conditions={"vnum": rm["vnum"], "flags": flags},
+                    source_topic="cartobot_web",
+                    provenance="map_inferred",
+                    confidence=0.45,
+                )
+
+        for mb in self.db.list_cartobot_mobs():
+            mline = str(mb.get("mob_line") or "").strip()
+            if not mline or is_non_mob_entity(mline) or _has_stronger_entry("mob", mline):
+                continue
+            self.db.upsert_world_knowledge(
+                category="mob",
+                name=mline,
+                summary=f"Cartobot mob (lv~{mb.get('kill_level') or '?'}, wins={mb.get('wins', 0)})",
+                structured={
+                    "keyword": mb.get("keyword"),
+                    "min_level": mb.get("kill_level"),
+                    "wins": mb.get("wins", 0),
+                    "flees": mb.get("flees", 0),
+                    "deaths": mb.get("deaths", 0),
+                    "guessed_areas": mb.get("guessed_areas") or [],
+                    "cartobot_source": True,
+                },
+                source_topic="cartobot_web",
+                provenance="map_inferred",
+                confidence=0.42,
+            )
+            counts["mobs"] += 1
+
+        for it in self.db.list_cartobot_items():
+            iname = str(it.get("item_name") or "").strip()
+            if not iname or _has_stronger_entry("item", iname):
+                continue
+            st_stats = dict(it.get("structured_stats") or {})
+            self.db.upsert_world_knowledge(
+                category="item",
+                name=iname,
+                summary=f"Cartobot item ({it.get('how_obtained') or 'observed'})",
+                structured={
+                    "how_obtained": it.get("how_obtained"),
+                    "mob_source": it.get("mob_source"),
+                    "area_name": it.get("area_name"),
+                    "room_vnum": it.get("room_vnum"),
+                    "price_copper": it.get("price_copper"),
+                    "stats": st_stats,
+                    "cartobot_source": True,
+                },
+                source_topic="cartobot_web",
+                provenance="map_inferred",
+                confidence=0.42,
+            )
+            if it.get("mob_source"):
+                self.db.upsert_world_relationship(
+                    "mob",
+                    str(it["mob_source"]),
+                    "drops_item",
+                    "item",
+                    iname,
+                    conditions={"area": it.get("area_name"), "cartobot_source": True},
+                    source_topic="cartobot_web",
+                    provenance="map_inferred",
+                    confidence=0.40,
+                )
+            counts["items"] += 1
+
+        for ps in self.db.list_cartobot_passages():
+            dest = str(ps.get("destination") or "").strip()
+            if not dest:
+                continue
+            self.db.upsert_world_relationship(
+                "travel_method",
+                str(ps.get("npc_name") or "ferry"),
+                "travels_to",
+                "area",
+                dest,
+                conditions={"price": ps.get("price_text"), "from_vnum": ps.get("from_vnum"), "cartobot_source": True},
+                source_topic="cartobot_web",
+                provenance="map_inferred",
+                confidence=0.45,
+            )
+            counts["passages"] += 1
+        return counts
+
+    def get_cartobot_priors(self, area_name: Optional[str] = None) -> dict[str, Any]:
+        """Return offline-cached Cartobot world priors cleanly without network calls."""
+        from dod_bot_pkg.cartobot_web import get_cartobot_area_intelligence
+
+        return get_cartobot_area_intelligence(self.db, area_name=area_name)
+
+

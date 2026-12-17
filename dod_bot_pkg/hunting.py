@@ -234,6 +234,7 @@ class HuntingManager:
         learning: Optional[Any] = None,
         catalogue: Optional[Any] = None,
         knowledge: Optional[Any] = None,
+        world_intel: Optional[Any] = None,
         ankheg_min_level: int = 25,
         wall_clock: Optional[Callable[[], float]] = None,
     ) -> None:
@@ -249,6 +250,7 @@ class HuntingManager:
         self.learning = learning
         self.catalogue = catalogue
         self.knowledge = knowledge
+        self.world_intel = world_intel
         self.ankheg_min_level = int(ankheg_min_level)
         if wall_clock is not None:
             self._wall_clock = wall_clock
@@ -262,6 +264,11 @@ class HuntingManager:
         self._last_where_snapshot: Optional[tuple[str, str, int, float, list[dict[str, str]]]] = None
         self._where_same_room_ttl_sec: float = 45.0
         self._where_same_area_ttl_sec: float = 15.0
+        self.integration: Optional[Any] = None
+
+    def reset_transient_state(self) -> None:
+        """Reset transient per-character/session caches on session switch."""
+        self._last_where_snapshot = None
 
     def _now_utc(self) -> float:
         return float(self._wall_clock())
@@ -402,6 +409,22 @@ class HuntingManager:
                 )
                 if g.get("avoid_mob"):
                     return True, f"knowledge_empirical_danger:{g.get('avoid_reason') or 'empirical_hazard'}"
+            except Exception:
+                pass
+
+        # Check empirically validated discovery_facts (never untested help claims or player_supplied)
+        if self.world_intel is not None and hasattr(self.world_intel, "get_verified_discovery_fact"):
+            try:
+                for df_field in ("dangerous", "avoid"):
+                    df = self.world_intel.get_verified_discovery_fact("mob", clean or mob_name, df_field)
+                    if (
+                        df
+                        and df.get("status") in ("validated", "context-dependent")
+                        and df.get("provenance") != "player_supplied"
+                    ):
+                        val = json.loads(df.get("fact_value_json") or "false")
+                        if val:
+                            return True, f"discovery_verified_danger:{df_field}"
             except Exception:
                 pass
 
@@ -611,6 +634,29 @@ class HuntingManager:
                 }
             except Exception:
                 knowledge_guidance_meta = {}
+
+        if self.world_intel is not None and hasattr(self.world_intel, "get_discovery_guidance"):
+            try:
+                dg = self.world_intel.get_discovery_guidance(
+                    entity_type="mob", entity_name=clean or mob_name
+                )
+                ver_facts = [
+                    f for f in (dg.get("verified_facts") or [])
+                    if f.get("provenance") != "player_supplied"
+                ]
+                untested = list(dg.get("untested_claims") or [])
+                if not safety_excluded:
+                    for vf in ver_facts:
+                        fn = str(vf.get("field_name") or "").lower()
+                        if fn == "immunity":
+                            score = max(0.0, score - 12.0)
+                        elif fn == "xp_bonus":
+                            score += 10.0
+                knowledge_guidance_meta["discovery_verified_count"] = len(ver_facts)
+                knowledge_guidance_meta["discovery_untested_count"] = len(untested)
+                knowledge_guidance_meta["discovery_open_contradictions"] = len(dg.get("open_contradictions") or [])
+            except Exception:
+                pass
 
         return {
             "mob_name": clean or mob_name,
@@ -1963,6 +2009,20 @@ class HuntingManager:
             if a and a.lower() not in seen_low:
                 seen_low.add(a.lower())
                 candidate_areas.append(a)
+        for ca in self.db.list_cartobot_areas():
+            a = str(ca.get("area") or "").strip()
+            if a and a.lower() not in seen_low:
+                seen_low.add(a.lower())
+                candidate_areas.append(a)
+
+        gear_bonus_by_area: dict[str, float] = {}
+        try:
+            for ci in self.db.list_cartobot_items():
+                an = str(ci.get("area_name") or "").strip().lower()
+                if an:
+                    gear_bonus_by_area[an] = min(80.0, gear_bonus_by_area.get(an, 0.0) + 20.0)
+        except Exception:
+            pass
 
         best_zone: Optional[dict[str, Any]] = None
         best_score = -1e9
@@ -1998,6 +2058,7 @@ class HuntingManager:
             ).fetchall()
             chosen_path = None
             chosen_rk = None
+            uses_cartobot = False
             if cur_key and target_rooms:
                 for tr in target_rooms:
                     p = find_shortest_path(
@@ -2013,11 +2074,55 @@ class HuntingManager:
                         chosen_path = p
                         chosen_rk = tr["room_key"]
                         break
-            if cur_key and target_rooms and not chosen_path:
+            if cur_key and not chosen_path:
+                # Optional fallback over unified/Cartobot corridor priors if local path unavailable
+                cb_targets = self.db.list_cartobot_rooms(area=area)
+                for tr in target_rooms:
+                    p_uni = find_shortest_path(
+                        self.db,
+                        cur_key,
+                        tr["room_key"],
+                        avoid_dangerous=True,
+                        char_level=lvl,
+                        ankheg_min_level=self.ankheg_min_level,
+                        now_utc=self._now_utc(),
+                        allow_cartobot=True,
+                    )
+                    if p_uni:
+                        chosen_path = p_uni
+                        chosen_rk = tr["room_key"]
+                        uses_cartobot = True
+                        break
+                if not chosen_path and cb_targets:
+                    for cr in cb_targets[:5]:
+                        rk_cb = f"{int(cr['vnum'])}::{cr['name']}::{cr['area']}"
+                        p_uni = find_shortest_path(
+                            self.db,
+                            cur_key,
+                            rk_cb,
+                            avoid_dangerous=True,
+                            char_level=lvl,
+                            ankheg_min_level=self.ankheg_min_level,
+                            now_utc=self._now_utc(),
+                            allow_cartobot=True,
+                        )
+                        if p_uni:
+                            chosen_path = p_uni
+                            chosen_rk = rk_cb
+                            uses_cartobot = True
+                            break
+            if cur_key and not chosen_path:
                 continue
-            if not target_rooms:
+            if not target_rooms and not chosen_rk:
                 continue
-            score = fit + xp_rate - (len(chosen_path) * 10.0 if chosen_path else 50.0)
+            provenance_penalty = 25.0 if uses_cartobot else 0.0
+            score = (
+                fit
+                + xp_rate
+                + gear_bonus_by_area.get(area.lower(), 0.0)
+                - (len(chosen_path) * 10.0 if chosen_path else 50.0)
+                - provenance_penalty
+            )
             if score > best_score:
                 best_score = score
                 best_zone = {
@@ -2025,6 +2130,7 @@ class HuntingManager:
                     "area": area,
                     "room_key": chosen_rk,
                     "path": chosen_path or [],
+                    "uses_cartobot": uses_cartobot,
                     "score": round(score, 2),
                 }
         return best_zone

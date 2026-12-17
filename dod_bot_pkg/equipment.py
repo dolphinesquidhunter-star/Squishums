@@ -18,6 +18,7 @@ Part B:
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 import time
@@ -186,18 +187,16 @@ class InventorySnapshot:
     items: list[dict[str, str]] = field(default_factory=list)
 
 
-def get_class_stat_weights(
-    class_name: Optional[str],
-    level: Optional[int] = None,
-    *,
-    overrides: Optional[dict[str, float]] = None,
-) -> dict[str, float]:
-    cls = (class_name or "warrior").strip().lower()
-    lvl = max(1, int(level or 1))
-    lvl_scale = 1.0 + (min(lvl, 100) / 100.0) * 0.25
+def _split_equipment_classes(class_name: Optional[str]) -> list[str]:
+    from dod_bot_pkg.db import split_class_names
 
+    parts = split_class_names(class_name)
+    return [p.lower() for p in parts] if parts else ["warrior"]
+
+
+def _single_class_stat_weights(cls: str, lvl_scale: float) -> dict[str, float]:
     if cls in CASTER_CLASSES:
-        weights = {
+        return {
             "ac": 1.2,
             "hp": 0.45 * lvl_scale,
             "resource": 0.65 * lvl_scale,
@@ -212,8 +211,8 @@ def get_class_stat_weights(
             "charisma": 1.0,
             "luck": 2.0,
         }
-    elif cls in BP_MELEE_CLASSES:
-        weights = {
+    if cls in BP_MELEE_CLASSES:
+        return {
             "ac": 1.5,
             "hp": 0.55 * lvl_scale,
             "resource": 0.80 * lvl_scale,
@@ -228,8 +227,8 @@ def get_class_stat_weights(
             "charisma": 0.8,
             "luck": 2.0,
         }
-    elif cls in ROGUE_CLASSES:
-        weights = {
+    if cls in ROGUE_CLASSES:
+        return {
             "ac": 1.3,
             "hp": 0.45 * lvl_scale,
             "resource": 0.25,
@@ -244,23 +243,37 @@ def get_class_stat_weights(
             "charisma": 1.0,
             "luck": 3.0,
         }
-    else:
-        # Warrior / Paladin / Barbarian / Knight
-        weights = {
-            "ac": 1.6,
-            "hp": 0.6 * lvl_scale,
-            "resource": 0.2,
-            "hitroll": 4.5 * lvl_scale,
-            "damroll": 5.2 * lvl_scale,
-            "weapon_avg": 3.8 * lvl_scale,
-            "strength": 4.8,
-            "dexterity": 3.0,
-            "constitution": 4.5,
-            "intelligence": 0.8,
-            "wisdom": 1.2,
-            "charisma": 0.8,
-            "luck": 2.0,
-        }
+    return {
+        "ac": 1.6,
+        "hp": 0.6 * lvl_scale,
+        "resource": 0.2,
+        "hitroll": 4.5 * lvl_scale,
+        "damroll": 5.2 * lvl_scale,
+        "weapon_avg": 3.8 * lvl_scale,
+        "strength": 4.8,
+        "dexterity": 3.0,
+        "constitution": 4.5,
+        "intelligence": 0.8,
+        "wisdom": 1.2,
+        "charisma": 0.8,
+        "luck": 2.0,
+    }
+
+
+def get_class_stat_weights(
+    class_name: Optional[str],
+    level: Optional[int] = None,
+    *,
+    overrides: Optional[dict[str, float]] = None,
+) -> dict[str, float]:
+    cls_list = _split_equipment_classes(class_name)
+    lvl = max(1, int(level or 1))
+    lvl_scale = 1.0 + (min(lvl, 100) / 100.0) * 0.25
+    blended_list = [_single_class_stat_weights(c, lvl_scale) for c in cls_list]
+    weights: dict[str, float] = {}
+    for k in blended_list[0]:
+        weights[k] = round(sum(w[k] for w in blended_list) / float(len(blended_list)), 4)
+
     if overrides:
         for k, v in overrides.items():
             if k in weights:
@@ -388,6 +401,22 @@ class EquipmentManager:
                 if isinstance(cand_w, dict) and cand_w:
                     overrides = cand_w
                     break
+        if overrides is None and self.world_intel is not None and hasattr(self.world_intel, "get_verified_discovery_fact"):
+            cls_low = str(cls or "global").strip().lower()
+            for sc_cand in (cls_low, f"class:{cls_low}", "global"):
+                try:
+                    vf = self.world_intel.get_verified_discovery_fact("strategy", sc_cand, "gear_weights")
+                    if (
+                        vf
+                        and vf.get("status") in ("validated", "context-dependent")
+                        and vf.get("provenance") != "player_supplied"
+                    ):
+                        cand_w = json.loads(vf.get("fact_value_json") or "null")
+                        if isinstance(cand_w, dict) and cand_w:
+                            overrides = cand_w
+                            break
+                except Exception:
+                    pass
         return get_class_stat_weights(cls, lvl, overrides=overrides)
 
     def has_sufficient_item_data(self, min_rows: int = 10) -> bool:
@@ -564,27 +593,58 @@ class EquipmentManager:
                                 self.db.flag_item_needs_review(item_key, reason)
                             return False, reason
 
-        # Check class restrictions (`anti-<class>`, `<class>-only`, `only <class>`)
+        # Check class restrictions (`anti-<class>`, `<class>-only`, `only <class>`) across multi-class combos
         if cls:
-            if re.search(rf"\banti[-_ ]?{re.escape(cls)}\b", props):
-                return False, f"class_restricted:anti-{cls}"
+            from dod_bot_pkg.db import split_class_names
 
-            only_matches = re.findall(r"\b([a-z]+)[-_ ]only\b|\bonly\s+([a-z]+)\b", props)
-            allowed_only = {m[0] or m[1] for m in only_matches if (m[0] or m[1])}
+            cls_parts = [c.lower() for c in split_class_names(cls)] or [cls]
             known_classes = {
                 "mage", "cleric", "thief", "warrior", "vampire", "druid",
                 "ranger", "augurer", "paladin", "nephandi", "demon", "barbarian",
                 "necromancer", "psionicist", "knight", "assassin",
             }
+            only_matches = re.findall(r"\b([a-z]+)[-_ ]only\b|\bonly\s+([a-z]+)\b", props)
+            allowed_only = {m[0] or m[1] for m in only_matches if (m[0] or m[1])}
             class_only_set = allowed_only & known_classes
-            if class_only_set and cls not in class_only_set:
+            if class_only_set and not (set(cls_parts) & class_only_set):
                 return False, f"class_restricted:only_{sorted(class_only_set)}_not_{cls}"
 
-            cls_help = (self.db.get_help_topic_body(cls) or "").lower()
-            if cls_help and "cannot wear" in cls_help:
-                item_type = (item.get("item_type") or "").lower()
-                if item_type and f"cannot wear {item_type}" in cls_help:
-                    return False, f"help_class_restricted:{cls}_cannot_wear_{item_type}"
+            for one_cls in cls_parts:
+                if re.search(rf"\banti[-_ ]?{re.escape(one_cls)}\b", props):
+                    return False, f"class_restricted:anti-{one_cls}"
+                cls_help = (self.db.get_help_topic_body(one_cls) or "").lower()
+                if cls_help and "cannot wear" in cls_help:
+                    item_type = (item.get("item_type") or "").lower()
+                    if item_type and f"cannot wear {item_type}" in cls_help:
+                        return False, f"help_class_restricted:{one_cls}_cannot_wear_{item_type}"
+
+        # Check minimum attribute stat prerequisites (e.g. `Requires str >= 14`, `Min Str: 14`, `Minimum Dexterity 15`)
+        stat_field_map: list[tuple[tuple[str, str], tuple[str, ...]]] = [
+            (("strength", "stat_str"), ("str", "strength")),
+            (("intelligence", "stat_int"), ("int", "intelligence")),
+            (("wisdom", "stat_wis"), ("wis", "wisdom")),
+            (("dexterity", "stat_dex"), ("dex", "dexterity")),
+            (("constitution", "stat_con"), ("con", "constitution")),
+            (("charisma", "stat_cha"), ("cha", "charisma")),
+            (("luck", "stat_lck"), ("lck", "luck")),
+        ]
+        for cols, aliases in stat_field_map:
+            char_stat_val = next((st.get(c) for c in cols if st.get(c) is not None), None)
+            if char_stat_val is None:
+                continue
+            alias_pat = "|".join(re.escape(a) for a in aliases)
+            stat_patterns = (
+                rf"\b(?:requires|min(?:imum)?|needs)\s+(?:at\s+least\s+)?(?:{alias_pat})\s*(?:>=|:|\s)\s*(\d+)",
+                rf"\b(?:requires|min(?:imum)?|needs)\s+(?:at\s+least\s+)?(\d+)\s+(?:{alias_pat})\b",
+            )
+            for spat in stat_patterns:
+                for sm in re.finditer(spat, props):
+                    req_v = int(sm.group(1))
+                    if int(char_stat_val) < req_v:
+                        return (
+                            False,
+                            f"stat_restricted:{aliases[0]}({char_stat_val})<{req_v}",
+                        )
 
         return True, None
 
@@ -1416,6 +1476,22 @@ class EquipmentManager:
                 hitroll_delta=hitroll_delta,
                 damroll_delta=damroll_delta,
             )
+        hub = getattr(self, "integration", None)
+        if hub is not None and hasattr(hub, "emit"):
+            try:
+                hub.emit(
+                    "equipment_changed",
+                    {
+                        "slot": chosen_slot,
+                        "item_name": ev.name,
+                        "item_key": ev.item_key,
+                        "score": ev.score,
+                        "replaced": cur_gear["item_name"] if cur_gear else None,
+                    },
+                    source="equipment.equip_if_upgrade",
+                )
+            except Exception:
+                pass
         return {
             "equipped": True,
             "slot": chosen_slot,
@@ -2246,8 +2322,30 @@ class EquipmentManager:
                 "restricted": [],
             }
 
+        look_joined_low = "\n".join(strip_ansi(l) for l in (lres.lines or [])).lower()
+        if "is closed" in look_joined_low or "it's closed" in look_joined_low:
+            try:
+                await self.gate.send(
+                    f"open {container_keyword}",
+                    cooldown_key=f"equipment:chest:open:{container_keyword.lower()}",
+                    respect_cooldown=False,
+                )
+                lres2 = await self.gate.send(
+                    f"look in {container_keyword}",
+                    cooldown_key=f"equipment:chest:look_after_open:{container_keyword.lower()}",
+                    respect_cooldown=False,
+                )
+                if lres2.outcome == "ok" and lres2.lines:
+                    lres = lres2
+            except FailedActionError:
+                pass
+
         parsed = parse_container_contents(lres.lines)
         items_listed = parsed.get("items") or []
+        if items_listed:
+            self.db.set_kv("starter_chest_empty_verified", False)
+        elif "it contains" in "\n".join(strip_ansi(l) for l in (lres.lines or [])).lower() or "nothing" in "\n".join(strip_ansi(l) for l in (lres.lines or [])).lower():
+            self.db.set_kv("starter_chest_empty_verified", True)
         taken: list[dict[str, Any]] = []
         restricted: list[dict[str, Any]] = []
         recorded_keys: list[str] = []
@@ -3782,6 +3880,21 @@ class EquipmentManager:
             keyword=item_keyword,
             score=1.0,
         )
+        hub = getattr(self, "integration", None)
+        if hub is not None and hasattr(hub, "emit"):
+            try:
+                hub.emit(
+                    "equipment_changed",
+                    {
+                        "slot": db_slot,
+                        "item_name": str(item_full["name"]),
+                        "item_key": item_key,
+                        "score": 1.0,
+                    },
+                    source="equipment.try_equip_seeded_loot",
+                )
+            except Exception:
+                pass
         return {"equipped": True, "slot": db_slot, "name": item_full["name"], "reason": why_pre}
 
     def get_equipped_weapon_type(self) -> Optional[str]:

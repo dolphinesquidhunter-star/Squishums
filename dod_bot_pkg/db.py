@@ -60,6 +60,52 @@ _OUTCOME_CANON_MAP: dict[str, str] = {
     "unknown": "unknown",
 }
 
+KNOWN_MUD_CLASSES: frozenset[str] = frozenset(
+    {
+        "mage",
+        "cleric",
+        "thief",
+        "warrior",
+        "vampire",
+        "druid",
+        "ranger",
+        "augurer",
+        "paladin",
+        "nephandi",
+        "demon",
+        "barbarian",
+        "necromancer",
+        "psionicist",
+        "knight",
+        "assassin",
+    }
+)
+
+
+def split_class_names(class_name: Optional[str]) -> list[str]:
+    """Split single or multi-class strings (e.g. 'Warrior/Mage', 'Ranger Cleric') safely."""
+    raw = str(class_name or "").strip()
+    if not raw:
+        return []
+    parts: list[str] = []
+    seen_low: set[str] = set()
+    # Explicit delimiters first: '/', ',', '+', '&', '|'
+    delim_chunks = [c.strip() for c in re.split(r"[/,+&|]+", raw) if c.strip()]
+    for chunk in delim_chunks:
+        words = [w.strip() for w in chunk.split() if w.strip()]
+        if len(words) > 1 and all(w.lower() in KNOWN_MUD_CLASSES for w in words):
+            for w in words:
+                wl = w.lower()
+                if wl not in seen_low:
+                    seen_low.add(wl)
+                    parts.append(w)
+        else:
+            cl = chunk.lower()
+            if cl not in seen_low:
+                seen_low.add(cl)
+                parts.append(chunk)
+    return parts
+
 
 def normalize_unknown_line(text: str) -> str:
     clean = _ANSI_STRIP_RE.sub("", text).replace("\r", "")
@@ -2869,6 +2915,306 @@ CREATE TABLE IF NOT EXISTS research_raw_observations (
     created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_res_raw_char_cat ON research_raw_observations(char_key, category, id DESC);
+
+CREATE TABLE IF NOT EXISTS research_character_creations (
+    creation_id TEXT PRIMARY KEY,
+    char_key TEXT NOT NULL UNIQUE,
+    char_name TEXT NOT NULL,
+    profile_id TEXT NOT NULL,
+    sex TEXT NOT NULL DEFAULT 'M',
+    chosen_class TEXT NOT NULL,
+    chosen_race TEXT NOT NULL,
+    chosen_alignment TEXT NOT NULL DEFAULT 'Neutral',
+    optimization_reasoning TEXT NOT NULL DEFAULT '',
+    evaluated_candidates_json TEXT NOT NULL DEFAULT '[]',
+    stat_rolls_history_json TEXT NOT NULL DEFAULT '[]',
+    accepted_stats_json TEXT NOT NULL DEFAULT '{}',
+    state TEXT NOT NULL DEFAULT 'planned',
+    rerolls_done INTEGER NOT NULL DEFAULT 0,
+    last_prompt TEXT NOT NULL DEFAULT '',
+    raw_transcript_json TEXT NOT NULL DEFAULT '[]',
+    verified_score_json TEXT NOT NULL DEFAULT '{}',
+    error_reason TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    completed_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_res_creation_state ON research_character_creations(state, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS character_state_snapshots (
+    char_key TEXT PRIMARY KEY,
+    char_name TEXT NOT NULL,
+    state_json TEXT NOT NULL DEFAULT '{}',
+    bootstrap_steps_json TEXT NOT NULL DEFAULT '[]',
+    equipped_gear_json TEXT NOT NULL DEFAULT '[]',
+    consumables_json TEXT NOT NULL DEFAULT '[]',
+    quests_json TEXT NOT NULL DEFAULT '[]',
+    scoped_kv_json TEXT NOT NULL DEFAULT '{}',
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS help_claims (
+    claim_id TEXT PRIMARY KEY,
+    topic TEXT NOT NULL,
+    entity_type TEXT NOT NULL,
+    entity_name TEXT NOT NULL,
+    category TEXT NOT NULL,
+    predicate TEXT NOT NULL,
+    claim_text TEXT NOT NULL,
+    structured_json TEXT NOT NULL DEFAULT '{}',
+    source_snippet TEXT NOT NULL,
+    source_table TEXT NOT NULL DEFAULT 'help_topics',
+    source_command TEXT NOT NULL DEFAULT '',
+    source_sha256 TEXT,
+    provenance TEXT NOT NULL DEFAULT 'documented_help',
+    verification_status TEXT NOT NULL DEFAULT 'untested',
+    confidence REAL NOT NULL DEFAULT 0.5,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_help_claims_topic_status ON help_claims(topic, verification_status);
+CREATE INDEX IF NOT EXISTS idx_help_claims_entity ON help_claims(entity_type, entity_name, predicate);
+
+CREATE TABLE IF NOT EXISTS mechanic_hypotheses (
+    hypothesis_id TEXT PRIMARY KEY,
+    char_key TEXT,
+    entity_type TEXT NOT NULL,
+    entity_name TEXT NOT NULL,
+    field_name TEXT NOT NULL,
+    statement TEXT NOT NULL,
+    prediction TEXT NOT NULL DEFAULT '',
+    variables_json TEXT NOT NULL DEFAULT '{}',
+    controls_json TEXT NOT NULL DEFAULT '{}',
+    expected_observation TEXT NOT NULL DEFAULT '',
+    safety_requirements_json TEXT NOT NULL DEFAULT '{}',
+    source_claim_id TEXT,
+    undocumented INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'untested',
+    confidence REAL NOT NULL DEFAULT 0.0,
+    trial_count INTEGER NOT NULL DEFAULT 0,
+    clean_trial_count INTEGER NOT NULL DEFAULT 0,
+    confounded_trial_count INTEGER NOT NULL DEFAULT 0,
+    control_count INTEGER NOT NULL DEFAULT 0,
+    treatment_count INTEGER NOT NULL DEFAULT 0,
+    mean_effect REAL,
+    variance_effect REAL,
+    stddev_effect REAL,
+    uncertainty_bound REAL,
+    context_summary_json TEXT NOT NULL DEFAULT '{}',
+    resolution_note TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_mech_hyp_status ON mechanic_hypotheses(status, entity_type, entity_name);
+
+CREATE TABLE IF NOT EXISTS experiment_protocols (
+    protocol_id TEXT PRIMARY KEY,
+    hypothesis_id TEXT,
+    name TEXT NOT NULL,
+    entity_type TEXT NOT NULL,
+    entity_name TEXT NOT NULL,
+    field_name TEXT NOT NULL,
+    control_commands_json TEXT NOT NULL DEFAULT '[]',
+    treatment_commands_json TEXT NOT NULL DEFAULT '[]',
+    variables_json TEXT NOT NULL DEFAULT '{}',
+    confound_checks_json TEXT NOT NULL DEFAULT '[]',
+    safety_bounds_json TEXT NOT NULL DEFAULT '{}',
+    min_clean_trials INTEGER NOT NULL DEFAULT 3,
+    min_control_trials INTEGER NOT NULL DEFAULT 2,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_exp_proto_hyp ON experiment_protocols(hypothesis_id);
+
+CREATE TABLE IF NOT EXISTS experiment_trials (
+    trial_id TEXT PRIMARY KEY,
+    protocol_id TEXT,
+    hypothesis_id TEXT,
+    char_key TEXT NOT NULL,
+    trial_arm TEXT NOT NULL DEFAULT 'treatment',
+    command TEXT NOT NULL,
+    pre_state_json TEXT NOT NULL DEFAULT '{}',
+    raw_response TEXT NOT NULL DEFAULT '',
+    plain_response TEXT NOT NULL DEFAULT '',
+    post_state_json TEXT NOT NULL DEFAULT '{}',
+    delta_json TEXT NOT NULL DEFAULT '{}',
+    observed_metric REAL,
+    observed_label TEXT NOT NULL DEFAULT '',
+    started_utc REAL NOT NULL,
+    completed_utc REAL NOT NULL,
+    elapsed_sec REAL NOT NULL,
+    confounded INTEGER NOT NULL DEFAULT 0,
+    confound_reasons_json TEXT NOT NULL DEFAULT '[]',
+    context_key TEXT NOT NULL DEFAULT '',
+    provenance TEXT NOT NULL DEFAULT 'live_observation',
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_exp_trials_hyp_arm ON experiment_trials(hypothesis_id, trial_arm, confounded);
+
+CREATE TABLE IF NOT EXISTS discovery_facts (
+    fact_id TEXT PRIMARY KEY,
+    entity_type TEXT NOT NULL,
+    entity_name TEXT NOT NULL,
+    field_name TEXT NOT NULL,
+    context_key TEXT NOT NULL DEFAULT '',
+    fact_value_json TEXT NOT NULL DEFAULT 'null',
+    summary TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'untested',
+    provenance TEXT NOT NULL DEFAULT 'documented_help',
+    confidence REAL NOT NULL DEFAULT 0.0,
+    sample_count INTEGER NOT NULL DEFAULT 0,
+    clean_sample_count INTEGER NOT NULL DEFAULT 0,
+    mean_val REAL,
+    variance_val REAL,
+    stddev_val REAL,
+    uncertainty_low REAL,
+    uncertainty_high REAL,
+    context_conditions_json TEXT NOT NULL DEFAULT '{}',
+    supporting_hypothesis_id TEXT,
+    source_claim_id TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE(entity_type, entity_name, field_name, context_key)
+);
+CREATE INDEX IF NOT EXISTS idx_disc_facts_lookup ON discovery_facts(entity_type, entity_name, field_name, status);
+
+CREATE TABLE IF NOT EXISTS contradictions (
+    contradiction_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    entity_type TEXT NOT NULL,
+    entity_name TEXT NOT NULL,
+    field_name TEXT NOT NULL,
+    claim_id TEXT,
+    hypothesis_id TEXT,
+    documented_value TEXT NOT NULL,
+    documented_source TEXT NOT NULL,
+    documented_provenance TEXT NOT NULL,
+    observed_value TEXT NOT NULL,
+    observed_source TEXT NOT NULL,
+    observed_provenance TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'open',
+    severity REAL NOT NULL DEFAULT 0.5,
+    notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_disc_contradictions_entity ON contradictions(entity_type, entity_name, field_name, status);
+
+-- ── Cartobot Web World Knowledge & Map Reconciliation Tables ──
+CREATE TABLE IF NOT EXISTS cartobot_snapshots (
+    snapshot_id TEXT PRIMARY KEY,
+    base_url TEXT NOT NULL,
+    fetched_at_utc TEXT NOT NULL,
+    source_state_ts TEXT,
+    content_sha256 TEXT NOT NULL,
+    etags_json TEXT NOT NULL DEFAULT '{}',
+    stats_json TEXT NOT NULL DEFAULT '{}',
+    status TEXT NOT NULL,
+    error TEXT
+);
+
+CREATE TABLE IF NOT EXISTS cartobot_areas (
+    area TEXT PRIMARY KEY,
+    slug TEXT,
+    vnum_min INTEGER,
+    vnum_max INTEGER,
+    room_count INTEGER NOT NULL DEFAULT 0,
+    unexplored_exits INTEGER NOT NULL DEFAULT 0,
+    danger_rooms INTEGER NOT NULL DEFAULT 0,
+    status_text TEXT NOT NULL DEFAULT '',
+    dot_url TEXT,
+    html_url TEXT,
+    snapshot_id TEXT,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS cartobot_rooms (
+    vnum INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    area TEXT NOT NULL,
+    area_slug TEXT,
+    flags TEXT NOT NULL DEFAULT '',
+    visits INTEGER NOT NULL DEFAULT 0,
+    raw_exits TEXT NOT NULL DEFAULT '',
+    snapshot_id TEXT,
+    reconciled_status TEXT NOT NULL DEFAULT 'cartobot_only',
+    reconciled_at_utc TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_cartobot_rooms_area ON cartobot_rooms(area);
+
+CREATE TABLE IF NOT EXISTS cartobot_exits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    from_vnum INTEGER NOT NULL,
+    direction TEXT NOT NULL,
+    to_vnum INTEGER,
+    is_locked INTEGER NOT NULL DEFAULT 0,
+    is_incomplete INTEGER NOT NULL DEFAULT 0,
+    raw_token TEXT,
+    conflict_status TEXT NOT NULL DEFAULT 'unverified',
+    local_verified INTEGER NOT NULL DEFAULT 0,
+    last_verified_ts TEXT,
+    UNIQUE(from_vnum, direction)
+);
+CREATE INDEX IF NOT EXISTS idx_cartobot_exits_from ON cartobot_exits(from_vnum);
+CREATE INDEX IF NOT EXISTS idx_cartobot_exits_to ON cartobot_exits(to_vnum);
+
+CREATE TABLE IF NOT EXISTS cartobot_mobs (
+    mob_key TEXT PRIMARY KEY,
+    mob_line TEXT NOT NULL,
+    keyword TEXT,
+    kill_level INTEGER,
+    wins INTEGER NOT NULL DEFAULT 0,
+    flees INTEGER NOT NULL DEFAULT 0,
+    deaths INTEGER NOT NULL DEFAULT 0,
+    notes TEXT NOT NULL DEFAULT '',
+    guessed_areas_json TEXT NOT NULL DEFAULT '[]',
+    snapshot_id TEXT,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS cartobot_items (
+    item_key TEXT PRIMARY KEY,
+    item_name TEXT NOT NULL,
+    how_obtained TEXT,
+    mob_source TEXT,
+    area_name TEXT,
+    room_vnum INTEGER,
+    room_title TEXT,
+    price_text TEXT,
+    price_copper INTEGER,
+    loot_count INTEGER,
+    identified_text TEXT,
+    structured_stats_json TEXT NOT NULL DEFAULT '{}',
+    snapshot_id TEXT,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_cartobot_items_area ON cartobot_items(area_name);
+CREATE INDEX IF NOT EXISTS idx_cartobot_items_vnum ON cartobot_items(room_vnum);
+
+CREATE TABLE IF NOT EXISTS cartobot_passages (
+    passage_key TEXT PRIMARY KEY,
+    destination TEXT NOT NULL,
+    price_text TEXT,
+    npc_name TEXT,
+    from_vnum INTEGER,
+    taken_flag INTEGER NOT NULL DEFAULT 0,
+    snapshot_id TEXT,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS cartobot_discrepancies (
+    discrepancy_id TEXT PRIMARY KEY,
+    category TEXT NOT NULL,
+    vnum INTEGER,
+    room_key TEXT,
+    direction TEXT,
+    local_value TEXT,
+    cartobot_value TEXT,
+    resolution_status TEXT NOT NULL DEFAULT 'open',
+    evidence_raw TEXT,
+    detected_at_utc TEXT NOT NULL,
+    resolved_at_utc TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_cartobot_discrep_vnum ON cartobot_discrepancies(vnum, resolution_status);
 """
 
 VALID_RUNTIME_PHASES: frozenset[str] = frozenset({"dev_research", "mudlet_gameplay"})
@@ -2889,11 +3235,45 @@ VALID_EVIDENCE_TIERS: frozenset[str] = frozenset(
 VALID_HYPOTHESIS_STATUSES: frozenset[str] = frozenset(
     {"open", "testing", "verified", "contradicted", "refuted", "inconclusive"}
 )
+VALID_DISCOVERY_STATUSES: frozenset[str] = frozenset(
+    {"untested", "piloted", "validated", "refuted", "context-dependent"}
+)
+VALID_CLAIM_PROVENANCES: frozenset[str] = frozenset(
+    {
+        "documented_help",
+        "inferred_from_help",
+        "command_response",
+        "player_supplied",
+        "live_observation",
+        "empirical_validated",
+        "unverified",
+    }
+)
 VALID_PROGRESSION_OUTCOMES: frozenset[str] = frozenset(
     {"attempted", "succeeded", "partial", "no_change", "failed", "blocked", "aborted"}
 )
 _VALID_RESEARCH_CHAR_STATUSES: frozenset[str] = frozenset(
     {"initialized", "active", "paused", "botstop", "completed_target", "transitioned_to_mudlet"}
+)
+_VALID_CREATION_STATES: frozenset[str] = frozenset(
+    {
+        "planned",
+        "connecting",
+        "name_submitted",
+        "password_set",
+        "sex_selected",
+        "class_selected",
+        "race_selected",
+        "alignment_selected",
+        "rolling_stats",
+        "stats_accepted",
+        "entering_world",
+        "verifying",
+        "interrupted",
+        "completed",
+        "failed",
+        "aborted",
+    }
 )
 _VALID_RESEARCH_SESSION_STATUSES: frozenset[str] = frozenset(
     {
@@ -2979,6 +3359,10 @@ class BotDatabase:
         self._verified_edges_cache: Optional[
             tuple[int, dict[str, list[dict[str, Any]]], dict[str, dict[str, Any]]]
         ] = None
+        self._unified_edges_cache: dict[
+            tuple[bool, bool],
+            tuple[int, dict[str, list[dict[str, Any]]], dict[str, dict[str, Any]]],
+        ] = {}
         pre_existing_tables = {
             row["name"]
             for row in self.conn.execute(
@@ -3001,6 +3385,7 @@ class BotDatabase:
         self._migrate_mob_encounters_columns()
         self._migrate_mob_spawns_columns()
         self._migrate_knowledge_tables()
+        self._migrate_discovery_tables()
         self._ensure_singleton_state()
         self._seed_food_items()
         self._seed_process_lessons()
@@ -3395,6 +3780,12 @@ class BotDatabase:
             ("deaths_recent_count", "INTEGER NOT NULL DEFAULT 0"),
             ("profitability_score", "REAL NOT NULL DEFAULT 0.0"),
             ("worn_out_until_utc", "REAL"),
+            ("vnum_min", "INTEGER"),
+            ("vnum_max", "INTEGER"),
+            ("cartobot_room_count", "INTEGER"),
+            ("cartobot_unexplored_exits", "INTEGER"),
+            ("cartobot_danger_rooms", "INTEGER"),
+            ("provenance", "TEXT NOT NULL DEFAULT 'local'"),
         )
         for col, col_def in migrations:
             if col not in existing:
@@ -3416,6 +3807,10 @@ class BotDatabase:
             ("is_hub_room", "INTEGER NOT NULL DEFAULT 0"),
             ("quarantined_until_utc", "REAL"),
             ("quarantine_reason", "TEXT"),
+            ("provenance", "TEXT NOT NULL DEFAULT 'live_observation'"),
+            ("verification_status", "TEXT NOT NULL DEFAULT 'verified'"),
+            ("cartobot_flags", "TEXT"),
+            ("cartobot_visits", "INTEGER"),
         )
         for col, col_def in migrations:
             if col not in existing:
@@ -3444,6 +3839,10 @@ class BotDatabase:
             ("one_way", "INTEGER NOT NULL DEFAULT 0"),
             ("climb_skill", "INTEGER NOT NULL DEFAULT 0"),
             ("requires_fly", "INTEGER NOT NULL DEFAULT 0"),
+            ("provenance", "TEXT NOT NULL DEFAULT 'live_observation'"),
+            ("verification_status", "TEXT NOT NULL DEFAULT 'verified'"),
+            ("cartobot_to_vnum", "INTEGER"),
+            ("cartobot_locked", "INTEGER NOT NULL DEFAULT 0"),
         )
         for col, col_def in migrations:
             if col not in existing:
@@ -3795,9 +4194,1030 @@ class BotDatabase:
         row = self.conn.execute("SELECT * FROM character_state WHERE id = 1").fetchone()
         return dict(row) if row else {}
 
+    _SCOPED_KV_EXACT: tuple[str, ...] = (
+        "bootstrap_done",
+        "bootstrap_started",
+        "starter_bootstrap_done",
+        "hilorex_say_no_done",
+        "hilorex_new_char_prompt_seen",
+        "hilorex_bow_done",
+        "starter_chest_empty_verified",
+        "starter_mana_regen_hint",
+        "recall_choice",
+        "recall_room_key",
+        "active_hunt_target",
+        "active_hunt_keyword",
+        "best_known_loadout",
+        "pending_bag_upgrades",
+        "loadout_reeval_needed",
+        "carried_bag_contents",
+        "carry_relief_needed",
+        "vault_contents",
+        "repair_needed",
+        "last_durability_warning",
+        "equipped_weapon_type",
+        "unidentified_items_flagged",
+        "last_outleveled_recheck_level",
+        "last_level_up_ts",
+        "last_killed_mob",
+        "last_fled_mob",
+        "killtrack_fifo_ring",
+        "flee_avoid_mobs",
+        "mob_consider_ts",
+        "variety_cycle_recommended_for",
+        "recommended_hunting_area",
+        "best_xp_per_min_target",
+        "target_xp_per_min_ranking",
+        "zone_xp_per_min_ranking",
+        "top_time_sinks_actions",
+        "mastery_metrics",
+        "corpse_recovery",
+        "sleep_blocked_by_fever",
+        "sleep_blocked_by_fever_until",
+        "sleep_fever_until_utc",
+        "sleep_hazard_pending_wake",
+        "light_needed",
+        "light_out_pending",
+        "hallucinating_until_utc",
+        "race_trouble_active",
+        "race_trouble_until",
+        "stun_hold_until_utc",
+        "last_room_entry",
+        "data_gate_skips",
+        "bottleneck_levels",
+        "boss_readiness_blocked",
+        "boss_danger_rooms",
+        "active_buffs",
+        "active_debuffs",
+        "active_affect_timestamps",
+        "scarlet_embrace_blocked",
+        "practice_query_requires_trainer",
+        "active_bot_prompt_format",
+        "active_bot_fprompt_format",
+        "bot_prompt_r_verified",
+    )
+
+    def _collect_character_scoped_kv(self) -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        placeholders = ",".join("?" for _ in self._SCOPED_KV_EXACT)
+        rows = self.conn.execute(
+            f"""
+            SELECT key, value_json FROM bot_kv
+            WHERE key IN ({placeholders})
+               OR key LIKE 'combat_rotation:%'
+               OR key LIKE 'practice_sync_meta:%'
+            """,
+            self._SCOPED_KV_EXACT,
+        ).fetchall()
+        for r in rows:
+            try:
+                out[str(r["key"])] = json.loads(r["value_json"])
+            except Exception:
+                pass
+        return out
+
+    # ── Structured Scientific Discovery Persistence (Claims, Hypotheses, Protocols, Trials, Facts, Contradictions) ──
+
+    def _migrate_discovery_tables(self) -> None:
+        """Idempotently add any missing columns on upgraded discovery tables while preserving rows."""
+        expected: dict[str, tuple[tuple[str, str], ...]] = {
+            "help_claims": (
+                ("source_table", "TEXT NOT NULL DEFAULT 'help_topics'"),
+                ("source_command", "TEXT NOT NULL DEFAULT ''"),
+                ("source_sha256", "TEXT"),
+                ("provenance", "TEXT NOT NULL DEFAULT 'documented_help'"),
+                ("verification_status", "TEXT NOT NULL DEFAULT 'untested'"),
+                ("confidence", "REAL NOT NULL DEFAULT 0.5"),
+            ),
+            "mechanic_hypotheses": (
+                ("prediction", "TEXT NOT NULL DEFAULT ''"),
+                ("variables_json", "TEXT NOT NULL DEFAULT '{}'"),
+                ("controls_json", "TEXT NOT NULL DEFAULT '{}'"),
+                ("expected_observation", "TEXT NOT NULL DEFAULT ''"),
+                ("safety_requirements_json", "TEXT NOT NULL DEFAULT '{}'"),
+                ("source_claim_id", "TEXT"),
+                ("undocumented", "INTEGER NOT NULL DEFAULT 0"),
+                ("clean_trial_count", "INTEGER NOT NULL DEFAULT 0"),
+                ("confounded_trial_count", "INTEGER NOT NULL DEFAULT 0"),
+                ("control_count", "INTEGER NOT NULL DEFAULT 0"),
+                ("treatment_count", "INTEGER NOT NULL DEFAULT 0"),
+                ("mean_effect", "REAL"),
+                ("variance_effect", "REAL"),
+                ("stddev_effect", "REAL"),
+                ("uncertainty_bound", "REAL"),
+                ("context_summary_json", "TEXT NOT NULL DEFAULT '{}'"),
+            ),
+            "experiment_protocols": (
+                ("confound_checks_json", "TEXT NOT NULL DEFAULT '[]'"),
+                ("safety_bounds_json", "TEXT NOT NULL DEFAULT '{}'"),
+                ("min_clean_trials", "INTEGER NOT NULL DEFAULT 3"),
+                ("min_control_trials", "INTEGER NOT NULL DEFAULT 2"),
+            ),
+            "experiment_trials": (
+                ("confounded", "INTEGER NOT NULL DEFAULT 0"),
+                ("confound_reasons_json", "TEXT NOT NULL DEFAULT '[]'"),
+                ("context_key", "TEXT NOT NULL DEFAULT ''"),
+                ("observed_metric", "REAL"),
+                ("observed_label", "TEXT NOT NULL DEFAULT ''"),
+            ),
+            "discovery_facts": (
+                ("context_key", "TEXT NOT NULL DEFAULT ''"),
+                ("clean_sample_count", "INTEGER NOT NULL DEFAULT 0"),
+                ("mean_val", "REAL"),
+                ("variance_val", "REAL"),
+                ("stddev_val", "REAL"),
+                ("uncertainty_low", "REAL"),
+                ("uncertainty_high", "REAL"),
+                ("context_conditions_json", "TEXT NOT NULL DEFAULT '{}'"),
+                ("supporting_hypothesis_id", "TEXT"),
+                ("source_claim_id", "TEXT"),
+            ),
+            "contradictions": (
+                ("claim_id", "TEXT"),
+                ("hypothesis_id", "TEXT"),
+                ("severity", "REAL NOT NULL DEFAULT 0.5"),
+                ("notes", "TEXT NOT NULL DEFAULT ''"),
+            ),
+        }
+        for table, cols in expected.items():
+            existing_cols = {
+                row["name"]
+                for row in self.conn.execute(f"PRAGMA table_info({table})").fetchall()
+            }
+            for col_name, col_def in cols:
+                if col_name not in existing_cols:
+                    self.conn.execute(f"ALTER TABLE {table} ADD COLUMN {col_name} {col_def}")
+        self.conn.commit()
+
+    def upsert_help_claim(
+        self,
+        claim_id: str,
+        *,
+        topic: str,
+        entity_type: str,
+        entity_name: str,
+        category: str,
+        predicate: str,
+        claim_text: str,
+        source_snippet: str,
+        structured: Optional[dict[str, Any]] = None,
+        source_table: str = "help_topics",
+        source_command: str = "",
+        source_sha256: Optional[str] = None,
+        provenance: str = "documented_help",
+        verification_status: str = "untested",
+        confidence: float = 0.5,
+    ) -> dict[str, Any]:
+        if verification_status not in VALID_DISCOVERY_STATUSES:
+            raise ValueError(f"Invalid discovery status: {verification_status!r}")
+        if provenance not in VALID_CLAIM_PROVENANCES:
+            raise ValueError(f"Invalid claim provenance: {provenance!r}")
+        now = utc_now_iso()
+        self.conn.execute(
+            """
+            INSERT INTO help_claims (
+                claim_id, topic, entity_type, entity_name, category, predicate,
+                claim_text, structured_json, source_snippet, source_table, source_command,
+                source_sha256, provenance, verification_status, confidence, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(claim_id) DO UPDATE SET
+                claim_text = excluded.claim_text,
+                structured_json = excluded.structured_json,
+                source_snippet = excluded.source_snippet,
+                source_sha256 = COALESCE(excluded.source_sha256, help_claims.source_sha256),
+                provenance = excluded.provenance,
+                verification_status = CASE
+                    WHEN help_claims.verification_status IN ('validated', 'refuted', 'context-dependent')
+                         AND excluded.verification_status = 'untested'
+                    THEN help_claims.verification_status
+                    ELSE excluded.verification_status END,
+                confidence = CASE
+                    WHEN help_claims.verification_status IN ('validated', 'refuted', 'context-dependent')
+                         AND excluded.verification_status = 'untested'
+                    THEN help_claims.confidence
+                    ELSE excluded.confidence END,
+                updated_at = excluded.updated_at
+            """,
+            (
+                str(claim_id),
+                str(topic).strip(),
+                str(entity_type).strip().lower(),
+                str(entity_name).strip(),
+                str(category).strip().lower(),
+                str(predicate).strip().lower(),
+                str(claim_text).strip(),
+                json.dumps(structured or {}, sort_keys=True),
+                str(source_snippet),
+                str(source_table),
+                str(source_command),
+                source_sha256,
+                provenance,
+                verification_status,
+                float(confidence),
+                now,
+                now,
+            ),
+        )
+        self.conn.commit()
+        row = self.conn.execute(
+            "SELECT * FROM help_claims WHERE claim_id = ?", (str(claim_id),)
+        ).fetchone()
+        if not row:
+            return {}
+        d = dict(row)
+        d["structured"] = self._decode_json_field(d.get("structured_json"), {})
+        return d
+
+    def query_help_claims(
+        self,
+        *,
+        topic: Optional[str] = None,
+        entity_type: Optional[str] = None,
+        entity_name: Optional[str] = None,
+        predicate: Optional[str] = None,
+        provenance: Optional[str] = None,
+        verification_status: Optional[str] = None,
+        limit: int = 500,
+    ) -> list[dict[str, Any]]:
+        clauses: list[str] = []
+        params: list[Any] = []
+        if topic is not None:
+            clauses.append("UPPER(topic) = UPPER(?)")
+            params.append(topic.strip())
+        if entity_type is not None:
+            clauses.append("LOWER(entity_type) = LOWER(?)")
+            params.append(entity_type.strip())
+        if entity_name is not None:
+            clauses.append("LOWER(entity_name) = LOWER(?)")
+            params.append(entity_name.strip())
+        if predicate is not None:
+            clauses.append("LOWER(predicate) = LOWER(?)")
+            params.append(predicate.strip())
+        if provenance is not None:
+            clauses.append("provenance = ?")
+            params.append(provenance)
+        if verification_status is not None:
+            clauses.append("verification_status = ?")
+            params.append(verification_status)
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        params.append(max(1, int(limit)))
+        rows = self.conn.execute(
+            f"SELECT * FROM help_claims {where} ORDER BY updated_at DESC, claim_id ASC LIMIT ?",
+            tuple(params),
+        ).fetchall()
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            d = dict(r)
+            d["structured"] = self._decode_json_field(d.get("structured_json"), {})
+            out.append(d)
+        return out
+
+    def upsert_mechanic_hypothesis(
+        self,
+        hypothesis_id: str,
+        *,
+        entity_type: str,
+        entity_name: str,
+        field_name: str,
+        statement: str,
+        prediction: str = "",
+        char_key: Optional[str] = None,
+        variables: Optional[dict[str, Any]] = None,
+        controls: Optional[dict[str, Any]] = None,
+        expected_observation: str = "",
+        safety_requirements: Optional[dict[str, Any]] = None,
+        source_claim_id: Optional[str] = None,
+        undocumented: bool = False,
+        status: str = "untested",
+        confidence: float = 0.0,
+        trial_count: int = 0,
+        clean_trial_count: int = 0,
+        confounded_trial_count: int = 0,
+        control_count: int = 0,
+        treatment_count: int = 0,
+        mean_effect: Optional[float] = None,
+        variance_effect: Optional[float] = None,
+        stddev_effect: Optional[float] = None,
+        uncertainty_bound: Optional[float] = None,
+        context_summary: Optional[dict[str, Any]] = None,
+        resolution_note: str = "",
+    ) -> dict[str, Any]:
+        if status not in VALID_DISCOVERY_STATUSES:
+            raise ValueError(f"Invalid discovery hypothesis status: {status!r}")
+        now = utc_now_iso()
+        existing = self.get_mechanic_hypothesis(hypothesis_id)
+        created_at = (existing or {}).get("created_at") or now
+        self.conn.execute(
+            """
+            INSERT INTO mechanic_hypotheses (
+                hypothesis_id, char_key, entity_type, entity_name, field_name,
+                statement, prediction, variables_json, controls_json,
+                expected_observation, safety_requirements_json, source_claim_id,
+                undocumented, status, confidence, trial_count, clean_trial_count,
+                confounded_trial_count, control_count, treatment_count,
+                mean_effect, variance_effect, stddev_effect, uncertainty_bound,
+                context_summary_json, resolution_note, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(hypothesis_id) DO UPDATE SET
+                statement = excluded.statement,
+                prediction = excluded.prediction,
+                variables_json = excluded.variables_json,
+                controls_json = excluded.controls_json,
+                expected_observation = excluded.expected_observation,
+                safety_requirements_json = excluded.safety_requirements_json,
+                source_claim_id = COALESCE(excluded.source_claim_id, mechanic_hypotheses.source_claim_id),
+                undocumented = MAX(mechanic_hypotheses.undocumented, excluded.undocumented),
+                status = excluded.status,
+                confidence = excluded.confidence,
+                trial_count = excluded.trial_count,
+                clean_trial_count = excluded.clean_trial_count,
+                confounded_trial_count = excluded.confounded_trial_count,
+                control_count = excluded.control_count,
+                treatment_count = excluded.treatment_count,
+                mean_effect = excluded.mean_effect,
+                variance_effect = excluded.variance_effect,
+                stddev_effect = excluded.stddev_effect,
+                uncertainty_bound = excluded.uncertainty_bound,
+                context_summary_json = excluded.context_summary_json,
+                resolution_note = excluded.resolution_note,
+                updated_at = excluded.updated_at
+            """,
+            (
+                str(hypothesis_id),
+                str(char_key).strip().lower() if char_key else None,
+                str(entity_type).strip().lower(),
+                str(entity_name).strip(),
+                str(field_name).strip().lower(),
+                str(statement),
+                str(prediction),
+                json.dumps(variables or {}, sort_keys=True),
+                json.dumps(controls or {}, sort_keys=True),
+                str(expected_observation),
+                json.dumps(safety_requirements or {}, sort_keys=True),
+                source_claim_id,
+                1 if undocumented else 0,
+                status,
+                float(confidence),
+                int(trial_count),
+                int(clean_trial_count),
+                int(confounded_trial_count),
+                int(control_count),
+                int(treatment_count),
+                float(mean_effect) if mean_effect is not None else None,
+                float(variance_effect) if variance_effect is not None else None,
+                float(stddev_effect) if stddev_effect is not None else None,
+                float(uncertainty_bound) if uncertainty_bound is not None else None,
+                json.dumps(context_summary or {}, sort_keys=True),
+                str(resolution_note),
+                created_at,
+                now,
+            ),
+        )
+        self.conn.commit()
+        return self.get_mechanic_hypothesis(hypothesis_id) or {}
+
+    def _hydrate_mechanic_hypothesis(self, row: Any) -> dict[str, Any]:
+        d = dict(row)
+        d["undocumented"] = bool(d.get("undocumented"))
+        d["variables"] = self._decode_json_field(d.get("variables_json"), {})
+        d["controls"] = self._decode_json_field(d.get("controls_json"), {})
+        d["safety_requirements"] = self._decode_json_field(d.get("safety_requirements_json"), {})
+        d["context_summary"] = self._decode_json_field(d.get("context_summary_json"), {})
+        return d
+
+    def get_mechanic_hypothesis(self, hypothesis_id: str) -> Optional[dict[str, Any]]:
+        row = self.conn.execute(
+            "SELECT * FROM mechanic_hypotheses WHERE hypothesis_id = ?",
+            (str(hypothesis_id),),
+        ).fetchone()
+        return self._hydrate_mechanic_hypothesis(row) if row else None
+
+    def list_mechanic_hypotheses(
+        self,
+        *,
+        status: Optional[str] = None,
+        entity_type: Optional[str] = None,
+        entity_name: Optional[str] = None,
+        undocumented_only: bool = False,
+        limit: int = 200,
+    ) -> list[dict[str, Any]]:
+        clauses: list[str] = []
+        params: list[Any] = []
+        if status is not None:
+            clauses.append("status = ?")
+            params.append(status)
+        if entity_type is not None:
+            clauses.append("LOWER(entity_type) = LOWER(?)")
+            params.append(entity_type.strip())
+        if entity_name is not None:
+            clauses.append("LOWER(entity_name) = LOWER(?)")
+            params.append(entity_name.strip())
+        if undocumented_only:
+            clauses.append("undocumented = 1")
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        params.append(max(1, int(limit)))
+        rows = self.conn.execute(
+            f"SELECT * FROM mechanic_hypotheses {where} ORDER BY updated_at DESC LIMIT ?",
+            tuple(params),
+        ).fetchall()
+        return [self._hydrate_mechanic_hypothesis(r) for r in rows]
+
+    def upsert_experiment_protocol(
+        self,
+        protocol_id: str,
+        *,
+        hypothesis_id: Optional[str],
+        name: str,
+        entity_type: str,
+        entity_name: str,
+        field_name: str,
+        control_commands: Optional[list[str]] = None,
+        treatment_commands: Optional[list[str]] = None,
+        variables: Optional[dict[str, Any]] = None,
+        confound_checks: Optional[list[str]] = None,
+        safety_bounds: Optional[dict[str, Any]] = None,
+        min_clean_trials: int = 3,
+        min_control_trials: int = 2,
+    ) -> dict[str, Any]:
+        now = utc_now_iso()
+        self.conn.execute(
+            """
+            INSERT INTO experiment_protocols (
+                protocol_id, hypothesis_id, name, entity_type, entity_name, field_name,
+                control_commands_json, treatment_commands_json, variables_json,
+                confound_checks_json, safety_bounds_json, min_clean_trials,
+                min_control_trials, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(protocol_id) DO UPDATE SET
+                hypothesis_id = COALESCE(excluded.hypothesis_id, experiment_protocols.hypothesis_id),
+                name = excluded.name,
+                control_commands_json = excluded.control_commands_json,
+                treatment_commands_json = excluded.treatment_commands_json,
+                variables_json = excluded.variables_json,
+                confound_checks_json = excluded.confound_checks_json,
+                safety_bounds_json = excluded.safety_bounds_json,
+                min_clean_trials = excluded.min_clean_trials,
+                min_control_trials = excluded.min_control_trials,
+                updated_at = excluded.updated_at
+            """,
+            (
+                str(protocol_id),
+                hypothesis_id,
+                str(name),
+                str(entity_type).strip().lower(),
+                str(entity_name).strip(),
+                str(field_name).strip().lower(),
+                json.dumps(list(control_commands or [])),
+                json.dumps(list(treatment_commands or [])),
+                json.dumps(variables or {}, sort_keys=True),
+                json.dumps(list(confound_checks or [])),
+                json.dumps(safety_bounds or {}, sort_keys=True),
+                max(2, int(min_clean_trials)),
+                max(0, int(min_control_trials)),
+                now,
+                now,
+            ),
+        )
+        self.conn.commit()
+        return self.get_experiment_protocol(protocol_id) or {}
+
+    def get_experiment_protocol(self, protocol_id: str) -> Optional[dict[str, Any]]:
+        row = self.conn.execute(
+            "SELECT * FROM experiment_protocols WHERE protocol_id = ?",
+            (str(protocol_id),),
+        ).fetchone()
+        if not row:
+            return None
+        d = dict(row)
+        d["control_commands"] = self._decode_json_field(d.get("control_commands_json"), [])
+        d["treatment_commands"] = self._decode_json_field(d.get("treatment_commands_json"), [])
+        d["variables"] = self._decode_json_field(d.get("variables_json"), {})
+        d["confound_checks"] = self._decode_json_field(d.get("confound_checks_json"), [])
+        d["safety_bounds"] = self._decode_json_field(d.get("safety_bounds_json"), {})
+        return d
+
+    def record_experiment_trial(
+        self,
+        trial_id: str,
+        *,
+        protocol_id: Optional[str],
+        hypothesis_id: Optional[str],
+        char_key: str,
+        trial_arm: str = "treatment",
+        command: str,
+        pre_state: Optional[dict[str, Any]] = None,
+        raw_response: str = "",
+        plain_response: str = "",
+        post_state: Optional[dict[str, Any]] = None,
+        delta: Optional[dict[str, Any]] = None,
+        observed_metric: Optional[float] = None,
+        observed_label: str = "",
+        started_utc: Optional[float] = None,
+        completed_utc: Optional[float] = None,
+        elapsed_sec: Optional[float] = None,
+        confounded: bool = False,
+        confound_reasons: Optional[list[str]] = None,
+        context_key: str = "",
+        provenance: str = "live_observation",
+    ) -> dict[str, Any]:
+        arm = str(trial_arm or "treatment").strip().lower()
+        if arm not in ("control", "treatment"):
+            raise ValueError(f"Invalid trial_arm: {trial_arm!r}")
+        if provenance not in VALID_RESEARCH_EVIDENCE_PROVENANCES:
+            raise ValueError(f"Invalid experiment trial provenance: {provenance!r}")
+        now_u = self._now_utc()
+        st_u = valid_utc_epoch(started_utc) or now_u
+        end_u = valid_utc_epoch(completed_utc) or now_u
+        dur = float(elapsed_sec) if elapsed_sec is not None else max(0.0, end_u - st_u)
+        now_iso = utc_now_iso()
+        self.conn.execute(
+            """
+            INSERT INTO experiment_trials (
+                trial_id, protocol_id, hypothesis_id, char_key, trial_arm, command,
+                pre_state_json, raw_response, plain_response, post_state_json, delta_json,
+                observed_metric, observed_label, started_utc, completed_utc, elapsed_sec,
+                confounded, confound_reasons_json, context_key, provenance, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                str(trial_id),
+                protocol_id,
+                hypothesis_id,
+                str(char_key).strip().lower() or "unknown",
+                arm,
+                str(command),
+                json.dumps(pre_state or {}, sort_keys=True),
+                str(raw_response),
+                str(plain_response),
+                json.dumps(post_state or {}, sort_keys=True),
+                json.dumps(delta or {}, sort_keys=True),
+                float(observed_metric) if observed_metric is not None else None,
+                str(observed_label),
+                float(st_u),
+                float(end_u),
+                float(dur),
+                1 if confounded else 0,
+                json.dumps(list(confound_reasons or [])),
+                str(context_key or ""),
+                provenance,
+                now_iso,
+            ),
+        )
+        self.conn.commit()
+        rows = self.list_experiment_trials(hypothesis_id=hypothesis_id, limit=1)
+        for r in rows:
+            if r["trial_id"] == str(trial_id):
+                return r
+        return {"trial_id": str(trial_id), "hypothesis_id": hypothesis_id, "confounded": bool(confounded)}
+
+    def list_experiment_trials(
+        self,
+        *,
+        hypothesis_id: Optional[str] = None,
+        protocol_id: Optional[str] = None,
+        trial_arm: Optional[str] = None,
+        exclude_confounded: bool = False,
+        limit: int = 200,
+    ) -> list[dict[str, Any]]:
+        clauses: list[str] = []
+        params: list[Any] = []
+        if hypothesis_id is not None:
+            clauses.append("hypothesis_id = ?")
+            params.append(hypothesis_id)
+        if protocol_id is not None:
+            clauses.append("protocol_id = ?")
+            params.append(protocol_id)
+        if trial_arm is not None:
+            clauses.append("trial_arm = ?")
+            params.append(trial_arm)
+        if exclude_confounded:
+            clauses.append("confounded = 0")
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        params.append(max(1, int(limit)))
+        rows = self.conn.execute(
+            f"SELECT * FROM experiment_trials {where} ORDER BY completed_utc DESC, created_at DESC LIMIT ?",
+            tuple(params),
+        ).fetchall()
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            d = dict(r)
+            d["pre_state"] = self._decode_json_field(d.get("pre_state_json"), {})
+            d["post_state"] = self._decode_json_field(d.get("post_state_json"), {})
+            d["delta"] = self._decode_json_field(d.get("delta_json"), {})
+            d["confound_reasons"] = self._decode_json_field(d.get("confound_reasons_json"), [])
+            d["confounded"] = bool(d.get("confounded"))
+            out.append(d)
+        return out
+
+    def upsert_discovery_fact(
+        self,
+        fact_id: str,
+        *,
+        entity_type: str,
+        entity_name: str,
+        field_name: str,
+        fact_value: Any,
+        summary: str,
+        context_key: str = "",
+        status: str = "untested",
+        provenance: str = "documented_help",
+        confidence: float = 0.0,
+        sample_count: int = 0,
+        clean_sample_count: int = 0,
+        mean_val: Optional[float] = None,
+        variance_val: Optional[float] = None,
+        stddev_val: Optional[float] = None,
+        uncertainty_low: Optional[float] = None,
+        uncertainty_high: Optional[float] = None,
+        context_conditions: Optional[dict[str, Any]] = None,
+        supporting_hypothesis_id: Optional[str] = None,
+        source_claim_id: Optional[str] = None,
+    ) -> dict[str, Any]:
+        if status not in VALID_DISCOVERY_STATUSES:
+            raise ValueError(f"Invalid discovery fact status: {status!r}")
+        if provenance not in VALID_CLAIM_PROVENANCES:
+            raise ValueError(f"Invalid discovery fact provenance: {provenance!r}")
+        now = utc_now_iso()
+        self.conn.execute(
+            """
+            INSERT INTO discovery_facts (
+                fact_id, entity_type, entity_name, field_name, context_key,
+                fact_value_json, summary, status, provenance, confidence,
+                sample_count, clean_sample_count, mean_val, variance_val, stddev_val,
+                uncertainty_low, uncertainty_high, context_conditions_json,
+                supporting_hypothesis_id, source_claim_id, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(entity_type, entity_name, field_name, context_key) DO UPDATE SET
+                fact_value_json = excluded.fact_value_json,
+                summary = excluded.summary,
+                status = excluded.status,
+                provenance = excluded.provenance,
+                confidence = excluded.confidence,
+                sample_count = excluded.sample_count,
+                clean_sample_count = excluded.clean_sample_count,
+                mean_val = excluded.mean_val,
+                variance_val = excluded.variance_val,
+                stddev_val = excluded.stddev_val,
+                uncertainty_low = excluded.uncertainty_low,
+                uncertainty_high = excluded.uncertainty_high,
+                context_conditions_json = excluded.context_conditions_json,
+                supporting_hypothesis_id = COALESCE(excluded.supporting_hypothesis_id, discovery_facts.supporting_hypothesis_id),
+                source_claim_id = COALESCE(excluded.source_claim_id, discovery_facts.source_claim_id),
+                updated_at = excluded.updated_at
+            """,
+            (
+                str(fact_id),
+                str(entity_type).strip().lower(),
+                str(entity_name).strip(),
+                str(field_name).strip().lower(),
+                str(context_key or ""),
+                json.dumps(fact_value),
+                str(summary),
+                status,
+                provenance,
+                float(confidence),
+                int(sample_count),
+                int(clean_sample_count),
+                float(mean_val) if mean_val is not None else None,
+                float(variance_val) if variance_val is not None else None,
+                float(stddev_val) if stddev_val is not None else None,
+                float(uncertainty_low) if uncertainty_low is not None else None,
+                float(uncertainty_high) if uncertainty_high is not None else None,
+                json.dumps(context_conditions or {}, sort_keys=True),
+                supporting_hypothesis_id,
+                source_claim_id,
+                now,
+                now,
+            ),
+        )
+        self.conn.commit()
+        rows = self.query_discovery_facts(
+            entity_type=entity_type,
+            entity_name=entity_name,
+            field_name=field_name,
+            limit=20,
+        )
+        for r in rows:
+            if r["context_key"] == str(context_key or ""):
+                return r
+        return rows[0] if rows else {}
+
+    def query_discovery_facts(
+        self,
+        *,
+        entity_type: Optional[str] = None,
+        entity_name: Optional[str] = None,
+        field_name: Optional[str] = None,
+        status: Optional[str] = None,
+        validated_only: bool = False,
+        limit: int = 200,
+    ) -> list[dict[str, Any]]:
+        clauses: list[str] = []
+        params: list[Any] = []
+        if entity_type is not None:
+            clauses.append("LOWER(entity_type) = LOWER(?)")
+            params.append(entity_type.strip())
+        if entity_name is not None:
+            clauses.append("LOWER(entity_name) = LOWER(?)")
+            params.append(entity_name.strip())
+        if field_name is not None:
+            clauses.append("LOWER(field_name) = LOWER(?)")
+            params.append(field_name.strip())
+        if status is not None:
+            clauses.append("status = ?")
+            params.append(status)
+        if validated_only:
+            clauses.append("status IN ('validated', 'context-dependent')")
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        params.append(max(1, int(limit)))
+        rows = self.conn.execute(
+            f"SELECT * FROM discovery_facts {where} ORDER BY confidence DESC, updated_at DESC LIMIT ?",
+            tuple(params),
+        ).fetchall()
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            d = dict(r)
+            try:
+                d["fact_value"] = json.loads(d.get("fact_value_json") or "null")
+            except Exception:
+                d["fact_value"] = d.get("fact_value_json")
+            d["context_conditions"] = self._decode_json_field(d.get("context_conditions_json"), {})
+            out.append(d)
+        return out
+
+    def record_discovery_contradiction(
+        self,
+        *,
+        entity_type: str,
+        entity_name: str,
+        field_name: str,
+        documented_value: str,
+        documented_source: str,
+        observed_value: str,
+        observed_source: str,
+        documented_provenance: str = "documented_help",
+        observed_provenance: str = "live_observation",
+        claim_id: Optional[str] = None,
+        hypothesis_id: Optional[str] = None,
+        status: str = "open",
+        severity: float = 0.5,
+        notes: str = "",
+    ) -> int:
+        now = utc_now_iso()
+        cur = self.conn.execute(
+            """
+            INSERT INTO contradictions (
+                entity_type, entity_name, field_name, claim_id, hypothesis_id,
+                documented_value, documented_source, documented_provenance,
+                observed_value, observed_source, observed_provenance,
+                status, severity, notes, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                str(entity_type).strip().lower(),
+                str(entity_name).strip(),
+                str(field_name).strip().lower(),
+                claim_id,
+                hypothesis_id,
+                str(documented_value),
+                str(documented_source),
+                str(documented_provenance),
+                str(observed_value),
+                str(observed_source),
+                str(observed_provenance),
+                str(status),
+                float(severity),
+                str(notes),
+                now,
+                now,
+            ),
+        )
+        self.conn.commit()
+        return int(cur.lastrowid or 0)
+
+    def list_discovery_contradictions(
+        self,
+        *,
+        entity_type: Optional[str] = None,
+        entity_name: Optional[str] = None,
+        status: Optional[str] = None,
+        limit: int = 100,
+    ) -> list[dict[str, Any]]:
+        clauses: list[str] = []
+        params: list[Any] = []
+        if entity_type is not None:
+            clauses.append("LOWER(entity_type) = LOWER(?)")
+            params.append(entity_type.strip())
+        if entity_name is not None:
+            clauses.append("LOWER(entity_name) = LOWER(?)")
+            params.append(entity_name.strip())
+        if status is not None:
+            clauses.append("status = ?")
+            params.append(status)
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        params.append(max(1, int(limit)))
+        rows = self.conn.execute(
+            f"SELECT * FROM contradictions {where} ORDER BY contradiction_id DESC LIMIT ?",
+            tuple(params),
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+    def save_character_snapshot(self, char_name: Optional[str] = None) -> Optional[dict[str, Any]]:
+        """Persist active character's singleton state, bootstrap steps, gear, consumables, quests, and scoped KV."""
+        st = self.get_character_state()
+        eff_name = str(char_name or st.get("char_name") or "").strip()
+        if not eff_name:
+            return None
+        ck = self._normalize_char_key(eff_name)
+        st_name = str(st.get("char_name") or "").strip().lower()
+        if st_name and st_name != ck:
+            # Never overwrite another character's snapshot with stale singleton state from a different char
+            return self.get_character_snapshot(ck)
+        bootstrap_rows = [dict(r) for r in self.conn.execute("SELECT * FROM bootstrap_steps ORDER BY step_name ASC").fetchall()]
+        gear_rows = [dict(r) for r in self.conn.execute("SELECT * FROM equipped_gear ORDER BY slot ASC").fetchall()]
+        cons_rows = [dict(r) for r in self.conn.execute("SELECT * FROM consumables ORDER BY item_key ASC").fetchall()]
+        quest_rows = [dict(r) for r in self.conn.execute("SELECT * FROM quests ORDER BY name ASC").fetchall()]
+        scoped_kv = self._collect_character_scoped_kv()
+        now = utc_now_iso()
+        self.conn.execute(
+            """
+            INSERT INTO character_state_snapshots (
+                char_key, char_name, state_json, bootstrap_steps_json,
+                equipped_gear_json, consumables_json, quests_json, scoped_kv_json, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(char_key) DO UPDATE SET
+                char_name = excluded.char_name,
+                state_json = excluded.state_json,
+                bootstrap_steps_json = excluded.bootstrap_steps_json,
+                equipped_gear_json = excluded.equipped_gear_json,
+                consumables_json = excluded.consumables_json,
+                quests_json = excluded.quests_json,
+                scoped_kv_json = excluded.scoped_kv_json,
+                updated_at = excluded.updated_at
+            """,
+            (
+                ck,
+                eff_name,
+                json.dumps(st),
+                json.dumps(bootstrap_rows),
+                json.dumps(gear_rows),
+                json.dumps(cons_rows),
+                json.dumps(quest_rows),
+                json.dumps(scoped_kv),
+                now,
+            ),
+        )
+        self.conn.commit()
+        return self.get_character_snapshot(ck)
+
+    def get_character_snapshot(self, char_name: str) -> Optional[dict[str, Any]]:
+        if not char_name or not str(char_name).strip():
+            return None
+        ck = self._normalize_char_key(char_name)
+        row = self.conn.execute(
+            "SELECT * FROM character_state_snapshots WHERE char_key = ?", (ck,)
+        ).fetchone()
+        if not row:
+            return None
+        d = dict(row)
+        d["state"] = self._decode_json_field(d.get("state_json"), {})
+        d["bootstrap_steps"] = self._decode_json_field(d.get("bootstrap_steps_json"), [])
+        d["equipped_gear"] = self._decode_json_field(d.get("equipped_gear_json"), [])
+        d["consumables"] = self._decode_json_field(d.get("consumables_json"), [])
+        d["quests"] = self._decode_json_field(d.get("quests_json"), [])
+        d["scoped_kv"] = self._decode_json_field(d.get("scoped_kv_json"), {})
+        return d
+
+    def _clear_character_singleton_tables(self, *, next_char_name: Optional[str] = None) -> None:
+        now = utc_now_iso()
+        self.conn.execute("DELETE FROM bootstrap_steps")
+        self.conn.execute("DELETE FROM equipped_gear")
+        self.conn.execute("DELETE FROM consumables")
+        self.conn.execute("DELETE FROM quests")
+        # Clear character-scoped KV entries
+        placeholders = ",".join("?" for _ in self._SCOPED_KV_EXACT)
+        self.conn.execute(
+            f"""
+            DELETE FROM bot_kv
+            WHERE key IN ({placeholders})
+               OR key LIKE 'combat_rotation:%'
+               OR key LIKE 'practice_sync_meta:%'
+            """,
+            self._SCOPED_KV_EXACT,
+        )
+        # Reset character_state row id=1 cleanly using column SQLite defaults for all migrated NOT NULL columns
+        self.conn.execute("DELETE FROM character_state WHERE id = 1")
+        self.conn.execute(
+            "INSERT INTO character_state (id, char_name, updated_at) VALUES (1, ?, ?)",
+            (next_char_name, now),
+        )
+        self.conn.commit()
+
+    def restore_character_snapshot(
+        self,
+        char_name: str,
+        *,
+        reset_if_missing: bool = True,
+    ) -> dict[str, Any]:
+        """Restore a character's isolated state snapshot into singleton tables (or cleanly reset if new)."""
+        ck = self._normalize_char_key(char_name)
+        snap = self.get_character_snapshot(ck)
+        if not snap:
+            if reset_if_missing:
+                self._clear_character_singleton_tables(next_char_name=char_name.strip())
+            self.set_kv("active_snapshot_char", ck)
+            return {"restored": False, "reset": bool(reset_if_missing), "char_key": ck}
+
+        self._clear_character_singleton_tables(next_char_name=snap.get("char_name") or char_name.strip())
+        now = utc_now_iso()
+        st = snap.get("state") or {}
+        valid_cs_cols = {
+            row["name"]
+            for row in self.conn.execute("PRAGMA table_info(character_state)").fetchall()
+        } - {"id"}
+        st_fields = {k: v for k, v in st.items() if k in valid_cs_cols}
+        st_fields["char_name"] = st_fields.get("char_name") or snap.get("char_name") or char_name.strip()
+        st_fields["updated_at"] = now
+        if st_fields:
+            cols_sql = ", ".join(f"{k} = ?" for k in st_fields)
+            self.conn.execute(f"UPDATE character_state SET {cols_sql} WHERE id = 1", list(st_fields.values()))
+
+        valid_bs = {r["name"] for r in self.conn.execute("PRAGMA table_info(bootstrap_steps)").fetchall()}
+        for row in snap.get("bootstrap_steps") or []:
+            ins = {k: v for k, v in row.items() if k in valid_bs}
+            if ins.get("step_name"):
+                cols = list(ins.keys())
+                self.conn.execute(
+                    f"INSERT OR REPLACE INTO bootstrap_steps ({', '.join(cols)}) VALUES ({','.join('?' for _ in cols)})",
+                    [ins[c] for c in cols],
+                )
+
+        valid_eg = {r["name"] for r in self.conn.execute("PRAGMA table_info(equipped_gear)").fetchall()} - {"id"}
+        for row in snap.get("equipped_gear") or []:
+            ins = {k: v for k, v in row.items() if k in valid_eg}
+            if ins.get("slot") and ins.get("item_name"):
+                cols = list(ins.keys())
+                self.conn.execute(
+                    f"INSERT OR REPLACE INTO equipped_gear ({', '.join(cols)}) VALUES ({','.join('?' for _ in cols)})",
+                    [ins[c] for c in cols],
+                )
+
+        valid_co = {r["name"] for r in self.conn.execute("PRAGMA table_info(consumables)").fetchall()} - {"id"}
+        for row in snap.get("consumables") or []:
+            ins = {k: v for k, v in row.items() if k in valid_co}
+            if ins.get("item_name"):
+                cols = list(ins.keys())
+                self.conn.execute(
+                    f"INSERT INTO consumables ({', '.join(cols)}) VALUES ({','.join('?' for _ in cols)})",
+                    [ins[c] for c in cols],
+                )
+
+        valid_qu = {r["name"] for r in self.conn.execute("PRAGMA table_info(quests)").fetchall()}
+        for row in snap.get("quests") or []:
+            ins = {k: v for k, v in row.items() if k in valid_qu}
+            if ins.get("name"):
+                cols = list(ins.keys())
+                self.conn.execute(
+                    f"INSERT OR REPLACE INTO quests ({', '.join(cols)}) VALUES ({','.join('?' for _ in cols)})",
+                    [ins[c] for c in cols],
+                )
+
+        for k, v in (snap.get("scoped_kv") or {}).items():
+            self.conn.execute(
+                """
+                INSERT INTO bot_kv (key, value_json, updated_at) VALUES (?, ?, ?)
+                ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at
+                """,
+                (str(k), json.dumps(v), now),
+            )
+        self.conn.commit()
+        self.set_kv("active_snapshot_char", ck)
+        return {"restored": True, "reset": False, "char_key": ck}
+
+    def switch_active_character_snapshot(self, next_char_name: Optional[str]) -> dict[str, Any]:
+        """Save current character's state snapshot before switching singleton tables to next_char_name."""
+        if not next_char_name or not str(next_char_name).strip():
+            return {"switched": False, "reason": "no_char_name"}
+        next_ck = self._normalize_char_key(next_char_name)
+        cur_state = self.get_character_state()
+        cur_name = str(cur_state.get("char_name") or "").strip()
+        cur_snap_ck = str(self.get_kv("active_snapshot_char") or "").strip().lower()
+        cur_ck = cur_snap_ck or (cur_name.lower() if cur_name else "")
+
+        if cur_ck == next_ck and (not cur_name or cur_name.lower() == next_ck):
+            self.set_kv("active_snapshot_char", next_ck)
+            self.save_character_snapshot(next_char_name)
+            return {"switched": False, "same_character": True, "char_key": next_ck}
+
+        if cur_name:
+            self.save_character_snapshot(cur_name)
+        res = self.restore_character_snapshot(next_char_name, reset_if_missing=True)
+        return {"switched": True, "previous_char_key": cur_ck, **res}
+
     def invalidate_edges_cache(self) -> None:
         self._edges_version += 1
         self._verified_edges_cache = None
+        self._unified_edges_cache.clear()
 
     def upsert_room(
         self,
@@ -3813,6 +5233,10 @@ class BotDatabase:
         visited: bool = True,
         is_synthetic_vnum: Optional[bool] = None,
         replace_mobs_seen: bool = False,
+        provenance: str = "live_observation",
+        verification_status: Optional[str] = None,
+        cartobot_flags: Optional[str] = None,
+        cartobot_visits: Optional[int] = None,
     ) -> str:
         room_key = f"{vnum}::{title}::{area}"
         now = utc_now_iso()
@@ -3821,23 +5245,45 @@ class BotDatabase:
         syn_val = 1 if is_synthetic_vnum else 0
         syn_param = (1 if is_synthetic_vnum else 0) if is_synthetic_vnum is not None else None
         replace_mobs_flag = 1 if (replace_mobs_seen and mobs_seen is not None) else 0
+        eff_prov = str(provenance or "live_observation")
+        eff_ver = str(
+            verification_status
+            if verification_status is not None
+            else ("unverified" if eff_prov == "cartobot_web" else "verified")
+        )
+        # Never allow a Cartobot web import to downgrade an empirically visited/verified room
         self.conn.execute(
             """
             INSERT INTO rooms (
                 room_key, vnum, title, area, description, exits_raw, sector,
                 items_seen_json, mobs_seen_json, raw_ansi_look, is_synthetic_vnum,
-                visited, first_seen, last_seen
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                visited, first_seen, last_seen, provenance, verification_status,
+                cartobot_flags, cartobot_visits
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(room_key) DO UPDATE SET
                 description = COALESCE(excluded.description, rooms.description),
-                exits_raw = COALESCE(excluded.exits_raw, rooms.exits_raw),
+                exits_raw = CASE
+                    WHEN excluded.provenance = 'cartobot_web' AND rooms.visited = 1 THEN rooms.exits_raw
+                    ELSE COALESCE(excluded.exits_raw, rooms.exits_raw)
+                END,
                 sector = COALESCE(excluded.sector, rooms.sector),
                 items_seen_json = CASE WHEN excluded.items_seen_json != '[]' THEN excluded.items_seen_json ELSE rooms.items_seen_json END,
                 mobs_seen_json = CASE WHEN ? = 1 OR excluded.mobs_seen_json != '[]' THEN excluded.mobs_seen_json ELSE rooms.mobs_seen_json END,
                 raw_ansi_look = COALESCE(excluded.raw_ansi_look, rooms.raw_ansi_look),
                 is_synthetic_vnum = CASE WHEN ? IS NOT NULL THEN ? ELSE rooms.is_synthetic_vnum END,
                 visited = MAX(rooms.visited, excluded.visited),
-                last_seen = excluded.last_seen
+                last_seen = excluded.last_seen,
+                provenance = CASE
+                    WHEN excluded.provenance = 'live_observation' OR excluded.visited = 1 THEN excluded.provenance
+                    ELSE COALESCE(rooms.provenance, excluded.provenance)
+                END,
+                verification_status = CASE
+                    WHEN rooms.verification_status = 'verified' AND excluded.provenance = 'cartobot_web' THEN 'verified'
+                    WHEN excluded.verification_status = 'verified' OR excluded.visited = 1 THEN 'verified'
+                    ELSE COALESCE(rooms.verification_status, excluded.verification_status)
+                END,
+                cartobot_flags = COALESCE(excluded.cartobot_flags, rooms.cartobot_flags),
+                cartobot_visits = COALESCE(excluded.cartobot_visits, rooms.cartobot_visits)
             """,
             (
                 room_key,
@@ -3854,6 +5300,10 @@ class BotDatabase:
                 1 if visited else 0,
                 now,
                 now,
+                eff_prov,
+                eff_ver,
+                cartobot_flags,
+                cartobot_visits,
                 replace_mobs_flag,
                 syn_param,
                 syn_param,
@@ -4089,7 +5539,20 @@ class BotDatabase:
         blocked_reason: Optional[str] = None,
         *,
         clear_failure: bool = False,
+        provenance: str = "live_observation",
+        verification_status: Optional[str] = None,
+        cartobot_to_vnum: Optional[int] = None,
+        cartobot_locked: bool = False,
     ) -> None:
+        eff_prov = str(provenance or "live_observation")
+        if eff_prov == "cartobot_web":
+            # Strictly never mark Cartobot-imported exits as locally verified.
+            verified = False
+        eff_ver_status = str(
+            verification_status
+            if verification_status is not None
+            else ("verified" if verified else ("unverified" if eff_prov == "cartobot_web" else "observed"))
+        )
         should_clear = bool(clear_failure or (verified and blocked_reason is None and not is_locked))
         fail_cat: Optional[str] = None
         fail_reason: Optional[str] = None
@@ -4123,8 +5586,9 @@ class BotDatabase:
                     is_closed, is_locked, key_used, is_secret, discover_command, verified,
                     blocked_reason, failure_category, failure_reason, failure_evidence,
                     failure_ts_utc, failure_cooldown_until_utc, failure_count, is_permanent,
-                    required_condition_json, failure_context_json, last_probe_ts_utc
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, NULL, 0, 0, NULL, NULL, NULL)
+                    required_condition_json, failure_context_json, last_probe_ts_utc,
+                    provenance, verification_status, cartobot_to_vnum, cartobot_locked
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, NULL, 0, 0, NULL, NULL, NULL, ?, ?, ?, ?)
                 ON CONFLICT(from_room_key, direction) DO UPDATE SET
                     to_room_key = COALESCE(excluded.to_room_key, room_exits.to_room_key),
                     to_vnum = COALESCE(excluded.to_vnum, room_exits.to_vnum),
@@ -4145,7 +5609,14 @@ class BotDatabase:
                     is_permanent = 0,
                     required_condition_json = NULL,
                     failure_context_json = NULL,
-                    last_probe_ts_utc = NULL
+                    last_probe_ts_utc = NULL,
+                    provenance = excluded.provenance,
+                    verification_status = CASE
+                        WHEN excluded.verified = 1 THEN 'verified'
+                        ELSE COALESCE(room_exits.verification_status, excluded.verification_status)
+                    END,
+                    cartobot_to_vnum = COALESCE(excluded.cartobot_to_vnum, room_exits.cartobot_to_vnum),
+                    cartobot_locked = MAX(room_exits.cartobot_locked, excluded.cartobot_locked)
                 """,
                 (
                     from_room_key,
@@ -4159,6 +5630,10 @@ class BotDatabase:
                     1 if is_secret else 0,
                     discover_command,
                     1 if verified else 0,
+                    eff_prov,
+                    eff_ver_status,
+                    cartobot_to_vnum,
+                    1 if cartobot_locked else 0,
                 ),
             )
         elif blocked_reason is not None:
@@ -4169,8 +5644,9 @@ class BotDatabase:
                     is_closed, is_locked, key_used, is_secret, discover_command, verified,
                     blocked_reason, failure_category, failure_reason, failure_evidence,
                     failure_ts_utc, failure_cooldown_until_utc, failure_count, is_permanent,
-                    required_condition_json
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    required_condition_json,
+                    provenance, verification_status, cartobot_to_vnum, cartobot_locked
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(from_room_key, direction) DO UPDATE SET
                     to_room_key = COALESCE(excluded.to_room_key, room_exits.to_room_key),
                     to_vnum = COALESCE(excluded.to_vnum, room_exits.to_vnum),
@@ -4189,7 +5665,11 @@ class BotDatabase:
                     failure_cooldown_until_utc = COALESCE(room_exits.failure_cooldown_until_utc, excluded.failure_cooldown_until_utc),
                     failure_count = CASE WHEN room_exits.failure_count > 0 THEN room_exits.failure_count ELSE excluded.failure_count END,
                     is_permanent = CASE WHEN room_exits.failure_category IS NOT NULL THEN room_exits.is_permanent ELSE excluded.is_permanent END,
-                    required_condition_json = COALESCE(room_exits.required_condition_json, excluded.required_condition_json)
+                    required_condition_json = COALESCE(room_exits.required_condition_json, excluded.required_condition_json),
+                    provenance = CASE WHEN room_exits.verified = 1 THEN room_exits.provenance ELSE excluded.provenance END,
+                    verification_status = CASE WHEN room_exits.verified = 1 THEN room_exits.verification_status ELSE excluded.verification_status END,
+                    cartobot_to_vnum = COALESCE(excluded.cartobot_to_vnum, room_exits.cartobot_to_vnum),
+                    cartobot_locked = MAX(room_exits.cartobot_locked, excluded.cartobot_locked)
                 """,
                 (
                     from_room_key,
@@ -4212,19 +5692,30 @@ class BotDatabase:
                     fail_cnt,
                     fail_perm,
                     req_cond_json,
+                    eff_prov,
+                    eff_ver_status,
+                    cartobot_to_vnum,
+                    1 if cartobot_locked else 0,
                 ),
             )
         else:
-            # Routine unverified `look` / exit-scan update: preserve existing locked/failure/blocked metadata!
+            # Routine unverified `look` / exit-scan or Cartobot seed update: never overwrite stronger local live verification!
             self.conn.execute(
                 """
                 INSERT INTO room_exits (
                     from_room_key, direction, to_room_key, to_vnum, door_name,
-                    is_closed, is_locked, key_used, is_secret, discover_command, verified, blocked_reason
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
+                    is_closed, is_locked, key_used, is_secret, discover_command, verified, blocked_reason,
+                    provenance, verification_status, cartobot_to_vnum, cartobot_locked
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)
                 ON CONFLICT(from_room_key, direction) DO UPDATE SET
-                    to_room_key = COALESCE(excluded.to_room_key, room_exits.to_room_key),
-                    to_vnum = COALESCE(excluded.to_vnum, room_exits.to_vnum),
+                    to_room_key = CASE
+                        WHEN room_exits.verified = 1 AND excluded.provenance = 'cartobot_web' THEN room_exits.to_room_key
+                        ELSE COALESCE(excluded.to_room_key, room_exits.to_room_key)
+                    END,
+                    to_vnum = CASE
+                        WHEN room_exits.verified = 1 AND excluded.provenance = 'cartobot_web' THEN room_exits.to_vnum
+                        ELSE COALESCE(excluded.to_vnum, room_exits.to_vnum)
+                    END,
                     door_name = COALESCE(excluded.door_name, room_exits.door_name),
                     is_closed = CASE
                         WHEN room_exits.is_locked = 1 OR room_exits.failure_category IN ('locked_door', 'closed_door')
@@ -4235,7 +5726,22 @@ class BotDatabase:
                     key_used = COALESCE(excluded.key_used, room_exits.key_used),
                     is_secret = MAX(room_exits.is_secret, excluded.is_secret),
                     discover_command = COALESCE(excluded.discover_command, room_exits.discover_command),
-                    verified = MAX(room_exits.verified, excluded.verified)
+                    verified = CASE
+                        WHEN excluded.provenance = 'cartobot_web' THEN room_exits.verified
+                        ELSE MAX(room_exits.verified, excluded.verified)
+                    END,
+                    provenance = CASE
+                        WHEN room_exits.verified = 1 AND excluded.provenance = 'cartobot_web' THEN room_exits.provenance
+                        WHEN excluded.provenance = 'live_observation' THEN 'live_observation'
+                        ELSE COALESCE(room_exits.provenance, excluded.provenance)
+                    END,
+                    verification_status = CASE
+                        WHEN room_exits.verified = 1 THEN 'verified'
+                        WHEN excluded.provenance = 'live_observation' THEN excluded.verification_status
+                        ELSE COALESCE(room_exits.verification_status, excluded.verification_status)
+                    END,
+                    cartobot_to_vnum = COALESCE(excluded.cartobot_to_vnum, room_exits.cartobot_to_vnum),
+                    cartobot_locked = MAX(room_exits.cartobot_locked, excluded.cartobot_locked)
                 """,
                 (
                     from_room_key,
@@ -4249,6 +5755,10 @@ class BotDatabase:
                     1 if is_secret else 0,
                     discover_command,
                     1 if verified else 0,
+                    eff_prov,
+                    eff_ver_status,
+                    cartobot_to_vnum,
+                    1 if cartobot_locked else 0,
                 ),
             )
         self.conn.commit()
@@ -5163,6 +6673,129 @@ class BotDatabase:
                 out.append(d)
         return out
 
+    # ── Dedicated Research Character Creation State & Recovery ──────────────
+
+    def upsert_character_creation(
+        self,
+        creation_id: str,
+        *,
+        char_name: str,
+        profile_id: Optional[str] = None,
+        sex: str = "M",
+        chosen_class: str = "Ranger",
+        chosen_race: str = "Half-Elf",
+        chosen_alignment: str = "Neutral",
+        optimization_reasoning: Optional[str] = None,
+        evaluated_candidates: Optional[list[dict[str, Any]]] = None,
+        stat_rolls_history: Optional[list[dict[str, Any]]] = None,
+        accepted_stats: Optional[dict[str, Any]] = None,
+        state: str = "planned",
+        rerolls_done: Optional[int] = None,
+        last_prompt: Optional[str] = None,
+        raw_transcript: Optional[list[str]] = None,
+        verified_score: Optional[dict[str, Any]] = None,
+        error_reason: Optional[str] = None,
+        completed: bool = False,
+    ) -> dict[str, Any]:
+        if state not in _VALID_CREATION_STATES:
+            raise ValueError(f"Invalid character creation state: {state!r}")
+        ck = self._normalize_char_key(char_name)
+        existing = self.get_character_creation(ck)
+        now = utc_now_iso()
+        done_ts = now if (completed or state == "completed") else (existing or {}).get("completed_at")
+        eff_id = (existing or {}).get("creation_id") or str(creation_id)
+        eff_pid = str(profile_id or (existing or {}).get("profile_id") or ck)
+        eff_reason = optimization_reasoning if optimization_reasoning is not None else (existing or {}).get("optimization_reasoning", "")
+        eff_cands = evaluated_candidates if evaluated_candidates is not None else (existing or {}).get("evaluated_candidates", [])
+        eff_rolls = stat_rolls_history if stat_rolls_history is not None else (existing or {}).get("stat_rolls_history", [])
+        eff_acc = accepted_stats if accepted_stats is not None else (existing or {}).get("accepted_stats", {})
+        eff_rerolls = int(rerolls_done if rerolls_done is not None else (existing or {}).get("rerolls_done", 0))
+        eff_prompt = str(last_prompt if last_prompt is not None else (existing or {}).get("last_prompt", ""))[:300]
+        eff_tx = list(raw_transcript if raw_transcript is not None else (existing or {}).get("raw_transcript", []))[-250:]
+        eff_ver = verified_score if verified_score is not None else (existing or {}).get("verified_score", {})
+        eff_err = error_reason if error_reason is not None else (existing or {}).get("error_reason")
+        created_at = (existing or {}).get("created_at") or now
+        self.conn.execute(
+            """
+            INSERT INTO research_character_creations (
+                creation_id, char_key, char_name, profile_id, sex, chosen_class, chosen_race,
+                chosen_alignment, optimization_reasoning, evaluated_candidates_json,
+                stat_rolls_history_json, accepted_stats_json, state, rerolls_done, last_prompt,
+                raw_transcript_json, verified_score_json, error_reason, created_at, updated_at, completed_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(char_key) DO UPDATE SET
+                char_name = excluded.char_name,
+                profile_id = excluded.profile_id,
+                sex = excluded.sex,
+                chosen_class = excluded.chosen_class,
+                chosen_race = excluded.chosen_race,
+                chosen_alignment = excluded.chosen_alignment,
+                optimization_reasoning = excluded.optimization_reasoning,
+                evaluated_candidates_json = excluded.evaluated_candidates_json,
+                stat_rolls_history_json = excluded.stat_rolls_history_json,
+                accepted_stats_json = excluded.accepted_stats_json,
+                state = excluded.state,
+                rerolls_done = excluded.rerolls_done,
+                last_prompt = excluded.last_prompt,
+                raw_transcript_json = excluded.raw_transcript_json,
+                verified_score_json = excluded.verified_score_json,
+                error_reason = excluded.error_reason,
+                updated_at = excluded.updated_at,
+                completed_at = COALESCE(excluded.completed_at, research_character_creations.completed_at)
+            """,
+            (
+                eff_id, ck, str(char_name).strip(), eff_pid, str(sex or "M"),
+                str(chosen_class), str(chosen_race), str(chosen_alignment or "Neutral"),
+                str(eff_reason), json.dumps(eff_cands), json.dumps(eff_rolls), json.dumps(eff_acc),
+                state, eff_rerolls, eff_prompt, json.dumps(eff_tx), json.dumps(eff_ver),
+                eff_err, created_at, now, done_ts,
+            ),
+        )
+        self.conn.commit()
+        return self.get_character_creation(ck) or {}
+
+    def _hydrate_creation(self, row: Any) -> dict[str, Any]:
+        d = dict(row)
+        for src_k, dst_k, default in (
+            ("evaluated_candidates_json", "evaluated_candidates", []),
+            ("stat_rolls_history_json", "stat_rolls_history", []),
+            ("accepted_stats_json", "accepted_stats", {}),
+            ("raw_transcript_json", "raw_transcript", []),
+            ("verified_score_json", "verified_score", {}),
+        ):
+            d[dst_k] = self._decode_json_field(d.get(src_k), default)
+        return d
+
+    def get_character_creation(self, char_name_or_key: str) -> Optional[dict[str, Any]]:
+        key = str(char_name_or_key or "").strip().lower()
+        if not key:
+            return None
+        row = self.conn.execute(
+            "SELECT * FROM research_character_creations WHERE char_key = ? OR creation_id = ?",
+            (key, char_name_or_key),
+        ).fetchone()
+        return self._hydrate_creation(row) if row else None
+
+    def list_character_creations(self, *, state: Optional[str] = None, limit: int = 50) -> list[dict[str, Any]]:
+        if state is not None:
+            rows = self.conn.execute(
+                "SELECT * FROM research_character_creations WHERE state = ? ORDER BY updated_at DESC LIMIT ?",
+                (str(state), max(1, int(limit))),
+            ).fetchall()
+        else:
+            rows = self.conn.execute(
+                "SELECT * FROM research_character_creations ORDER BY updated_at DESC LIMIT ?",
+                (max(1, int(limit)),),
+            ).fetchall()
+        return [self._hydrate_creation(r) for r in rows]
+
+    def get_latest_completed_creation(self) -> Optional[dict[str, Any]]:
+        row = self.conn.execute(
+            "SELECT * FROM research_character_creations WHERE state = 'completed' ORDER BY completed_at DESC, updated_at DESC LIMIT 1"
+        ).fetchone()
+        return self._hydrate_creation(row) if row else None
+
+
     # ------------------------------------------------------------------
     # Raw Telnet capture, replay & simulation verification ledger
     # ------------------------------------------------------------------
@@ -5700,29 +7333,33 @@ class BotDatabase:
         self.conn.commit()
 
     def character_has_skill(self, class_name: Optional[str], skill_name: str) -> bool:
-        if not class_name:
+        parts = split_class_names(class_name)
+        if not parts:
             return False
+        phs = ",".join("LOWER(?)" for _ in parts)
         row = self.conn.execute(
-            """
+            f"""
             SELECT 1 FROM skills
-            WHERE LOWER(class) = LOWER(?) AND LOWER(name) = LOWER(?)
+            WHERE LOWER(class) IN ({phs}) AND LOWER(name) = LOWER(?)
             """,
-            (class_name, skill_name),
+            (*parts, skill_name),
         ).fetchone()
         return row is not None
 
     def character_has_unlocked_skill(
         self, class_name: Optional[str], skill_name: str, level: Optional[int]
     ) -> bool:
-        if not class_name:
+        parts = split_class_names(class_name)
+        if not parts:
             return False
         eff_lvl = int(level) if level is not None else 1
+        phs = ",".join("LOWER(?)" for _ in parts)
         row = self.conn.execute(
-            """
+            f"""
             SELECT 1 FROM skills
-            WHERE LOWER(class) = LOWER(?) AND LOWER(name) = LOWER(?) AND level <= ?
+            WHERE LOWER(class) IN ({phs}) AND LOWER(name) = LOWER(?) AND level <= ?
             """,
-            (class_name, skill_name, eff_lvl),
+            (*parts, skill_name, eff_lvl),
         ).fetchone()
         return row is not None
 
@@ -5732,37 +7369,39 @@ class BotDatabase:
         class_name: Optional[str],
         skill_name: str,
     ) -> Optional[dict[str, Any]]:
-        if not class_name or not skill_name:
+        parts = split_class_names(class_name)
+        if not parts or not skill_name:
             return None
         sk_low = skill_name.strip().lower()
-        cls_clean = class_name.strip()
+        phs = ",".join("LOWER(?)" for _ in parts)
         cname = str(char_name or "").strip()
         if not cname:
             st = self.get_character_state()
             cname = str(st.get("char_name") or "Player").strip() or "Player"
         row = self.conn.execute(
-            """
+            f"""
             SELECT * FROM character_skills
             WHERE LOWER(char_name) = LOWER(?)
-              AND LOWER(class_name) = LOWER(?)
+              AND LOWER(class_name) IN ({phs})
               AND LOWER(skill_name) = LOWER(?)
+            ORDER BY practice_verified DESC, current_pct DESC, updated_at DESC
             LIMIT 1
             """,
-            (cname, cls_clean, sk_low),
+            (cname, *parts, sk_low),
         ).fetchone()
         if row is not None:
             return dict(row)
         # Fallback if char_name was not yet known when character_skills was seeded (e.g. 'Player')
         if char_name is None and cname.lower() == "player":
             row2 = self.conn.execute(
-                """
+                f"""
                 SELECT * FROM character_skills
-                WHERE LOWER(class_name) = LOWER(?)
+                WHERE LOWER(class_name) IN ({phs})
                   AND LOWER(skill_name) = LOWER(?)
                 ORDER BY practice_verified DESC, current_pct DESC, updated_at DESC
                 LIMIT 1
                 """,
-                (cls_clean, sk_low),
+                (*parts, sk_low),
             ).fetchone()
             return dict(row2) if row2 is not None else None
         return None
@@ -5804,14 +7443,16 @@ class BotDatabase:
         cname = str(char_name or st.get("char_name") or "Player").strip() or "Player"
         sk_clean = skill_name.strip().lower()
 
+        cls_parts = split_class_names(cls) or [cls]
+        phs = ",".join("LOWER(?)" for _ in cls_parts)
         slist_row = self.conn.execute(
-            """
+            f"""
             SELECT * FROM skills
-            WHERE LOWER(class) = LOWER(?) AND LOWER(name) = LOWER(?)
+            WHERE LOWER(class) IN ({phs}) AND LOWER(name) = LOWER(?)
             ORDER BY level ASC
             LIMIT 1
             """,
-            (cls, sk_clean),
+            (*cls_parts, sk_clean),
         ).fetchone()
         cs_row = self.get_character_skill_record(cname, cls, sk_clean)
 
@@ -6963,13 +8604,16 @@ class BotDatabase:
     ) -> bool:
         if not class_name or not item_name:
             return False
+        cls_parts = split_class_names(class_name)
+        keys = list(dict.fromkeys([class_name.strip().lower(), *(c.lower() for c in cls_parts)]))
+        placeholders = ",".join("LOWER(?)" for _ in keys)
         row = self.conn.execute(
-            """
+            f"""
             SELECT 1 FROM item_restrictions
-            WHERE LOWER(item_name) = LOWER(?) AND LOWER(class_name) = LOWER(?)
+            WHERE LOWER(item_name) = LOWER(?) AND LOWER(class_name) IN ({placeholders})
             LIMIT 1
             """,
-            (item_name.strip(), class_name.strip()),
+            (item_name.strip(), *keys),
         ).fetchone()
         return row is not None
 
@@ -6977,9 +8621,12 @@ class BotDatabase:
         self, class_name: Optional[str] = None
     ) -> list[dict[str, Any]]:
         if class_name:
+            cls_parts = split_class_names(class_name)
+            keys = list(dict.fromkeys([class_name.strip().lower(), *(c.lower() for c in cls_parts)]))
+            placeholders = ",".join("LOWER(?)" for _ in keys)
             rows = self.conn.execute(
-                "SELECT * FROM item_restrictions WHERE LOWER(class_name) = LOWER(?) ORDER BY created_at DESC",
-                (class_name.strip(),),
+                f"SELECT * FROM item_restrictions WHERE LOWER(class_name) IN ({placeholders}) ORDER BY created_at DESC",
+                tuple(keys),
             ).fetchall()
         else:
             rows = self.conn.execute(
@@ -7255,13 +8902,16 @@ class BotDatabase:
     def get_class_refill_methods(self, class_name: Optional[str]) -> list[dict[str, Any]]:
         if not class_name:
             return []
+        cls_parts = split_class_names(class_name)
+        keys = list(dict.fromkeys([class_name.strip().lower(), *(c.lower() for c in cls_parts)]))
+        placeholders = ",".join("LOWER(?)" for _ in keys)
         rows = self.conn.execute(
-            """
+            f"""
             SELECT * FROM class_refill_methods
-            WHERE LOWER(class_name) = LOWER(?)
+            WHERE LOWER(class_name) IN ({placeholders})
             ORDER BY success_count DESC, command ASC
             """,
-            (class_name,),
+            tuple(keys),
         ).fetchall()
         return [dict(r) for r in rows]
 
@@ -7271,15 +8921,27 @@ class BotDatabase:
         if not class_name:
             return []
         lvl = int(level) if level is not None else 0
+        cls_parts = split_class_names(class_name)
+        keys = list(dict.fromkeys([class_name.strip().lower(), *(c.lower() for c in cls_parts)]))
+        placeholders = ",".join("LOWER(?)" for _ in keys)
         rows = self.conn.execute(
-            """
+            f"""
             SELECT * FROM skills
-            WHERE LOWER(class) = LOWER(?) AND level <= ?
+            WHERE LOWER(class) IN ({placeholders}) AND level <= ?
             ORDER BY level ASC, type ASC, name ASC
             """,
-            (class_name, lvl),
+            (*keys, lvl),
         ).fetchall()
-        return [dict(r) for r in rows]
+        # Deduplicate across multiclass overlap keeping earliest unlock level
+        dedup: dict[str, dict[str, Any]] = {}
+        for r in rows:
+            d = dict(r)
+            nm = str(d.get("name") or "").strip().lower()
+            if not nm:
+                continue
+            if nm not in dedup or int(d.get("level") or 0) < int(dedup[nm].get("level") or 0):
+                dedup[nm] = d
+        return sorted(dedup.values(), key=lambda d: (int(d.get("level") or 0), str(d.get("type") or ""), str(d.get("name") or "").lower()))
 
     def upsert_character_skill(
         self,
@@ -7461,13 +9123,16 @@ class BotDatabase:
     ) -> list[dict[str, Any]]:
         if not char_name or not class_name:
             return []
+        cls_parts = split_class_names(class_name)
+        keys = list(dict.fromkeys([class_name.strip().lower(), *(c.lower() for c in cls_parts)]))
+        placeholders = ",".join("LOWER(?)" for _ in keys)
         rows = self.conn.execute(
-            """
+            f"""
             SELECT * FROM character_skills
-            WHERE LOWER(char_name) = LOWER(?) AND LOWER(class_name) = LOWER(?)
+            WHERE LOWER(char_name) = LOWER(?) AND LOWER(class_name) IN ({placeholders})
             ORDER BY unlocked_level ASC, skill_name ASC
             """,
-            (char_name.strip(), class_name.strip()),
+            (char_name.strip(), *keys),
         ).fetchall()
         return [dict(r) for r in rows]
 
@@ -7525,13 +9190,16 @@ class BotDatabase:
     def get_skill_performance(self, class_name: Optional[str]) -> list[dict[str, Any]]:
         if not class_name:
             return []
+        cls_parts = split_class_names(class_name)
+        keys = list(dict.fromkeys([class_name.strip().lower(), *(c.lower() for c in cls_parts)]))
+        placeholders = ",".join("LOWER(?)" for _ in keys)
         rows = self.conn.execute(
-            """
+            f"""
             SELECT * FROM skill_performance
-            WHERE LOWER(class_name) = LOWER(?)
+            WHERE LOWER(class_name) IN ({placeholders})
             ORDER BY priority_score DESC, skill_name ASC
             """,
-            (class_name,),
+            tuple(keys),
         ).fetchall()
         return [dict(r) for r in rows]
 
@@ -16641,6 +18309,820 @@ class BotDatabase:
             d["used_for_decision"] = bool(d.get("used_for_decision"))
             out.append(d)
         return out
+
+    # ── Unified World Adjacency & Cartobot Web Persistence Helpers ───────────
+
+    def get_unified_adjacency(
+        self,
+        *,
+        include_cartobot: bool = True,
+        include_unverified: bool = True,
+    ) -> tuple[dict[str, list[dict[str, Any]]], dict[str, dict[str, Any]]]:
+        """Build cached unified `(adj_by_from_key, room_meta_by_key)` across local + Cartobot anchors.
+
+        Verified local edges (`verified = 1`) ALWAYS come first (`requires_live_verification = False`).
+        Cartobot web edges are tagged `edge_source = 'cartobot_web'` and
+        `requires_live_verification = True` and NEVER overwrite or masquerade as live-verified exits.
+        """
+        cache_key = (bool(include_cartobot), bool(include_unverified))
+        cached = self._unified_edges_cache.get(cache_key)
+        if cached is not None and cached[0] == self._edges_version:
+            return cached[1], cached[2]
+
+        room_rows = self.conn.execute(
+            """
+            SELECT r.room_key, r.vnum, r.title, r.area, r.mobs_seen_json,
+                   r.dangerous, r.aggro_on_entry, r.is_trap_pocket, r.is_hub_room,
+                   r.visited, r.provenance, r.verification_status, r.cartobot_flags, r.cartobot_visits,
+                   r.quarantined_until_utc AS room_quarantined_until_utc,
+                   a.rec_min_level, a.avg_mob_level,
+                   a.recall_policy, a.escape_behavior,
+                   a.quarantined_until_utc AS area_quarantined_until_utc
+            FROM rooms r
+            LEFT JOIN areas a ON LOWER(r.area) = LOWER(a.name)
+            """
+        ).fetchall()
+
+        room_meta: dict[str, dict[str, Any]] = {}
+        vnum_to_best_key: dict[int, tuple[int, str]] = {}
+        for r in room_rows:
+            rk = str(r["room_key"])
+            title_low = str(r["title"] or "").lower()
+            mobs_low = str(r["mobs_seen_json"] or "").lower()
+            prov = str(r["provenance"] or "live_observation")
+            cb_flags = str(r["cartobot_flags"] or "").strip().lower()
+            is_healer = "healer" in cb_flags
+            is_nofight = "no-fight" in cb_flags
+            room_meta[rk] = {
+                "vnum": r["vnum"],
+                "title": r["title"],
+                "area": r["area"],
+                "dangerous": int(r["dangerous"] or 0),
+                "aggro_on_entry": int(r["aggro_on_entry"] or 0),
+                "is_trap_pocket": int(r["is_trap_pocket"] or 0),
+                "is_hub_room": int(r["is_hub_room"] or 0),
+                "is_healer": is_healer,
+                "is_no_fight": is_nofight,
+                "cartobot_flags": cb_flags,
+                "cartobot_visits": r["cartobot_visits"],
+                "visited": int(r["visited"] or 0),
+                "provenance": prov,
+                "verification_status": str(r["verification_status"] or "verified"),
+                "room_quarantined_until_utc": r["room_quarantined_until_utc"],
+                "rec_min_level": r["rec_min_level"],
+                "avg_mob_level": r["avg_mob_level"],
+                "recall_policy": r["recall_policy"] or "unknown",
+                "escape_behavior": r["escape_behavior"] or "unknown",
+                "area_quarantined_until_utc": r["area_quarantined_until_utc"],
+                "is_yigos": ("yigos" in title_low) or ("yigos" in mobs_low),
+                "is_virtual_cartobot": False,
+            }
+            if r["vnum"] is not None:
+                v_int = int(r["vnum"])
+                prio = 3 if int(r["visited"] or 0) == 1 else (2 if prov != "cartobot_web" else 1)
+                prev_p = vnum_to_best_key.get(v_int)
+                if prev_p is None or prio > prev_p[0]:
+                    vnum_to_best_key[v_int] = (prio, rk)
+
+        area_levels_cache: dict[str, tuple[Optional[int], Optional[int], Optional[float]]] = {}
+        for ar in self.conn.execute(
+            "SELECT name, rec_min_level, avg_mob_level, quarantined_until_utc FROM areas"
+        ).fetchall():
+            area_levels_cache[str(ar["name"]).strip().lower()] = (
+                ar["rec_min_level"],
+                ar["avg_mob_level"],
+                ar["quarantined_until_utc"],
+            )
+
+        if include_cartobot:
+            cb_rows = self.conn.execute(
+                "SELECT vnum, name, area, flags, visits FROM cartobot_rooms"
+            ).fetchall()
+            for cr in cb_rows:
+                v_int = int(cr["vnum"])
+                cb_flags = str(cr["flags"] or "").strip().lower()
+                if v_int in vnum_to_best_key:
+                    rk_existing = vnum_to_best_key[v_int][1]
+                    if cb_flags and not room_meta[rk_existing].get("cartobot_flags"):
+                        room_meta[rk_existing]["cartobot_flags"] = cb_flags
+                        room_meta[rk_existing]["is_healer"] = room_meta[rk_existing]["is_healer"] or ("healer" in cb_flags)
+                        room_meta[rk_existing]["is_no_fight"] = room_meta[rk_existing]["is_no_fight"] or ("no-fight" in cb_flags)
+                    if room_meta[rk_existing].get("cartobot_visits") is None:
+                        room_meta[rk_existing]["cartobot_visits"] = cr["visits"]
+                    continue
+                rk_cb = f"{v_int}::{cr['name']}::{cr['area']}"
+                vnum_to_best_key[v_int] = (1, rk_cb)
+                al_info = area_levels_cache.get(str(cr["area"] or "").strip().lower(), (None, None, None))
+                room_meta[rk_cb] = {
+                    "vnum": v_int,
+                    "title": cr["name"],
+                    "area": cr["area"],
+                    "dangerous": 0,
+                    "aggro_on_entry": 0,
+                    "is_trap_pocket": 0,
+                    "is_hub_room": 1 if ("no-fight" in cb_flags and "healer" in cb_flags) else 0,
+                    "is_healer": "healer" in cb_flags,
+                    "is_no_fight": "no-fight" in cb_flags,
+                    "cartobot_flags": cb_flags,
+                    "cartobot_visits": cr["visits"],
+                    "visited": 0,
+                    "provenance": "cartobot_web",
+                    "verification_status": "unverified",
+                    "room_quarantined_until_utc": None,
+                    "rec_min_level": al_info[0],
+                    "avg_mob_level": al_info[1],
+                    "recall_policy": "unknown",
+                    "escape_behavior": "unknown",
+                    "area_quarantined_until_utc": al_info[2],
+                    "is_yigos": "yigos" in str(cr["name"] or "").lower(),
+                    "is_virtual_cartobot": True,
+                }
+
+        adj: dict[str, list[dict[str, Any]]] = {}
+        seen_from_dir: set[tuple[str, str]] = set()
+
+        edge_query = """
+            SELECT from_room_key, direction, to_room_key, to_vnum, is_closed, is_locked, blocked_reason,
+                   failure_category, failure_reason, failure_ts_utc, failure_cooldown_until_utc,
+                   failure_count, is_permanent, required_condition_json, failure_context_json,
+                   last_probe_ts_utc, walked_count, one_way, climb_skill, requires_fly,
+                   verified, provenance, verification_status, cartobot_locked
+            FROM room_exits
+            WHERE to_room_key IS NOT NULL
+        """
+        if not include_unverified:
+            edge_query += " AND verified = 1"
+
+        for er in self.conn.execute(edge_query).fetchall():
+            fk = str(er["from_room_key"])
+            tk = str(er["to_room_key"])
+            d_low = str(er["direction"] or "").strip().lower()
+            to_meta = room_meta.get(tk) or {}
+            is_ver = bool(int(er["verified"] or 0) == 1)
+            e_prov = str(er["provenance"] or ("live_observation" if is_ver else "unverified"))
+            edge_dict = {
+                "from_room_key": fk,
+                "direction": d_low,
+                "to_room_key": tk,
+                "to_vnum": er["to_vnum"],
+                "is_closed": er["is_closed"],
+                "is_locked": er["is_locked"],
+                "blocked_reason": er["blocked_reason"],
+                "failure_category": er["failure_category"],
+                "failure_reason": er["failure_reason"],
+                "failure_ts_utc": er["failure_ts_utc"],
+                "failure_cooldown_until_utc": er["failure_cooldown_until_utc"],
+                "failure_count": er["failure_count"],
+                "is_permanent": er["is_permanent"],
+                "required_condition_json": er["required_condition_json"],
+                "failure_context_json": er["failure_context_json"],
+                "last_probe_ts_utc": er["last_probe_ts_utc"],
+                "walked_count": int(er["walked_count"] or 0),
+                "one_way": int(er["one_way"] or 0),
+                "climb_skill": int(er["climb_skill"] or 0),
+                "requires_fly": int(er["requires_fly"] or 0),
+                "verified": 1 if is_ver else 0,
+                "edge_source": "live_verified" if is_ver else e_prov,
+                "requires_live_verification": not is_ver,
+                "cartobot_locked": int(er["cartobot_locked"] or 0),
+                "to_area": to_meta.get("area"),
+                "to_dangerous": to_meta.get("dangerous", 0),
+                "to_aggro_on_entry": to_meta.get("aggro_on_entry", 0),
+                "to_is_trap_pocket": to_meta.get("is_trap_pocket", 0),
+                "to_cartobot_flags": to_meta.get("cartobot_flags", ""),
+                "to_room_quarantined_until_utc": to_meta.get("room_quarantined_until_utc"),
+                "to_area_quarantined_until_utc": to_meta.get("area_quarantined_until_utc"),
+                "to_rec_min_level": to_meta.get("rec_min_level"),
+                "to_avg_mob_level": to_meta.get("avg_mob_level"),
+            }
+            adj.setdefault(fk, []).append(edge_dict)
+            seen_from_dir.add((fk, d_low))
+
+        if include_cartobot and include_unverified:
+            ce_rows = self.conn.execute(
+                """
+                SELECT from_vnum, direction, to_vnum, is_locked, is_incomplete, conflict_status
+                FROM cartobot_exits
+                WHERE to_vnum IS NOT NULL
+                """
+            ).fetchall()
+            for ce in ce_rows:
+                fv = int(ce["from_vnum"])
+                tv = int(ce["to_vnum"])
+                d_low = str(ce["direction"] or "").strip().lower()
+                fk_pair = vnum_to_best_key.get(fv)
+                tk_pair = vnum_to_best_key.get(tv)
+                if fk_pair is None or tk_pair is None:
+                    continue
+                fk = fk_pair[1]
+                tk = tk_pair[1]
+                if (fk, d_low) in seen_from_dir:
+                    continue
+                to_meta = room_meta.get(tk) or {}
+                edge_dict = {
+                    "from_room_key": fk,
+                    "direction": d_low,
+                    "to_room_key": tk,
+                    "to_vnum": tv,
+                    "is_closed": 1 if int(ce["is_locked"] or 0) == 1 else 0,
+                    "is_locked": int(ce["is_locked"] or 0),
+                    "blocked_reason": "locked_cartobot" if int(ce["is_locked"] or 0) == 1 else None,
+                    "failure_category": "locked_door" if int(ce["is_locked"] or 0) == 1 else None,
+                    "failure_reason": None,
+                    "failure_ts_utc": None,
+                    "failure_cooldown_until_utc": None,
+                    "failure_count": 0,
+                    "is_permanent": 0,
+                    "required_condition_json": None,
+                    "failure_context_json": None,
+                    "last_probe_ts_utc": None,
+                    "walked_count": 0,
+                    "one_way": 0,
+                    "climb_skill": 0,
+                    "requires_fly": 0,
+                    "verified": 0,
+                    "edge_source": "cartobot_web",
+                    "requires_live_verification": True,
+                    "cartobot_locked": int(ce["is_locked"] or 0),
+                    "to_area": to_meta.get("area"),
+                    "to_dangerous": to_meta.get("dangerous", 0),
+                    "to_aggro_on_entry": to_meta.get("aggro_on_entry", 0),
+                    "to_is_trap_pocket": to_meta.get("is_trap_pocket", 0),
+                    "to_cartobot_flags": to_meta.get("cartobot_flags", ""),
+                    "to_room_quarantined_until_utc": to_meta.get("room_quarantined_until_utc"),
+                    "to_area_quarantined_until_utc": to_meta.get("area_quarantined_until_utc"),
+                    "to_rec_min_level": to_meta.get("rec_min_level"),
+                    "to_avg_mob_level": to_meta.get("avg_mob_level"),
+                }
+                adj.setdefault(fk, []).append(edge_dict)
+                seen_from_dir.add((fk, d_low))
+
+        self._unified_edges_cache[cache_key] = (self._edges_version, adj, room_meta)
+        return adj, room_meta
+
+    def record_cartobot_snapshot(
+        self,
+        snapshot_id: str,
+        *,
+        base_url: str,
+        content_sha256: str,
+        status: str,
+        source_state_ts: Optional[str] = None,
+        etags: Optional[dict[str, str]] = None,
+        stats: Optional[dict[str, Any]] = None,
+        error: Optional[str] = None,
+    ) -> dict[str, Any]:
+        now = utc_now_iso()
+        self.conn.execute(
+            """
+            INSERT INTO cartobot_snapshots (
+                snapshot_id, base_url, fetched_at_utc, source_state_ts,
+                content_sha256, etags_json, stats_json, status, error
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(snapshot_id) DO UPDATE SET
+                fetched_at_utc = excluded.fetched_at_utc,
+                source_state_ts = COALESCE(excluded.source_state_ts, cartobot_snapshots.source_state_ts),
+                content_sha256 = excluded.content_sha256,
+                etags_json = excluded.etags_json,
+                stats_json = excluded.stats_json,
+                status = excluded.status,
+                error = excluded.error
+            """,
+            (
+                str(snapshot_id),
+                str(base_url),
+                now,
+                source_state_ts,
+                str(content_sha256),
+                json.dumps(etags or {}, sort_keys=True),
+                json.dumps(stats or {}, sort_keys=True),
+                str(status),
+                error,
+            ),
+        )
+        self.conn.commit()
+        return self.get_latest_cartobot_snapshot() or {}
+
+    def get_latest_cartobot_snapshot(self, *, ok_only: bool = False) -> Optional[dict[str, Any]]:
+        sql = "SELECT * FROM cartobot_snapshots"
+        if ok_only:
+            sql += " WHERE status IN ('imported', 'unchanged', 'ok')"
+        sql += " ORDER BY fetched_at_utc DESC, rowid DESC LIMIT 1"
+        row = self.conn.execute(sql).fetchone()
+        if not row:
+            return None
+        d = dict(row)
+        d["etags"] = self._decode_json_field(d.get("etags_json"), {})
+        d["stats"] = self._decode_json_field(d.get("stats_json"), {})
+        return d
+
+    def upsert_cartobot_area(
+        self,
+        *,
+        area: str,
+        slug: Optional[str] = None,
+        vnum_min: Optional[int] = None,
+        vnum_max: Optional[int] = None,
+        room_count: int = 0,
+        unexplored_exits: int = 0,
+        danger_rooms: int = 0,
+        status_text: str = "",
+        dot_url: Optional[str] = None,
+        html_url: Optional[str] = None,
+        snapshot_id: Optional[str] = None,
+        commit: bool = False,
+    ) -> None:
+        now = utc_now_iso()
+        self.conn.execute(
+            """
+            INSERT INTO cartobot_areas (
+                area, slug, vnum_min, vnum_max, room_count, unexplored_exits,
+                danger_rooms, status_text, dot_url, html_url, snapshot_id, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(area) DO UPDATE SET
+                slug = COALESCE(excluded.slug, cartobot_areas.slug),
+                vnum_min = COALESCE(excluded.vnum_min, cartobot_areas.vnum_min),
+                vnum_max = COALESCE(excluded.vnum_max, cartobot_areas.vnum_max),
+                room_count = excluded.room_count,
+                unexplored_exits = excluded.unexplored_exits,
+                danger_rooms = excluded.danger_rooms,
+                status_text = excluded.status_text,
+                dot_url = COALESCE(excluded.dot_url, cartobot_areas.dot_url),
+                html_url = COALESCE(excluded.html_url, cartobot_areas.html_url),
+                snapshot_id = excluded.snapshot_id,
+                updated_at = excluded.updated_at
+            """,
+            (
+                str(area).strip(),
+                slug,
+                vnum_min,
+                vnum_max,
+                int(room_count),
+                int(unexplored_exits),
+                int(danger_rooms),
+                str(status_text or ""),
+                dot_url,
+                html_url,
+                snapshot_id,
+                now,
+            ),
+        )
+        if commit:
+            self.conn.commit()
+
+    def upsert_cartobot_room(
+        self,
+        *,
+        vnum: int,
+        name: str,
+        area: str,
+        area_slug: Optional[str] = None,
+        flags: str = "",
+        visits: int = 0,
+        raw_exits: str = "",
+        snapshot_id: Optional[str] = None,
+        reconciled_status: str = "cartobot_only",
+        commit: bool = False,
+    ) -> None:
+        now = utc_now_iso()
+        self.conn.execute(
+            """
+            INSERT INTO cartobot_rooms (
+                vnum, name, area, area_slug, flags, visits, raw_exits,
+                snapshot_id, reconciled_status, reconciled_at_utc
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(vnum) DO UPDATE SET
+                name = excluded.name,
+                area = excluded.area,
+                area_slug = COALESCE(excluded.area_slug, cartobot_rooms.area_slug),
+                flags = excluded.flags,
+                visits = excluded.visits,
+                raw_exits = excluded.raw_exits,
+                snapshot_id = excluded.snapshot_id,
+                reconciled_status = CASE
+                    WHEN cartobot_rooms.reconciled_status = 'verified_live' THEN 'verified_live'
+                    ELSE excluded.reconciled_status
+                END,
+                reconciled_at_utc = excluded.reconciled_at_utc
+            """,
+            (
+                int(vnum),
+                str(name).strip(),
+                str(area).strip(),
+                area_slug,
+                str(flags or "").strip(),
+                int(visits),
+                str(raw_exits or "").strip(),
+                snapshot_id,
+                str(reconciled_status or "cartobot_only"),
+                now,
+            ),
+        )
+        if commit:
+            self.conn.commit()
+
+    def upsert_cartobot_exit(
+        self,
+        *,
+        from_vnum: int,
+        direction: str,
+        to_vnum: Optional[int] = None,
+        is_locked: bool = False,
+        is_incomplete: bool = False,
+        raw_token: str = "",
+        conflict_status: str = "unverified",
+        local_verified: bool = False,
+        commit: bool = False,
+    ) -> None:
+        now = utc_now_iso() if local_verified else None
+        self.conn.execute(
+            """
+            INSERT INTO cartobot_exits (
+                from_vnum, direction, to_vnum, is_locked, is_incomplete,
+                raw_token, conflict_status, local_verified, last_verified_ts
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(from_vnum, direction) DO UPDATE SET
+                to_vnum = excluded.to_vnum,
+                is_locked = excluded.is_locked,
+                is_incomplete = excluded.is_incomplete,
+                raw_token = excluded.raw_token,
+                conflict_status = CASE
+                    WHEN cartobot_exits.local_verified = 1 THEN cartobot_exits.conflict_status
+                    ELSE excluded.conflict_status
+                END,
+                local_verified = MAX(cartobot_exits.local_verified, excluded.local_verified),
+                last_verified_ts = COALESCE(excluded.last_verified_ts, cartobot_exits.last_verified_ts)
+            """,
+            (
+                int(from_vnum),
+                str(direction).strip().lower(),
+                int(to_vnum) if to_vnum is not None else None,
+                1 if is_locked else 0,
+                1 if is_incomplete else 0,
+                str(raw_token or ""),
+                str(conflict_status or "unverified"),
+                1 if local_verified else 0,
+                now,
+            ),
+        )
+        if commit:
+            self.conn.commit()
+
+    def upsert_cartobot_mob(
+        self,
+        *,
+        mob_key: str,
+        mob_line: str,
+        keyword: Optional[str] = None,
+        kill_level: Optional[int] = None,
+        wins: int = 0,
+        flees: int = 0,
+        deaths: int = 0,
+        notes: str = "",
+        guessed_areas: Optional[list[str]] = None,
+        snapshot_id: Optional[str] = None,
+        commit: bool = False,
+    ) -> None:
+        now = utc_now_iso()
+        self.conn.execute(
+            """
+            INSERT INTO cartobot_mobs (
+                mob_key, mob_line, keyword, kill_level, wins, flees, deaths,
+                notes, guessed_areas_json, snapshot_id, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(mob_key) DO UPDATE SET
+                mob_line = excluded.mob_line,
+                keyword = COALESCE(excluded.keyword, cartobot_mobs.keyword),
+                kill_level = COALESCE(excluded.kill_level, cartobot_mobs.kill_level),
+                wins = excluded.wins,
+                flees = excluded.flees,
+                deaths = excluded.deaths,
+                notes = CASE WHEN excluded.notes != '' THEN excluded.notes ELSE cartobot_mobs.notes END,
+                guessed_areas_json = CASE
+                    WHEN excluded.guessed_areas_json != '[]' THEN excluded.guessed_areas_json
+                    ELSE cartobot_mobs.guessed_areas_json
+                END,
+                snapshot_id = excluded.snapshot_id,
+                updated_at = excluded.updated_at
+            """,
+            (
+                str(mob_key),
+                str(mob_line),
+                keyword,
+                int(kill_level) if kill_level is not None else None,
+                int(wins),
+                int(flees),
+                int(deaths),
+                str(notes or ""),
+                json.dumps(sorted({str(a).strip() for a in (guessed_areas or []) if str(a).strip()})),
+                snapshot_id,
+                now,
+            ),
+        )
+        if commit:
+            self.conn.commit()
+
+    def upsert_cartobot_item(
+        self,
+        *,
+        item_key: str,
+        item_name: str,
+        how_obtained: Optional[str] = None,
+        mob_source: Optional[str] = None,
+        area_name: Optional[str] = None,
+        room_vnum: Optional[int] = None,
+        room_title: Optional[str] = None,
+        price_text: Optional[str] = None,
+        price_copper: Optional[int] = None,
+        loot_count: Optional[int] = None,
+        identified_text: Optional[str] = None,
+        structured_stats: Optional[dict[str, Any]] = None,
+        snapshot_id: Optional[str] = None,
+        commit: bool = False,
+    ) -> None:
+        now = utc_now_iso()
+        self.conn.execute(
+            """
+            INSERT INTO cartobot_items (
+                item_key, item_name, how_obtained, mob_source, area_name,
+                room_vnum, room_title, price_text, price_copper, loot_count,
+                identified_text, structured_stats_json, snapshot_id, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(item_key) DO UPDATE SET
+                how_obtained = COALESCE(excluded.how_obtained, cartobot_items.how_obtained),
+                mob_source = COALESCE(excluded.mob_source, cartobot_items.mob_source),
+                area_name = COALESCE(excluded.area_name, cartobot_items.area_name),
+                room_vnum = COALESCE(excluded.room_vnum, cartobot_items.room_vnum),
+                room_title = COALESCE(excluded.room_title, cartobot_items.room_title),
+                price_text = COALESCE(excluded.price_text, cartobot_items.price_text),
+                price_copper = COALESCE(excluded.price_copper, cartobot_items.price_copper),
+                loot_count = COALESCE(excluded.loot_count, cartobot_items.loot_count),
+                identified_text = COALESCE(excluded.identified_text, cartobot_items.identified_text),
+                structured_stats_json = CASE
+                    WHEN excluded.structured_stats_json != '{}' THEN excluded.structured_stats_json
+                    ELSE cartobot_items.structured_stats_json
+                END,
+                snapshot_id = excluded.snapshot_id,
+                updated_at = excluded.updated_at
+            """,
+            (
+                str(item_key),
+                str(item_name).strip(),
+                how_obtained,
+                mob_source,
+                area_name,
+                int(room_vnum) if room_vnum is not None else None,
+                room_title,
+                price_text,
+                int(price_copper) if price_copper is not None else None,
+                int(loot_count) if loot_count is not None else None,
+                identified_text,
+                json.dumps(structured_stats or {}, sort_keys=True),
+                snapshot_id,
+                now,
+            ),
+        )
+        if commit:
+            self.conn.commit()
+
+    def upsert_cartobot_passage(
+        self,
+        *,
+        passage_key: str,
+        destination: str,
+        price_text: Optional[str] = None,
+        npc_name: Optional[str] = None,
+        from_vnum: Optional[int] = None,
+        taken_flag: bool = False,
+        snapshot_id: Optional[str] = None,
+        commit: bool = False,
+    ) -> None:
+        now = utc_now_iso()
+        self.conn.execute(
+            """
+            INSERT INTO cartobot_passages (
+                passage_key, destination, price_text, npc_name, from_vnum,
+                taken_flag, snapshot_id, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(passage_key) DO UPDATE SET
+                price_text = COALESCE(excluded.price_text, cartobot_passages.price_text),
+                npc_name = COALESCE(excluded.npc_name, cartobot_passages.npc_name),
+                from_vnum = COALESCE(excluded.from_vnum, cartobot_passages.from_vnum),
+                taken_flag = MAX(cartobot_passages.taken_flag, excluded.taken_flag),
+                snapshot_id = excluded.snapshot_id,
+                updated_at = excluded.updated_at
+            """,
+            (
+                str(passage_key),
+                str(destination).strip(),
+                price_text,
+                npc_name,
+                int(from_vnum) if from_vnum is not None else None,
+                1 if taken_flag else 0,
+                snapshot_id,
+                now,
+            ),
+        )
+        if commit:
+            self.conn.commit()
+
+    def upsert_cartobot_discrepancy(
+        self,
+        *,
+        discrepancy_id: str,
+        category: str,
+        vnum: Optional[int] = None,
+        room_key: Optional[str] = None,
+        direction: Optional[str] = None,
+        local_value: Optional[str] = None,
+        cartobot_value: Optional[str] = None,
+        resolution_status: str = "open",
+        evidence_raw: Optional[str] = None,
+        commit: bool = False,
+    ) -> None:
+        now = utc_now_iso()
+        resolved_ts = now if resolution_status in ("verified_local", "verified_cartobot", "confirmed_conflict", "resolved") else None
+        self.conn.execute(
+            """
+            INSERT INTO cartobot_discrepancies (
+                discrepancy_id, category, vnum, room_key, direction,
+                local_value, cartobot_value, resolution_status, evidence_raw,
+                detected_at_utc, resolved_at_utc
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(discrepancy_id) DO UPDATE SET
+                local_value = COALESCE(excluded.local_value, cartobot_discrepancies.local_value),
+                cartobot_value = COALESCE(excluded.cartobot_value, cartobot_discrepancies.cartobot_value),
+                resolution_status = CASE
+                    WHEN cartobot_discrepancies.resolution_status IN ('verified_local', 'verified_cartobot', 'confirmed_conflict', 'resolved')
+                         AND excluded.resolution_status = 'open'
+                    THEN cartobot_discrepancies.resolution_status
+                    ELSE excluded.resolution_status
+                END,
+                evidence_raw = COALESCE(excluded.evidence_raw, cartobot_discrepancies.evidence_raw),
+                resolved_at_utc = COALESCE(cartobot_discrepancies.resolved_at_utc, excluded.resolved_at_utc)
+            """,
+            (
+                str(discrepancy_id),
+                str(category),
+                int(vnum) if vnum is not None else None,
+                room_key,
+                direction,
+                local_value,
+                cartobot_value,
+                str(resolution_status or "open"),
+                evidence_raw,
+                now,
+                resolved_ts,
+            ),
+        )
+        if commit:
+            self.conn.commit()
+
+    def resolve_cartobot_discrepancy(
+        self,
+        discrepancy_id: str,
+        *,
+        resolution_status: str,
+        evidence_raw: Optional[str] = None,
+    ) -> None:
+        now = utc_now_iso()
+        self.conn.execute(
+            """
+            UPDATE cartobot_discrepancies
+            SET resolution_status = ?,
+                evidence_raw = COALESCE(?, evidence_raw),
+                resolved_at_utc = ?
+            WHERE discrepancy_id = ?
+            """,
+            (str(resolution_status), evidence_raw, now, str(discrepancy_id)),
+        )
+        self.conn.commit()
+
+    def list_cartobot_discrepancies(
+        self,
+        *,
+        status: Optional[str] = None,
+        category: Optional[str] = None,
+        vnum: Optional[int] = None,
+        limit: int = 500,
+    ) -> list[dict[str, Any]]:
+        clauses: list[str] = []
+        params: list[Any] = []
+        if status:
+            clauses.append("resolution_status = ?")
+            params.append(status)
+        if category:
+            clauses.append("category = ?")
+            params.append(category)
+        if vnum is not None:
+            clauses.append("vnum = ?")
+            params.append(int(vnum))
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        params.append(max(1, int(limit)))
+        rows = self.conn.execute(
+            f"SELECT * FROM cartobot_discrepancies {where} ORDER BY detected_at_utc DESC LIMIT ?",
+            tuple(params),
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+    def list_cartobot_areas(self) -> list[dict[str, Any]]:
+        rows = self.conn.execute(
+            "SELECT * FROM cartobot_areas ORDER BY room_count DESC, area ASC"
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+    def list_cartobot_rooms(self, *, area: Optional[str] = None) -> list[dict[str, Any]]:
+        if area:
+            rows = self.conn.execute(
+                "SELECT * FROM cartobot_rooms WHERE LOWER(area) = LOWER(?) ORDER BY vnum ASC",
+                (area.strip(),),
+            ).fetchall()
+        else:
+            rows = self.conn.execute("SELECT * FROM cartobot_rooms ORDER BY vnum ASC").fetchall()
+        return [dict(r) for r in rows]
+
+    def list_cartobot_exits(self, *, from_vnum: Optional[int] = None) -> list[dict[str, Any]]:
+        if from_vnum is not None:
+            rows = self.conn.execute(
+                "SELECT * FROM cartobot_exits WHERE from_vnum = ? ORDER BY direction ASC",
+                (int(from_vnum),),
+            ).fetchall()
+        else:
+            rows = self.conn.execute(
+                "SELECT * FROM cartobot_exits ORDER BY from_vnum ASC, direction ASC"
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def list_cartobot_mobs(self) -> list[dict[str, Any]]:
+        rows = self.conn.execute("SELECT * FROM cartobot_mobs ORDER BY mob_key ASC").fetchall()
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            d = dict(r)
+            d["guessed_areas"] = self._decode_json_field(d.get("guessed_areas_json"), [])
+            out.append(d)
+        return out
+
+    def list_cartobot_items(self, *, area_name: Optional[str] = None) -> list[dict[str, Any]]:
+        if area_name:
+            rows = self.conn.execute(
+                "SELECT * FROM cartobot_items WHERE LOWER(COALESCE(area_name, '')) = LOWER(?) ORDER BY item_name ASC",
+                (area_name.strip(),),
+            ).fetchall()
+        else:
+            rows = self.conn.execute("SELECT * FROM cartobot_items ORDER BY item_name ASC").fetchall()
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            d = dict(r)
+            d["structured_stats"] = self._decode_json_field(d.get("structured_stats_json"), {})
+            out.append(d)
+        return out
+
+    def list_cartobot_passages(self) -> list[dict[str, Any]]:
+        rows = self.conn.execute("SELECT * FROM cartobot_passages ORDER BY destination ASC").fetchall()
+        return [dict(r) for r in rows]
+
+    def get_cartobot_world_summary(self) -> dict[str, Any]:
+        counts: dict[str, int] = {}
+        for tbl in (
+            "cartobot_areas",
+            "cartobot_rooms",
+            "cartobot_exits",
+            "cartobot_mobs",
+            "cartobot_items",
+            "cartobot_passages",
+            "cartobot_discrepancies",
+            "rooms",
+            "room_exits",
+            "areas",
+        ):
+            r = self.conn.execute(f"SELECT COUNT(*) AS c FROM {tbl}").fetchone()
+            counts[tbl] = int(r["c"]) if r else 0
+
+        disc_rows = self.conn.execute(
+            """
+            SELECT category, resolution_status, COUNT(*) AS c
+            FROM cartobot_discrepancies
+            GROUP BY category, resolution_status
+            """
+        ).fetchall()
+        by_category: dict[str, dict[str, int]] = {}
+        for dr in disc_rows:
+            by_category.setdefault(str(dr["category"]), {})[str(dr["resolution_status"])] = int(dr["c"])
+
+        exit_states = self.conn.execute(
+            """
+            SELECT conflict_status, local_verified, COUNT(*) AS c
+            FROM cartobot_exits
+            GROUP BY conflict_status, local_verified
+            """
+        ).fetchall()
+        return {
+            "counts": counts,
+            "discrepancies_by_category": by_category,
+            "cartobot_exits_breakdown": [dict(r) for r in exit_states],
+            "latest_snapshot": self.get_latest_cartobot_snapshot(),
+        }
+
 
 
 

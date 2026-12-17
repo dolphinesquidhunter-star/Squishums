@@ -17,6 +17,7 @@ import heapq
 import logging
 import re
 import zlib
+from collections import deque
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable, Optional
 
@@ -523,12 +524,18 @@ def find_shortest_path(
     allow_loose_reverse: bool = False,
     can_climb: Optional[bool] = None,
     is_flying: Optional[bool] = None,
+    allow_cartobot: bool = False,
+    include_unverified: bool = False,
+    exclude_edges: Optional[set[tuple[str, str]]] = None,
+    avoid_cartobot_danger: bool = True,
 ) -> Optional[list[tuple[str, str]]]:
-    """Dijkstra shortest path over edge-cached verified exits.
+    """Dijkstra shortest path over verified exits (default) or opt-in unified/Cartobot exits.
 
     Supports normal safe routing, `escape=True` (allows exiting dangerous/trap rooms),
     `allow_survival_transit=True` (SURVIVAL_TRIPS corridor override when healthy),
-    and `allow_loose_reverse=True` (reverse edge fallback when forward return edge is unmapped).
+    `allow_loose_reverse=True` (reverse edge fallback when forward return edge is unmapped),
+    `allow_cartobot=True` / `include_unverified=True` (opt-in unverified/Cartobot corridor fallback),
+    and `exclude_edges` (temporary skip set of `(from_room_key, direction)` pairs for rerouting).
     """
     if start_room_key == goal_room_key:
         return []
@@ -550,9 +557,18 @@ def find_shortest_path(
         or (int(hp_cur) / int(hp_max)) >= 0.65
     )
 
-    adj_raw, room_meta = db.get_verified_adjacency()
+    if allow_cartobot or include_unverified:
+        adj_raw, room_meta = db.get_unified_adjacency(
+            include_cartobot=bool(allow_cartobot),
+            include_unverified=bool(include_unverified or allow_cartobot),
+        )
+    else:
+        adj_raw, room_meta = db.get_verified_adjacency()
     below_ankheg = eff_level is None or int(eff_level) < int(ankheg_min_level)
     eval_ctx: Optional[dict[str, Any]] = None
+    excluded_norm: set[tuple[str, str]] = {
+        (str(fk), str(d).strip().lower()) for fk, d in (exclude_edges or ())
+    }
 
     # Optionally build synthetic reverse edges for unmapped return corridors (never across one_way/permanent)
     loose_adj: dict[str, list[dict[str, Any]]] = {}
@@ -586,6 +602,7 @@ def find_shortest_path(
                         "to_dangerous": from_meta.get("dangerous", 0),
                         "to_aggro_on_entry": from_meta.get("aggro_on_entry", 0),
                         "to_is_trap_pocket": from_meta.get("is_trap_pocket", 0),
+                        "to_cartobot_flags": from_meta.get("cartobot_flags", ""),
                         "to_room_quarantined_until_utc": from_meta.get("room_quarantined_until_utc"),
                         "to_area_quarantined_until_utc": from_meta.get("area_quarantined_until_utc"),
                         "to_rec_min_level": from_meta.get("rec_min_level"),
@@ -617,6 +634,10 @@ def find_shortest_path(
             candidates.extend(loose_adj[cur])
 
         for edge in candidates:
+            dir_low = str(edge.get("direction") or "").strip().lower()
+            if (str(cur), dir_low) in excluded_norm:
+                continue
+            is_unverified_edge = bool(edge.get("requires_live_verification"))
             has_block = bool(
                 edge.get("is_permanent")
                 or edge.get("is_locked")
@@ -625,6 +646,8 @@ def find_shortest_path(
             )
             if not has_block:
                 step_cost = 20 if edge.get("_loose_reverse") else (2 if edge.get("is_closed") else 1)
+                if is_unverified_edge:
+                    step_cost += 6
             else:
                 if edge.get("is_permanent"):
                     continue
@@ -634,7 +657,7 @@ def find_shortest_path(
                     and not edge.get("is_locked")
                     and edge.get("blocked_reason") in (None, "door_closed", "closed_door")
                 ):
-                    step_cost = 2
+                    step_cost = 2 + (6 if is_unverified_edge else 0)
                 else:
                     if not allow_conditional_reprobe:
                         continue
@@ -651,6 +674,8 @@ def find_shortest_path(
                         step_cost = 3
                     else:
                         step_cost = max(2, int(reprobe_cost))
+                    if is_unverified_edge:
+                        step_cost += 6
 
             nxt = edge["to_room_key"]
             needs_fly = bool(edge.get("requires_fly"))
@@ -683,8 +708,17 @@ def find_shortest_path(
             )
             is_trap = bool(edge.get("to_is_trap_pocket"))
             is_dang = bool(edge.get("to_dangerous") or edge.get("to_aggro_on_entry"))
+            cb_flags = str(edge.get("to_cartobot_flags") or "").lower()
+            to_area_low = str(edge.get("to_area") or "").lower()
+            cb_danger = (
+                avoid_cartobot_danger
+                and "danger" in cb_flags
+                and "town_caution_ignored" not in cb_flags
+                and "town of blackmoor" not in to_area_low
+                and to_area_low != "blackmoor"
+            )
 
-            if cur_is_yigos and below_ankheg and str(edge.get("direction") or "").lower() == "east":
+            if cur_is_yigos and below_ankheg and dir_low == "east":
                 if room_safety_fn is None or not room_safety_fn(nxt):
                     continue
 
@@ -692,7 +726,7 @@ def find_shortest_path(
                 if is_trap and not escape:
                     if room_safety_fn is None or not room_safety_fn(nxt):
                         continue
-                if is_dang or is_quarantined:
+                if is_dang or is_quarantined or cb_danger:
                     if escape:
                         # Prefer safe rooms strongly during escape, but do not fail if crossing danger is only way out
                         step_cost += 120
@@ -714,6 +748,213 @@ def find_shortest_path(
                 prev[nxt] = (cur, edge["direction"])
                 heapq.heappush(heap, (new_cost, nxt))
     return None
+
+
+def find_alternative_paths(
+    db: BotDatabase,
+    start_room_key: str,
+    goal_room_key: str,
+    *,
+    k: int = 3,
+    exclude_edges: Optional[set[tuple[str, str]]] = None,
+    **kwargs: Any,
+) -> list[list[tuple[str, str]]]:
+    """Return up to `k` distinct shortest/alternative paths by progressively banning path edges."""
+    if k <= 0:
+        return []
+    base_excl: set[tuple[str, str]] = {
+        (str(fk), str(d).strip().lower()) for fk, d in (exclude_edges or ())
+    }
+    first = find_shortest_path(db, start_room_key, goal_room_key, exclude_edges=base_excl, **kwargs)
+    if first is None:
+        return []
+    results: list[list[tuple[str, str]]] = [first]
+    seen_sigs: set[tuple[tuple[str, str], ...]] = {tuple(first)}
+    if not first or k == 1:
+        return results
+
+    frontier_paths: list[list[tuple[str, str]]] = [first]
+    idx = 0
+    while len(results) < int(k) and idx < len(frontier_paths):
+        cur_path = frontier_paths[idx]
+        idx += 1
+        cur_node = start_room_key
+        for d, nxt in cur_path:
+            ban = (str(cur_node), str(d).strip().lower())
+            alt = find_shortest_path(
+                db,
+                start_room_key,
+                goal_room_key,
+                exclude_edges=base_excl | {ban},
+                **kwargs,
+            )
+            cur_node = nxt
+            if alt is None:
+                continue
+            sig = tuple(alt)
+            if sig not in seen_sigs:
+                seen_sigs.add(sig)
+                results.append(alt)
+                frontier_paths.append(alt)
+                if len(results) >= int(k):
+                    break
+    results.sort(key=lambda p: len(p))
+    return results[: int(k)]
+
+
+def plan_world_route(
+    db: BotDatabase,
+    start_room_key: str,
+    goal_room_key: str,
+    *,
+    allow_cartobot: bool = True,
+    avoid_dangerous: bool = True,
+    char_level: Optional[int] = None,
+    exclude_edges: Optional[set[tuple[str, str]]] = None,
+) -> dict[str, Any]:
+    """Plan a route preferring strictly verified exits first, then unified Cartobot bridges."""
+    verified_path = find_shortest_path(
+        db,
+        start_room_key,
+        goal_room_key,
+        avoid_dangerous=avoid_dangerous,
+        char_level=char_level,
+        allow_cartobot=False,
+        include_unverified=False,
+        exclude_edges=exclude_edges,
+    )
+    if verified_path is not None:
+        return {
+            "found": True,
+            "verified_only": True,
+            "uses_cartobot": False,
+            "steps": len(verified_path),
+            "path": verified_path,
+            "verification_needed_edges": [],
+        }
+
+    if not allow_cartobot:
+        return {
+            "found": False,
+            "verified_only": False,
+            "uses_cartobot": False,
+            "steps": 0,
+            "path": None,
+            "verification_needed_edges": [],
+        }
+
+    unified_path = find_shortest_path(
+        db,
+        start_room_key,
+        goal_room_key,
+        avoid_dangerous=avoid_dangerous,
+        char_level=char_level,
+        allow_cartobot=True,
+        include_unverified=True,
+        exclude_edges=exclude_edges,
+    )
+    if unified_path is None:
+        return {
+            "found": False,
+            "verified_only": False,
+            "uses_cartobot": False,
+            "steps": 0,
+            "path": None,
+            "verification_needed_edges": [],
+        }
+
+    adj_uni, _ = db.get_unified_adjacency(include_cartobot=True, include_unverified=True)
+    needed: list[dict[str, Any]] = []
+    cur = start_room_key
+    for d, nxt in unified_path:
+        d_low = str(d).strip().lower()
+        edge = next(
+            (e for e in adj_uni.get(cur, []) if str(e.get("direction") or "").lower() == d_low and e.get("to_room_key") == nxt),
+            None,
+        )
+        if edge and edge.get("requires_live_verification"):
+            needed.append(
+                {
+                    "from_room_key": cur,
+                    "direction": d_low,
+                    "to_room_key": nxt,
+                    "edge_source": edge.get("edge_source"),
+                }
+            )
+        cur = nxt
+
+    return {
+        "found": True,
+        "verified_only": len(needed) == 0,
+        "uses_cartobot": any(n.get("edge_source") == "cartobot_web" for n in needed),
+        "steps": len(unified_path),
+        "path": unified_path,
+        "verification_needed_edges": needed,
+    }
+
+
+def analyze_world_connectivity(
+    db: BotDatabase,
+    *,
+    start_room_key: Optional[str] = None,
+    include_cartobot: bool = True,
+) -> dict[str, Any]:
+    """Analyze graph reachability, disconnected components, and unverified/incomplete exits."""
+    adj_ver, meta_ver = db.get_verified_adjacency()
+    adj_uni, meta_uni = (
+        db.get_unified_adjacency(include_cartobot=True, include_unverified=True)
+        if include_cartobot
+        else (adj_ver, meta_ver)
+    )
+    anchor = start_room_key or db.get_character_state().get("room_key")
+    if not anchor and meta_uni:
+        anchor = next(iter(meta_uni.keys()))
+
+    def _bfs(adj: dict[str, list[dict[str, Any]]], root: Optional[str]) -> set[str]:
+        if not root:
+            return set()
+        seen = {root}
+        q = deque([root])
+        while q:
+            u = q.popleft()
+            for e in adj.get(u, []):
+                if e.get("is_permanent"):
+                    continue
+                v = e.get("to_room_key")
+                if v and v not in seen:
+                    seen.add(v)
+                    q.append(v)
+        return seen
+
+    reachable_verified = _bfs(adj_ver, anchor)
+    reachable_unified = _bfs(adj_uni, anchor)
+
+    unverified_bridges: list[dict[str, Any]] = []
+    for fk, edges in adj_uni.items():
+        for e in edges:
+            if e.get("requires_live_verification"):
+                unverified_bridges.append(
+                    {
+                        "from_room_key": fk,
+                        "direction": e.get("direction"),
+                        "to_room_key": e.get("to_room_key"),
+                        "source": e.get("edge_source"),
+                    }
+                )
+
+    incomplete_exits = [
+        e for e in db.list_cartobot_exits() if int(e.get("is_incomplete") or 0) == 1
+    ]
+    return {
+        "anchor_room_key": anchor,
+        "local_room_count": len(meta_ver),
+        "unified_room_count": len(meta_uni),
+        "reachable_verified_count": len(reachable_verified),
+        "reachable_unified_count": len(reachable_unified),
+        "cartobot_unlocked_additional_rooms": max(0, len(reachable_unified) - len(reachable_verified)),
+        "unverified_bridge_count": len(unverified_bridges),
+        "incomplete_cartobot_exit_count": len(incomplete_exits),
+    }
 
 
 EmitControlFn = Callable[[dict[str, Any]], Awaitable[None]]
@@ -3026,6 +3267,589 @@ class WorldMapper:
             "room_key": new_key,
             "dest_area": (dest_room or {}).get("area"),
         }
+
+    # ------------------------------------------------------------------
+    # Unified Travel Methods (Walk / Portals / Ships / Class Travel Spells / Recall)
+    # ------------------------------------------------------------------
+    _CLASS_TRAVEL_SPELLS: dict[str, dict[str, Any]] = {
+        "word of recall": {
+            "command": "cast 'word of recall'",
+            "needs_target": False,
+            "default_cost": 20,
+            "kind": "recall_spell",
+        },
+        "astral walk": {
+            "command": "cast 'astral walk' {target}",
+            "needs_target": True,
+            "default_cost": 45,
+            "kind": "target_travel_spell",
+        },
+        "portal": {
+            "command": "cast 'portal' {target}",
+            "needs_target": True,
+            "default_cost": 65,
+            "kind": "target_travel_spell",
+        },
+        "gate": {
+            "command": "cast 'gate' {target}",
+            "needs_target": True,
+            "default_cost": 55,
+            "kind": "target_travel_spell",
+        },
+        "teleport": {
+            "command": "cast 'teleport'",
+            "needs_target": False,
+            "default_cost": 35,
+            "kind": "random_travel_spell",
+        },
+        "fly": {
+            "command": "cast 'fly'",
+            "needs_target": False,
+            "default_cost": 15,
+            "kind": "movement_buff_spell",
+        },
+    }
+
+    def _learned_travel_spells(self, player_state: Optional[dict[str, Any]] = None) -> list[dict[str, Any]]:
+        st = player_state or self.db.get_character_state()
+        cname = st.get("char_name")
+        cls = st.get("class_name")
+        lvl = int(st.get("level") or 1)
+        if not cname or not cls:
+            return []
+        learned: list[dict[str, Any]] = []
+        for cs in self.db.get_character_skills(cname, cls):
+            sk = str(cs.get("skill_name") or "").strip().lower()
+            pct = int(cs.get("current_pct") or 0)
+            ulvl = int(cs.get("unlocked_level") or 1)
+            if sk in self._CLASS_TRAVEL_SPELLS and pct > 0 and ulvl <= lvl:
+                meta = self._CLASS_TRAVEL_SPELLS[sk]
+                learned.append(
+                    {
+                        "spell": sk,
+                        "pct": pct,
+                        "unlocked_level": ulvl,
+                        "command_template": meta["command"],
+                        "needs_target": bool(meta["needs_target"]),
+                        "estimated_cost": int(meta["default_cost"]),
+                        "kind": str(meta["kind"]),
+                    }
+                )
+        learned.sort(key=lambda s: (-s["pct"], s["estimated_cost"], s["spell"]))
+        return learned
+
+    def plan_travel_methods(
+        self,
+        *,
+        destination_area: Optional[str] = None,
+        goal_room_key: Optional[str] = None,
+        target_keyword: Optional[str] = None,
+        world_intel: Optional[Any] = None,
+    ) -> list[dict[str, Any]]:
+        """Rank available travel methods for the active character cleanly without fabricating paths."""
+        st = self.db.get_character_state()
+        cur_key = self.current_room_key or st.get("room_key")
+        lvl = int(st.get("level") or 1)
+        res_cur = st.get("resource_cur")
+        res_type = str(st.get("resource_type") or "mana").lower()
+        mv_cur = st.get("mv_cur")
+        now_u = self._now_utc()
+        plans: list[dict[str, Any]] = []
+
+        # 1. Verified walk path to goal room or safest mapped room in destination_area
+        target_rk = goal_room_key
+        walk_path: Optional[list[tuple[str, str]]] = None
+        if cur_key:
+            if target_rk and target_rk != cur_key:
+                walk_path = find_shortest_path(
+                    self.db,
+                    cur_key,
+                    target_rk,
+                    avoid_dangerous=True,
+                    char_level=lvl,
+                    ankheg_min_level=self.ankheg_min_level,
+                    now_utc=now_u,
+                )
+            elif destination_area and not target_rk:
+                rows = self.db.conn.execute(
+                    "SELECT room_key FROM rooms WHERE LOWER(area) = LOWER(?) AND dangerous = 0 ORDER BY visited DESC, vnum ASC LIMIT 12",
+                    (destination_area.strip(),),
+                ).fetchall()
+                for r in rows:
+                    rk = str(r["room_key"])
+                    if rk == cur_key:
+                        walk_path = []
+                        target_rk = rk
+                        break
+                    p = find_shortest_path(
+                        self.db,
+                        cur_key,
+                        rk,
+                        avoid_dangerous=True,
+                        char_level=lvl,
+                        ankheg_min_level=self.ankheg_min_level,
+                        now_utc=now_u,
+                    )
+                    if p:
+                        walk_path = p
+                        target_rk = rk
+                        break
+
+        if walk_path is not None and target_rk:
+            mv_ok = (mv_cur is None) or (int(mv_cur) >= max(2, len(walk_path)))
+            plans.append(
+                {
+                    "method": "walk_path",
+                    "priority": 100.0 - min(40.0, len(walk_path) * 0.5),
+                    "goal_room_key": target_rk,
+                    "steps": len(walk_path),
+                    "path": walk_path,
+                    "feasible": mv_ok,
+                    "restriction": None if mv_ok else "low_movement",
+                }
+            )
+
+        # 2. Local portals, transports, and special triggers in current room
+        if cur_key:
+            for p in self.db.get_portals_from(cur_key):
+                dest_a = str(p.get("dest_area") or "")
+                min_l = p.get("min_level")
+                lvl_ok = min_l is None or lvl >= int(min_l)
+                matches_dest = bool(destination_area and dest_a.lower() == destination_area.lower())
+                plans.append(
+                    {
+                        "method": "portal",
+                        "command": p.get("enter_command") or f"enter {p.get('keyword') or 'portal'}",
+                        "dest_area": dest_a or None,
+                        "dest_room_key": p.get("dest_room_key"),
+                        "priority": 88.0 if matches_dest else 52.0,
+                        "feasible": lvl_ok,
+                        "restriction": None if lvl_ok else f"min_level:{min_l}",
+                    }
+                )
+            for tr in self.db.get_transports_from(cur_key):
+                dest_a = str(tr.get("dest_area") or "")
+                fare = int(tr.get("fare_copper") or 0)
+                copper = int(st.get("total_copper") or 0)
+                fare_ok = fare <= 0 or copper >= fare
+                matches_dest = bool(destination_area and dest_a.lower() == destination_area.lower())
+                plans.append(
+                    {
+                        "method": "transport",
+                        "command": tr.get("board_command") or "board ship",
+                        "dest_area": dest_a or None,
+                        "dest_room_key": tr.get("dest_room_key"),
+                        "fare_copper": fare,
+                        "priority": 84.0 if matches_dest else 48.0,
+                        "feasible": fare_ok,
+                        "restriction": None if fare_ok else f"insufficient_fare:{fare}",
+                    }
+                )
+            for trig in self.db.get_room_special_triggers(cur_key):
+                plans.append(
+                    {
+                        "method": "special_trigger",
+                        "command": trig.get("trigger_command"),
+                        "dest_room_key": trig.get("dest_room_key"),
+                        "priority": 70.0 if trig.get("dest_room_key") else 45.0,
+                        "feasible": True,
+                        "restriction": None,
+                    }
+                )
+
+        # 3. Learned class travel spells (require practiced > 0%, resource buffer, not in combat)
+        in_combat = bool(st.get("in_combat"))
+        for sp in self._learned_travel_spells(st):
+            needs_t = sp["needs_target"]
+            tgt = target_keyword or destination_area or ""
+            cost = int(sp["estimated_cost"])
+            if res_type == "bp":
+                affordable = res_cur is None or (int(res_cur) - cost) >= 25
+            else:
+                affordable = res_cur is None or int(res_cur) >= cost
+            feasible = (not in_combat) and affordable and ((not needs_t) or bool(tgt))
+            restriction = None
+            if in_combat and sp["kind"] != "recall_spell":
+                restriction = "in_combat"
+            elif not affordable:
+                restriction = f"low_{res_type}"
+            elif needs_t and not tgt:
+                restriction = "missing_target"
+            cmd = sp["command_template"].format(target=tgt) if needs_t else sp["command_template"]
+            prio = 68.0 if (needs_t and tgt) else (58.0 if sp["kind"] == "recall_spell" else 35.0)
+            if sp["spell"] == "teleport":
+                # Random teleport is low priority unless trapped
+                prio = 20.0
+            plans.append(
+                {
+                    "method": "travel_spell",
+                    "spell": sp["spell"],
+                    "command": cmd,
+                    "pct": sp["pct"],
+                    "estimated_cost": cost,
+                    "priority": prio,
+                    "feasible": feasible,
+                    "restriction": restriction,
+                }
+            )
+
+        # 4. WorldIntelligence travel methods (help/documented/observed routes)
+        if destination_area and world_intel is not None and hasattr(world_intel, "find_travel_methods"):
+            for tm in world_intel.find_travel_methods(destination_area):
+                plans.append(
+                    {
+                        "method": "world_intel_route",
+                        "route_method": tm.get("method"),
+                        "conditions": tm.get("conditions") or {},
+                        "provenance": tm.get("provenance"),
+                        "confidence": tm.get("confidence"),
+                        "priority": 60.0 + float(tm.get("confidence") or 0.0) * 10.0,
+                        "feasible": True,
+                        "restriction": None,
+                    }
+                )
+
+        # 5. Recall command (recall / recall item) fallback to reach hub
+        recall_ok = (mv_cur is None or int(mv_cur) >= 5)
+        plans.append(
+            {
+                "method": "recall",
+                "command": "recall",
+                "dest_area": "Knat",
+                "priority": 40.0 if (destination_area and destination_area.lower() == "knat") else 25.0,
+                "feasible": recall_ok,
+                "restriction": None if recall_ok else "low_movement",
+            }
+        )
+
+        plans.sort(key=lambda p: (1 if p.get("feasible") else 0, float(p.get("priority") or 0.0)), reverse=True)
+        return plans
+
+    async def execute_travel_spell(
+        self,
+        spell_name: str,
+        *,
+        target: Optional[str] = None,
+        world_intel: Optional[Any] = None,
+    ) -> dict[str, Any]:
+        """Cast a learned class travel spell via CommandGate, recording observed cost & destination."""
+        if self.is_stopped():
+            return {"traveled": False, "reason": "stopped"}
+        sp_low = spell_name.strip().lower()
+        meta = self._CLASS_TRAVEL_SPELLS.get(sp_low)
+        if not meta:
+            return {"traveled": False, "reason": f"unknown_travel_spell:{sp_low}"}
+
+        before = self.db.get_character_state()
+        learned = {s["spell"]: s for s in self._learned_travel_spells(before)}
+        if sp_low not in learned:
+            return {"traveled": False, "reason": f"spell_not_practiced:{sp_low}"}
+        if bool(before.get("in_combat")) and meta["kind"] != "recall_spell":
+            return {"traveled": False, "reason": "in_combat"}
+
+        cost = int(learned[sp_low]["estimated_cost"])
+        res_cur = before.get("resource_cur")
+        res_type = str(before.get("resource_type") or "mana").lower()
+        if res_cur is not None:
+            if res_type == "bp" and (int(res_cur) - cost) < 25:
+                return {"traveled": False, "reason": "bp_safety_buffer"}
+            if int(res_cur) < cost:
+                return {"traveled": False, "reason": f"insufficient_{res_type}"}
+
+        if meta["needs_target"] and not (target and target.strip()):
+            return {"traveled": False, "reason": "missing_target"}
+
+        cmd = meta["command"].format(target=(target or "").strip()) if meta["needs_target"] else meta["command"]
+        from_key = self.current_room_key or before.get("room_key")
+        ok, outcome, lines, _ = await self._run_via_gate(
+            cmd,
+            cooldown_key=f"mapper:travel_spell:{sp_low}",
+            respect_cooldown=False,
+        )
+        if self.is_stopped():
+            return {"traveled": False, "reason": "stopped", "command": cmd}
+        fail_phrase = CommandGate.match_failure_phrase(lines or [])
+        joined_low = " ".join(strip_ansi(l) for l in (lines or [])).lower()
+        if (not ok) or fail_phrase is not None or any(p in joined_low for p in ("lost your concentration", "you failed", "nobody here by that name", "can't seem to", "not enough mana")):
+            if world_intel is not None and hasattr(world_intel, "record_fact"):
+                try:
+                    world_intel.record_fact(
+                        "travel_method",
+                        sp_low,
+                        "last_failure",
+                        fail_phrase or outcome or joined_low[:120],
+                        source="live_travel",
+                        provenance="live_observation",
+                        confidence=0.65,
+                    )
+                except Exception:
+                    pass
+            return {
+                "traveled": False,
+                "command": cmd,
+                "reason": fail_phrase or outcome or "spell_failed",
+                "lines": lines,
+            }
+
+        new_key = await self.sync_current_room()
+        after = self.db.get_character_state()
+        moved = bool(new_key and new_key != from_key)
+        dest_area = str(after.get("room_area") or "").strip()
+        res_used = (
+            max(0, int(before["resource_cur"]) - int(after["resource_cur"]))
+            if (before.get("resource_cur") is not None and after.get("resource_cur") is not None)
+            else None
+        )
+        if dest_area:
+            self.db.upsert_world_relationship(
+                "travel_method",
+                sp_low,
+                "travels_to",
+                "area",
+                dest_area,
+                conditions={
+                    "command": cmd,
+                    "from_room": from_key,
+                    "to_room": new_key,
+                    "resource_cost": res_used,
+                    "moved": moved,
+                },
+                source_topic=f"char:{str(before.get('char_name') or 'bot').lower()}",
+                provenance="live_observation",
+                confidence=0.75 if moved else 0.55,
+            )
+        return {
+            "traveled": moved or (meta["kind"] == "movement_buff_spell"),
+            "moved": moved,
+            "command": cmd,
+            "from_room_key": from_key,
+            "room_key": new_key,
+            "dest_area": dest_area or None,
+            "resource_cost": res_used,
+            "lines": lines,
+        }
+
+    async def travel_to_destination(
+        self,
+        *,
+        destination_area: Optional[str] = None,
+        goal_room_key: Optional[str] = None,
+        ladder: Optional[Any] = None,
+        world_intel: Optional[Any] = None,
+        max_steps: int = 35,
+    ) -> dict[str, Any]:
+        """Travel to goal room or area using walk path -> portals/transports -> route hints -> recall/spells."""
+        if self.is_stopped():
+            return {"arrived": False, "reason": "stopped"}
+        cur_key = self.current_room_key or self.db.get_character_state().get("room_key")
+        cur_area = str(self.db.get_character_state().get("room_area") or "").strip()
+        if goal_room_key and cur_key == goal_room_key:
+            return {"arrived": True, "method": "already_there", "room_key": cur_key}
+        if destination_area and (not goal_room_key) and cur_area.lower() == destination_area.lower():
+            return {"arrived": True, "method": "already_in_area", "room_key": cur_key}
+
+        plans = self.plan_travel_methods(
+            destination_area=destination_area,
+            goal_room_key=goal_room_key,
+            world_intel=world_intel,
+        )
+        for p in plans:
+            if not p.get("feasible"):
+                continue
+            m = p.get("method")
+            if m == "walk_path" and p.get("goal_room_key"):
+                res_nav = await self.navigate_to(str(p["goal_room_key"]), max_steps=max_steps)
+                if res_nav.get("arrived") or (
+                    destination_area and str(self.db.get_character_state().get("room_area") or "").lower() == destination_area.lower()
+                ):
+                    return {"arrived": True, "method": "walk_path", **res_nav}
+            elif m == "portal" and (
+                (destination_area and str(p.get("dest_area") or "").lower() == destination_area.lower())
+                or (goal_room_key and p.get("dest_room_key") == goal_room_key)
+                or not p.get("dest_area")
+            ):
+                pres = await self.traverse_portal(str(p["command"]))
+                if pres.get("traversed"):
+                    if (
+                        (goal_room_key and pres.get("room_key") == goal_room_key)
+                        or (destination_area and str(pres.get("dest_area") or "").lower() == destination_area.lower())
+                    ):
+                        return {"arrived": True, "method": "portal", **pres}
+            elif m == "transport" and (
+                (destination_area and str(p.get("dest_area") or "").lower() == destination_area.lower())
+                or (goal_room_key and p.get("dest_room_key") == goal_room_key)
+            ):
+                tres = await self.board_transport(str(p["command"]))
+                if tres.get("docked") or (
+                    destination_area and str(tres.get("dest_area") or "").lower() == destination_area.lower()
+                ):
+                    return {"arrived": True, "method": "transport", **tres}
+
+        # Try ladder route hint when starting from/recalling to hub (e.g. Knat)
+        if destination_area and ladder is not None and hasattr(ladder, "follow_route_hint"):
+            lad_rows = self.db.get_area_ladder(destination_area)
+            if lad_rows and lad_rows[0].get("route_hint"):
+                hub = str(lad_rows[0].get("hub") or "Knat").strip()
+                if cur_area.lower() != hub.lower():
+                    # Try word of recall or recall to hub first if safe
+                    learned = {s["spell"] for s in self._learned_travel_spells()}
+                    if "word of recall" in learned:
+                        await self.execute_travel_spell("word of recall", world_intel=world_intel)
+                    else:
+                        await self._run_via_gate("recall", cooldown_key="mapper:recall_for_route")
+                        await self.sync_current_room()
+                    cur_area = str(self.db.get_character_state().get("room_area") or "").strip()
+                if cur_area.lower() == hub.lower():
+                    hres = await ladder.follow_route_hint(destination_area, mapper=self)
+                    if hres.get("arrived"):
+                        return {"arrived": True, "method": "route_hint", **hres}
+
+        # Fallback: word of recall toward hub if destination is hub/Knat
+        if destination_area and destination_area.lower() == "knat":
+            learned = {s["spell"] for s in self._learned_travel_spells()}
+            if "word of recall" in learned:
+                sres = await self.execute_travel_spell("word of recall", world_intel=world_intel)
+                if sres.get("moved"):
+                    return {"arrived": str(sres.get("dest_area") or "").lower() == "knat", "method": "word of recall", **sres}
+            ok_r, _, _, _ = await self._run_via_gate("recall", cooldown_key="mapper:recall_dest")
+            new_rk = await self.sync_current_room() if ok_r else None
+            if new_rk and str(self.db.get_character_state().get("room_area") or "").lower() == "knat":
+                return {"arrived": True, "method": "recall", "room_key": new_rk}
+
+        return {"arrived": False, "reason": "no_verified_route_to_destination", "plans_considered": len(plans)}
+
+    def find_nearest_healer_or_sanctuary(
+        self,
+        start_room_key: Optional[str] = None,
+        *,
+        allow_cartobot: bool = True,
+    ) -> Optional[dict[str, Any]]:
+        """Locate the nearest reachable healer, sanctuary, temple, or safe hub room."""
+        start = start_room_key or self.current_room_key or self.db.get_character_state().get("room_key")
+        if not start:
+            return None
+        _, meta = self.db.get_unified_adjacency(
+            include_cartobot=allow_cartobot,
+            include_unverified=allow_cartobot,
+        )
+        recall_rk = self.db.get_kv("recall_room_key")
+        candidates: list[tuple[int, str, dict[str, Any]]] = []
+        for rk, m in meta.items():
+            if m.get("dangerous") or m.get("aggro_on_entry") or m.get("is_trap_pocket"):
+                continue
+            title_low = str(m.get("title") or "").lower()
+            cb_flags = str(m.get("cartobot_flags") or "").lower()
+            is_healer = bool(m.get("is_healer") or ("healer" in title_low) or ("healer" in cb_flags))
+            is_sanctuary = bool(
+                m.get("is_no_fight")
+                or m.get("is_hub_room")
+                or (recall_rk and rk == str(recall_rk))
+                or any(w in title_low for w in ("sanctuary", "temple", "shrine", "cleric", "chapel"))
+            )
+            if not (is_healer or is_sanctuary):
+                continue
+            prio = 0 if is_healer else 1
+            candidates.append((prio, rk, m))
+
+        if not candidates:
+            return None
+
+        best: Optional[dict[str, Any]] = None
+        now_u = self._now_utc()
+        for prio, rk, m in candidates:
+            route = plan_world_route(
+                self.db,
+                start,
+                rk,
+                allow_cartobot=allow_cartobot,
+                avoid_dangerous=True,
+            )
+            if not route.get("found"):
+                continue
+            steps = int(route.get("steps") or 0)
+            rank = (0 if route.get("verified_only") else 1, prio, steps)
+            if best is None or rank < best["_rank"]:
+                best = {
+                    "_rank": rank,
+                    "room_key": rk,
+                    "vnum": m.get("vnum"),
+                    "title": m.get("title"),
+                    "area": m.get("area"),
+                    "is_healer": bool(m.get("is_healer") or "healer" in str(m.get("title") or "").lower()),
+                    "is_no_fight": bool(m.get("is_no_fight")),
+                    "verified_only": bool(route.get("verified_only")),
+                    "uses_cartobot": bool(route.get("uses_cartobot")),
+                    "steps": steps,
+                    "path": route.get("path") or [],
+                    "now_utc": now_u,
+                }
+        if best is not None:
+            best.pop("_rank", None)
+        return best
+
+    def plan_route_to_area(
+        self,
+        area_name: str,
+        *,
+        start_room_key: Optional[str] = None,
+        allow_cartobot: bool = True,
+        exclude_edges: Optional[set[tuple[str, str]]] = None,
+    ) -> dict[str, Any]:
+        """Plan the best verified or Cartobot-assisted route into `area_name`."""
+        start = start_room_key or self.current_room_key or self.db.get_character_state().get("room_key")
+        if not start:
+            return {"found": False, "area": area_name, "reason": "no_current_room"}
+        _, meta = self.db.get_unified_adjacency(
+            include_cartobot=allow_cartobot,
+            include_unverified=allow_cartobot,
+        )
+        alow = area_name.strip().lower()
+        targets = [
+            (rk, m)
+            for rk, m in meta.items()
+            if str(m.get("area") or "").strip().lower() == alow
+            and not m.get("dangerous")
+            and not m.get("aggro_on_entry")
+            and not m.get("is_trap_pocket")
+        ]
+        if not targets:
+            return {"found": False, "area": area_name, "reason": "no_known_safe_rooms_in_area"}
+
+        targets.sort(
+            key=lambda item: (
+                0 if not item[1].get("is_virtual_cartobot") else 1,
+                0 if item[1].get("visited") else 1,
+                int(item[1].get("vnum") or 999999),
+            )
+        )
+        best_route: Optional[dict[str, Any]] = None
+        for rk, m in targets[:15]:
+            route = plan_world_route(
+                self.db,
+                start,
+                rk,
+                allow_cartobot=allow_cartobot,
+                avoid_dangerous=True,
+                exclude_edges=exclude_edges,
+            )
+            if not route.get("found"):
+                continue
+            cand = {
+                "found": True,
+                "area": area_name,
+                "room_key": rk,
+                "vnum": m.get("vnum"),
+                "title": m.get("title"),
+                **route,
+            }
+            if best_route is None:
+                best_route = cand
+            elif (0 if cand["verified_only"] else 1, cand["steps"]) < (
+                0 if best_route["verified_only"] else 1,
+                best_route["steps"],
+            ):
+                best_route = cand
+        return best_route or {"found": False, "area": area_name, "reason": "no_path_found"}
 
     async def _mirror_mudlet_room(
         self, room_key: str, vnum: int, title: str, area: str

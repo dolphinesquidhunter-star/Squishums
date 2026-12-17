@@ -250,7 +250,57 @@ class BootstrapManager:
         lvl = int(st.get("level") or 1)
         return lvl <= 2 and len(self.db.get_equipped_gear()) == 0
 
+    def heal_false_bootstrap_steps(self) -> list[str]:
+        """Reset false-positive smithy/chest bootstrap steps recorded while still in 'before the Smithy'."""
+        healed: list[str] = []
+        move_row = self.db.get_bootstrap_step("move_to_smithy")
+        smithy_row = self.db.get_bootstrap_step("starter_smithy")
+        chest_row = self.db.get_bootstrap_step("starter_chest")
+
+        if move_row and str(move_row.get("status") or "").lower() == "done":
+            hay = " ".join(
+                str(move_row.get(k) or "")
+                for k in ("reason", "reply_text", "detail_json")
+            ).lower()
+            if (
+                "before the smithy" in hay
+                or "plain underground room" in hay
+            ) and ("hilorex's smithy" not in hay and "cyclopean blacksmith" not in hay and "gurg" not in hay):
+                self.db.conn.execute(
+                    "DELETE FROM bootstrap_steps WHERE step_name IN ('move_to_smithy', 'starter_smithy')"
+                )
+                self.db.conn.commit()
+                self.db.set_kv("bootstrap_done", False)
+                healed.extend(["move_to_smithy", "starter_smithy"])
+
+        if chest_row and str(chest_row.get("status") or "").lower() == "done":
+            detail = {}
+            try:
+                detail = json.loads(chest_row.get("detail_json") or "{}")
+            except Exception:
+                detail = {}
+            taken_cnt = int(detail.get("taken_count") or 0)
+            listed_cnt = int(detail.get("listed_count") or 0)
+            reply_low = str(chest_row.get("reply_text") or "").lower()
+            reason_low = str(chest_row.get("reason") or "").lower()
+            if (
+                taken_cnt == 0
+                and listed_cnt == 0
+                and ("closed" in reply_low or "taken=0/0" in reason_low)
+                and not self._has_baseline_gear()
+                and not bool(self.db.get_kv("starter_chest_empty_verified"))
+            ):
+                self.db.conn.execute("DELETE FROM bootstrap_steps WHERE step_name = 'starter_chest'")
+                self.db.conn.commit()
+                self.db.set_kv("bootstrap_done", False)
+                healed.append("starter_chest")
+
+        if smithy_row and str(smithy_row.get("status") or "").lower() == "failed" and "move_to_smithy" in healed:
+            self.db.set_kv("bootstrap_done", False)
+        return healed
+
     def next_pending_step(self) -> Optional[str]:
+        self.heal_false_bootstrap_steps()
         for name in self.ORDERED_STEPS:
             row = self.db.get_bootstrap_step(name)
             if row is None:
@@ -329,9 +379,15 @@ class BootstrapManager:
         t_low = title.lower()
         txt_low = text.lower()
         norm_exits = BootstrapManager._normalize_exits(exits)
+        # Never treat the pre-smithy chest room ("Plain Underground Room, before the Smithy") as the smithy
+        if (
+            ("before the smithy" in t_low or "plain underground room" in t_low or "before the smithy" in txt_low)
+            and ("hilorex's smithy" not in t_low and "cyclopean blacksmith" not in txt_low and "gurg" not in txt_low)
+        ):
+            return False
         title_or_text_ok = (
             "hilorex's smithy" in t_low
-            or "smithy" in t_low
+            or ("smithy" in t_low and "before" not in t_low)
             or "cyclopean blacksmith" in txt_low
             or "gurg" in txt_low
         )

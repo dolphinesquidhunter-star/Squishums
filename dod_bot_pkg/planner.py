@@ -100,6 +100,117 @@ class TaskPlanner:
             )
         )
 
+    def assess_character_progression(
+        self, player_state: Optional[dict[str, Any]] = None
+    ) -> dict[str, Any]:
+        """Evaluate complete autonomous progression state across vitals, stats, skills, gear, quests, supplies, and area."""
+        st = dict(player_state or self.db.get_character_state())
+        needs = self.assess_needs(st)
+        skill_prog = (
+            self.skills.assess_skill_progression(st)
+            if self.skills is not None and hasattr(self.skills, "assess_skill_progression")
+            else {"practice_points": int(st.get("practice_points") or 0), "train_points": int(st.get("train_points") or 0)}
+        )
+
+        # Stats snapshot (reads real character_state columns with stat_* fallback)
+        stats = {
+            "str": st.get("strength") if st.get("strength") is not None else st.get("stat_str"),
+            "int": st.get("intelligence") if st.get("intelligence") is not None else st.get("stat_int"),
+            "wis": st.get("wisdom") if st.get("wisdom") is not None else st.get("stat_wis"),
+            "dex": st.get("dexterity") if st.get("dexterity") is not None else st.get("stat_dex"),
+            "con": st.get("constitution") if st.get("constitution") is not None else st.get("stat_con"),
+            "cha": st.get("charisma") if st.get("charisma") is not None else st.get("stat_cha"),
+            "lck": st.get("luck") if st.get("luck") is not None else st.get("stat_lck"),
+        }
+
+        # Active & eligible quests
+        active_quests: list[Any] = []
+        eligible_quest: Optional[dict[str, Any]] = None
+        if self.quests is not None:
+            try:
+                active_quests = list(self.db.get_active_quests()) if hasattr(self.db, "get_active_quests") else []
+            except Exception:
+                active_quests = []
+            try:
+                eligible_quest = self.quests.get_next_eligible_quest(st)
+            except Exception:
+                eligible_quest = None
+
+        # Current area suitability & ladder recommendation
+        cur_area = st.get("room_area")
+        area_report = None
+        if cur_area and self.area_readiness is not None:
+            try:
+                area_report = self.area_readiness.evaluate_area_for_mapping(str(cur_area))
+            except Exception:
+                area_report = None
+
+        ladder_rec = None
+        if self.ladder is not None:
+            try:
+                ladder_rec = self.ladder.evaluate_area_progression(
+                    st, learning=self.learning, area_readiness=self.area_readiness
+                )
+            except Exception:
+                ladder_rec = None
+
+        xp_zones = []
+        if self.learning is not None and hasattr(self.learning, "rank_zones_by_xp_per_minute"):
+            try:
+                xp_zones = self.learning.rank_zones_by_xp_per_minute(player_level=st.get("level"))[:5]
+            except Exception:
+                xp_zones = []
+
+        return {
+            "identity": {
+                "char_name": st.get("char_name"),
+                "level": int(st.get("level") or 1),
+                "class_name": st.get("class_name"),
+                "race": st.get("race"),
+                "alignment": st.get("alignment"),
+                "xp_cur": st.get("xp_cur"),
+                "xp_tnl": st.get("xp_tnl"),
+            },
+            "stats": stats,
+            "vitals": {
+                "hp_cur": st.get("hp_cur"),
+                "hp_max": st.get("hp_max"),
+                "resource_type": st.get("resource_type"),
+                "resource_cur": st.get("resource_cur"),
+                "resource_max": st.get("resource_max"),
+                "mv_cur": st.get("mv_cur"),
+                "mv_max": st.get("mv_max"),
+                "gold": st.get("gold"),
+                "total_copper": st.get("total_copper"),
+            },
+            "location": {
+                "room_key": st.get("room_key"),
+                "room_vnum": st.get("room_vnum"),
+                "room_title": st.get("room_title"),
+                "room_area": cur_area,
+                "area_ready": bool(area_report.ready) if area_report is not None else None,
+                "area_reasons": list(area_report.reasons) if area_report is not None else [],
+            },
+            "skills": skill_prog,
+            "equipment": {
+                "has_weapon": needs.get("has_weapon"),
+                "armor_count": needs.get("armor_count"),
+                "gear_satisfied": needs.get("gear_satisfied"),
+                "gear_action": needs.get("gear_action"),
+                "gear_candidate": needs.get("gear_candidate"),
+            },
+            "supplies": needs.get("survival_basics", {}),
+            "quests": {
+                "active_count": len(active_quests),
+                "next_eligible_quest": eligible_quest,
+            },
+            "area_selection": {
+                "ladder_recommendation": ladder_rec,
+                "xp_zones_top": xp_zones,
+            },
+            "needs": needs,
+        }
+
     def assess_needs(self, player_state: dict[str, Any]) -> dict[str, Any]:
         """Evaluate weapon/armor coverage, survival basics, and reachable gear sources from live SQLite."""
         lacks: list[str] = []
@@ -1108,8 +1219,14 @@ class TaskPlanner:
                 if self.area_readiness is not None:
                     safe_switch = bool(self.area_readiness.evaluate_area_for_mapping(rec_area).safe)
                 unreach_key = f"planner:unreachable_zone:{rec_area.strip().lower()}"
-                if getattr(self.combat, "gate", None) is not None and self.combat.gate.is_on_cooldown(unreach_key):
-                    safe_switch = False
+                for _g in (
+                    getattr(self.combat, "gate", None),
+                    getattr(self.ladder, "gate", None),
+                    getattr(self.survival, "gate", None),
+                ):
+                    if _g is not None and _g.is_on_cooldown(unreach_key):
+                        safe_switch = False
+                        break
                 if safe_switch:
                     return PlannedTask(
                         task_type="travel",
@@ -1136,8 +1253,14 @@ class TaskPlanner:
                         self.area_readiness.evaluate_area_for_mapping(z_choice.recommended_area).safe
                     )
                 unreach_z_key = f"planner:unreachable_zone:{str(z_choice.recommended_area).strip().lower()}"
-                if getattr(self.combat, "gate", None) is not None and self.combat.gate.is_on_cooldown(unreach_z_key):
-                    safe_z = False
+                for _g in (
+                    getattr(self.combat, "gate", None),
+                    getattr(self.ladder, "gate", None),
+                    getattr(self.survival, "gate", None),
+                ):
+                    if _g is not None and _g.is_on_cooldown(unreach_z_key):
+                        safe_z = False
+                        break
                 if safe_z:
                     return PlannedTask(
                         task_type="travel",
@@ -1293,6 +1416,23 @@ class TaskPlanner:
                 allow_fallback=True,
                 clear_kv_on_unavailable=True,
             )
+            if resolved_hunt is not None:
+                is_discover = (
+                    resolved_hunt.task_type == "travel"
+                    and (resolved_hunt.metadata or {}).get("action") == "discover_mob"
+                )
+                if is_discover and not reward_goal.get("hunt_quest_match"):
+                    live_mobs_here = self.hunting._mobs_in_current_room(player_state)
+                    has_safe_live_here = any(
+                        not self.hunting.is_excluded_mob(
+                            mname, player_state, room_key=player_state.get("room_key")
+                        )[0]
+                        for mname in live_mobs_here
+                    )
+                    if has_safe_live_here:
+                        self.db.set_kv("active_hunt_target", None)
+                        self.db.set_kv("active_hunt_keyword", None)
+                        resolved_hunt = None
             if resolved_hunt is not None:
                 return resolved_hunt
 

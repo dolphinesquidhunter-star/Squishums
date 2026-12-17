@@ -350,6 +350,19 @@ class LiveIntelligenceEngine:
         self.last_redundancy_decision: Optional[RedundancyDecision] = None
         self.last_trace_id: Optional[str] = None
         self.last_diagnosis: Optional[dict[str, Any]] = None
+        self.integration: Optional[Any] = None
+
+    def reset_transient_state(self) -> None:
+        """Reset transient per-session anti-loop history on character switch."""
+        self._query_history.clear()
+        self._action_history.clear()
+        self._failed_move_history.clear()
+        self._objective_history.clear()
+        self._objective_stack.clear()
+        self._active_modules.clear()
+        self.last_redundancy_decision = None
+        self.last_trace_id = None
+        self.last_diagnosis = None
 
     # ------------------------------------------------------------------
     # 1. Single-pass raw stream observation (epochs & counters only; zero re-parsing)

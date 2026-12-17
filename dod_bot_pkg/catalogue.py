@@ -309,7 +309,16 @@ class CatalogueManager:
         self._damage_taken_in_fight: int = 0
         self._bot_initiated: bool = False
         self._pending_kill: Optional[dict[str, Any]] = None
+        self.integration: Optional[Any] = None
         self._seed_hobgoblin_keep_sources()
+
+    def reset_transient_state(self) -> None:
+        """Clear active fight / pending kill tracking across character session switches."""
+        self._active_target = None
+        self._combat_start_ts = None
+        self._damage_taken_in_fight = 0
+        self._bot_initiated = False
+        self._pending_kill = None
 
     def _seed_hobgoblin_keep_sources(self) -> None:
         seeds = (
@@ -533,6 +542,7 @@ class CatalogueManager:
         room_key: Optional[str] = None,
         room_vnum: Optional[int] = None,
         area: Optional[str] = None,
+        flush_pending_kill: bool = True,
     ) -> dict[str, int]:
         """Replay or live-process combat/loot/sighting lines cleanly."""
         parser = StreamParser()
@@ -679,7 +689,8 @@ class CatalogueManager:
         for raw in lines:
             _handle_events(parser.feed_line(raw))
         _handle_events(parser.flush_pending())
-        self.flush_pending_kill()
+        if flush_pending_kill:
+            self.flush_pending_kill()
         return stats
 
     # ------------------------------------------------------------------

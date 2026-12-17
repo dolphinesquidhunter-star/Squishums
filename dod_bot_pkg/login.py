@@ -63,6 +63,7 @@ INFO_LINE_HINTS = (
 # Dangerous/unknown login screens where guessing is forbidden
 UNKNOWN_LOGIN_SCREEN_RE = re.compile(
     r"(already playing|wrong password|invalid password|bad password|incorrect password|"
+    r"no such player exists|please check your spelling, or type new|"
     r"create a new character|select your sex|choose your race|choose your class|"
     r"reconnect\?|do you wish to reconnect|enter new password|confirm password)",
     re.IGNORECASE,
@@ -82,7 +83,7 @@ HALLUCINATION_IDLE_RE = re.compile(
 )
 
 HILOREX_NEW_CHAR_RE = re.compile(
-    r"(?:do you know how to play|say yes or no|first time in dawn of demise|new player.*help|would you like.*(?:help|tutorial|instructions))",
+    r"(?:do you know how to play|say yes or no|first time playing(?:\s+on\s+the\s+dawn)?|first time in dawn of demise|new player.*help|would you like.*(?:help|tutorial|instructions))",
     re.IGNORECASE,
 )
 
@@ -141,9 +142,11 @@ class LoginManager:
         self.reconnect_attempts: int = 0
         self.last_error: Optional[str] = None
         self.hilorex_prompt_seen: bool = False
+        self.hilorex_answered: bool = False
         self._world_prompt_seen: bool = False
         self._capturing_hilorex_guide: bool = False
         self._hilorex_reply_lines: list[str] = []
+        self._pending_hilorex_lines: list[str] = []
         self._logged_in_event = asyncio.Event()
         if initially_logged_in:
             self._logged_in_event.set()
@@ -174,6 +177,20 @@ class LoginManager:
             self.state = LoginState.WAIT_NAME
             self._world_prompt_seen = False
             self._logged_in_event.clear()
+
+    def prepare_for_character_creation(self) -> None:
+        """Reset login & starter-guide state before creating or entering with a new character."""
+        self.quit_requested = False
+        self.last_error = None
+        self.reconnect_attempts = 0
+        self.hilorex_prompt_seen = False
+        self.hilorex_answered = False
+        self._capturing_hilorex_guide = False
+        self._hilorex_reply_lines = []
+        self._pending_hilorex_lines = []
+        self._world_prompt_seen = False
+        self.state = LoginState.DISCONNECTED
+        self._logged_in_event.clear()
 
     async def send_quit(self) -> bool:
         """Initiate intentional `quit` (no confirmation required in DoD)."""
@@ -279,6 +296,8 @@ class LoginManager:
         clean = scrubbed.strip()
         if not clean:
             return {"handled": False, "state": self.state.value}
+        if self.state in (LoginState.ERROR_UNKNOWN_SCREEN, LoginState.ERROR_RECONNECT_EXHAUSTED):
+            return {"handled": True, "action": "already_halted", "state": self.state.value, "error": self.last_error}
 
         # Check for first game prompt -> login complete (and flush any captured Hilorex say-no guide)
         if self.parser.try_parse_prompt(clean, scrubbed) is not None:
@@ -293,16 +312,21 @@ class LoginManager:
                 self.state = LoginState.LOGGED_IN
                 self.reconnect_attempts = 0
                 self.last_error = None
-                self._logged_in_event.set()
                 logger.info("Game prompt observed — existing-character login complete.")
+                if self.hilorex_prompt_seen and not self.hilorex_answered:
+                    await self.answer_hilorex_say_no(prompt_lines=list(self._pending_hilorex_lines))
+                self._logged_in_event.set()
                 return {"handled": True, "action": "login_complete", "state": self.state.value}
             return {"handled": False, "state": self.state.value}
 
-        if HILOREX_NEW_CHAR_RE.search(clean) and not self.hilorex_prompt_seen:
+        if HILOREX_NEW_CHAR_RE.search(clean):
             self.hilorex_prompt_seen = True
+            if clean not in self._pending_hilorex_lines and len(self._pending_hilorex_lines) < 20:
+                self._pending_hilorex_lines.append(clean)
             self.db.set_kv("hilorex_new_char_prompt_seen", True)
-            if self.state == LoginState.LOGGED_IN:
-                return await self.answer_hilorex_say_no(prompt_lines=[clean])
+            if self.state == LoginState.LOGGED_IN and not self.hilorex_answered:
+                return await self.answer_hilorex_say_no(prompt_lines=list(self._pending_hilorex_lines))
+            return {"handled": True, "action": "hilorex_prompt_queued", "state": self.state.value}
 
         if self._capturing_hilorex_guide:
             if len(self._hilorex_reply_lines) < 200:
@@ -428,9 +452,10 @@ class LoginManager:
     ) -> dict[str, Any]:
         """Answer 'say no' to Hilorex's new-character prompt and persist returned guide text."""
         self.hilorex_prompt_seen = True
+        self.hilorex_answered = True
         self._capturing_hilorex_guide = True
         self._hilorex_reply_lines = [
-            strip_ansi(l).strip() for l in (prompt_lines or []) if strip_ansi(l).strip()
+            strip_ansi(l).strip() for l in (prompt_lines or self._pending_hilorex_lines or []) if strip_ansi(l).strip()
         ]
         try:
             res = await self.gate.send(
@@ -442,6 +467,7 @@ class LoginManager:
                 strip_ansi(l).strip() for l in (res.lines or []) if strip_ansi(l).strip()
             ]
         except FailedActionError as exc:
+            self.hilorex_answered = False
             plain_lines = [f"failed:{exc}"]
         combined = self._hilorex_reply_lines + plain_lines
         raw_text = "\n".join(combined).strip()

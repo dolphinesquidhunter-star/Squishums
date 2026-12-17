@@ -225,14 +225,18 @@ class TelnetLineClient:
             if not self._line_buf or not self.is_connected():
                 return
             plain = strip_ansi(bytes(self._line_buf).decode("utf-8", errors="replace"))
-            if is_interactive_prompt_tail(plain):
+            if is_interactive_prompt_tail(plain) and not re.search(rb"\x1b(?:\[[0-9;?]*)?$", bytes(self._line_buf)):
                 self._emit_buffer(is_prompt_hint=looks_like_prompt(plain))
                 return
             rem = max(0.01, self.fallback_flush_delay_sec - self.prompt_flush_delay_sec)
             await asyncio.sleep(rem)
             if self._line_buf and self.is_connected():
-                plain2 = strip_ansi(bytes(self._line_buf).decode("utf-8", errors="replace"))
-                self._emit_buffer(is_prompt_hint=looks_like_prompt(plain2))
+                # Do not slice mid-ANSI CSI escape sequence across TCP packet boundaries
+                if re.search(rb"\x1b(?:\[[0-9;?]*)?$", bytes(self._line_buf)):
+                    await asyncio.sleep(min(0.8, self.fallback_flush_delay_sec))
+                if self._line_buf and self.is_connected():
+                    plain2 = strip_ansi(bytes(self._line_buf).decode("utf-8", errors="replace"))
+                    self._emit_buffer(is_prompt_hint=looks_like_prompt(plain2))
         except asyncio.CancelledError:
             pass
 

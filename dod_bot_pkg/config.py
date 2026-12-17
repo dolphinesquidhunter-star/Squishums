@@ -137,6 +137,7 @@ class BotConfig:
     fix_promote_successes: int = 2
     fix_demote_failures: int = 3
 
+    cartobot_sync_enabled: bool = True
     trusted_players: tuple[str, ...] = field(default_factory=tuple)
 
 
@@ -320,6 +321,104 @@ def scrub_log_text(text: str, extra_secrets: Optional[list[str]] = None) -> str:
     return out
 
 
+def _atomic_write_json(
+    path: Path,
+    payload: Mapping[str, Any],
+    *,
+    mode: Optional[int] = None,
+) -> None:
+    """Atomically write JSON to disk with fsync and optional restrictive POSIX permissions."""
+    if path.parent and str(path.parent) not in ("", "."):
+        path.parent.mkdir(parents=True, exist_ok=True)
+    text = json.dumps(payload, indent=2) + "\n"
+    data = text.encode("utf-8")
+    tmp_name = f".{path.name}.{os.getpid()}.{id(payload)}.tmp"
+    tmp_path = path.parent / tmp_name
+    open_mode = mode if mode is not None else 0o644
+    fd = os.open(str(tmp_path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, open_mode)
+    try:
+        view = memoryview(data)
+        written = 0
+        while written < len(data):
+            n = os.write(fd, view[written:])
+            if n <= 0:
+                raise OSError("short_write_during_atomic_json_save")
+            written += n
+        os.fsync(fd)
+    except Exception:
+        os.close(fd)
+        try:
+            tmp_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
+    os.close(fd)
+    if mode is not None:
+        try:
+            os.chmod(tmp_path, mode)
+        except OSError:
+            pass
+    os.replace(tmp_path, path)
+    if mode is not None:
+        try:
+            os.chmod(path, mode)
+        except OSError:
+            pass
+
+
+def _resolve_credentials_path(
+    profiles_path: str | Path,
+    credentials_path: Optional[str | Path],
+    pdata: Optional[Mapping[str, Any]] = None,
+) -> Path:
+    """Resolve credentials file path without doubling directory prefixes on relative paths."""
+    p_path = Path(profiles_path)
+    p_dir = p_path.parent
+    has_p_dir = str(p_dir) not in ("", ".")
+    if credentials_path is not None and str(credentials_path).strip():
+        cand = Path(credentials_path)
+        if cand.is_absolute():
+            return cand
+        # Relative path with explicit directory components (e.g. 'sub/creds.json') is relative to CWD;
+        # a bare filename (e.g. 'dod_local_credentials.json') resolves alongside profiles_path when nested.
+        if len(cand.parts) > 1 or not has_p_dir:
+            return cand
+        if cand.exists() and not (p_dir / cand).exists():
+            return cand
+        return p_dir / cand
+    cred_rel = Path(str((pdata or {}).get("credentials_file") or "dod_local_credentials.json"))
+    if cred_rel.is_absolute() or len(cred_rel.parts) > 1 or not has_p_dir:
+        return cred_rel
+    return p_dir / cred_rel
+
+
+def _match_character_credentials(
+    creds_map: Mapping[str, CharacterCredentials],
+    *,
+    profile_id: Optional[str],
+    char_name: Optional[str],
+) -> Optional[CharacterCredentials]:
+    """Match credentials strictly to one character identity (case-insensitive key or account_or_name)."""
+    pid_raw = str(profile_id or "").strip()
+    name_raw = str(char_name or "").strip()
+    if pid_raw and pid_raw in creds_map:
+        return creds_map[pid_raw]
+    pid_low = pid_raw.lower()
+    name_low = name_raw.lower()
+    if pid_low:
+        for k, cred in creds_map.items():
+            if str(k).strip().lower() == pid_low:
+                return cred
+    if name_low:
+        for cred in creds_map.values():
+            if str(cred.account_or_name or "").strip().lower() == name_low:
+                return cred
+        for k, cred in creds_map.items():
+            if str(k).strip().lower() == name_low:
+                return cred
+    return None
+
+
 def load_profiles(profiles_path: str | Path) -> dict[str, Any]:
     path = Path(profiles_path)
     if not path.exists():
@@ -337,6 +436,21 @@ def load_profiles(profiles_path: str | Path) -> dict[str, Any]:
     return data
 
 
+def enforce_credentials_permissions(credentials_path: str | Path) -> Optional[str]:
+    """Ensure an existing credentials file is restricted to owner read/write (0o600) on POSIX."""
+    path = Path(credentials_path)
+    if not path.exists() or not path.is_file():
+        return None
+    try:
+        cur_mode = path.stat().st_mode & 0o777
+        if (cur_mode & 0o077) != 0 or cur_mode != 0o600:
+            os.chmod(path, 0o600)
+            cur_mode = path.stat().st_mode & 0o777
+        return oct(cur_mode)
+    except OSError:
+        return None
+
+
 def load_local_credentials(
     credentials_path: str | Path,
 ) -> dict[str, CharacterCredentials]:
@@ -344,16 +458,26 @@ def load_local_credentials(
     if not path.exists():
         logger.info("Local credentials file not found (%s); running without auto-login secrets.", path.name)
         return {}
-    data = json.loads(path.read_text(encoding="utf-8"))
+    enforce_credentials_permissions(path)
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        logger.warning("Failed to parse local credentials file (%s: %s).", path.name, type(exc).__name__)
+        return {}
+    if not isinstance(data, dict):
+        logger.warning("Invalid JSON structure in local credentials file (%s); expected object.", path.name)
+        return {}
     raw_chars = data.get("characters", {})
+    if not isinstance(raw_chars, dict):
+        return {}
     result: dict[str, CharacterCredentials] = {}
     for pid, entry in raw_chars.items():
         if not isinstance(entry, dict):
             continue
-        acct = str(entry.get("account_or_name") or pid)
+        acct = str(entry.get("account_or_name") or pid).strip() or str(pid)
         pw = str(entry.get("password") or "")
         if pw:
-            result[pid] = CharacterCredentials(account_or_name=acct, password=pw)
+            result[str(pid)] = CharacterCredentials(account_or_name=acct, password=pw)
     logger.info("Loaded credentials metadata for %d character key(s) from local config.", len(result))
     return result
 
@@ -374,6 +498,8 @@ def load_active_character_session(
     merged_env = _merged_env(resolved_env_path, env=env)
     env_char = str(merged_env.get("DOD_CHAR_NAME") or "").strip()
     env_pw = str(merged_env.get("DOD_CHAR_PASSWORD") or "")
+    env_r_char = str(merged_env.get("DOD_RESEARCH_CHAR_NAME") or "").strip()
+    env_r_pw = str(merged_env.get("DOD_RESEARCH_CHAR_PASSWORD") or "")
     env_race = str(merged_env.get("DOD_CHAR_RACE") or "").strip() or None
     env_class = str(merged_env.get("DOD_CHAR_CLASS") or "").strip() or None
     env_prompt_style = str(merged_env.get("DOD_PROMPT_STYLE") or "").strip() or None
@@ -381,21 +507,31 @@ def load_active_character_session(
         x.strip().lower() for x in str(merged_env.get("DOD_TRUSTED_PLAYERS") or "").split(",") if x.strip()
     )
 
-    cred_file = credentials_path or pdata.get("credentials_file") or "dod_local_credentials.json"
-    if not Path(cred_file).is_absolute():
-        cred_file = str(Path(profiles_path).parent / cred_file)
+    cred_file = _resolve_credentials_path(profiles_path, credentials_path, pdata)
     creds_map = load_local_credentials(cred_file)
 
     profile: Optional[CharacterProfile] = None
     selected_id: Optional[str] = None
     if profiles:
-        selected_id = character_id or pdata.get("active_character")
+        req_id = character_id or pdata.get("active_character")
+        if req_id == "active" and "active" not in profiles:
+            req_id = pdata.get("active_character")
+        if req_id and req_id in profiles:
+            selected_id = req_id
+        elif req_id:
+            req_low = str(req_id).strip().lower()
+            for pid_cand, raw_cand in profiles.items():
+                if str(pid_cand).strip().lower() == req_low or (
+                    isinstance(raw_cand, dict) and str(raw_cand.get("name") or "").strip().lower() == req_low
+                ):
+                    selected_id = str(pid_cand)
+                    break
         if not selected_id or selected_id not in profiles:
-            if len(profiles) == 1:
+            if len(profiles) == 1 and not req_id:
                 selected_id = next(iter(profiles))
             else:
                 raise ValueError(
-                    f"Active character '{selected_id}' not found; rule requires selecting one character at a time."
+                    f"Active character '{req_id}' not found; rule requires selecting one character at a time."
                 )
         raw_prof = profiles[selected_id]
         profile = CharacterProfile(
@@ -421,12 +557,7 @@ def load_active_character_session(
             class_name=env_class,
             preferred_prompt_style=env_prompt_style or "bot",
         )
-        creds = creds_map.get(env_pid)
-        if creds is None:
-            for c in creds_map.values():
-                if c.account_or_name.strip().lower() == env_char.lower():
-                    creds = c
-                    break
+        creds = _match_character_credentials(creds_map, profile_id=env_pid, char_name=env_char)
         if env_pw:
             creds = CharacterCredentials(account_or_name=env_char, password=env_pw)
         trusted = frozenset(
@@ -437,17 +568,396 @@ def load_active_character_session(
     if profile is None:
         return None
 
-    creds = creds_map.get(profile.profile_id)
-    if creds is None:
-        for c in creds_map.values():
-            if c.account_or_name.strip().lower() == profile.name.strip().lower():
-                creds = c
-                break
+    creds = _match_character_credentials(
+        creds_map,
+        profile_id=profile.profile_id,
+        char_name=profile.name,
+    )
     if creds is None and env_pw and not is_placeholder_profile(profile):
         if (not env_char) or (env_char.lower() == profile.name.strip().lower()):
             creds = CharacterCredentials(account_or_name=profile.name, password=env_pw)
+    if creds is None and env_r_pw and not is_placeholder_profile(profile):
+        if env_r_char and env_r_char.lower() == profile.name.strip().lower():
+            creds = CharacterCredentials(account_or_name=profile.name, password=env_r_pw)
+        elif (
+            not env_r_char
+            and pdata.get("research_character")
+            and str(profile.profile_id).lower() == str(pdata.get("research_character")).lower()
+            and str(profile.profile_id).lower() != str(pdata.get("active_character") or "").lower()
+        ):
+            creds = CharacterCredentials(account_or_name=profile.name, password=env_r_pw)
 
     trusted = frozenset(
         str(x).strip().lower() for x in pdata.get("trusted_players", []) if str(x).strip()
     ) | env_trusted
     return ActiveCharacterSession(profile=profile, credentials=creds, trusted_players=trusted)
+
+
+def save_research_profile_and_credentials(
+    profiles_path: str | Path = "dod_profiles.json",
+    credentials_path: Optional[str | Path] = None,
+    *,
+    profile_id: str,
+    char_name: str,
+    race: Optional[str] = None,
+    class_name: Optional[str] = None,
+    preferred_prompt_style: str = "bot",
+    password: Optional[str] = None,
+    role: str = "dev_research",
+    set_as_research_char: bool = True,
+    preserve_active_character: bool = True,
+) -> dict[str, Any]:
+    """Atomically persist local credentials first (0o600), then dedicated research profile (no secrets)."""
+    p_path = Path(profiles_path)
+    if p_path.exists():
+        pdata = load_profiles(p_path)
+    else:
+        pdata = {
+            "active_character": None,
+            "credentials_file": "dod_local_credentials.json",
+            "trusted_players": [],
+            "profiles": {},
+        }
+
+    profiles = dict(pdata.get("profiles") or {})
+    pid = re.sub(r"[^a-z0-9_]+", "_", str(profile_id or char_name).strip().lower()).strip("_")
+    if not pid:
+        raise ValueError("Invalid research character profile_id")
+    clean_name = str(char_name or "").strip()
+    if not clean_name:
+        raise ValueError("char_name is required")
+
+    resolved_cred_path = _resolve_credentials_path(p_path, credentials_path, pdata)
+    credentials_saved = False
+    if password is not None:
+        clean_pw = str(password).replace("\r", "").replace("\n", "")
+        if not clean_pw:
+            raise ValueError("Refusing to persist empty password for character credentials")
+        if resolved_cred_path.exists():
+            raw_existing = json.loads(resolved_cred_path.read_text(encoding="utf-8"))
+            if not isinstance(raw_existing, dict):
+                raise ValueError(f"Invalid JSON object in {resolved_cred_path}")
+            cdata: dict[str, Any] = dict(raw_existing)
+        else:
+            cdata = {
+                "_comment": "Local gitignored Dawn of Demise character credentials. Never commit real passwords.",
+                "characters": {},
+            }
+        chars = dict(cdata.get("characters") or {})
+        chars[pid] = {
+            "account_or_name": clean_name,
+            "password": clean_pw,
+        }
+        cdata["characters"] = chars
+        _atomic_write_json(resolved_cred_path, cdata, mode=0o600)
+        credentials_saved = True
+
+    existing_entry = dict(profiles.get(pid) or {})
+    prof_entry: dict[str, Any] = {
+        "name": clean_name,
+        "preferred_prompt_style": str(preferred_prompt_style or existing_entry.get("preferred_prompt_style") or "bot"),
+        "role": str(role or "dev_research"),
+    }
+    if race:
+        prof_entry["race"] = str(race)
+    elif existing_entry.get("race"):
+        prof_entry["race"] = existing_entry["race"]
+    if class_name:
+        prof_entry["class_name"] = str(class_name)
+    elif existing_entry.get("class_name"):
+        prof_entry["class_name"] = existing_entry["class_name"]
+
+    for forbidden in ("password", "pass", "secret", "token"):
+        prof_entry.pop(forbidden, None)
+
+    profiles[pid] = prof_entry
+    pdata["profiles"] = profiles
+    if set_as_research_char:
+        pdata["research_character"] = pid
+    if not preserve_active_character or not pdata.get("active_character"):
+        pdata["active_character"] = pid
+
+    cred_rel = str(pdata.get("credentials_file") or "dod_local_credentials.json")
+    if credentials_path is not None and resolved_cred_path.parent == p_path.parent:
+        cred_rel = resolved_cred_path.name
+    pdata["credentials_file"] = cred_rel
+
+    _atomic_write_json(p_path, pdata)
+
+    return {
+        "profile_id": pid,
+        "char_name": clean_name,
+        "profiles_path": str(p_path),
+        "credentials_path": str(resolved_cred_path),
+        "credentials_saved": credentials_saved,
+        "active_character": pdata.get("active_character"),
+        "research_character": pdata.get("research_character"),
+    }
+
+
+def recover_character_credentials(
+    profiles_path: str | Path = "dod_profiles.json",
+    credentials_path: Optional[str | Path] = None,
+    *,
+    character_id: Optional[str] = "research",
+    password: str,
+    char_name: Optional[str] = None,
+) -> dict[str, Any]:
+    """Persist user-supplied credentials for an existing profile without altering other characters or server passwords."""
+    clean_pw = str(password or "").replace("\r", "").replace("\n", "")
+    if not clean_pw:
+        raise ValueError("Explicit non-empty password is required for credential recovery.")
+
+    p_path = Path(profiles_path)
+    pdata = load_profiles(p_path)
+    profiles = dict(pdata.get("profiles") or {})
+
+    if character_id == "research":
+        req = pdata.get("research_character")
+    elif character_id == "active":
+        req = pdata.get("active_character")
+    else:
+        req = character_id or pdata.get("research_character") or pdata.get("active_character")
+    req_str = str(req or "").strip()
+    selected_id: Optional[str] = None
+    if req_str and req_str in profiles:
+        selected_id = req_str
+    elif req_str:
+        req_low = req_str.lower()
+        for pid_cand, prof_cand in profiles.items():
+            if str(pid_cand).strip().lower() == req_low or (
+                isinstance(prof_cand, dict) and str(prof_cand.get("name") or "").strip().lower() == req_low
+            ):
+                selected_id = str(pid_cand)
+                break
+
+    if not selected_id or selected_id not in profiles:
+        raise ValueError(f"Character profile '{req_str}' not found in {p_path}.")
+
+    raw_prof = dict(profiles[selected_id] or {})
+    resolved_name = str(char_name or raw_prof.get("name") or selected_id).strip()
+    if char_name and raw_prof.get("name") and resolved_name.lower() != str(raw_prof["name"]).strip().lower():
+        raise ValueError(
+            f"Character identity mismatch: requested '{resolved_name}', profile '{selected_id}' expects '{raw_prof['name']}'."
+        )
+    if is_placeholder_profile(CharacterProfile(profile_id=selected_id, name=resolved_name)):
+        raise ValueError("Refusing to store credentials for placeholder ExampleChar profile.")
+
+    resolved_cred_path = _resolve_credentials_path(p_path, credentials_path, pdata)
+    if resolved_cred_path.exists():
+        raw_existing = json.loads(resolved_cred_path.read_text(encoding="utf-8"))
+        if not isinstance(raw_existing, dict):
+            raise ValueError(f"Invalid JSON object in {resolved_cred_path}")
+        cdata: dict[str, Any] = dict(raw_existing)
+    else:
+        cdata = {
+            "_comment": "Local gitignored Dawn of Demise character credentials. Never commit real passwords.",
+            "characters": {},
+        }
+    chars = dict(cdata.get("characters") or {})
+    chars[selected_id] = {
+        "account_or_name": resolved_name,
+        "password": clean_pw,
+    }
+    cdata["characters"] = chars
+    _atomic_write_json(resolved_cred_path, cdata, mode=0o600)
+
+    loaded = load_local_credentials(resolved_cred_path)
+    matched = _match_character_credentials(loaded, profile_id=selected_id, char_name=resolved_name)
+    if matched is None or not matched.get_password_for_login():
+        raise RuntimeError(f"Credential read-back verification failed for '{selected_id}'.")
+
+    mode_str: Optional[str] = None
+    try:
+        mode_str = oct(resolved_cred_path.stat().st_mode & 0o777)
+    except OSError:
+        pass
+
+    return {
+        "profile_id": selected_id,
+        "char_name": resolved_name,
+        "profiles_path": str(p_path),
+        "credentials_path": str(resolved_cred_path),
+        "credentials_saved": True,
+        "file_mode": mode_str,
+        "active_character_preserved": pdata.get("active_character"),
+        "research_character": pdata.get("research_character"),
+    }
+
+
+def load_research_character_session(
+    profiles_path: str | Path = "dod_profiles.json",
+    credentials_path: Optional[str | Path] = None,
+    character_id: Optional[str] = None,
+    *,
+    env_path: Optional[str | Path] = None,
+    env: Optional[Mapping[str, str]] = None,
+) -> Optional[ActiveCharacterSession]:
+    """Load the dedicated research character session strictly without silently substituting another character."""
+    pdata = load_profiles(profiles_path)
+    profiles = pdata.get("profiles", {}) or {}
+    resolved_env_path = Path(env_path) if env_path is not None else (Path(profiles_path).parent / ".env")
+    merged_env = _merged_env(resolved_env_path, env=env)
+    trusted = frozenset(
+        str(x).strip().lower() for x in pdata.get("trusted_players", []) if str(x).strip()
+    ) | frozenset(
+        x.strip().lower() for x in str(merged_env.get("DOD_TRUSTED_PLAYERS") or "").split(",") if x.strip()
+    )
+
+    cred_file = _resolve_credentials_path(profiles_path, credentials_path, pdata)
+    creds_map = load_local_credentials(cred_file)
+
+    selected_id = character_id or pdata.get("research_character")
+    if selected_id:
+        if selected_id not in profiles:
+            req_low = str(selected_id).strip().lower()
+            matched_pid = None
+            for pid_cand, prof_cand in profiles.items():
+                if str(pid_cand).strip().lower() == req_low or (
+                    isinstance(prof_cand, dict) and str(prof_cand.get("name") or "").strip().lower() == req_low
+                ):
+                    matched_pid = str(pid_cand)
+                    break
+            if not matched_pid:
+                return None
+            selected_id = matched_pid
+        raw_prof = profiles[selected_id]
+        profile = CharacterProfile(
+            profile_id=str(selected_id),
+            name=str(raw_prof.get("name", selected_id)),
+            race=raw_prof.get("race"),
+            class_name=raw_prof.get("class_name"),
+            preferred_prompt_style=str(raw_prof.get("preferred_prompt_style", "bot")),
+        )
+        creds = _match_character_credentials(
+            creds_map,
+            profile_id=profile.profile_id,
+            char_name=profile.name,
+        )
+        env_r_char = str(merged_env.get("DOD_RESEARCH_CHAR_NAME") or "").strip()
+        env_r_pw = str(merged_env.get("DOD_RESEARCH_CHAR_PASSWORD") or "")
+        env_char = str(merged_env.get("DOD_CHAR_NAME") or "").strip()
+        env_pw = str(merged_env.get("DOD_CHAR_PASSWORD") or "")
+        if creds is None and env_r_pw and ((not env_r_char) or env_r_char.lower() == profile.name.strip().lower()):
+            creds = CharacterCredentials(account_or_name=profile.name, password=env_r_pw)
+        if creds is None and env_pw and env_char and env_char.lower() == profile.name.strip().lower():
+            creds = CharacterCredentials(account_or_name=profile.name, password=env_pw)
+        return ActiveCharacterSession(profile=profile, credentials=creds, trusted_players=trusted)
+
+    env_r_char = str(merged_env.get("DOD_RESEARCH_CHAR_NAME") or "").strip()
+    env_r_pw = str(merged_env.get("DOD_RESEARCH_CHAR_PASSWORD") or "")
+    if env_r_char and env_r_char.lower() != "examplechar":
+        pid = re.sub(r"[^a-z0-9_]+", "_", env_r_char.lower()).strip("_") or "research_char"
+        profile = CharacterProfile(
+            profile_id=pid,
+            name=env_r_char,
+            race=str(merged_env.get("DOD_RESEARCH_CHAR_RACE") or "").strip() or None,
+            class_name=str(merged_env.get("DOD_RESEARCH_CHAR_CLASS") or "").strip() or None,
+            preferred_prompt_style=str(merged_env.get("DOD_PROMPT_STYLE") or "").strip() or "bot",
+        )
+        creds = _match_character_credentials(creds_map, profile_id=pid, char_name=env_r_char)
+        if env_r_pw:
+            creds = CharacterCredentials(account_or_name=env_r_char, password=env_r_pw)
+        return ActiveCharacterSession(profile=profile, credentials=creds, trusted_players=trusted)
+
+    return None
+
+
+def validate_startup_credentials(
+    profiles_path: str | Path = "dod_profiles.json",
+    credentials_path: Optional[str | Path] = None,
+    *,
+    env_path: Optional[str | Path] = None,
+    env: Optional[Mapping[str, str]] = None,
+) -> dict[str, Any]:
+    """Validate local credential storage, permissions, gitignore rules, and per-character readiness.
+    Strictly secret-free: never includes passwords or raw env values."""
+    p_path = Path(profiles_path)
+    pdata = load_profiles(p_path)
+    profiles = dict(pdata.get("profiles") or {})
+    cred_path = _resolve_credentials_path(p_path, credentials_path, pdata)
+    resolved_env_path = Path(env_path) if env_path is not None else (p_path.parent / ".env")
+
+    cred_exists = cred_path.exists() and cred_path.is_file()
+    mode_str = enforce_credentials_permissions(cred_path) if cred_exists else None
+    creds_map = load_local_credentials(cred_path) if cred_exists else {}
+
+    active_id = str(pdata.get("active_character") or "").strip() or None
+    research_id = str(pdata.get("research_character") or "").strip() or None
+
+    merged_env = _merged_env(resolved_env_path, env=env)
+    env_r_char = str(merged_env.get("DOD_RESEARCH_CHAR_NAME") or "").strip().lower()
+    env_r_pw_present = bool(merged_env.get("DOD_RESEARCH_CHAR_PASSWORD"))
+    env_c_char = str(merged_env.get("DOD_CHAR_NAME") or "").strip().lower()
+    env_c_pw_present = bool(merged_env.get("DOD_CHAR_PASSWORD"))
+
+    characters: list[dict[str, Any]] = []
+    missing_for: list[str] = []
+    for pid, raw_prof in profiles.items():
+        if not isinstance(raw_prof, dict):
+            continue
+        char_name = str(raw_prof.get("name") or pid).strip()
+        prof_obj = CharacterProfile(
+            profile_id=str(pid),
+            name=char_name,
+            race=raw_prof.get("race"),
+            class_name=raw_prof.get("class_name"),
+            preferred_prompt_style=str(raw_prof.get("preferred_prompt_style", "bot")),
+        )
+        matched = _match_character_credentials(creds_map, profile_id=str(pid), char_name=char_name)
+        in_file = bool(matched and matched.get_password_for_login())
+        in_env = False
+        if not in_file and not is_placeholder_profile(prof_obj):
+            if env_c_pw_present and (not env_c_char or env_c_char == char_name.lower()):
+                if str(pid).lower() == str(active_id or "").lower() or env_c_char == char_name.lower():
+                    in_env = True
+            if (
+                env_r_pw_present
+                and str(pid).lower() == str(research_id or "").lower()
+                and ((not env_r_char) or env_r_char == char_name.lower())
+            ):
+                in_env = True
+        has_creds = in_file or in_env
+        is_active = bool(active_id and str(pid).lower() == active_id.lower())
+        is_research = bool(research_id and str(pid).lower() == research_id.lower())
+        if not has_creds and (is_active or is_research) and not is_placeholder_profile(prof_obj):
+            missing_for.append(str(pid))
+        characters.append(
+            {
+                "profile_id": str(pid),
+                "name": char_name,
+                "role": raw_prof.get("role") or ("active" if is_active else "profile"),
+                "race": raw_prof.get("race"),
+                "class_name": raw_prof.get("class_name"),
+                "is_active_character": is_active,
+                "is_research_character": is_research,
+                "has_credentials": has_creds,
+                "credential_source": "local_file" if in_file else ("env" if in_env else "missing"),
+            }
+        )
+
+    gitignore_ok = False
+    for gi_cand in (p_path.parent / ".gitignore", Path(".gitignore")):
+        if gi_cand.exists():
+            try:
+                gi_txt = gi_cand.read_text(encoding="utf-8", errors="replace")
+                if "dod_local_credentials.json" in gi_txt:
+                    gitignore_ok = True
+                    break
+            except OSError:
+                pass
+
+    return {
+        "profiles_path": str(p_path),
+        "credentials_path": str(cred_path),
+        "credentials_file_exists": cred_exists,
+        "file_mode": mode_str,
+        "permissions_ok": (mode_str == "0o600") if cred_exists else False,
+        "gitignore_excludes_credentials": gitignore_ok,
+        "active_character": active_id,
+        "research_character": research_id,
+        "missing_credentials_for": missing_for,
+        "all_required_ready": bool((active_id or research_id) and not missing_for),
+        "characters": characters,
+    }
+

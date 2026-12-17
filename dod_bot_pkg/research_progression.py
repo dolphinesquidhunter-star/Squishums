@@ -33,26 +33,50 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
 from dod_bot_pkg.command_gate import FailedActionError
-from dod_bot_pkg.db import VALID_RESEARCH_EVIDENCE_PROVENANCES
+from dod_bot_pkg.db import VALID_RESEARCH_EVIDENCE_PROVENANCES, split_class_names
 from dod_bot_pkg.dev_research import (
     DevTelnetResearchSession,
     ResearchTransportDisabledError,
 )
+from dod_bot_pkg.login import HILOREX_NEW_CHAR_RE
+from dod_bot_pkg.mapper import parse_look_block, parse_where_area, synthetic_room_vnum
 from dod_bot_pkg.parser import strip_ansi
 
 logger = logging.getLogger(__name__)
 
 CHARACTER_INIT_COMMANDS: tuple[str, ...] = (
     "score",
-    "affects",
+    "affected",
     "equipment",
     "inventory",
     "practice",
     "quests",
-    "look",
     "where",
+    "look",
     "exits",
 )
+
+_NON_ACTIVE_PRACTICE_TYPES = frozenset({"weapon", "tongue", "trap"})
+_PASSIVE_OR_STYLE_SKILLS = frozenset({
+    "standard style",
+    "aggressive style",
+    "defensive style",
+    "berserk style",
+    "evasive style",
+    "dodge",
+    "parry",
+    "dual wield",
+    "second attack",
+    "third attack",
+    "fourth attack",
+    "fifth attack",
+    "shield block",
+    "grip",
+    "enhanced damage",
+    "fast healing",
+    "meditation",
+    "trance",
+})
 
 CARDINAL_DIRECTIONS: tuple[str, ...] = (
     "north", "south", "east", "west", "up", "down",
@@ -96,10 +120,11 @@ _ITEM_GROUND_RE = re.compile(
     re.IGNORECASE,
 )
 _FAILURE_HINT_RE = re.compile(
-    r"(?:Huh\?|You don't have enough|not enough (?:mana|move|movement|blood|energy)|"
+    r"(?:Huh\?|What\?|Invalid Command(?:\.\.\.)?|Config which option\?|No help on|"
+    r"You don't have enough|not enough (?:mana|move|movement|blood|energy)|"
     r"You lost your concentration|You fail(?:ed)? to|You can't do that|"
-    r"You must be level|You don't know how to|Alas, you cannot go that way|"
-    r"They aren't here|You see no|Nothing happens)",
+    r"You must be level|You must be standing|You don't know (?:how to|that)|"
+    r"Alas, you cannot go that way|They aren't here|Nobody here|You see no|Nothing happens)",
     re.IGNORECASE,
 )
 _SCORE_LEVEL_RE = re.compile(r"\bLevel:\s*(\d+)", re.IGNORECASE)
@@ -390,10 +415,30 @@ def _parse_score_fallback(plain_lines: list[str]) -> dict[str, Any]:
     return out
 
 
-def _parse_practice_fallback(plain_lines: list[str]) -> tuple[dict[str, int], Optional[int]]:
+_PRACTICE_SECTION_MAP: dict[str, str] = {
+    "spells": "Spell",
+    "skills": "Skill",
+    "weapons": "Weapon",
+    "traps": "Trap",
+    "tongues": "Tongue",
+}
+
+
+def _parse_practice_with_sections(plain_lines: list[str]) -> tuple[dict[str, int], dict[str, str], Optional[int]]:
     skills: dict[str, int] = {}
+    skill_types: dict[str, str] = {}
     pracs_left: Optional[int] = None
-    for line in plain_lines:
+    current_section: Optional[str] = None
+    for raw_line in plain_lines:
+        line = str(raw_line or "").strip()
+        if not line:
+            continue
+        m_sec = re.match(r"^\[([A-Za-z ]+)\]$", line)
+        if m_sec:
+            sec_key = m_sec.group(1).strip().lower()
+            if sec_key in _PRACTICE_SECTION_MAP:
+                current_section = _PRACTICE_SECTION_MAP[sec_key]
+            continue
         m_left = _PRACTICE_LEFT_RE.search(line)
         if m_left:
             pracs_left = int(m_left.group(1))
@@ -402,6 +447,13 @@ def _parse_practice_fallback(plain_lines: list[str]) -> tuple[dict[str, int], Op
             name = re.sub(r"\s+", " ", m.group(1).strip().lower())
             if name and name not in ("hp", "mana", "move", "mv", "xp", "align"):
                 skills[name] = int(m.group(2))
+                if current_section:
+                    skill_types[name] = current_section
+    return skills, skill_types, pracs_left
+
+
+def _parse_practice_fallback(plain_lines: list[str]) -> tuple[dict[str, int], Optional[int]]:
+    skills, _types, pracs_left = _parse_practice_with_sections(plain_lines)
     return skills, pracs_left
 
 
@@ -461,10 +513,16 @@ def score_progression_candidates(
     hlist_incomplete: bool = False,
     target_level: int = 100,
     now_dt: Optional[datetime] = None,
+    ladder_eval: Optional[dict[str, Any]] = None,
+    hunt_dest: Optional[dict[str, Any]] = None,
+    frontier_path: Optional[list[tuple[str, str]]] = None,
+    needs_restock: Optional[dict[str, Any]] = None,
+    recent_failures: Optional[dict[str, int]] = None,
 ) -> list[ProgressionObjective]:
     """Deterministically rank achievable progression and research objectives."""
     now = now_dt or datetime.now(timezone.utc)
     stats_map = strategy_stats or {}
+    recent_fail_map = recent_failures or {}
     area = str(assessment.get("current_area") or "unknown")
     level = int(assessment.get("level") or 1)
     hp_pct = float(assessment.get("hp_pct") if assessment.get("hp_pct") is not None else 1.0)
@@ -473,24 +531,37 @@ def score_progression_candidates(
     pracs = int(assessment.get("practice_points") or 0)
     in_combat = bool(assessment.get("in_combat"))
 
-    def _adjust(base: float, strat_key: str) -> tuple[float, str]:
+    def _adjust(base: float, strat_key: str, *, fail_key: Optional[str] = None) -> tuple[float, str]:
         row = stats_map.get(strat_key)
+        notes: list[str] = []
+        val = float(base)
         if not row:
-            return round(base, 4), "untried_strategy"
-        if _is_on_cooldown(row, now):
-            return round(base * 0.25, 4), f"cooldown_active(failures={row.get('failures', 0)})"
-        mult = 0.65 + 0.55 * float(row.get("adaptive_score", 0.5))
-        return round(base * mult, 4), (
-            f"adaptive={row.get('adaptive_score', 0.5):.2f},sr={row.get('success_rate', 0.0):.2f},"
-            f"xp/m={row.get('avg_xp_per_min', 0.0):.1f}"
+            notes.append("untried_strategy")
+        elif _is_on_cooldown(row, now):
+            val *= 0.25
+            notes.append(f"cooldown_active(failures={row.get('failures', 0)})")
+        else:
+            mult = 0.65 + 0.55 * float(row.get("adaptive_score", 0.5))
+            val *= mult
+            notes.append(
+                f"adaptive={row.get('adaptive_score', 0.5):.2f},sr={row.get('success_rate', 0.0):.2f},"
+                f"xp/m={row.get('avg_xp_per_min', 0.0):.1f}"
+            )
+        r_fails = max(
+            int(recent_fail_map.get(strat_key, 0)),
+            int(recent_fail_map.get(fail_key, 0)) if fail_key else 0,
         )
+        if r_fails > 0:
+            val *= max(0.15, 0.55 ** min(4, r_fails))
+            notes.append(f"recent_backoff={r_fails}")
+        return round(val, 4), "; ".join(notes)
 
     candidates: list[ProgressionObjective] = []
 
     # 1. Immediate survival / recovery
     if (not in_combat) and (hp_pct < 0.60 or res_pct < 0.30):
         strat = f"survival_recover:{area.lower()}"
-        sc, note = _adjust(1.25 if hp_pct < 0.40 else 0.98, strat)
+        sc, note = _adjust(1.25 if hp_pct < 0.40 else 0.98, strat, fail_key="survival_recover:recover_vitals")
         candidates.append(
             ProgressionObjective(
                 kind="survival_recover",
@@ -505,7 +576,7 @@ def score_progression_candidates(
     # 2. Fresh-character bootstrap step if still pending
     if bootstrap_pending_step and level <= 5 and not in_combat:
         strat = f"bootstrap:{bootstrap_pending_step}"
-        sc, note = _adjust(0.92, strat)
+        sc, note = _adjust(0.92, strat, fail_key=f"bootstrap:{bootstrap_pending_step}")
         candidates.append(
             ProgressionObjective(
                 kind="bootstrap",
@@ -517,12 +588,12 @@ def score_progression_candidates(
             )
         )
 
-    # 3. Equipment upgrade if carried upgrade identified
+    # 3. Equipment upgrade / restock if carried/reachable upgrade or deficit detected
     if upgrade_candidates and not in_combat:
         top_up = upgrade_candidates[0]
-        item_name = str(top_up.get("name") or top_up.get("keyword") or "carried_upgrade")
+        item_name = str(top_up.get("name") or top_up.get("item_name") or top_up.get("keyword") or "carried_upgrade")
         strat = f"equipment_upgrade:{item_name.lower()[:32]}"
-        sc, note = _adjust(0.90, strat)
+        sc, note = _adjust(0.90, strat, fail_key=f"equipment_upgrade:{item_name}")
         candidates.append(
             ProgressionObjective(
                 kind="equipment_upgrade",
@@ -534,16 +605,31 @@ def score_progression_candidates(
                 metadata={"item": top_up},
             )
         )
+    elif needs_restock and not in_combat:
+        strat = f"equipment_upgrade:restock:{area.lower()}"
+        sc, note = _adjust(0.81, strat, fail_key="equipment_upgrade:restock_supplies")
+        candidates.append(
+            ProgressionObjective(
+                kind="equipment_upgrade",
+                target="restock_supplies",
+                score=sc,
+                rationale=f"Consumable restock deficit {sorted((needs_restock.get('deficits') or {}).keys())}; {note}.",
+                strategy_key=strat,
+                area_name=area,
+                metadata={"restock": needs_restock},
+            )
+        )
 
     # 4. Training / practice when sessions exist
     if (trains > 0 or pracs > 0) and not in_combat:
-        base = 0.89 if trainer_available_here else 0.72
+        base = 0.89 if trainer_available_here else 0.78
+        tgt_tr = "trainer_here" if trainer_available_here else "find_trainer"
         strat = f"train_practice:{area.lower()}"
-        sc, note = _adjust(base, strat)
+        sc, note = _adjust(base, strat, fail_key=f"train_practice:{tgt_tr}")
         candidates.append(
             ProgressionObjective(
                 kind="train_practice",
-                target="trainer_here" if trainer_available_here else "find_trainer",
+                target=tgt_tr,
                 score=sc,
                 rationale=f"Unspent trains={trains}, practices={pracs} (trainer_here={trainer_available_here}); {note}.",
                 strategy_key=strat,
@@ -552,7 +638,30 @@ def score_progression_candidates(
             )
         )
 
-    # 5. Combat continuation or hunting appropriate XP targets
+    # 5. Area ladder graduation (when level/XP/hr warrants switching away from current zone)
+    should_graduate = bool(
+        ladder_eval
+        and ladder_eval.get("should_switch")
+        and ladder_eval.get("recommended_area")
+        and str(ladder_eval.get("recommended_area")).strip().lower() != area.lower()
+    )
+    if should_graduate and not in_combat:
+        rec_area = str(ladder_eval["recommended_area"]).strip()
+        strat = f"explore_map:graduate:{rec_area.lower()[:28]}"
+        sc, note = _adjust(0.86, strat, fail_key=f"explore_map:{rec_area}")
+        candidates.append(
+            ProgressionObjective(
+                kind="explore_map",
+                target=rec_area,
+                score=sc,
+                rationale=f"AreaLadder graduation: {ladder_eval.get('reason')}; {note}.",
+                strategy_key=strat,
+                area_name=rec_area,
+                metadata={"ladder_relocate": ladder_eval},
+            )
+        )
+
+    # 6. Combat continuation, local room hunting, or traveling to best hunt room/zone
     if level < target_level:
         if in_combat:
             strat = f"hunt_xp:{area.lower()}:active_combat"
@@ -570,8 +679,8 @@ def score_progression_candidates(
             top_mob = huntable_targets[0]
             mob_kw = str(top_mob.get("keyword") or top_mob.get("name") or "")
             strat = f"hunt_xp:{area.lower()}:{mob_kw.lower()[:24]}"
-            base = 0.84 + min(0.08, float(top_mob.get("xp_bonus", 0.0)))
-            sc, note = _adjust(base, strat)
+            base = 0.85 + min(0.08, float(top_mob.get("xp_bonus", 0.0)))
+            sc, note = _adjust(base, strat, fail_key=f"hunt_xp:{mob_kw}")
             candidates.append(
                 ProgressionObjective(
                     kind="hunt_xp",
@@ -583,13 +692,30 @@ def score_progression_candidates(
                     metadata={"mob": top_mob},
                 )
             )
+        elif hunt_dest and hunt_dest.get("action") in ("move_to_mob_room", "relocate_zone") and hp_pct >= 0.65:
+            dest_area = str(hunt_dest.get("area") or area)
+            dest_label = str(hunt_dest.get("keyword") or hunt_dest.get("mob_name") or f"zone:{dest_area}")
+            strat = f"hunt_xp:travel:{dest_area.lower()[:20]}:{dest_label.lower()[:16]}"
+            base = 0.82 if hunt_dest.get("action") == "move_to_mob_room" else 0.77
+            sc, note = _adjust(base, strat, fail_key=f"hunt_xp:{dest_label}")
+            candidates.append(
+                ProgressionObjective(
+                    kind="hunt_xp",
+                    target=dest_label,
+                    score=sc,
+                    rationale=f"Navigate to safe Lv {level} hunt target '{dest_label}' in {dest_area}; {note}.",
+                    strategy_key=strat,
+                    area_name=dest_area,
+                    metadata={"hunt_dest": hunt_dest},
+                )
+            )
 
-    # 6. Eligible quests
+    # 7. Eligible or active quests
     if eligible_quests and not in_combat:
         q = eligible_quests[0]
         q_name = str(q.get("title") or q.get("name") or q.get("quest_id") or "eligible_quest")
         strat = f"quest:{q_name.lower()[:32]}"
-        sc, note = _adjust(0.80, strat)
+        sc, note = _adjust(0.81, strat, fail_key=f"quest:{q_name}")
         candidates.append(
             ProgressionObjective(
                 kind="quest",
@@ -602,12 +728,12 @@ def score_progression_candidates(
             )
         )
 
-    # 7. Unexplored room exits / area mapping
+    # 8. Unexplored room exits or BFS frontier navigation (escapes dead-end rooms)
     if unexplored_exits and not in_combat:
         ex = unexplored_exits[0]
         direction = str(ex.get("direction") or ex.get("target") or "explore")
         strat = f"explore_map:{area.lower()}:{direction.lower()}"
-        sc, note = _adjust(0.77, strat)
+        sc, note = _adjust(0.77, strat, fail_key=f"explore_map:{direction}")
         candidates.append(
             ProgressionObjective(
                 kind="explore_map",
@@ -619,13 +745,27 @@ def score_progression_candidates(
                 metadata={"exit": ex},
             )
         )
+    elif frontier_path and not in_combat:
+        strat = f"explore_map:{area.lower()}:frontier"
+        sc, note = _adjust(0.75, strat, fail_key="explore_map:frontier")
+        candidates.append(
+            ProgressionObjective(
+                kind="explore_map",
+                target="frontier",
+                score=sc,
+                rationale=f"BFS flood-fill frontier ({len(frontier_path)} steps) to unexplored rooms; {note}.",
+                strategy_key=strat,
+                area_name=area,
+                metadata={"frontier_path": frontier_path},
+            )
+        )
 
-    # 8. Open research hypothesis requiring repeated live observations
+    # 9. Open research hypothesis requiring repeated live observations
     if open_hypotheses and not in_combat:
         hyp = open_hypotheses[0]
         hid = str(hyp.get("hypothesis_id") or "")
         strat = f"hypothesis_test:{hid}"
-        sc, note = _adjust(0.74 if hyp.get("status") == "contradicted" else 0.70, strat)
+        sc, note = _adjust(0.74 if hyp.get("status") == "contradicted" else 0.70, strat, fail_key=f"hypothesis_test:{hid}")
         candidates.append(
             ProgressionObjective(
                 kind="hypothesis_test",
@@ -641,11 +781,11 @@ def score_progression_candidates(
             )
         )
 
-    # 9. Controlled experiment for untried class skill / spell / travel method
+    # 10. Controlled experiment for untried class skill / spell / travel method
     if untried_abilities and not in_combat and res_pct >= 0.40:
         ab = str(untried_abilities[0])
         strat = f"ability_experiment:{ab.lower()[:28]}"
-        sc, note = _adjust(0.69, strat)
+        sc, note = _adjust(0.69, strat, fail_key=f"ability_experiment:{ab}")
         candidates.append(
             ProgressionObjective(
                 kind="ability_experiment",
@@ -658,10 +798,10 @@ def score_progression_candidates(
             )
         )
 
-    # 10. Incremental HLIST archive crawl when corpus is incomplete
+    # 11. Incremental HLIST archive crawl when corpus is incomplete
     if hlist_incomplete and not in_combat:
         strat = "hlist_crawl:incremental"
-        sc, note = _adjust(0.66, strat)
+        sc, note = _adjust(0.66, strat, fail_key="hlist_crawl:hlist_batch")
         candidates.append(
             ProgressionObjective(
                 kind="hlist_crawl",
@@ -673,13 +813,13 @@ def score_progression_candidates(
             )
         )
 
-    # 11. WorldIntelligence recommended area discovery / travel
+    # 12. WorldIntelligence recommended area discovery / travel
     rec_areas = (recommendations or {}).get("recommended_areas") or []
     if rec_areas and not in_combat:
         top_area = str(rec_areas[0].get("name") or rec_areas[0].get("area_name") or "").strip()
         if top_area and top_area.lower() != area.lower():
             strat = f"explore_map:area:{top_area.lower()[:28]}"
-            sc, note = _adjust(0.64, strat)
+            sc, note = _adjust(0.64, strat, fail_key=f"explore_map:{top_area}")
             candidates.append(
                 ProgressionObjective(
                     kind="explore_map",
@@ -692,9 +832,9 @@ def score_progression_candidates(
                 )
             )
 
-    # 12. Fallback to authoritative production TaskPlanner / BotOrchestrator cycle
+    # 13. Fallback to authoritative production TaskPlanner / BotOrchestrator cycle
     strat_fb = f"orchestrator_step:{(planner_task_name or 'auto').lower()}"
-    sc_fb, note_fb = _adjust(0.55, strat_fb)
+    sc_fb, note_fb = _adjust(0.55, strat_fb, fail_key=f"orchestrator_step:{planner_task_name or 'auto'}")
     candidates.append(
         ProgressionObjective(
             kind="orchestrator_step",
@@ -888,6 +1028,11 @@ class ResearchProgressionController:
         self.default_min_confirmations = max(2, int(default_min_confirmations))
         self._last_room_signals: dict[str, Any] = {}
         self._tested_abilities: set[str] = set()
+        self._practice_skill_types: dict[str, str] = {}
+        self._where_area_hint: Optional[str] = None
+        self._prompt_retry_attempted: bool = False
+        self._prompt_retry_room: str = ""
+        self._recent_outcomes: list[tuple[str, str, str]] = []
         self._initialized: bool = False
         self._char_name_cache: str = ""
         self._blockers: list[str] = []
@@ -994,11 +1139,19 @@ class ResearchProgressionController:
         # Also pull practiced skills tracked by SkillsManager if available
         if hasattr(self.brain, "skills") and hasattr(self.brain.skills, "get_practiced_skills_for_character"):
             try:
-                prac_map = self.brain.skills.get_practiced_skills_for_character(self.char_name)
-                if isinstance(prac_map, dict):
-                    for k, v in prac_map.items():
+                prac_res = self.brain.skills.get_practiced_skills_for_character(self.char_name)
+                if isinstance(prac_res, dict):
+                    for k, v in prac_res.items():
                         if isinstance(v, (int, float)):
                             merged_skills[str(k).lower()] = int(v)
+                elif isinstance(prac_res, list):
+                    for sk_row in prac_res:
+                        if not isinstance(sk_row, dict):
+                            continue
+                        sk_nm = str(sk_row.get("name") or sk_row.get("skill_name") or "").strip().lower()
+                        sk_pct = sk_row.get("current_pct")
+                        if sk_nm and isinstance(sk_pct, (int, float)):
+                            merged_skills[sk_nm] = int(sk_pct)
             except Exception:
                 pass
         explored = set(existing.get("explored_rooms") or [])
@@ -1114,6 +1267,12 @@ class ResearchProgressionController:
                         provenance="live_observation",
                         confidence=0.85,
                     )
+        # Snapshot per-character isolated state for active character switching
+        if hasattr(self.brain.db, "save_character_snapshot"):
+            try:
+                self.brain.db.save_character_snapshot(self.char_name)
+            except Exception:
+                pass
         return prof
 
     async def initialize_character(
@@ -1161,8 +1320,9 @@ class ResearchProgressionController:
                                     skills_found[str(k).lower()] = int(v)
                     except Exception:
                         pass
-                fb_skills, pracs_left = _parse_practice_fallback(plain)
+                fb_skills, fb_types, pracs_left = _parse_practice_with_sections(plain)
                 skills_found.update(fb_skills)
+                self._practice_skill_types.update(fb_types)
                 if pracs_left is not None:
                     score_ov["practice_points"] = pracs_left
             elif cmd == "equipment":
@@ -1184,23 +1344,81 @@ class ResearchProgressionController:
                     try:
                         parsed_q = self.brain.quests.parse_quests_output(plain)
                         if isinstance(parsed_q, list):
-                            quests_found = parsed_q
+                            quests_found = [
+                                {
+                                    "title": q.name,
+                                    "name": q.name,
+                                    "area": q.target_area,
+                                    "status": q.status,
+                                    "objective_type": q.objective_type,
+                                    "target_mob": q.target_mob,
+                                }
+                                if hasattr(q, "name")
+                                else q
+                                for q in parsed_q
+                            ]
                     except Exception:
                         pass
                 if not quests_found:
-                    quests_found = [l.strip() for l in plain if l.strip() and "no active quest" not in l.lower() and not l.strip().startswith("[")]
-            elif cmd == "affects":
+                    quests_found = [
+                        l.strip()
+                        for l in plain
+                        if l.strip()
+                        and "no active quest" not in l.lower()
+                        and not l.strip().startswith("[")
+                        and not re.match(r"^[-=+*~_| ]+$", l.strip())
+                        and not re.match(
+                            r"^Quest\s+Name\s*\|\s*Area(?:\s*\|\s*Complete(?:d)?)?\s*$",
+                            l.strip(),
+                            re.IGNORECASE,
+                        )
+                    ]
+            elif cmd in ("affected", "affects"):
+                unknown_cmd = any(l.strip().lower() in ("what?", "huh?", "invalid command...", "invalid command") for l in plain if l.strip())
+                if cmd == "affected" and unknown_cmd:
+                    try:
+                        res = await self._send_and_archive(
+                            "affects",
+                            category="inspection",
+                            used_for_decision=True,
+                            cooldown_key=f"dev_prog_init:{self.char_key}:affects_fallback",
+                            respect_cooldown=False,
+                        )
+                        plain = list(res.get("plain_lines") or [])
+                        commands_run.append("affects")
+                        if not any(l.strip().lower() in ("what?", "huh?") for l in plain if l.strip()):
+                            self.brain.db.set_kv("preferred_affects_command", "affects")
+                    except FailedActionError:
+                        plain = []
+                elif cmd == "affected" and not unknown_cmd and plain:
+                    self.brain.db.set_kv("preferred_affects_command", "affected")
                 if hasattr(self.brain.combat, "parse_affects_output") and plain:
                     try:
                         parsed_a = self.brain.combat.parse_affects_output(plain)
                         if isinstance(parsed_a, (list, set)):
                             affects_found = sorted(str(x) for x in parsed_a)
                         elif isinstance(parsed_a, dict):
-                            affects_found = sorted(str(k) for k in parsed_a.keys())
+                            combined = [
+                                *(parsed_a.get("buffs") or []),
+                                *(parsed_a.get("debuffs") or []),
+                            ]
+                            affects_found = sorted(dict.fromkeys(str(x) for x in combined if str(x).strip()))
                     except Exception:
                         pass
+            elif cmd == "where":
+                area_name = parse_where_area(plain)
+                if area_name:
+                    self._where_area_hint = area_name
+                    self.brain.db.update_character_vitals(room_area=area_name)
+                    self.brain.db.mark_command_help_verified("where", verified=True, help_keyword="WHERE")
             elif cmd == "look":
                 self._last_room_signals = dict(res.get("signals") or {})
+                await self._handle_hilorex_if_pending(plain)
+                self._sync_room_from_lines(
+                    plain,
+                    raw_lines=list(res.get("raw_lines") or []),
+                    fallback_area=self._where_area_hint,
+                )
             elif cmd == "exits":
                 ex_sig = extract_room_and_event_signals(plain)
                 if ex_sig.get("exits"):
@@ -1218,6 +1436,42 @@ class ResearchProgressionController:
             self.brain.world_intel.index_all_help_topics(incremental=True)
             self.brain.world_intel.ingest_structured_tables()
             self.brain.world_intel.reconcile_maps_with_live_rooms()
+
+        # Ensure class `slist` tables are synced for single or multi-class characters
+        st_cur = self.brain.db.get_character_state()
+        cls_raw = str(score_ov.get("class_name") or st_cur.get("class_name") or "").strip()
+        if cls_raw and hasattr(self.brain, "skills") and hasattr(self.brain.skills, "sync_slist_for_character"):
+            for cls_part in split_class_names(cls_raw) or [cls_raw]:
+                if not self.brain.db.get_unlocked_skills(cls_part, 100):
+                    try:
+                        await self.brain.skills.sync_slist_for_character(class_name=cls_part)
+                    except Exception:
+                        pass
+
+        # Expand AreaLadder across Lv 1..100 from WorldIntelligence/areas metadata
+        if hasattr(self.brain, "ladder") and hasattr(self.brain.ladder, "sync_area_ladder_from_world_knowledge"):
+            try:
+                self.brain.ladder.sync_area_ladder_from_world_knowledge(max_target_level=self.target_level)
+            except Exception:
+                pass
+
+        # Re-verify bot prompts if unset or poisoned by tutorial banner while outside starter intro rooms
+        st_prm = self.brain.db.get_character_state()
+        cur_title_low = str(st_prm.get("room_title") or "").strip().lower()
+        orig_p = str(self.brain.db.get_kv("prompt_original") or "").strip()
+        if (
+            (int(st_prm.get("prompt_verified") or 0) == 0 or "type help start" in orig_p.lower())
+            and cur_title_low
+            and cur_title_low not in ("an unsettling journey", "hilorex's library")
+            and hasattr(self.brain, "prompt_manager")
+        ):
+            try:
+                if "type help start" in orig_p.lower():
+                    self.brain.db.set_kv("prompt_original", None)
+                    self.brain.db.update_character_vitals(prompt_verified=0)
+                await self.brain.prompt_manager.verify_and_enable_bot_prompts()
+            except Exception:
+                pass
 
         prof = self._sync_character_profile(
             extra_skills=skills_found,
@@ -1269,7 +1523,7 @@ class ResearchProgressionController:
             try:
                 recs = self.brain.world_intel.recommend_for_character(
                     level=level,
-                    classes=[c.strip() for c in re.split(r"[/,]", cls_name) if c.strip()] or ["adventurer"],
+                    classes=split_class_names(cls_name) or ["adventurer"],
                     known_skills=set(skills_map.keys()),
                     equipped_items=equipped_names,
                     hp_max=hp_max,
@@ -1382,10 +1636,55 @@ class ResearchProgressionController:
             h for h in self.brain.db.list_research_hypotheses(char_key=self.char_key, limit=50)
             if h.get("status") in ("open", "testing", "contradicted") and (h.get("test_commands") or [])
         ]
-        untried = [
-            sk for sk in sorted((a.get("skills") or {}).keys())
-            if sk.lower() not in self._tested_abilities
-        ]
+        if hasattr(self.brain.db, "list_mechanic_hypotheses"):
+            try:
+                seen_hids = {str(h.get("hypothesis_id") or "") for h in open_hyps}
+                for mh in self.brain.db.list_mechanic_hypotheses(limit=40):
+                    if mh.get("status") not in ("untested", "piloted"):
+                        continue
+                    mhid = str(mh.get("hypothesis_id") or "")
+                    if mhid in seen_hids:
+                        continue
+                    prot = self.brain.db.get_experiment_protocol("prot_" + mhid)
+                    t_cmds = list((prot or {}).get("treatment_commands") or [])
+                    if not t_cmds:
+                        continue
+                    open_hyps.append(
+                        {
+                            "hypothesis_id": mhid,
+                            "entity_type": mh.get("entity_type"),
+                            "entity_name": mh.get("entity_name"),
+                            "field_name": mh.get("field_name"),
+                            "statement": mh.get("statement"),
+                            "expected_value": mh.get("expected_observation") or "",
+                            "test_commands": t_cmds,
+                            "control_commands": list((prot or {}).get("control_commands") or []),
+                            "status": mh.get("status"),
+                            "is_mechanic_hypothesis": True,
+                        }
+                    )
+            except Exception:
+                pass
+        skill_types_db: dict[str, str] = {}
+        try:
+            for srow in self.brain.db.conn.execute(
+                "SELECT skill_name, skill_type FROM character_skills WHERE LOWER(char_name) = LOWER(?)",
+                (self.char_name,),
+            ).fetchall():
+                skill_types_db[str(srow["skill_name"]).strip().lower()] = str(srow["skill_type"] or "").strip().lower()
+        except Exception:
+            pass
+        untried = []
+        for sk in sorted((a.get("skills") or {}).keys()):
+            sk_low = sk.lower()
+            if sk_low in self._tested_abilities:
+                continue
+            sk_type = self._practice_skill_types.get(sk_low, "").lower() or skill_types_db.get(sk_low, "")
+            if sk_type in _NON_ACTIVE_PRACTICE_TYPES:
+                continue
+            if sk_low in _PASSIVE_OR_STYLE_SKILLS or sk_low.endswith(" style"):
+                continue
+            untried.append(sk)
         planner_task_name = ""
         planner_reason = ""
         try:
@@ -1404,16 +1703,88 @@ class ResearchProgressionController:
         hlist = a.get("hlist_completeness") or {}
         hlist_incomplete = (not bool(hlist.get("is_complete"))) and (int(hlist.get("expected_total") or 0) > 0)
         roles = set(self._last_room_signals.get("roles") or [])
+        st = self.brain.db.get_character_state()
+        trainer_here = "trainer" in roles
+        if not trainer_here and st.get("room_key") and hasattr(self.brain, "skills"):
+            try:
+                cur_mobs = self.brain.db.conn.execute(
+                    "SELECT mob_name FROM mob_spawns WHERE room_key = ? AND state IN ('confirmed_present','respawn_confirmed')",
+                    (st["room_key"],),
+                ).fetchall()
+                if any(_TRAINER_HINT_RE.search(str(r["mob_name"] or "")) or "guildmaster" in str(r["mob_name"] or "").lower() or "trainer" in str(r["mob_name"] or "").lower() for r in cur_mobs):
+                    trainer_here = True
+            except Exception:
+                pass
+
         eligible_quests: list[dict[str, Any]] = []
         if "quest_giver" in roles:
             eligible_quests.append({"title": "local_quest_giver", "source": "live_room"})
         elif hasattr(self.brain, "quests"):
             try:
-                nq = self.brain.quests.get_next_eligible_quest()
+                nq = self.brain.quests.get_next_eligible_quest(st)
                 if isinstance(nq, dict):
                     eligible_quests.append(nq)
             except Exception:
                 pass
+        if not eligible_quests and (a.get("active_quests") or []):
+            q0 = a["active_quests"][0]
+            qtitle = q0.get("title") or q0.get("name") if isinstance(q0, dict) else str(q0)
+            if qtitle:
+                eligible_quests.append({"title": qtitle, "source": "active_quests"})
+
+        upgrades = self._gather_upgrade_candidates(a)
+        if not upgrades and hasattr(self.brain, "equipment") and hasattr(self.brain.equipment, "find_reachable_gear_upgrade"):
+            try:
+                reach_u = self.brain.equipment.find_reachable_gear_upgrade(
+                    st,
+                    mapper=getattr(self.brain, "mapper", None),
+                    supplies=getattr(self.brain, "supplies", None),
+                )
+                if isinstance(reach_u, dict):
+                    upgrades.append({"reachable_upgrade": reach_u, **reach_u})
+            except Exception:
+                pass
+
+        needs_restock = None
+        if hasattr(self.brain, "supplies") and hasattr(self.brain.supplies, "needs_restock"):
+            try:
+                needs_restock = self.brain.supplies.needs_restock()
+            except Exception:
+                needs_restock = None
+
+        ladder_eval = None
+        if hasattr(self.brain, "ladder") and hasattr(self.brain.ladder, "evaluate_area_progression"):
+            try:
+                ladder_eval = self.brain.ladder.evaluate_area_progression(
+                    st,
+                    learning=getattr(self.brain, "learning", None),
+                    area_readiness=getattr(self.brain, "area_readiness", None),
+                )
+            except Exception:
+                ladder_eval = None
+
+        hunt_dest = None
+        if hasattr(self.brain, "hunting") and hasattr(self.brain.hunting, "find_best_hunting_zone_or_room"):
+            try:
+                hunt_dest = self.brain.hunting.find_best_hunting_zone_or_room(st)
+            except Exception:
+                hunt_dest = None
+
+        unexplored_ex = self._gather_unexplored_exits(a)
+        frontier_path = None
+        if not unexplored_ex and hasattr(self.brain, "mapper") and hasattr(self.brain.mapper, "find_flood_fill_frontier"):
+            try:
+                frontier_path = self.brain.mapper.find_flood_fill_frontier(st.get("room_key"))
+            except Exception:
+                frontier_path = None
+
+        recent_failures: dict[str, int] = {}
+        for rk_kind, rk_tgt, rk_out in reversed(self._recent_outcomes[-12:]):
+            fkey = f"{rk_kind}:{rk_tgt}"
+            if rk_out in ("failed", "blocked", "no_change"):
+                recent_failures[fkey] = recent_failures.get(fkey, 0) + 1
+            elif rk_out == "succeeded":
+                recent_failures.setdefault(fkey, 0)
 
         return score_progression_candidates(
             a,
@@ -1423,14 +1794,19 @@ class ResearchProgressionController:
             strategy_stats=strat_map,
             open_hypotheses=open_hyps,
             untried_abilities=untried,
-            unexplored_exits=self._gather_unexplored_exits(a),
+            unexplored_exits=unexplored_ex,
             huntable_targets=self._gather_huntable_targets(),
             eligible_quests=eligible_quests,
-            upgrade_candidates=self._gather_upgrade_candidates(a),
-            trainer_available_here=("trainer" in roles),
+            upgrade_candidates=upgrades,
+            trainer_available_here=trainer_here,
             bootstrap_pending_step=bootstrap_step,
             hlist_incomplete=hlist_incomplete,
             target_level=self.target_level,
+            ladder_eval=ladder_eval,
+            hunt_dest=hunt_dest,
+            frontier_path=frontier_path,
+            needs_restock=needs_restock,
+            recent_failures=recent_failures,
         )
 
     def select_next_objective(self, assessment: Optional[dict[str, Any]] = None) -> ProgressionObjective:
@@ -1749,6 +2125,44 @@ class ResearchProgressionController:
                     observed_value=str(res_cost),
                     raw_lines=raw_lines,
                 )
+            if hasattr(self.brain, "world_intel"):
+                try:
+                    mhyp = self.brain.world_intel.create_undocumented_hypothesis(
+                        entity_type=category,
+                        entity_name=ab,
+                        field_name="resource_cost",
+                        statement=f"Ability '{ab}' consumes resource per live cast.",
+                        prediction=f"'{cmd}' drains resource consistently across clean trials.",
+                        treatment_commands=[cmd],
+                        control_commands=["score"],
+                        char_key=self.char_key,
+                        expected_observation=str(res_cost),
+                        min_clean_trials=3,
+                        min_control_trials=0,
+                    )
+                    self.brain.world_intel.record_controlled_trial(
+                        mhyp["hypothesis_id"],
+                        char_key=self.char_key,
+                        trial_arm="treatment",
+                        command=cmd,
+                        pre_state=before,
+                        raw_response="\n".join(raw_lines),
+                        plain_response="\n".join(plain_lines),
+                        post_state=after,
+                        observed_metric=float(res_cost),
+                        observed_label=f"cost={res_cost}",
+                        context_key=f"{before.get('class_name') or 'unknown'}:lvl{before.get('level') or 1}",
+                        provenance="live_observation",
+                    )
+                except Exception:
+                    pass
+        exp_outcomes = list(exp.get("outcomes") or [])
+        failures = list(sig.get("failures") or [])
+        for eo in exp_outcomes:
+            if str(eo.get("outcome") or "").lower() != "ok":
+                reason = str(eo.get("failure_reason") or eo.get("error") or eo.get("outcome") or "failed")
+                if reason not in failures:
+                    failures.append(reason)
         self._tested_abilities.add(ab)
         return {
             "ability": ab,
@@ -1757,11 +2171,221 @@ class ResearchProgressionController:
             "resource_cost": res_cost,
             "mv_cost": mv_cost,
             "moved": moved,
-            "failures": sig.get("failures") or [],
+            "failures": failures,
             "contradiction": contradiction,
             "raw_lines": raw_lines,
             "plain_lines": plain_lines,
         }
+
+    async def run_controlled_hypothesis_experiment(
+        self,
+        hypothesis_id_or_claim: str | dict[str, Any],
+        *,
+        treatment_commands: Optional[list[str]] = None,
+        control_commands: Optional[list[str]] = None,
+        max_trials: int = 3,
+        include_control_arm: bool = True,
+        metric_extractor: Optional[Callable[[dict[str, Any], dict[str, Any], list[str]], Optional[float]]] = None,
+        context_key: str = "",
+    ) -> dict[str, Any]:
+        """Execute a controlled, repeatable experiment via CommandGate and evaluate statistics."""
+        self._assert_active_phase1()
+        wi = self.brain.world_intel
+        if isinstance(hypothesis_id_or_claim, dict) and "claim_id" in hypothesis_id_or_claim:
+            hyp = wi.create_hypothesis_from_claim(
+                hypothesis_id_or_claim,
+                test_commands=treatment_commands,
+                control_commands=control_commands,
+            )
+            hid = hyp["hypothesis_id"]
+        elif str(hypothesis_id_or_claim).startswith("clm_"):
+            hyp = wi.create_hypothesis_from_claim(
+                str(hypothesis_id_or_claim),
+                test_commands=treatment_commands,
+                control_commands=control_commands,
+            )
+            hid = hyp["hypothesis_id"]
+        else:
+            hid = str(hypothesis_id_or_claim)
+            hyp = self.brain.db.get_mechanic_hypothesis(hid)
+            if hyp is None:
+                raise KeyError(f"Unknown hypothesis: {hid}")
+
+        prot = self.brain.db.get_experiment_protocol("prot_" + hid) or {}
+        treat_cmds = list(treatment_commands or prot.get("treatment_commands") or [])
+        ctrl_cmds = list(control_commands or prot.get("control_commands") or ([] if not include_control_arm else ["look"]))
+        safety = dict(hyp.get("safety_requirements") or prot.get("safety_bounds") or {})
+        min_hp_pct = float(safety.get("min_hp_pct") or 0.5)
+
+        def _default_metric(pre: dict[str, Any], post: dict[str, Any], plines: list[str]) -> Optional[float]:
+            if "cost" in str(hyp.get("field_name") or "").lower():
+                if pre.get("resource_cur") is not None and post.get("resource_cur") is not None:
+                    return float(max(0, int(pre["resource_cur"]) - int(post["resource_cur"])))
+            sig = extract_room_and_event_signals(plines)
+            if sig.get("failures"):
+                return 0.0
+            return 1.0 if plines else None
+
+        extractor = metric_extractor or _default_metric
+        trials_recorded: list[dict[str, Any]] = []
+        arms: list[tuple[str, str]] = []
+        if include_control_arm and ctrl_cmds:
+            for i in range(max(1, min(2, int(max_trials)))):
+                arms.append(("control", ctrl_cmds[i % len(ctrl_cmds)]))
+        if treat_cmds:
+            for i in range(max(1, int(max_trials))):
+                arms.append(("treatment", treat_cmds[i % len(treat_cmds)]))
+
+        aborted_reason = None
+        for arm, cmd in arms:
+            if self.brain.kill_switch_active or not self.session.is_authenticated:
+                aborted_reason = "botstop_or_disconnected"
+                break
+            pre = self.brain.db.get_character_state()
+            hp_c, hp_m = pre.get("hp_cur"), pre.get("hp_max")
+            if hp_c is not None and hp_m and hp_m > 0 and (float(hp_c) / float(hp_m)) < min_hp_pct:
+                aborted_reason = "safety_hp_threshold"
+                break
+            t0_u = float(self.brain._wall_clock()) if hasattr(self.brain, "_wall_clock") and self.brain._wall_clock else float(time.time())
+            try:
+                res = await self._send_and_archive(cmd, category="hypothesis", respect_cooldown=False)
+            except FailedActionError as exc:
+                aborted_reason = f"command_gate_blocked:{exc}"
+                break
+            t1_u = float(self.brain._wall_clock()) if hasattr(self.brain, "_wall_clock") and self.brain._wall_clock else float(time.time())
+            post = self.brain.db.get_character_state()
+            raw_l = list(res.get("raw_lines") or [])
+            plain_l = list(res.get("plain_lines") or [])
+            metric = extractor(pre, post, plain_l)
+            ck = context_key or f"{post.get('class_name') or pre.get('class_name') or 'unknown'}:lvl{post.get('level') or pre.get('level') or 1}"
+            rec = wi.record_controlled_trial(
+                hid,
+                char_key=self.char_key,
+                trial_arm=arm,
+                command=cmd,
+                pre_state=pre,
+                raw_response="\n".join(raw_l),
+                plain_response="\n".join(plain_l),
+                post_state=post,
+                observed_metric=metric,
+                observed_label=f"{arm}:{metric}",
+                started_utc=t0_u,
+                completed_utc=t1_u,
+                context_key=ck,
+                provenance="live_observation",
+                auto_evaluate=False,
+            )
+            trials_recorded.append(rec["trial"])
+
+        eval_res = wi.evaluate_hypothesis_trials(hid)
+        return {
+            "hypothesis_id": hid,
+            "trials_recorded": len(trials_recorded),
+            "aborted_reason": aborted_reason,
+            **eval_res,
+        }
+
+    def _sync_room_from_lines(
+        self,
+        plain_lines: list[str],
+        *,
+        raw_lines: Optional[list[str]] = None,
+        fallback_area: Optional[str] = None,
+    ) -> dict[str, Any]:
+        """Parse a room/look block and persist room title, area, synthetic/real vnum, exits, mobs, and items."""
+        st = self.brain.db.get_character_state()
+        area_hint = str(fallback_area or st.get("room_area") or self._where_area_hint or "Unknown Area").strip() or "Unknown Area"
+        if area_hint == "Unknown Area" and self._where_area_hint:
+            area_hint = self._where_area_hint
+        parsed = parse_look_block(plain_lines, fallback_area=area_hint)
+        area = str(parsed.area_hint or area_hint or "Unknown Area").strip() or "Unknown Area"
+        title = str(parsed.title or "").strip()
+        if not title or title == "Unknown Room":
+            return {
+                "synced": False,
+                "room_key": st.get("room_key"),
+                "room_vnum": st.get("room_vnum"),
+                "title": st.get("room_title"),
+                "area": area,
+            }
+
+        has_real_vnum = bool(st.get("prompt_has_vnum")) and st.get("room_vnum") is not None
+        if has_real_vnum:
+            eff_vnum = int(st["room_vnum"])
+            is_synthetic = False
+        else:
+            existing_syn = self.brain.db.conn.execute(
+                """
+                SELECT area, vnum FROM rooms
+                WHERE is_synthetic_vnum = 1 AND title = ? AND COALESCE(exits_raw, '') = ?
+                LIMIT 1
+                """,
+                (title, parsed.exits_raw or ""),
+            ).fetchone()
+            if existing_syn and (area == "Unknown Area" or existing_syn["area"] == area):
+                area = str(existing_syn["area"] or area)
+                eff_vnum = int(existing_syn["vnum"])
+            else:
+                eff_vnum = synthetic_room_vnum(area, title, parsed.exits_raw)
+            is_synthetic = True
+
+        room_key = self.brain.db.upsert_room(
+            vnum=eff_vnum,
+            title=title,
+            area=area,
+            description=parsed.description,
+            exits_raw=parsed.exits_raw,
+            sector=parsed.sector,
+            items_seen=parsed.items_seen or None,
+            mobs_seen=parsed.mobs_seen or None,
+            raw_ansi_look="\n".join(raw_lines or plain_lines) or None,
+            visited=True,
+            is_synthetic_vnum=is_synthetic,
+            replace_mobs_seen=True,
+        )
+        for ex in parsed.exits:
+            self.brain.db.upsert_room_exit(
+                from_room_key=room_key,
+                direction=ex.direction,
+                door_name=ex.door_name,
+                is_closed=ex.is_closed,
+                is_locked=ex.is_locked,
+            )
+        self.brain.db.update_character_vitals(
+            room_vnum=eff_vnum,
+            room_title=title,
+            room_area=area,
+            room_key=room_key,
+        )
+        if hasattr(self.brain, "mapper") and self.brain.mapper is not None:
+            self.brain.mapper.current_room_key = room_key
+        return {
+            "synced": True,
+            "room_key": room_key,
+            "room_vnum": eff_vnum,
+            "title": title,
+            "area": area,
+            "exits": [ex.direction for ex in parsed.exits],
+            "parsed": parsed,
+        }
+
+    async def _handle_hilorex_if_pending(self, plain_lines: Optional[list[str]] = None) -> bool:
+        """Await background login worker if active and answer Hilorex 'say no' if pending."""
+        login_task = getattr(self.brain, "_login_worker_task", None)
+        if login_task is not None and not login_task.done():
+            try:
+                await login_task
+            except Exception:
+                pass
+        lines = [strip_ansi(str(l)).strip() for l in (plain_lines or []) if strip_ansi(str(l)).strip()]
+        hilorex_seen_here = any(HILOREX_NEW_CHAR_RE.search(l) for l in lines)
+        if hilorex_seen_here:
+            self.brain.login.hilorex_prompt_seen = True
+            self.brain.db.set_kv("hilorex_new_char_prompt_seen", True)
+        if self.brain.login.hilorex_prompt_seen and not self.brain.login.hilorex_answered:
+            await self.brain.login.answer_hilorex_say_no(prompt_lines=lines)
+            return True
+        return False
 
     # ── Execution cycle & adaptive strategy update ────────────────────────────
 
@@ -1814,6 +2438,33 @@ class ResearchProgressionController:
             cooldown_until_iso=cooldown_iso,
         )
 
+    async def _maybe_verify_bot_prompts(self) -> bool:
+        """Verify and enable [BOT|...] prompts once per room when outside starter tutorial rooms."""
+        if not hasattr(self.brain, "prompt_manager") or not self.session.is_authenticated:
+            return False
+        st = self.brain.db.get_character_state()
+        if bool(st.get("in_combat")):
+            return False
+        cur_title_low = str(st.get("room_title") or "").strip().lower()
+        cur_rk_str = str(st.get("room_key") or cur_title_low)
+        orig_p = str(self.brain.db.get_kv("prompt_original") or "").strip()
+        if (
+            (int(st.get("prompt_verified") or 0) == 0 or "type help start" in orig_p.lower())
+            and cur_title_low
+            and cur_title_low not in ("an unsettling journey", "hilorex's library")
+            and self._prompt_retry_room != cur_rk_str
+        ):
+            self._prompt_retry_attempted = True
+            self._prompt_retry_room = cur_rk_str
+            try:
+                if "type help start" in orig_p.lower():
+                    self.brain.db.set_kv("prompt_original", None)
+                    self.brain.db.update_character_vitals(prompt_verified=0)
+                return bool(await self.brain.prompt_manager.verify_and_enable_bot_prompts())
+            except Exception:
+                return False
+        return False
+
     async def execute_cycle(
         self, *, objective: Optional[ProgressionObjective] = None
     ) -> dict[str, Any]:
@@ -1821,6 +2472,7 @@ class ResearchProgressionController:
         self._assert_active_phase1()
         if not self._initialized:
             await self.initialize_character()
+        await self._maybe_verify_bot_prompts()
 
         t0 = time.monotonic()
         before_prof = self.brain.db.get_research_character(self.char_key) or {}
@@ -1873,16 +2525,67 @@ class ResearchProgressionController:
                 method="execute_cycle",
             ):
                 if obj.kind == "survival_recover":
-                    r = await self._send_and_archive("rest", category="exploration", cooldown_key=f"dev_rest:{self.char_key}", respect_cooldown=False)
-                    _collect(r, "rest")
-                    r2 = await self._send_and_archive("stand", category="exploration", cooldown_key=f"dev_stand:{self.char_key}", respect_cooldown=False)
-                    _collect(r2, "stand")
-                    outcome = "succeeded" if raw_collected else "no_change"
+                    if hasattr(self.brain, "combat") and getattr(self.brain.combat, "hunger_pending", False):
+                        try:
+                            await self.brain.survival.satisfy_hunger()
+                            self.brain.combat.hunger_pending = False
+                        except Exception:
+                            pass
+                    if hasattr(self.brain, "combat") and getattr(self.brain.combat, "thirst_pending", False):
+                        try:
+                            await self.brain.survival.satisfy_thirst()
+                            self.brain.combat.thirst_pending = False
+                        except Exception:
+                            pass
+                    r_rest = await self.brain.survival.rest_for_next_fight(mapper=getattr(self.brain, "mapper", None))
+                    commands_used.extend(list(r_rest.get("commands") or []))
+                    if r_rest.get("rested") or r_rest.get("ooc_healed"):
+                        outcome = "succeeded"
+                        lesson = f"Survival recovery ({r_rest.get('reason')}; hp={self.brain.db.get_character_state().get('hp_cur')})."
+                    elif r_rest.get("reason") == "ready_for_next_fight":
+                        outcome = "partial"
+                        lesson = "Vitals already met rest threshold."
+                    else:
+                        r = await self._send_and_archive("rest", category="exploration", cooldown_key=f"dev_rest:{self.char_key}", respect_cooldown=False)
+                        _collect(r, "rest")
+                        r2 = await self._send_and_archive("stand", category="exploration", cooldown_key=f"dev_stand:{self.char_key}", respect_cooldown=False)
+                        _collect(r2, "stand")
+                        outcome = "succeeded" if raw_collected else "no_change"
+                        lesson = f"Fallback rest/stand cycle ({r_rest.get('reason')})."
 
                 elif obj.kind == "bootstrap":
+                    await self._handle_hilorex_if_pending()
                     b_res = await self.brain.bootstrap.run_next_step()
-                    outcome = "succeeded" if b_res.get("completed") or b_res.get("ok") else "partial"
+                    b_status = str(b_res.get("status") or "").lower()
+                    if b_status == "done" or b_res.get("completed") or b_res.get("ok"):
+                        outcome = "succeeded"
+                    elif b_status == "failed":
+                        outcome = "failed"
+                    else:
+                        outcome = "partial"
                     commands_used.append(f"bootstrap:{obj.target}")
+                    lesson = f"Bootstrap step '{obj.target}': {b_status or outcome} ({b_res.get('reason') or b_res.get('summary') or ''})."
+                    try:
+                        r_bl = await self._send_and_archive("look", category="exploration", respect_cooldown=False)
+                        bl_plain = list(r_bl.get("plain_lines") or [])
+                        self._last_room_signals = dict(_collect(r_bl, "look"))
+                        self._sync_room_from_lines(bl_plain, raw_lines=list(r_bl.get("raw_lines") or []))
+                    except Exception:
+                        pass
+                    if obj.target in ("starter_chest", "starter_smithy") and outcome in ("succeeded", "partial"):
+                        try:
+                            r_eq = await self._send_and_archive("equipment", category="equipment", respect_cooldown=False)
+                            _collect(r_eq, "equipment")
+                            eq_update = _parse_equipment_fallback(r_eq.get("plain_lines") or [])
+                            if hasattr(self.brain.equipment, "parse_equipment_output") and r_eq.get("plain_lines"):
+                                self.brain.equipment.parse_equipment_output(r_eq.get("plain_lines") or [])
+                            r_inv = await self._send_and_archive("inventory", category="equipment", respect_cooldown=False)
+                            _collect(r_inv, "inventory")
+                            inv_update = _parse_inventory_fallback(r_inv.get("plain_lines") or [])
+                            if hasattr(self.brain.equipment, "parse_inventory_output") and r_inv.get("plain_lines"):
+                                self.brain.equipment.parse_inventory_output(r_inv.get("plain_lines") or [])
+                        except Exception:
+                            pass
 
                 elif obj.kind == "hlist_crawl":
                     rep = await self.session.run_hlist_crawl(max_fetches=self.hlist_batch_size)
@@ -1892,115 +2595,244 @@ class ResearchProgressionController:
                     outcome = "succeeded" if int(rep.get("acquired_count") or 0) > 0 else "no_change"
 
                 elif obj.kind == "equipment_upgrade":
-                    kw = str((obj.metadata.get("item") or {}).get("keyword") or obj.target)
-                    r = await self._send_and_archive(f"wear {kw}", category="equipment", respect_cooldown=False)
-                    sig = _collect(r, f"wear {kw}")
-                    r_eq = await self._send_and_archive("equipment", category="equipment", respect_cooldown=False)
-                    _collect(r_eq, "equipment")
-                    eq_update = _parse_equipment_fallback(r_eq.get("plain_lines") or [])
-                    r_inv = await self._send_and_archive("inventory", category="equipment", respect_cooldown=False)
-                    _collect(r_inv, "inventory")
-                    inv_update = _parse_inventory_fallback(r_inv.get("plain_lines") or [])
-                    if sig.get("failures"):
-                        outcome = "failed"
-                        lesson = f"Cannot equip '{kw}': {sig['failures'][0][:80]}"
+                    if obj.metadata.get("restock") and hasattr(self.brain, "supplies"):
+                        rs_res = await self.brain.supplies.restock_supplies(mapper=getattr(self.brain, "mapper", None))
+                        commands_used.append("supplies:restock")
+                        outcome = "succeeded" if rs_res.get("restocked") else "no_change"
+                        lesson = f"Supply restock: {rs_res.get('reason') or rs_res.get('purchased', [])}."
                     else:
-                        outcome = "succeeded"
-                        lesson = f"Equipped upgrade '{kw}' and refreshed loadout."
+                        item_meta = obj.metadata.get("item") or {}
+                        reach_u = item_meta.get("reachable_upgrade")
+                        equipped_any = False
+                        failed_msg = ""
+                        if reach_u and reach_u.get("source") == "shop" and reach_u.get("room_key") and hasattr(self.brain, "mapper"):
+                            moved = await self.brain.mapper.travel_to_destination(
+                                goal_room_key=str(reach_u["room_key"]),
+                                ladder=getattr(self.brain, "ladder", None),
+                                world_intel=getattr(self.brain, "world_intel", None),
+                            )
+                            if moved.get("arrived"):
+                                kw_buy = self.brain.equipment.derive_item_keyword(str(reach_u["item_name"]))
+                                r_buy = await self._send_and_archive(f"buy {kw_buy}", category="equipment", respect_cooldown=False)
+                                _collect(r_buy, f"buy {kw_buy}")
+                        if hasattr(self.brain, "equipment") and hasattr(self.brain.equipment, "apply_best_known_loadout"):
+                            try:
+                                lo_res = await self.brain.equipment.apply_best_known_loadout()
+                                commands_used.append("equipment:apply_best_known_loadout")
+                                if lo_res.get("equipped"):
+                                    equipped_any = True
+                            except Exception:
+                                pass
+                        kw = str(item_meta.get("keyword") or obj.target)
+                        if not equipped_any and kw and kw != "restock_supplies":
+                            r = await self._send_and_archive(f"wear {kw}", category="equipment", respect_cooldown=False)
+                            sig = _collect(r, f"wear {kw}")
+                            if sig.get("failures"):
+                                failed_msg = sig["failures"][0][:80]
+                            else:
+                                equipped_any = True
+                        r_eq = await self._send_and_archive("equipment", category="equipment", respect_cooldown=False)
+                        _collect(r_eq, "equipment")
+                        eq_update = _parse_equipment_fallback(r_eq.get("plain_lines") or [])
+                        if hasattr(self.brain.equipment, "parse_equipment_output") and r_eq.get("plain_lines"):
+                            self.brain.equipment.parse_equipment_output(r_eq.get("plain_lines") or [])
+                        r_inv = await self._send_and_archive("inventory", category="equipment", respect_cooldown=False)
+                        _collect(r_inv, "inventory")
+                        inv_update = _parse_inventory_fallback(r_inv.get("plain_lines") or [])
+                        if hasattr(self.brain.equipment, "parse_inventory_output") and r_inv.get("plain_lines"):
+                            self.brain.equipment.parse_inventory_output(r_inv.get("plain_lines") or [])
+                        if equipped_any:
+                            outcome = "succeeded"
+                            lesson = f"Equipped upgrade '{kw}' and refreshed loadout."
+                        else:
+                            outcome = "failed"
+                            lesson = f"Cannot equip '{kw}': {failed_msg or 'no_upgrade_equipped'}"
 
                 elif obj.kind == "train_practice":
                     trains = int(obj.metadata.get("trains") or assessment.get("train_points") or 0)
                     pracs = int(obj.metadata.get("practices") or assessment.get("practice_points") or 0)
-                    any_ok = False
-                    if obj.metadata.get("trainer_here"):
-                        if trains > 0:
-                            r_tr = await self._send_and_archive("train", category="training", respect_cooldown=False)
-                            _collect(r_tr, "train")
-                            r_tr2 = await self._send_and_archive("train con", category="training", respect_cooldown=False)
-                            sig_t = _collect(r_tr2, "train con")
-                            if not sig_t.get("failures"):
-                                any_ok = True
-                                score_ov["train_points"] = max(0, trains - 1)
-                        if pracs > 0:
-                            sk_candidates = sorted((assessment.get("skills") or {}).items(), key=lambda kv: kv[1])
-                            if sk_candidates:
-                                sk_target = sk_candidates[0][0]
-                                r_pr = await self._send_and_archive(f"practice {sk_target}", category="training", respect_cooldown=False)
-                                sig_p = _collect(r_pr, f"practice {sk_target}")
-                                if not sig_p.get("failures"):
-                                    any_ok = True
-                            r_pl = await self._send_and_archive("practice", category="training", respect_cooldown=False)
-                            _collect(r_pl, "practice")
-                            fb_sk, pr_left = _parse_practice_fallback(r_pl.get("plain_lines") or [])
-                            skills_update = fb_sk or None
-                            if pr_left is not None:
-                                score_ov["practice_points"] = pr_left
-                        outcome = "succeeded" if any_ok else "partial"
-                        lesson = f"Visited trainer (trains={trains}, pracs={pracs}, improved={any_ok})."
+                    mapper_obj = getattr(self.brain, "mapper", None)
+                    trained_skills: list[Any] = []
+                    trained_stats: list[Any] = []
+                    reason_tr = ""
+                    if pracs > 0 and hasattr(self.brain, "skills") and hasattr(self.brain.skills, "train_unlocked_skills"):
+                        tr_res = await self.brain.skills.train_unlocked_skills(mapper=mapper_obj)
+                        commands_used.append("skills:train_unlocked_skills")
+                        trained_skills = list(tr_res.get("trained") or [])
+                        trained_stats = list(tr_res.get("stats_trained") or [])
+                        reason_tr = str(tr_res.get("reason") or "")
+                    elif trains > 0 and hasattr(self.brain, "skills") and hasattr(self.brain.skills, "train_stats_at_trainer"):
+                        st_res = await self.brain.skills.train_stats_at_trainer(mapper=mapper_obj)
+                        commands_used.append("skills:train_stats_at_trainer")
+                        trained_stats = list(st_res.get("trained") or [])
+                        reason_tr = str(st_res.get("reason") or "")
+
+                    # Refresh live practice & score snapshots so DB/profile reflect spent points
+                    r_pl = await self._send_and_archive("practice", category="training", respect_cooldown=False)
+                    _collect(r_pl, "practice")
+                    pl_lines = r_pl.get("plain_lines") or []
+                    if hasattr(self.brain.skills, "parse_practice_output") and pl_lines:
+                        try:
+                            self.brain.skills.parse_practice_output(
+                                pl_lines,
+                                class_name=assessment.get("class_name"),
+                                char_name=self.char_name,
+                                authoritative=True,
+                            )
+                        except Exception:
+                            pass
+                    fb_sk, fb_types, pr_left = _parse_practice_with_sections(pl_lines)
+                    self._practice_skill_types.update(fb_types)
+                    skills_update = fb_sk or None
+                    if pr_left is not None:
+                        score_ov["practice_points"] = pr_left
+                    if trained_stats:
+                        score_ov["train_points"] = max(0, trains - len(trained_stats))
+                    if trained_skills or trained_stats:
+                        outcome = "succeeded"
+                    elif reason_tr in ("trainer_not_found", "travel_failed", "trainer_absent_in_room"):
+                        outcome = "failed"
                     else:
-                        trainer_hint = self.brain.skills.find_class_trainer() if hasattr(self.brain, "skills") else None
-                        outcome = "partial" if trainer_hint else "no_change"
-                        lesson = f"Trainer not in current room; hint={trainer_hint}."
+                        outcome = "partial"
+                    lesson = (
+                        f"Trainer cycle ({reason_tr or 'ok'}): trained_skills={len(trained_skills)}, "
+                        f"trained_stats={len(trained_stats)}."
+                    )
 
                 elif obj.kind == "quest":
-                    q_cmd = "quest request" if not assessment.get("active_quests") else "quest complete"
-                    r_q = await self._send_and_archive(q_cmd, category="quest", respect_cooldown=False)
-                    sig_q = _collect(r_q, q_cmd)
-                    if sig_q.get("failures") and q_cmd == "quest complete":
+                    q_meta = obj.metadata.get("quest") or {}
+                    local_qg_here = "quest_giver" in (self._last_room_signals.get("roles") or [])
+                    if (
+                        (q_meta.get("source") == "live_room" or obj.target == "local_quest_giver")
+                        and not assessment.get("active_quests")
+                    ):
+                        r_q = await self._send_and_archive("quest request", category="quest", respect_cooldown=False)
+                        sig_q = _collect(r_q, "quest request")
+                        r_ql = await self._send_and_archive("quests", category="quest", respect_cooldown=False)
+                        _collect(r_ql, "quests")
+                        if hasattr(self.brain.quests, "parse_quests_output") and r_ql.get("plain_lines"):
+                            self.brain.quests.parse_quests_output(r_ql.get("plain_lines") or [])
+                        outcome = "failed" if sig_q.get("failures") else "succeeded"
+                        lesson = f"Requested quest from local quest giver ({outcome})."
+                    elif hasattr(self.brain, "quests") and hasattr(self.brain.quests, "run_quest_step"):
+                        q_res = await self.brain.quests.run_quest_step(
+                            target_quest=str(q_meta.get("name") or "") or None,
+                            mapper=getattr(self.brain, "mapper", None),
+                            combat=getattr(self.brain, "combat", None),
+                            skills=getattr(self.brain, "skills", None),
+                            bosses=getattr(self.brain, "bosses", None),
+                        )
+                        commands_used.append(f"quests:run_quest_step:{q_res.get('quest') or obj.target}")
+                        if q_res.get("executed") or q_res.get("completed"):
+                            outcome = "succeeded"
+                            lesson = f"Quest '{q_res.get('quest') or obj.target}': {q_res.get('reason') or q_res.get('step') or outcome}."
+                        elif q_res.get("reason") in ("no_eligible_quest", "unknown_quest_type") and local_qg_here:
+                            r_q = await self._send_and_archive("quest request", category="quest", respect_cooldown=False)
+                            sig_q = _collect(r_q, "quest request")
+                            r_ql = await self._send_and_archive("quests", category="quest", respect_cooldown=False)
+                            _collect(r_ql, "quests")
+                            if hasattr(self.brain.quests, "parse_quests_output") and r_ql.get("plain_lines"):
+                                self.brain.quests.parse_quests_output(r_ql.get("plain_lines") or [])
+                            outcome = "failed" if sig_q.get("failures") else "succeeded"
+                            lesson = f"Requested quest from local quest giver ({outcome})."
+                        elif q_res.get("reason") in ("no_eligible_quest", "unknown_quest_type"):
+                            outcome = "no_change"
+                            lesson = f"Quest '{q_res.get('quest') or obj.target}': {q_res.get('reason') or outcome}."
+                        else:
+                            outcome = "partial" if q_res.get("step") else "failed"
+                            lesson = f"Quest '{q_res.get('quest') or obj.target}': {q_res.get('reason') or q_res.get('step') or outcome}."
+                    else:
                         r_q2 = await self._send_and_archive("quest info", category="quest", respect_cooldown=False)
                         _collect(r_q2, "quest info")
                         outcome = "partial"
-                    elif sig_q.get("failures"):
-                        outcome = "failed"
-                        lesson = f"Quest command '{q_cmd}' failed: {sig_q['failures'][0][:80]}"
-                    else:
-                        outcome = "succeeded"
-                        lesson = f"Quest action '{q_cmd}' processed."
 
                 elif obj.kind == "explore_map":
                     direction = obj.target.lower()
-                    if direction in CARDINAL_DIRECTIONS:
+                    ladder_reloc = obj.metadata.get("ladder_relocate") or obj.metadata.get("recommended_area")
+                    frontier_p = obj.metadata.get("frontier_path")
+                    if ladder_reloc and hasattr(self.brain, "mapper"):
+                        dest_area = str(
+                            ladder_reloc.get("recommended_area")
+                            or ladder_reloc.get("name")
+                            or ladder_reloc.get("area_name")
+                            or obj.area_name
+                            or obj.target
+                        ).strip()
+                        tr_res = await self.brain.mapper.travel_to_destination(
+                            destination_area=dest_area,
+                            ladder=getattr(self.brain, "ladder", None),
+                            world_intel=getattr(self.brain, "world_intel", None),
+                        )
+                        commands_used.append(f"travel:{dest_area}")
+                        if tr_res.get("arrived"):
+                            r_rl = await self._send_and_archive("look", category="exploration", respect_cooldown=False)
+                            self._last_room_signals = dict(_collect(r_rl, "look"))
+                            self._sync_room_from_lines(
+                                list(r_rl.get("plain_lines") or []),
+                                raw_lines=list(r_rl.get("raw_lines") or []),
+                                fallback_area=dest_area,
+                            )
+                            outcome = "succeeded"
+                            lesson = f"Relocated to '{dest_area}' via {tr_res.get('method')}."
+                        else:
+                            outcome = "failed"
+                            lesson = f"Could not relocate to '{dest_area}': {tr_res.get('reason')}."
+                    elif frontier_p and hasattr(self.brain, "mapper"):
+                        moved_steps = 0
+                        for d_step, exp_rk in list(frontier_p)[:12]:
+                            if self.brain.kill_switch_active or not self.session.is_authenticated:
+                                break
+                            ok_f, new_rk = await self.brain.mapper.step_move(d_step, expected_to_key=exp_rk)
+                            commands_used.append(d_step)
+                            if not ok_f:
+                                break
+                            moved_steps += 1
+                        r_rl = await self._send_and_archive("look", category="exploration", respect_cooldown=False)
+                        self._last_room_signals = dict(_collect(r_rl, "look"))
+                        self._sync_room_from_lines(
+                            list(r_rl.get("plain_lines") or []),
+                            raw_lines=list(r_rl.get("raw_lines") or []),
+                        )
+                        outcome = "succeeded" if moved_steps > 0 else "failed"
+                        lesson = f"Frontier BFS stepped {moved_steps}/{len(frontier_p)} rooms toward unexplored exits."
+                    elif direction in CARDINAL_DIRECTIONS:
                         from_rk = str(before_st.get("room_key") or (f"vnum:{before_st['room_vnum']}" if before_st.get("room_vnum") is not None else ""))
                         r_mv = await self._send_and_archive(direction, category="exploration", respect_cooldown=False)
                         sig_mv = _collect(r_mv, direction)
                         if sig_mv.get("failures"):
+                            if from_rk and hasattr(self.brain.db, "record_exit_failure"):
+                                self.brain.db.record_exit_failure(
+                                    from_rk, direction, r_mv.get("plain_lines") or sig_mv["failures"]
+                                )
                             outcome = "failed"
                             lesson = f"Exit '{direction}' blocked: {sig_mv['failures'][0][:80]}"
                         else:
+                            plain_mv = list(r_mv.get("plain_lines") or [])
+                            raw_mv = list(r_mv.get("raw_lines") or [])
                             self._last_room_signals = dict(sig_mv)
-                            after_mv = self.brain.db.get_character_state()
-                            plain_mv = [l.strip() for l in (r_mv.get("plain_lines") or []) if l.strip()]
-                            title_mv = str(after_mv.get("room_title") or (plain_mv[0] if plain_mv else "Unknown Room"))
-                            area_mv = str(after_mv.get("room_area") or before_st.get("room_area") or "unknown")
+                            area_mv = str(before_st.get("room_area") or self._where_area_hint or "Unknown Area")
                             if before_st.get("room_vnum") is not None and (not from_rk or not self.brain.db.conn.execute("SELECT 1 FROM rooms WHERE room_key = ?", (from_rk,)).fetchone()):
                                 from_rk = self.brain.db.upsert_room(
                                     int(before_st["room_vnum"]),
                                     str(before_st.get("room_title") or f"Room {before_st['room_vnum']}"),
                                     str(before_st.get("room_area") or area_mv),
                                     visited=True,
+                                    is_synthetic_vnum=not bool(before_st.get("prompt_has_vnum")),
                                 )
-                            to_rk = str(after_mv.get("room_key") or "")
-                            if after_mv.get("room_vnum") is not None:
-                                to_rk = self.brain.db.upsert_room(
-                                    int(after_mv["room_vnum"]),
-                                    title_mv,
-                                    area_mv,
-                                    exits_raw=" ".join(sig_mv.get("exits") or []),
-                                    items_seen=sig_mv.get("items") or None,
-                                    mobs_seen=sig_mv.get("mobs") or None,
-                                    raw_ansi_look="\n".join(r_mv.get("raw_lines") or []) or None,
-                                    visited=True,
-                                    replace_mobs_seen=True,
-                                )
-                            elif not to_rk:
-                                to_rk = f"title:{title_mv.lower()}"
+                            synced = self._sync_room_from_lines(
+                                plain_mv,
+                                raw_lines=raw_mv,
+                                fallback_area=area_mv,
+                            )
+                            to_rk = str(synced.get("room_key") or "")
+                            to_vnum = synced.get("room_vnum")
                             if from_rk and to_rk and from_rk != to_rk:
                                 if self.brain.db.conn.execute("SELECT 1 FROM rooms WHERE room_key = ?", (from_rk,)).fetchone():
                                     self.brain.db.upsert_room_exit(
                                         from_rk,
                                         direction,
                                         to_room_key=to_rk,
-                                        to_vnum=after_mv.get("room_vnum"),
+                                        to_vnum=to_vnum,
                                         verified=True,
                                         clear_failure=True,
                                     )
@@ -2010,11 +2842,34 @@ class ResearchProgressionController:
                                     provenance="live_observation",
                                     confidence=0.95,
                                 )
+                            if hasattr(self.brain, "mapper") and to_rk and synced.get("parsed"):
+                                try:
+                                    p_obj = synced["parsed"]
+                                    self.brain.mapper.discover_room_mechanics(
+                                        to_rk, p_obj.description, p_obj.items_seen, p_obj.mobs_seen, plain_mv, area=synced.get("area")
+                                    )
+                                except Exception:
+                                    pass
+                            answered_hilorex = await self._handle_hilorex_if_pending(plain_mv)
+                            if answered_hilorex:
+                                commands_used.append("say no")
+                                r_after_h = await self._send_and_archive("look", category="exploration", respect_cooldown=False)
+                                sig_ah = _collect(r_after_h, "look")
+                                self._last_room_signals = dict(sig_ah)
+                                self._sync_room_from_lines(
+                                    list(r_after_h.get("plain_lines") or []),
+                                    raw_lines=list(r_after_h.get("raw_lines") or []),
+                                    fallback_area=area_mv,
+                                )
+                            await self._maybe_verify_bot_prompts()
                             outcome = "succeeded"
                             lesson = f"Mapped exit '{direction}' -> '{to_rk or 'observed'}' (roles={sig_mv.get('roles', [])})."
                     else:
                         r_lk = await self._send_and_archive("look", category="exploration", respect_cooldown=False)
+                        lk_plain = list(r_lk.get("plain_lines") or [])
                         self._last_room_signals = dict(_collect(r_lk, "look"))
+                        self._sync_room_from_lines(lk_plain, raw_lines=list(r_lk.get("raw_lines") or []))
+                        await self._handle_hilorex_if_pending(lk_plain)
                         outcome = "partial" if raw_collected else "no_change"
 
                 elif obj.kind == "ability_experiment":
@@ -2023,97 +2878,249 @@ class ResearchProgressionController:
                     commands_used.append(ab_res["command"])
                     raw_collected.extend(ab_res.get("raw_lines") or [])
                     plain_collected.extend(ab_res.get("plain_lines") or [])
-                    outcome = "succeeded" if ab_res.get("raw_lines") and not ab_res.get("failures") else ("partial" if ab_res.get("raw_lines") else "no_change")
-                    lesson = f"Tested '{ab}' (resource_cost={ab_res.get('resource_cost')}, mv_cost={ab_res.get('mv_cost')}, contradiction={bool(ab_res.get('contradiction'))})."
-
-                elif obj.kind == "hypothesis_test":
-                    hyp = obj.metadata.get("hypothesis") or self.brain.db.get_research_hypothesis(obj.target) or {}
-                    cmds = list(hyp.get("test_commands") or [])
-                    if cmds:
-                        r_h = await self._send_and_archive(cmds[0], category="hypothesis", respect_cooldown=False)
-                        sig_h = _collect(r_h, cmds[0])
-                        after_h = self.brain.db.get_character_state()
-                        res_delta = (
-                            str(max(0, int(before_st["resource_cur"]) - int(after_h["resource_cur"])))
-                            if (hyp.get("field_name") == "resource_cost" and before_st.get("resource_cur") is not None and after_h.get("resource_cur") is not None)
-                            else (" | ".join(r_h.get("plain_lines") or [])[:120])
-                        )
-                        exp_v = str(hyp.get("expected_value") or "").strip().lower()
-                        obs_norm = str(res_delta).strip().lower()
-                        if not r_h.get("raw_lines"):
-                            verdict = "inconclusive"
-                        elif exp_v and (exp_v == obs_norm or exp_v in obs_norm):
-                            verdict = "support"
-                        elif sig_h.get("failures"):
-                            verdict = "contradict"
-                        elif exp_v:
-                            verdict = "contradict"
-                        else:
-                            verdict = "support"
-                        updated_h = self.record_hypothesis_observation(
-                            str(hyp["hypothesis_id"]),
-                            verdict=verdict,
-                            observed_value=str(res_delta),
-                            raw_lines=list(r_h.get("raw_lines") or []),
-                        )
-                        outcome = "succeeded" if verdict != "inconclusive" else "no_change"
-                        lesson = f"Hypothesis {hyp['hypothesis_id']}: verdict={verdict}, tier={updated_h.get('evidence_tier')}."
+                    if ab_res.get("failures"):
+                        outcome = "failed"
+                    elif ab_res.get("raw_lines"):
+                        outcome = "succeeded"
                     else:
                         outcome = "no_change"
+                    lesson = f"Tested '{ab}' (resource_cost={ab_res.get('resource_cost')}, mv_cost={ab_res.get('mv_cost')}, failures={len(ab_res.get('failures') or [])}, contradiction={bool(ab_res.get('contradiction'))})."
+
+                elif obj.kind == "hypothesis_test":
+                    hyp = obj.metadata.get("hypothesis") or {}
+                    if hyp.get("is_mechanic_hypothesis") or str(obj.target).startswith("mhyp_"):
+                        exp_r = await self.run_controlled_hypothesis_experiment(
+                            str(hyp.get("hypothesis_id") or obj.target),
+                            max_trials=1,
+                            include_control_arm=False,
+                        )
+                        h_after = exp_r.get("hypothesis") or {}
+                        outcome = "succeeded" if exp_r.get("trials_recorded", 0) > 0 else "no_change"
+                        lesson = (
+                            f"Mechanic hypothesis {exp_r['hypothesis_id']}: "
+                            f"status={h_after.get('status')}, clean_trials={h_after.get('clean_trial_count')}."
+                        )
+                    else:
+                        hyp = hyp or self.brain.db.get_research_hypothesis(obj.target) or {}
+                        cmds = list(hyp.get("test_commands") or [])
+                        if cmds:
+                            r_h = await self._send_and_archive(cmds[0], category="hypothesis", respect_cooldown=False)
+                            sig_h = _collect(r_h, cmds[0])
+                            after_h = self.brain.db.get_character_state()
+                            res_delta = (
+                                str(max(0, int(before_st["resource_cur"]) - int(after_h["resource_cur"])))
+                                if (hyp.get("field_name") == "resource_cost" and before_st.get("resource_cur") is not None and after_h.get("resource_cur") is not None)
+                                else (" | ".join(r_h.get("plain_lines") or [])[:120])
+                            )
+                            exp_v = str(hyp.get("expected_value") or "").strip().lower()
+                            obs_norm = str(res_delta).strip().lower()
+                            if not r_h.get("raw_lines"):
+                                verdict = "inconclusive"
+                            elif exp_v and (exp_v == obs_norm or exp_v in obs_norm):
+                                verdict = "support"
+                            elif sig_h.get("failures"):
+                                verdict = "contradict"
+                            elif exp_v:
+                                verdict = "contradict"
+                            else:
+                                verdict = "support"
+                            updated_h = self.record_hypothesis_observation(
+                                str(hyp["hypothesis_id"]),
+                                verdict=verdict,
+                                observed_value=str(res_delta),
+                                raw_lines=list(r_h.get("raw_lines") or []),
+                            )
+                            outcome = "succeeded" if verdict != "inconclusive" else "no_change"
+                            lesson = f"Hypothesis {hyp['hypothesis_id']}: verdict={verdict}, tier={updated_h.get('evidence_tier')}."
+                        else:
+                            outcome = "no_change"
 
                 elif obj.kind == "hunt_xp":
-                    if obj.target != "active_combat":
-                        r_con = await self._send_and_archive(f"consider {obj.target}", category="combat", respect_cooldown=False)
-                        sig_c = _collect(r_con, f"consider {obj.target}")
-                        if any("mad" in l.lower() or "suicide" in l.lower() or "death wish" in l.lower() for l in (r_con.get("plain_lines") or [])):
-                            outcome = "failed"
-                            lesson = f"Skipped dangerous mob '{obj.target}' after live consider check."
-                        elif sig_c.get("failures"):
-                            outcome = "failed"
-                            lesson = f"Target '{obj.target}' unavailable: {sig_c['failures'][0][:80]}"
+                    hunt_dest = obj.metadata.get("hunt_dest")
+                    if hunt_dest and hasattr(self.brain, "mapper"):
+                        if hunt_dest.get("action") == "move_to_mob_room" and hunt_dest.get("room_key"):
+                            nav_r = await self.brain.mapper.navigate_to(str(hunt_dest["room_key"]), max_steps=20)
+                            commands_used.append(f"navigate:{hunt_dest['room_key']}")
+                            if nav_r.get("arrived"):
+                                r_lk = await self._send_and_archive("look", category="exploration", respect_cooldown=False)
+                                self._last_room_signals = dict(_collect(r_lk, "look"))
+                                self._sync_room_from_lines(list(r_lk.get("plain_lines") or []), raw_lines=list(r_lk.get("raw_lines") or []))
+                        elif hunt_dest.get("action") == "relocate_zone" and hunt_dest.get("area"):
+                            tr_h = await self.brain.mapper.travel_to_destination(
+                                destination_area=str(hunt_dest["area"]),
+                                goal_room_key=hunt_dest.get("room_key"),
+                                ladder=getattr(self.brain, "ladder", None),
+                                world_intel=getattr(self.brain, "world_intel", None),
+                            )
+                            commands_used.append(f"relocate:{hunt_dest['area']}")
+                            if tr_h.get("arrived"):
+                                r_lk = await self._send_and_archive("look", category="exploration", respect_cooldown=False)
+                                self._last_room_signals = dict(_collect(r_lk, "look"))
+                                self._sync_room_from_lines(list(r_lk.get("plain_lines") or []), raw_lines=list(r_lk.get("raw_lines") or []), fallback_area=str(hunt_dest["area"]))
+
+                    cur_hunt_st = self.brain.db.get_character_state()
+                    target_kw = obj.target
+                    target_mob_name = str((obj.metadata.get("mob") or {}).get("name") or (hunt_dest or {}).get("mob_name") or target_kw)
+                    if obj.target != "active_combat" and hasattr(self.brain, "hunting"):
+                        synth_room_lines = [
+                            f"{m} is standing here."
+                            for m in (self._last_room_signals.get("mobs") or [])
+                            if str(m).strip()
+                        ]
+                        pick_res = await self.brain.hunting.pick_target(
+                            cur_hunt_st,
+                            room_lines=synth_room_lines or None,
+                            confirm_consider=True,
+                        )
+                        commands_used.append("hunting:pick_target")
+                        if not pick_res.get("found"):
+                            outcome = "partial" if commands_used else "no_change"
+                            lesson = f"No safe target in room ({pick_res.get('reason') or 'none_found'})."
+                            pick_ok = False
                         else:
-                            r_k = await self._send_and_archive(f"kill {obj.target}", category="combat", respect_cooldown=False)
-                            _collect(r_k, f"kill {obj.target}")
-                            # Follow up while still in combat (bounded safety loop honoring #botstop & flee threshold)
-                            rounds = 0
-                            while (
-                                rounds < 12
-                                and not self.brain.kill_switch_active
-                                and self.session.is_authenticated
-                                and bool(self.brain.db.get_character_state().get("in_combat"))
-                                and not died
-                                and kills == 0
-                            ):
-                                rounds += 1
-                                cur_st = self.brain.db.get_character_state()
-                                hp_c, hp_m = cur_st.get("hp_cur"), cur_st.get("hp_max")
-                                if hp_c is not None and hp_m and hp_m > 0 and (hp_c / hp_m) < 0.28:
-                                    r_f = await self._send_and_archive("flee", category="combat", respect_cooldown=False)
-                                    _collect(r_f, "flee")
-                                    lesson = f"Fled from '{obj.target}' at low HP ({hp_c}/{hp_m})."
-                                    break
-                                r_l = await self._send_and_archive("look", category="combat", respect_cooldown=False)
-                                _collect(r_l, "look")
-                            if kills > 0:
-                                r_loot = await self._send_and_archive("get all corpse", category="equipment", respect_cooldown=False)
-                                _collect(r_loot, "get all corpse")
-                                r_inv = await self._send_and_archive("inventory", category="equipment", respect_cooldown=False)
-                                _collect(r_inv, "inventory")
-                                inv_update = _parse_inventory_fallback(r_inv.get("plain_lines") or [])
-                                # Refresh room mob list after kill
-                                r_rl = await self._send_and_archive("look", category="exploration", respect_cooldown=False)
-                                self._last_room_signals = dict(_collect(r_rl, "look"))
-                                outcome = "succeeded"
-                                lesson = f"Defeated '{obj.target}' (+{xp_msg_gain} xp)."
-                            elif died:
-                                outcome = "failed"
-                                lesson = f"Character died fighting '{obj.target}'; backing off strategy."
-                            else:
-                                outcome = "partial" if raw_collected else "no_change"
+                            target_kw = str(pick_res["keyword"])
+                            target_mob_name = str(pick_res["mob_name"])
+                            pick_ok = True
                     else:
-                        step_res = await self.brain.orchestrator.step_once()
-                        commands_used.append("orchestrator:active_combat")
-                        outcome = "succeeded" if step_res.get("executed") else "partial"
+                        pick_ok = True
+
+                    if pick_ok:
+                        if target_kw == "active_combat":
+                            target_kw = str(self.brain.db.get_kv("active_hunt_keyword") or "mob")
+                            target_mob_name = str(self.brain.db.get_kv("active_hunt_target") or target_kw)
+                        rot = self.brain.skills.build_combat_rotation(class_name=cur_hunt_st.get("class_name"))
+                        if not cur_hunt_st.get("in_combat") and rot.pre_combat_buffs:
+                            aff_low = " ".join(str(x).lower() for x in (assessment.get("affects") or []))
+                            for buff_cmd in rot.pre_combat_buffs[:2]:
+                                raw_cmd = str(buff_cmd or "").strip()
+                                if not raw_cmd:
+                                    continue
+                                m_cast = re.match(r"^cast\s+['\"]([^'\"]+)['\"]", raw_cmd, flags=re.I)
+                                sk_name = (m_cast.group(1) if m_cast else raw_cmd).strip("'\" ")
+                                if not sk_name or sk_name.lower() in aff_low:
+                                    continue
+                                if not self.brain.db.character_has_usable_skill(
+                                    str(cur_hunt_st.get("class_name") or ""), sk_name, int(cur_hunt_st.get("level") or 1), char_name=self.char_name
+                                ):
+                                    continue
+                                r_bf = await self._send_and_archive(raw_cmd, category="combat", respect_cooldown=False)
+                                _collect(r_bf, raw_cmd)
+
+                        comb = self.brain.combat
+                        comb.last_victory_info = None
+                        rounds = 0
+                        retreated = False
+                        while (
+                            rounds < 18
+                            and not self.brain.kill_switch_active
+                            and self.session.is_authenticated
+                            and not died
+                        ):
+                            rounds += 1
+                            c_step = await comb.run_combat_step(
+                                target_kw,
+                                rot.combat_actions,
+                                mob_name=target_mob_name,
+                            )
+                            if c_step.get("action"):
+                                commands_used.append(str(c_step["action"]))
+                            c_lines = list(c_step.get("lines") or [])
+                            if c_lines:
+                                plain_collected.extend(strip_ansi(l) for l in c_lines)
+                                sig_cs = extract_room_and_event_signals([strip_ansi(l) for l in c_lines])
+                                xp_msg_gain += int(sig_cs.get("xp_gained") or 0)
+                                kills += int(sig_cs.get("kills") or 0)
+                                died = died or bool(sig_cs.get("died"))
+                                if sig_cs.get("new_level_hint"):
+                                    score_ov["level"] = max(int(score_ov.get("level") or 0), int(sig_cs["new_level_hint"]))
+                                elif sig_cs.get("leveled_up"):
+                                    score_ov["level"] = max(int(score_ov.get("level") or 0), int(assessment["level"]) + 1)
+
+                            step_out = str(c_step.get("outcome") or "")
+                            if comb.last_victory_info is not None:
+                                v_xp = int(comb.last_victory_info.get("xp_gained") or 0)
+                                if v_xp > xp_msg_gain:
+                                    xp_msg_gain = v_xp
+                                kills = max(kills, 1)
+                                break
+                            if step_out in ("target_not_here", "target_refused_avoided", "blocked_by_safety_gate", "guard_blocked"):
+                                lesson = f"Combat stopped ({step_out}: {c_step.get('reason') or ''})."
+                                break
+                            if step_out in ("fled", "recall_escape", "recalled_instead_of_flee"):
+                                retreated = True
+                                lesson = f"Retreated safely from '{target_mob_name}' ({step_out})."
+                                break
+                            if step_out in ("waiting_combat_lag", "combat_lag", "concentration_lost"):
+                                await asyncio.sleep(0.25)
+                            elif step_out == "no_action_available":
+                                st_na = self.brain.db.get_character_state()
+                                if bool(st_na.get("in_combat")):
+                                    await asyncio.sleep(0.35)
+                                    r_poll = await self._send_and_archive("look", category="combat", respect_cooldown=False)
+                                    sig_p = _collect(r_poll, "look")
+                                    if sig_p.get("new_level_hint"):
+                                        score_ov["level"] = max(int(score_ov.get("level") or 0), int(sig_p["new_level_hint"]))
+                                    elif sig_p.get("leveled_up"):
+                                        score_ov["level"] = max(int(score_ov.get("level") or 0), int(assessment["level"]) + 1)
+                                    if comb.last_victory_info is not None:
+                                        v_xp = int(comb.last_victory_info.get("xp_gained") or 0)
+                                        if v_xp > xp_msg_gain:
+                                            xp_msg_gain = v_xp
+                                        kills = max(kills, 1)
+                                        break
+                                    if kills > 0 or died:
+                                        break
+                            st_loop = self.brain.db.get_character_state()
+                            if (
+                                not bool(st_loop.get("in_combat"))
+                                and rounds >= 1
+                                and kills == 0
+                                and step_out not in ("ok", "waiting_combat_lag", "combat_lag", "concentration_lost")
+                            ):
+                                break
+
+                        if kills > 0:
+                            cur_after_c = self.brain.db.get_character_state()
+                            equipped_any = False
+                            if hasattr(self.brain, "equipment"):
+                                try:
+                                    await self.brain.equipment.loot_corpse_multipass(
+                                        mob_name=target_mob_name, room_key=cur_after_c.get("room_key")
+                                    )
+                                    await self.brain.equipment.drain_identify_queue(max_items=5)
+                                    lo_c = await self.brain.equipment.apply_best_known_loadout()
+                                    if lo_c.get("equipped"):
+                                        commands_used.append("equipment:auto_equip")
+                                        equipped_any = True
+                                    await self.brain.equipment.verify_and_sacrifice_corpse(
+                                        mob_name=target_mob_name, room_key=cur_after_c.get("room_key")
+                                    )
+                                except Exception:
+                                    pass
+                            r_inv_k = await self._send_and_archive("inventory", category="equipment", respect_cooldown=False)
+                            _collect(r_inv_k, "inventory")
+                            inv_update = _parse_inventory_fallback(r_inv_k.get("plain_lines") or [])
+                            if hasattr(self.brain.equipment, "parse_inventory_output") and r_inv_k.get("plain_lines"):
+                                try:
+                                    self.brain.equipment.parse_inventory_output(r_inv_k.get("plain_lines") or [])
+                                except Exception:
+                                    pass
+                            if equipped_any:
+                                r_eq_k = await self._send_and_archive("equipment", category="equipment", respect_cooldown=False)
+                                _collect(r_eq_k, "equipment")
+                                eq_update = _parse_equipment_fallback(r_eq_k.get("plain_lines") or [])
+                            r_rl = await self._send_and_archive("look", category="exploration", respect_cooldown=False)
+                            self._last_room_signals = dict(_collect(r_rl, "look"))
+                            self._sync_room_from_lines(list(r_rl.get("plain_lines") or []), raw_lines=list(r_rl.get("raw_lines") or []))
+                            outcome = "succeeded"
+                            lesson = f"Defeated '{target_mob_name}' (+{xp_msg_gain} xp)."
+                        elif died:
+                            outcome = "failed"
+                            lesson = f"Character died fighting '{target_mob_name}'; backing off strategy."
+                        elif retreated:
+                            outcome = "partial"
+                        else:
+                            outcome = "partial" if raw_collected or plain_collected else "no_change"
 
                 else:
                     step_res = await self.brain.orchestrator.step_once()
@@ -2206,6 +3213,12 @@ class ResearchProgressionController:
             died=died,
             lesson=lesson,
         )
+        if lvl_after > lvl_before:
+            self._recent_outcomes.clear()
+        else:
+            self._recent_outcomes.append((obj.kind, obj.target, outcome))
+            if len(self._recent_outcomes) > 24:
+                self._recent_outcomes = self._recent_outcomes[-24:]
         if hasattr(self.brain, "learning"):
             try:
                 self.brain.learning.feed_into_systems(

@@ -9,6 +9,7 @@ blind `eat bread` or `drink`, and no repeating failed options before cooldowns e
 
 from __future__ import annotations
 
+import json
 import math
 import re
 import time
@@ -186,6 +187,7 @@ class SurvivalPlanner:
         knowledge: Optional[Any] = None,
         wall_clock: Optional[Callable[[], float]] = None,
         area_readiness: Optional[Any] = None,
+        world_intel: Optional[Any] = None,
     ) -> None:
         self.db = db
         self.gate = gate
@@ -198,6 +200,7 @@ class SurvivalPlanner:
         self.mapper = mapper
         self.knowledge = knowledge
         self.area_readiness = area_readiness
+        self.world_intel = world_intel
 
     def _now_utc(self) -> float:
         if self._wall_clock is not None:
@@ -587,14 +590,17 @@ class SurvivalPlanner:
     def _is_sleep_blocked_by_fever(self) -> bool:
         if not bool(self.db.get_kv("sleep_blocked_by_fever")):
             return False
-        until = self.db.get_kv("sleep_blocked_by_fever_until")
-        if until is not None:
+        now_u = self._now_utc()
+        raw_until = self.db.get_kv("sleep_blocked_by_fever_until")
+        if raw_until is not None:
             try:
-                if self._now_utc() >= float(until):
+                until_u = float(raw_until)
+                if until_u < 1_000_000_000.0 or now_u >= until_u:
                     self.clear_sleep_fever_block()
                     return False
             except (TypeError, ValueError):
-                pass
+                self.clear_sleep_fever_block()
+                return False
         return True
 
     def is_stun_hold_active(self) -> bool:
@@ -690,7 +696,8 @@ class SurvivalPlanner:
         rt_until = self.db.get_kv("race_trouble_until")
         if rt_until is not None:
             try:
-                if now_u < float(rt_until) and int(st.get("alignment") or 0) > 0:
+                rt_f = float(rt_until)
+                if rt_f >= 1_000_000_000.0 and now_u < rt_f and int(st.get("alignment") or 0) > 0:
                     return {
                         "tended": False,
                         "mental_state": ms_val,
@@ -3416,6 +3423,15 @@ class SurvivalPlanner:
                         hp_need = max(hp_need, int(hp_max_i * min(0.95, float(mbp) * 1.25)))
             except Exception:
                 pass
+        if self.world_intel is not None and target_mob and hasattr(self.world_intel, "get_verified_discovery_fact"):
+            try:
+                df = self.world_intel.get_verified_discovery_fact("mob", target_mob, "max_burst_pct")
+                if df and df.get("provenance") != "player_supplied":
+                    mbp = float(json.loads(df.get("fact_value_json") or "0"))
+                    if mbp > 0:
+                        hp_need = max(hp_need, int(hp_max_i * min(0.95, mbp * 1.25)))
+            except Exception:
+                pass
 
         # Clamp strictly below/up to max; for bp users keep safety buffer + margin
         target_hp = min(hp_max_i, max(1, hp_need))
@@ -3446,6 +3462,48 @@ class SurvivalPlanner:
             "res_cur": res_cur_i,
             "res_max": res_max_i,
             "reason": reason,
+        }
+
+    def get_buff_refresh_lead_sec(
+        self,
+        buff_name: Optional[str] = None,
+        *,
+        scope: str = "global",
+    ) -> dict[str, Any]:
+        """Compute buff refresh lead seconds from adaptive params + verified empirical durations
+        (strictly ignoring untested help claims and player_supplied observations)."""
+        row = self.db.get_adaptive_params(scope)
+        extra = (row.get("extra") if row else None) or {}
+        margin = max(10.0, min(90.0, float(extra.get("buff_refresh_margin_sec", 25.0))))
+        verified_dur: Optional[float] = None
+        source = "adaptive_default"
+        if (
+            buff_name
+            and self.world_intel is not None
+            and hasattr(self.world_intel, "get_verified_discovery_fact")
+        ):
+            fact = self.world_intel.get_verified_discovery_fact("spell", buff_name, "duration_sec")
+            if (
+                fact
+                and fact.get("status") in ("validated", "context-dependent")
+                and fact.get("provenance") != "player_supplied"
+            ):
+                val = fact.get("mean_val")
+                if val is None:
+                    try:
+                        val = json.loads(fact.get("fact_value_json") or "null")
+                    except Exception:
+                        val = None
+                if val is not None and float(val) > 0:
+                    verified_dur = float(val)
+                    source = f"discovery_fact:{fact['status']}"
+                    if verified_dur < margin * 2.0:
+                        margin = max(5.0, round(verified_dur * 0.25, 2))
+        return {
+            "buff_name": buff_name,
+            "lead_sec": round(margin, 2),
+            "verified_duration_sec": verified_dur,
+            "source": source,
         }
 
     async def cast_best_out_of_combat_heal(

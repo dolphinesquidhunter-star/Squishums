@@ -49,6 +49,10 @@ QUEST_HEADER_RE = re.compile(
     r"^(?:You have (?:no|\d+) (?:current )?quests?|Current Quests|Active Quests|Completed Quests|Quest Log)\s*:?$",
     re.IGNORECASE,
 )
+QUEST_TABLE_HEADER_RE = re.compile(
+    r"^Quest\s+Name\s*\|\s*Area(?:\s*\|\s*Complete(?:d)?)?\s*$",
+    re.IGNORECASE,
+)
 NUMBERED_PREFIX_RE = re.compile(r"^(?:\[?\d+\]?[.)]|[-*])\s*(.+)$")
 STATUS_TAG_RE = re.compile(
     r"\s*(?:\[(completed|done|in progress|active|pending|failed)\]|-\s*(completed|done|in progress|active))\s*$",
@@ -111,7 +115,7 @@ QUESTMASTER_TIME_RE = re.compile(
     re.IGNORECASE,
 )
 QUESTMASTER_LESS_MIN_RE = re.compile(r"\bless\s+than\s+a\s+minute\b", re.IGNORECASE)
-DECORATIVE_LINE_RE = re.compile(r"^[-=*~_ ]+$")
+DECORATIVE_LINE_RE = re.compile(r"^[-=+*~_| ]+$")
 
 # Data-driven pattern definitions seeded into `quest_patterns` (new patterns can be added to
 # this table or inserted directly into `quest_patterns` without changing classifier code).
@@ -835,6 +839,7 @@ class QuestManager:
         saved_fails = self.db.get_kv("quest_cmd_fail_counts", {}) or {}
         self._cmd_fail_counts: dict[str, int] = {str(k): int(v) for k, v in saved_fails.items()}
         self._quest_help_rules: dict[str, Any] = {}
+        self.integration: Optional[Any] = None
         self.seed_default_quest_patterns()
 
     def get_documented_quest_guidance(
@@ -2282,14 +2287,54 @@ class QuestManager:
             )
         return steps
 
-    def parse_quest_entry(self, text: str, *, default_status: str = "pending") -> Optional[ParsedQuest]:
+    def parse_quest_entry(
+        self, text: str, *, default_status: str = "pending", in_table: bool = False
+    ) -> Optional[ParsedQuest]:
         clean = strip_ansi(text).strip()
-        if not clean:
+        if not clean or DECORATIVE_LINE_RE.match(clean) or QUEST_TABLE_HEADER_RE.match(clean):
             return None
 
         status = default_status
-        m_tag = STATUS_TAG_RE.search(clean)
         body = clean
+        table_area: Optional[str] = None
+        if (
+            "|" in clean
+            and not clean.startswith("|")
+            and not clean.endswith("|")
+            and not clean.lower().startswith("syntax:")
+        ):
+            parts = [p.strip() for p in clean.split("|")]
+            if len(parts) == 3 and parts[0]:
+                comp_low = parts[2].lower()
+                if comp_low in (
+                    "yes",
+                    "y",
+                    "true",
+                    "done",
+                    "complete",
+                    "completed",
+                    "no",
+                    "n",
+                    "false",
+                    "incomplete",
+                    "in progress",
+                    "pending",
+                ):
+                    body = parts[0]
+                    if parts[1] and parts[1].lower() not in ("unknown", "none", "n/a", "-"):
+                        table_area = parts[1]
+                    if comp_low in ("yes", "y", "true", "done", "complete", "completed"):
+                        status = "completed"
+                    elif comp_low == "in progress":
+                        status = "in_progress"
+                    else:
+                        status = "pending"
+            elif len(parts) == 2 and in_table and parts[0]:
+                body = parts[0]
+                if parts[1] and parts[1].lower() not in ("unknown", "none", "n/a", "-"):
+                    table_area = parts[1]
+
+        m_tag = STATUS_TAG_RE.search(body)
         if m_tag:
             tag = (m_tag.group(1) or m_tag.group(2) or "").lower()
             if tag in ("completed", "done"):
@@ -2298,7 +2343,7 @@ class QuestManager:
                 status = "in_progress"
             elif tag == "pending":
                 status = "pending"
-            body = clean[: m_tag.start()].strip()
+            body = body[: m_tag.start()].strip()
 
         rewards_text: Optional[str] = None
         m_rew = REWARD_RE.search(body)
@@ -2321,6 +2366,8 @@ class QuestManager:
             m_area = AREA_CLAUSE_RE.search(body)
             if m_area:
                 target_area = m_area.group(1).strip().rstrip(".,;'\"")
+        if not target_area and table_area:
+            target_area = table_area
 
         target_mob = ent.get("mob")
         mob_descriptor: Optional[str] = None
@@ -2451,6 +2498,7 @@ class QuestManager:
         st = self.db.get_character_state()
         parsed_list: list[ParsedQuest] = []
         section_status = "pending"
+        in_quest_table = False
         last_quest: Optional[ParsedQuest] = None
 
         for raw in lines:
@@ -2459,7 +2507,13 @@ class QuestManager:
                 continue
             low = clean.lower()
 
+            if QUEST_TABLE_HEADER_RE.match(clean):
+                in_quest_table = True
+                last_quest = None
+                continue
+
             if QUEST_HEADER_RE.match(clean):
+                in_quest_table = False
                 if "completed" in low:
                     section_status = "completed"
                 elif "active" in low or "current" in low:
@@ -2468,6 +2522,7 @@ class QuestManager:
                 continue
 
             if "no active quests" in low or "you are not on any quests" in low:
+                in_quest_table = False
                 last_quest = None
                 continue
 
@@ -2493,7 +2548,9 @@ class QuestManager:
 
             m_num = NUMBERED_PREFIX_RE.match(clean)
             candidate = m_num.group(1).strip() if m_num else clean
-            pq = self.parse_quest_entry(candidate, default_status=section_status)
+            pq = self.parse_quest_entry(
+                candidate, default_status=section_status, in_table=in_quest_table
+            )
             if pq is not None:
                 # Preserve non-completed existing status if already in progress
                 existing = self.db.get_quest(pq.name)
@@ -2827,6 +2884,29 @@ class QuestManager:
                 if align_val is not None and int(align_val) >= -350:
                     return False, "mob_alignment_conflict_evil", True
 
+        # Check verified discovery_facts for target mob / target area danger
+        if self.world_intel is not None and hasattr(self.world_intel, "get_verified_discovery_fact"):
+            target_mob_name = quest.get("target_mob") or (mob.get("name") if mob else None)
+            checks: list[tuple[str, Optional[str]]] = [
+                ("mob", str(target_mob_name) if target_mob_name else None),
+                ("area", str(target_area) if target_area else None),
+            ]
+            for etype, ename in checks:
+                if not ename:
+                    continue
+                for df_field in ("dangerous", "avoid"):
+                    try:
+                        df = self.world_intel.get_verified_discovery_fact(etype, ename, df_field)
+                        if (
+                            df
+                            and df.get("status") in ("validated", "context-dependent")
+                            and df.get("provenance") != "player_supplied"
+                        ):
+                            if bool(json.loads(df.get("fact_value_json") or "false")):
+                                return False, f"discovery_verified_unsafe:{etype}:{ename}", True
+                    except Exception:
+                        pass
+
         return True, "safe", False
 
     async def maybe_abandon_unsafe_quest(self, quest_name: str, reason: str) -> dict[str, Any]:
@@ -3068,6 +3148,86 @@ class QuestManager:
             )
         self._log_quest_reward_items(rewards_text)
         self._record_quest_completion(quest, rewards_text)
+        hub = getattr(self, "integration", None)
+        if hub is not None and hasattr(hub, "emit"):
+            hub.emit(
+                "quest_updated",
+                {"quest_name": qname, "status": "completed", "completed": True, "rewards": rewards_text},
+                source="quests",
+            )
+
+    def on_mob_killed(self, mob_name: str) -> list[str]:
+        """Update active kill_mob / kill_n_mobs quests when a matching mob is slain."""
+        clean_m = str(mob_name or "").strip().lower()
+        if not clean_m:
+            return []
+        updated: list[str] = []
+        for q in self.db.get_quests():
+            status = str(q.get("status") or "").lower()
+            if status in ("completed", "abandoned", "needs_review"):
+                continue
+            tmob = str(q.get("target_mob") or "").strip().lower()
+            if not tmob or (tmob != clean_m and tmob not in clean_m and clean_m not in tmob):
+                continue
+            req = self._quest_requirements(q)
+            qtype = str(q.get("quest_type") or req.get("quest_type") or "").lower()
+            if qtype not in ("kill_mob", "kill_n_mobs", "hunt", ""):
+                continue
+            prog = int(req.get("progress_count") or 0) + 1
+            tcount = max(1, int(req.get("target_count") or 1))
+            req["progress_count"] = prog
+            req["target_count"] = tcount
+            steps = self._load_quest_steps(q)
+            self.db.update_quest_status(q["name"], "in_progress", requirements=req)
+            updated.append(str(q["name"]))
+            hub = getattr(self, "integration", None)
+            if hub is not None and hasattr(hub, "emit"):
+                hub.emit(
+                    "quest_updated",
+                    {
+                        "quest_name": q["name"],
+                        "status": "in_progress",
+                        "completed": False,
+                        "progress": prog,
+                        "target_count": tcount,
+                        "mob_name": mob_name,
+                        "ready_for_turn_in": prog >= tcount and self._has_pending_turn_in(steps),
+                    },
+                    source="quests",
+                )
+        return updated
+
+    def on_room_entered(self, room_key: str, *, area: Optional[str] = None) -> list[str]:
+        """Mark visit_location quest progress when entering a matching target room/area."""
+        rk_low = str(room_key or "").strip().lower()
+        area_low = str(area or "").strip().lower()
+        if not rk_low:
+            return []
+        updated: list[str] = []
+        for q in self.db.get_quests():
+            status = str(q.get("status") or "").lower()
+            if status in ("completed", "abandoned", "needs_review"):
+                continue
+            req = self._quest_requirements(q)
+            qtype = str(q.get("quest_type") or req.get("quest_type") or "").lower()
+            if qtype != "visit_location":
+                continue
+            t_room = str(req.get("target_room") or "").strip().lower()
+            t_area = str(q.get("target_area") or "").strip().lower()
+            matched = (t_room and t_room in rk_low) or (t_area and area_low and t_area == area_low)
+            if not matched:
+                continue
+            req["progress_count"] = max(1, int(req.get("target_count") or 1))
+            self.db.update_quest_status(q["name"], "in_progress", requirements=req)
+            updated.append(str(q["name"]))
+            hub = getattr(self, "integration", None)
+            if hub is not None and hasattr(hub, "emit"):
+                hub.emit(
+                    "quest_updated",
+                    {"quest_name": q["name"], "status": "in_progress", "room_key": room_key},
+                    source="quests",
+                )
+        return updated
 
     @staticmethod
     def _extract_item_reward_names(rewards_text: Optional[str]) -> list[str]:

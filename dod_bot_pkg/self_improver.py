@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import re
@@ -18,9 +19,17 @@ from dod_bot_pkg.db import (
 )
 from dod_bot_pkg.equipment import CASTER_CLASSES, get_class_stat_weights
 from dod_bot_pkg.quest_catalog import QuestCatalogManager
+from dod_bot_pkg.world_intelligence import compute_sample_stats, evaluate_controlled_hypothesis
 
 _UTC_EPOCH_FLOOR: float = 1_000_000_000.0
 _FAKE_UTC_OFFSET: float = 1_700_000_000.0
+
+_STRATEGY_PARAM_BOUNDS: dict[str, tuple[float, float]] = {
+    "rest_hp_mult": (1.05, 2.50),
+    "heal_hp_pct": (0.25, 0.90),
+    "flee_hp_pct": (0.15, 0.70),
+    "buff_refresh_margin_sec": (10.0, 90.0),
+}
 
 _OOC_HEAL_SPELLS: tuple[str, ...] = (
     "restoration",
@@ -57,6 +66,7 @@ class SelfImprover:
         run_analyzer: Optional[Any] = None,
         catalogue: Optional[Any] = None,
         knowledge: Optional[Any] = None,
+        world_intel: Optional[Any] = None,
         clock: Optional[Callable[[], float]] = None,
         cooldown_sec: float = 1800.0,
         default_target_samples: int = 5,
@@ -73,6 +83,7 @@ class SelfImprover:
         self.run_analyzer = run_analyzer
         self.catalogue = catalogue
         self.knowledge = knowledge
+        self.world_intel = world_intel
         self._monotonic_clock = clock
         self._clock = clock or time.monotonic
         self._wall_clock = wall_clock
@@ -465,6 +476,17 @@ class SelfImprover:
         except Exception:
             return False
 
+    @staticmethod
+    def _clamp_param_value(param_key: str, value: Any) -> Any:
+        bounds = _STRATEGY_PARAM_BOUNDS.get(param_key)
+        if bounds is None or value is None:
+            return value
+        lo, hi = bounds
+        try:
+            return round(max(lo, min(hi, float(value))), 4)
+        except (TypeError, ValueError):
+            return value
+
     def _apply_param_change(
         self,
         scope: str,
@@ -474,36 +496,39 @@ class SelfImprover:
         sync_tactical_override: bool = True,
     ) -> None:
         sc = scope.strip().lower()
+        clamped = self._clamp_param_value(param_key, value)
         if param_key == "rest_hp_mult":
-            self.db.upsert_adaptive_params(sc, rest_hp_mult=float(value))
+            self.db.upsert_adaptive_params(sc, rest_hp_mult=float(clamped))
         elif param_key == "heal_hp_pct":
-            self.db.upsert_adaptive_params(sc, heal_hp_pct=float(value))
+            self.db.upsert_adaptive_params(sc, heal_hp_pct=float(clamped))
             if sync_tactical_override:
                 self.db.upsert_tactical_override(
-                    sc, heal_hp_pct=float(value), notes="SelfImprover adaptive heal_hp_pct"
+                    sc, heal_hp_pct=float(clamped), notes="SelfImprover adaptive heal_hp_pct"
                 )
         elif param_key == "flee_hp_pct":
-            self.db.upsert_adaptive_params(sc, flee_hp_pct=float(value))
+            self.db.upsert_adaptive_params(sc, flee_hp_pct=float(clamped))
             if sync_tactical_override:
                 self.db.upsert_tactical_override(
-                    sc, flee_hp_pct=float(value), notes="SelfImprover adaptive flee_hp_pct"
+                    sc, flee_hp_pct=float(clamped), notes="SelfImprover adaptive flee_hp_pct"
                 )
         elif param_key == "preferred_style":
-            self.db.upsert_adaptive_params(sc, preferred_style=value)
+            self.db.upsert_adaptive_params(sc, preferred_style=clamped)
         elif param_key == "pre_buff_required":
-            self.db.upsert_adaptive_params(sc, extra={"pre_buff_required": bool(value)})
+            self.db.upsert_adaptive_params(sc, extra={"pre_buff_required": bool(clamped)})
             if sync_tactical_override:
                 self.db.upsert_tactical_override(
                     sc,
-                    pre_buff_required=bool(value),
+                    pre_buff_required=bool(clamped),
                     notes="SelfImprover adaptive pre_buff_required",
                 )
         elif param_key == "ooc_heal_priority":
-            self.db.upsert_adaptive_params(sc, extra={"ooc_heal_priority": bool(value)})
+            self.db.upsert_adaptive_params(sc, extra={"ooc_heal_priority": bool(clamped)})
+        elif param_key == "buff_refresh_margin_sec":
+            self.db.upsert_adaptive_params(sc, extra={"buff_refresh_margin_sec": float(clamped)})
         elif param_key == "gear_weights":
             self.db.upsert_adaptive_params(
                 sc,
-                gear_weights=dict(value) if isinstance(value, dict) else {},
+                gear_weights=dict(clamped) if isinstance(clamped, dict) else {},
                 replace_gear_weights=True,
             )
             self.db.set_kv("loadout_reeval_needed", True)
@@ -527,6 +552,8 @@ class SelfImprover:
             return bool(row["extra"].get("pre_buff_required", False)) if row else False
         if param_key == "ooc_heal_priority":
             return bool(row["extra"].get("ooc_heal_priority", False)) if row else False
+        if param_key == "buff_refresh_margin_sec":
+            return float(row["extra"].get("buff_refresh_margin_sec", 25.0)) if row else 25.0
         if param_key == "gear_weights":
             if row and row.get("gear_weights"):
                 return dict(row["gear_weights"])
@@ -556,6 +583,163 @@ class SelfImprover:
                 return False
         return False
 
+    @staticmethod
+    def _compute_per_encounter_scores(logs: list[dict[str, Any]]) -> tuple[list[float], list[dict[str, Any]]]:
+        """Compute clean per-encounter score samples separately from confounded observations."""
+        clean_scores: list[float] = []
+        confounded: list[dict[str, Any]] = []
+        for r in logs:
+            if r.get("telemetry_source") == "phase2c" and not r.get("is_clean_damage"):
+                confounded.append(r)
+                continue
+            res_low = str(r.get("result") or "").lower()
+            xp = max(0, int(r.get("xp_gained") or 0))
+            ttk = max(0.5, float(r.get("time_to_kill_sec") or 1.0))
+            xp_min = float(xp) / (ttk / 60.0)
+            if res_low == "death":
+                clean_scores.append(0.0)
+            elif res_low in ("flee", "fled", "recalled"):
+                clean_scores.append(round(xp_min * 0.25, 4))
+            else:
+                clean_scores.append(round(xp_min, 4))
+        return clean_scores, confounded
+
+    def _record_strategy_experiment_to_discovery(
+        self,
+        *,
+        exp: dict[str, Any],
+        exp_scope: str,
+        decision: str,
+        old_val: Any,
+        new_val: Any,
+        baseline_stats: dict[str, Any],
+        trial_stats: dict[str, Any],
+        confounded_count: int,
+        replications: int,
+        verified: bool,
+    ) -> None:
+        """Persist SelfImprover strategy experiments into discovery tables (`mechanic_hypotheses`,
+        `experiment_protocols`, `experiment_trials`, and `discovery_facts`)."""
+        if not hasattr(self.db, "upsert_mechanic_hypothesis"):
+            return
+        domain = str(exp["domain"])
+        hyp_name = str(exp["hypothesis"])
+        param_key = str(exp["param_key"])
+        hid = "hyp_si_" + hashlib.sha1(f"{domain}|{exp_scope}|{hyp_name}".encode("utf-8")).hexdigest()[:12]
+        pid = "prot_" + hid
+        disc_status = "validated" if (decision == "kept" and verified) else ("piloted" if decision == "kept" else "refuted")
+        st = self.db.get_character_state()
+        char_key = str(st.get("char_name") or "").strip().lower() or None
+
+        self.db.upsert_mechanic_hypothesis(
+            hid,
+            char_key=char_key,
+            entity_type="strategy",
+            entity_name=exp_scope,
+            field_name=param_key,
+            statement=f"{domain}:{hyp_name} ({param_key}: {old_val} -> {new_val})",
+            prediction="Treatment increases clean XP/min efficiency without raising deaths or confounds",
+            variables={"param_key": param_key, "old_value": old_val, "new_value": new_val},
+            controls={"scope": exp_scope, "baseline_n": int(baseline_stats.get("n") or 0)},
+            expected_observation="trial_metric > baseline_metric * 1.02 with zero death increase",
+            safety_requirements={"max_deaths_delta": 0, "revert_on_regression": True},
+            undocumented=False,
+            status=disc_status,
+            confidence=round(min(0.95, 0.55 + replications * 0.12), 4) if decision == "kept" else 0.25,
+            trial_count=int(trial_stats.get("n") or 0) + confounded_count,
+            clean_trial_count=int(trial_stats.get("n") or 0),
+            confounded_trial_count=confounded_count,
+            control_count=int(baseline_stats.get("n") or 0),
+            treatment_count=int(trial_stats.get("n") or 0),
+            mean_effect=trial_stats.get("mean"),
+            variance_effect=trial_stats.get("variance"),
+            stddev_effect=trial_stats.get("stddev"),
+            uncertainty_bound=(
+                round((float(trial_stats["ci_high"]) - float(trial_stats["ci_low"])) / 2.0, 4)
+                if trial_stats.get("ci_high") is not None and trial_stats.get("ci_low") is not None
+                else None
+            ),
+            resolution_note=f"decision={decision}, reps={replications}/{self.min_replications}",
+        )
+        self.db.upsert_experiment_protocol(
+            pid,
+            hypothesis_id=hid,
+            name=f"strategy_ab_{hyp_name}",
+            entity_type="strategy",
+            entity_name=exp_scope,
+            field_name=param_key,
+            control_commands=[f"strategy:{param_key}={old_val}"],
+            treatment_commands=[f"strategy:{param_key}={new_val}"],
+            variables={"param_key": param_key, "old_value": old_val, "new_value": new_val},
+            confound_checks=["deaths", "confounded_rounds"],
+            safety_bounds={"max_deaths_delta": 0},
+            min_clean_trials=max(2, int(exp.get("target_samples") or self.default_target_samples)),
+            min_control_trials=1,
+        )
+        now_u = self._now_utc()
+        exp_row_id = exp.get("id") or 0
+        if baseline_stats.get("n", 0) > 0 and baseline_stats.get("mean") is not None:
+            ctrl_tid = "trl_" + hashlib.sha1(f"{pid}|ctrl|{exp_row_id}|{now_u}".encode("utf-8")).hexdigest()[:14]
+            self.db.record_experiment_trial(
+                ctrl_tid,
+                protocol_id=pid,
+                hypothesis_id=hid,
+                char_key=char_key or "unknown",
+                trial_arm="control",
+                command=f"strategy:{param_key}={old_val}",
+                pre_state={"param_value": old_val, "stats": baseline_stats},
+                post_state={"scope": exp_scope},
+                observed_metric=float(baseline_stats["mean"]),
+                observed_label=f"control_mean(n={baseline_stats['n']})",
+                started_utc=now_u,
+                completed_utc=now_u,
+                elapsed_sec=0.0,
+                confounded=False,
+                provenance="live_observation",
+            )
+        if trial_stats.get("n", 0) > 0 and trial_stats.get("mean") is not None:
+            treat_tid = "trl_" + hashlib.sha1(f"{pid}|treat|{exp_row_id}|{now_u}".encode("utf-8")).hexdigest()[:14]
+            self.db.record_experiment_trial(
+                treat_tid,
+                protocol_id=pid,
+                hypothesis_id=hid,
+                char_key=char_key or "unknown",
+                trial_arm="treatment",
+                command=f"strategy:{param_key}={new_val}",
+                pre_state={"param_value": new_val},
+                post_state={"decision": decision, "stats": trial_stats},
+                observed_metric=float(trial_stats["mean"]),
+                observed_label=f"{decision}(n={trial_stats['n']})",
+                started_utc=now_u,
+                completed_utc=now_u,
+                elapsed_sec=0.0,
+                confounded=(confounded_count > int(trial_stats["n"])),
+                confound_reasons=(["high_confound_ratio"] if confounded_count > int(trial_stats["n"]) else []),
+                provenance="live_observation",
+            )
+        if decision == "kept" and verified and hasattr(self.db, "upsert_discovery_fact"):
+            fid = "fct_si_" + hashlib.sha1(f"{exp_scope}|{param_key}|{hyp_name}".encode("utf-8")).hexdigest()[:12]
+            self.db.upsert_discovery_fact(
+                fid,
+                entity_type="strategy",
+                entity_name=exp_scope,
+                field_name=param_key,
+                fact_value=new_val,
+                summary=f"Verified {param_key}={new_val} on scope={exp_scope} (reps={replications}, mean={trial_stats.get('mean')}, std={trial_stats.get('stddev')})",
+                context_key=exp_scope,
+                status="validated",
+                provenance="empirical_validated",
+                confidence=round(min(0.95, 0.60 + replications * 0.12), 4),
+                sample_count=int(trial_stats.get("n") or 0) + confounded_count,
+                clean_sample_count=int(trial_stats.get("n") or 0),
+                mean_val=trial_stats.get("mean"),
+                variance_val=trial_stats.get("variance"),
+                stddev_val=trial_stats.get("stddev"),
+                uncertainty_low=trial_stats.get("ci_low"),
+                uncertainty_high=trial_stats.get("ci_high"),
+                supporting_hypothesis_id=hid,
+            )
+
     def _evaluate_active_experiments(self, scope: str = "global") -> list[dict[str, Any]]:
         results: list[dict[str, Any]] = []
         active_rows = self.db.get_strategy_experiments(status="active", limit=50)
@@ -576,29 +760,26 @@ class SelfImprover:
             cursors = (ad_row["extra"].get("active_exp_cursors") if ad_row else None) or {}
             cursor = cursors.get(str(exp_id))
 
+            base_logs: list[dict[str, Any]] = []
             if isinstance(cursor, dict) and ("mob_encounter_id" in cursor or "combat_log_id" in cursor):
                 cursor_src = str(cursor.get("telemetry_source") or "auto").lower()
                 if cursor_src == "phase2c":
-                    trial_logs = self._query_combat_logs(
-                        scope=exp_scope,
-                        after_id=int(cursor.get("mob_encounter_id") or 0),
-                        source_mode="phase2c",
-                    )
+                    all_scope_logs = self._query_combat_logs(scope=exp_scope, source_mode="phase2c")
+                    enc_cut = int(cursor.get("mob_encounter_id") or 0)
+                    base_logs = [r for r in all_scope_logs if int(r["id"]) <= enc_cut][-15:]
+                    trial_logs = [r for r in all_scope_logs if int(r["id"]) > enc_cut]
                 else:
-                    p2c_trial = self._query_combat_logs(
-                        scope=exp_scope,
-                        after_id=int(cursor.get("mob_encounter_id") or 0),
-                        source_mode="phase2c",
-                    )
-                    trial_logs = (
-                        p2c_trial
-                        if p2c_trial
-                        else self._query_combat_logs(
-                            scope=exp_scope,
-                            after_id=int(cursor.get("combat_log_id") or 0),
-                            source_mode="legacy",
-                        )
-                    )
+                    enc_cut = int(cursor.get("mob_encounter_id") or 0)
+                    cl_cut = int(cursor.get("combat_log_id") or 0)
+                    p2c_all = self._query_combat_logs(scope=exp_scope, source_mode="phase2c")
+                    p2c_trial = [r for r in p2c_all if int(r["id"]) > enc_cut]
+                    if p2c_trial:
+                        base_logs = [r for r in p2c_all if int(r["id"]) <= enc_cut][-15:]
+                        trial_logs = p2c_trial
+                    else:
+                        leg_all = self._query_combat_logs(scope=exp_scope, source_mode="legacy")
+                        base_logs = [r for r in leg_all if int(r["id"]) <= cl_cut][-15:]
+                        trial_logs = [r for r in leg_all if int(r["id"]) > cl_cut]
                 trial_rest_sec = self._query_rest_duration(
                     after_id=int(cursor.get("perf_id") or 0)
                 )
@@ -625,19 +806,36 @@ class SelfImprover:
             metrics = self._compute_window_metrics(
                 trial_logs, rest_sec=trial_rest_sec, hp_max=hp_max
             )
+            base_scores, _ = self._compute_per_encounter_scores(base_logs)
+            trial_scores, conf_trials = self._compute_per_encounter_scores(trial_logs)
+            baseline_stats = compute_sample_stats(base_scores)
+            trial_stats = compute_sample_stats(trial_scores)
+            stat_eval = evaluate_controlled_hypothesis(
+                base_scores,
+                trial_scores,
+                direction="increase",
+                min_trials=max(1, int(exp.get("target_samples") or self.default_target_samples)),
+                min_controls=0,
+            )
+
             trial_deaths = int(metrics["deaths"])
             trial_score = float(metrics["score"])
             baseline_metric = float(exp.get("baseline_metric") or 0.0)
             target_samples = max(1, int(exp.get("target_samples") or self.default_target_samples))
 
-            # Fail fast on deaths during aggressive/efficiency trials or any death spike
+            # Fail fast on deaths during aggressive/efficiency trials, any death spike,
+            # or majority confounded trials showing severe regression
             fail_fast_death = trial_deaths > 0 and (
                 base_death_rate == 0.0
                 or self._is_aggressive_or_efficiency_trial(exp)
                 or metrics["death_rate"] > base_death_rate
             )
+            confound_ratio = float(len(conf_trials)) / float(max(1, trial_n))
+            confounded_degradation = bool(
+                confound_ratio > 0.50 and baseline_metric > 0 and trial_score < baseline_metric
+            )
 
-            if not fail_fast_death and trial_n < target_samples:
+            if not fail_fast_death and not confounded_degradation and trial_n < target_samples:
                 self.db.update_strategy_experiment(
                     exp_id, trial_metric=trial_score, trial_samples=trial_n
                 )
@@ -651,12 +849,15 @@ class SelfImprover:
                         "trial_samples": trial_n,
                         "target_samples": target_samples,
                         "trial_metric": trial_score,
+                        "trial_stats": trial_stats,
+                        "baseline_stats": baseline_stats,
                     }
                 )
                 continue
 
             improved = (
                 not fail_fast_death
+                and not confounded_degradation
                 and metrics["death_rate"] <= base_death_rate
                 and trial_score > (baseline_metric * 1.02 if baseline_metric > 0 else 0.0)
             )
@@ -691,6 +892,9 @@ class SelfImprover:
                         "baseline_metric": baseline_metric,
                         "trial_metric": trial_score,
                         "trial_samples": trial_n,
+                        "baseline_stats": baseline_stats,
+                        "trial_stats": trial_stats,
+                        "stat_status": stat_eval.get("status"),
                     },
                     active=True,
                 )
@@ -727,6 +931,9 @@ class SelfImprover:
                         "trial_metric": trial_score,
                         "trial_deaths": trial_deaths,
                         "fail_fast": fail_fast_death,
+                        "confounded_degradation": confounded_degradation,
+                        "baseline_stats": baseline_stats,
+                        "trial_stats": trial_stats,
                     },
                     active=True,
                 )
@@ -743,6 +950,18 @@ class SelfImprover:
                 baseline_metric=baseline_metric,
                 trial_metric=trial_score,
                 trial_samples=trial_n,
+            )
+            self._record_strategy_experiment_to_discovery(
+                exp=exp,
+                exp_scope=exp_scope,
+                decision=decision,
+                old_val=old_val,
+                new_val=new_val,
+                baseline_stats=baseline_stats,
+                trial_stats=trial_stats,
+                confounded_count=len(conf_trials),
+                replications=int(rep_info["replications"]),
+                verified=bool(rep_info["verified"]),
             )
 
             # Clean up cursor entry for completed experiment
@@ -763,6 +982,9 @@ class SelfImprover:
                     "trial_metric": trial_score,
                     "trial_samples": trial_n,
                     "trial_deaths": trial_deaths,
+                    "confounded_samples": len(conf_trials),
+                    "baseline_stats": baseline_stats,
+                    "trial_stats": trial_stats,
                     "replications": rep_info["replications"],
                     "min_replications": rep_info["min_replications"],
                     "verified_conclusion": rep_info["verified"],
@@ -1145,6 +1367,25 @@ class SelfImprover:
                     baseline_deaths=deaths,
                 )
 
+            cur_buf_margin = float(self._get_current_param_value(sc, "buff_refresh_margin_sec") or 25.0)
+            if (
+                self._has_verified_pre_buff()
+                and cur_buf_margin > 15.0
+                and not self._is_on_cooldown("combat_survival", sc, "tighten_buff_refresh_margin")
+            ):
+                new_margin = round(max(12.0, cur_buf_margin - 8.0), 4)
+                return self._start_experiment(
+                    domain="combat_survival",
+                    scope=sc,
+                    hypothesis="tighten_buff_refresh_margin",
+                    param_key="buff_refresh_margin_sec",
+                    old_value=cur_buf_margin,
+                    new_value=new_margin,
+                    baseline_metric=base_m,
+                    baseline_samples=base_n,
+                    baseline_deaths=deaths,
+                )
+
         return None
 
     def _maybe_propose_gear_weights(
@@ -1251,17 +1492,17 @@ class SelfImprover:
         hp_max: Optional[int],
     ) -> Optional[dict[str, Any]]:
         """Propose bounded, reversible controlled trials on uncertain knowledge claims only when safe."""
-        if self.knowledge is None or not hasattr(self.knowledge, "query_claims"):
-            return None
         sc = scope.strip().lower()
         if self.db.get_active_experiment("knowledge_hypothesis", sc) is not None:
             return None
-
         safe_ok, _ = self.can_run_safe_experiment(logs=logs, window=window, hp_max=hp_max)
         if not safe_ok:
             return None
 
-        claims = self.knowledge.query_claims(include_inactive=False, include_evidence=False, limit=120)
+        if self.knowledge is not None and hasattr(self.knowledge, "query_claims"):
+            claims = self.knowledge.query_claims(include_inactive=False, include_evidence=False, limit=120)
+        else:
+            claims = []
         unsafe_words = ("death", "ankheg", "boss", "fatal", "suicide", "kill blacksmith", "roaming")
         for c in claims:
             st_ver = str(c.get("verification_status") or "")
@@ -1314,6 +1555,31 @@ class SelfImprover:
                         baseline_samples=len(logs),
                         baseline_deaths=int(window["deaths"]),
                     )
+
+        # Also inspect untested help_claims from discovery tables for safe parameter experiments
+        if hasattr(self.db, "query_help_claims"):
+            for hc in self.db.query_help_claims(verification_status="untested", limit=50):
+                h_txt = f"{hc.get('entity_name') or ''} {hc.get('claim_text') or ''}".lower()
+                if any(w in h_txt for w in unsafe_words):
+                    continue
+                if any(k in h_txt for k in ("duration", "lasts", "armor", "sanctuary", "bless", "shield")):
+                    if self._has_verified_pre_buff():
+                        hyp = "verify_help_claim_pre_buff"
+                        rep = self.get_replication_status("knowledge_hypothesis", sc, hyp)
+                        if rep.get("verified") or self._is_on_cooldown("knowledge_hypothesis", sc, hyp):
+                            continue
+                        cur_val = bool(self._get_current_param_value(sc, "pre_buff_required"))
+                        return self._start_experiment(
+                            domain="knowledge_hypothesis",
+                            scope=sc,
+                            hypothesis=hyp,
+                            param_key="pre_buff_required",
+                            old_value=cur_val,
+                            new_value=(not cur_val) if cur_val is False else True,
+                            baseline_metric=float(window["score"]),
+                            baseline_samples=len(logs),
+                            baseline_deaths=int(window["deaths"]),
+                        )
         return None
 
     # ------------------------------------------------------------------

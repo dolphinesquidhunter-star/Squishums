@@ -90,6 +90,7 @@ class AreaReadinessManager:
         bosses: Optional[Any] = None,
         blood: Optional[Any] = None,
         supplies: Optional[Any] = None,
+        world_intel: Optional[Any] = None,
         ankheg_min_level: int = 25,
         bp_safety_buffer: int = 15,
         wall_clock: Optional[Callable[[], float]] = None,
@@ -100,6 +101,7 @@ class AreaReadinessManager:
         self.bosses = bosses
         self.blood = blood
         self.supplies = supplies
+        self.world_intel = world_intel
         self.ankheg_min_level = int(ankheg_min_level)
         self.bp_safety_buffer = int(bp_safety_buffer)
         self._wall_clock = wall_clock
@@ -458,6 +460,32 @@ class AreaReadinessManager:
             player_level=eff_lvl,
         )
 
+    def get_cartobot_area_advisory(self, area_name: str) -> dict[str, Any]:
+        """Return offline Cartobot area metadata & safe Blackmoor-guarded hazard advisory."""
+        from dod_bot_pkg.cartobot_web import get_cartobot_area_intelligence, is_town_of_blackmoor
+
+        intel = get_cartobot_area_intelligence(self.db, area_name=area_name)
+        areas = intel.get("areas") or []
+        rooms = intel.get("rooms") or []
+        healer_vnums = [
+            int(r["vnum"])
+            for r in rooms
+            if "healer" in str(r.get("flags") or "").lower()
+        ]
+        raw_danger = sum(int(a.get("danger_rooms") or 0) for a in areas)
+        eff_danger = 0 if is_town_of_blackmoor(area_name) else raw_danger
+        return {
+            "known": bool(areas or rooms),
+            "area_name": area_name,
+            "room_count": len(rooms) or sum(int(a.get("room_count") or 0) for a in areas),
+            "danger_rooms": eff_danger,
+            "healer_vnums": healer_vnums,
+            "item_count": len(intel.get("items") or []),
+            "open_discrepancies": sum(
+                1 for d in (intel.get("discrepancies") or []) if d.get("resolution_status") == "open"
+            ),
+        }
+
     def evaluate_area_for_mapping(self, area_name: str) -> AreaReadinessReport:
         """Evaluate whether `area_name` is safe, equipped, heal-ready, and resource-ready to map."""
         area = (area_name or "Unknown Area").strip()
@@ -574,6 +602,30 @@ class AreaReadinessManager:
                 if r not in reasons:
                     reasons.append(r)
 
+        discovery_verified_count = 0
+        discovery_untested_count = 0
+        if self.world_intel is not None and hasattr(self.world_intel, "get_discovery_guidance"):
+            try:
+                dg = self.world_intel.get_discovery_guidance(entity_type="area", entity_name=area)
+                ver_facts = [
+                    f for f in (dg.get("verified_facts") or [])
+                    if f.get("status") in ("validated", "context-dependent")
+                    and f.get("provenance") != "player_supplied"
+                ]
+                discovery_verified_count = len(ver_facts)
+                discovery_untested_count = len(dg.get("untested_claims") or [])
+                for vf in ver_facts:
+                    fn = str(vf.get("field_name") or "").lower()
+                    val = json.loads(vf.get("fact_value_json") or "null")
+                    if fn in ("dangerous", "avoid") and bool(val):
+                        safe = False
+                        reasons.append(f"discovery_verified_area_hazard:{fn}")
+                    elif fn == "rec_min_level" and val is not None and int(val) > char_level + 2:
+                        safe = False
+                        reasons.append(f"discovery_verified_min_level:{val}>{char_level + 2}")
+            except Exception:
+                pass
+
         # ---------------- Gate 2: equipped_ok ----------------
         eff_area_lvl = int(
             rec_min if rec_min is not None else (avg_lvl if avg_lvl is not None else (ladder_min if ladder_min is not None else 1))
@@ -683,6 +735,9 @@ class AreaReadinessManager:
                 "potion_uses": potion_uses,
                 "required_heals": req_heals,
                 "has_recall": has_recall,
+                "discovery_verified_facts": discovery_verified_count,
+                "discovery_untested_claims": discovery_untested_count,
+                "cartobot_advisory": self.get_cartobot_area_advisory(area),
             },
         )
 
