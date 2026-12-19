@@ -1,0 +1,50 @@
+# Dawn of Demise — Mechanics and Evidence Notes
+
+## Evidence labels
+Use these labels on every mechanic: **LIVE-VERIFIED**, **HELP-DOCUMENTED**, **USER-REPORTED**, **INFERRED**, **CONFLICTING**, or **UNKNOWN**. Preserve source and confidence. Do not promote an inference or user report to a confirmed mechanic.
+
+## Attributes
+All seven attributes must be represented in character creation, training, equipment evaluation, and planning:
+- **STR:** reported effects include carry weight, damage roll, hitroll, bash/stun/bashdoor/shove/drag success, and dual-wielding heavier weapons.
+- **DEX:** reported effects include item capacity, natural armor class, movement gain/regeneration, bash/stun, weapon poisoning, and potion use in combat. Poor DEX may cause valuable vials to be dropped.
+- **CON:** reported effects include HP gained per level, HP regeneration, movement gained per level, and mental endurance.
+- **INT:** help-documented effects include mana gained per level, mana regeneration while resting/sleeping, skill/spell learning, and language learning. INT also affects scroll access.
+- **WIS:** help-documented effects include practice points per level and mana gained (less than INT); also reported effects on language learning, trap removal, and weapon poisoning.
+- **CHA:** distinguish prices charged to the player from prices paid when the player sells. Do not assume sale-price benefit without evidence.
+- **LUCK:** retain in the model; exact formulas/effects are not established here. Do not invent numeric weights or formulas.
+
+Previously reported prime attributes: STR—Paladin, Ranger, Warrior; WIS—Angel, Augurer, Cleric, Demon, Druid; INT—Mage; DEX—Assassin, Thief, Vampire; CON—Psionicist. Prior review reported disagreements in character-creation profiles for Angel, Demon, Augurer, and Psionicist. Recheck against current help/source evidence.
+
+## Skills and spells
+- Bare `slist` describes the current character's skills/spells, including current/max proficiency and MinPos/style details.
+- `slist <class>` describes class progression/unlock information.
+- `slist <low> <high>` may return a current-character level range.
+- Store current-character data and class progression separately; do not overwrite one with the other.
+- A real captured output included: `Spell: armor Current: 0 Max: 95 MinPos: fighting (evasive)`. Verify parser support and enforce MinPos/style through the actual brain.
+- Do not use an ability merely because it is known; check unlock, practice/proficiency, resource cost, MinPos, and required style.
+
+## Intelligence and scrolls
+Previously captured help evidence states: below level 20, anyone can recite scrolls; levels 70–80 require 23 INT; 80–90 require 24 INT; 90–100 require 25 INT. Mental Barrier is a Psionicist ability that temporarily increases INT according to proficiency; capture exact amount/duration before relying on it. Verify exact help wording and boundary conditions against the current corpus.
+
+## Food, water, and survival
+User-reported food policy:
+1. Use safe carried food when available.
+2. Use food in the current room when available.
+3. At Hilorex when the Avatar is present, buy inexpensive food using the reported `say I need food` interaction (reported cost: one copper).
+4. Away from a food source, use a verified, practiced class food spell only when appropriate and affordable.
+5. Otherwise route to a verified shop/source; do not waste travel or mana.
+Not every class has `create food`. Food and water spells are class-limited; verify availability before use.
+
+## Consumable safety
+Classify every consumable/activated item as verified beneficial, verified harmful, conditional, unknown/partially identified, conflicting, or known fatal. Unknown, conflicting, partially identified, or potentially harmful items must not be autonomously consumed, quaffed, drunk, eaten, recited, or activated. Identified does not automatically mean safe. User reported Blood of the Martyr may be fatal on consumption; this is a user-reported warning, not independently confirmed by the referenced egg corpus. Verify command outcome and inventory/resource changes; prevent repeated attempts after rejection, dropping, or failure.
+
+## Economy
+User reports merchants accept only certain categories, often accept only 1–2 of an item before becoming uninterested until reset, and have finite gold. Track acceptance, per-item limits, cash, reset observations, rejected offers, and actual transaction outcomes. Check item usefulness before selling. A prior discrepancy exists: Cartobot data reportedly uses 1 platinum = 500 copper, while Squishums assumed 1 platinum = 1,000 copper. Resolve from authoritative/live `worth` and `score` evidence; do not guess. Test CHA effects on merchant buy prices and sale proceeds separately. Theodore Dobbins and high-level farming details are user-reported leads; verify conditions, net proceeds, resource costs, and risks before automation.
+
+## Death and corpse recovery
+Help sources reportedly conflict on corpse decay/recovery timing. Retrieve a corpse promptly after a natural death; do not wait based on an unverified timer. Never deliberately die to test this.
+
+## World and starter-area leads
+User-reported context: Hilorex/Hobgoblin Keep and Recall 1; Blackmoor and Recall 2; clan/order hall and Recall 3; Magical Room accelerates mana restoration; Avatar of Hilorex provides restoration under conditions; Nestor is a shopkeeper and Knat is a town. Treat as reported until corroborated.
+
+Every mechanic must retain source, exact location, confidence, contradictions, affected code path, and test status. This file is an index, not an authority overriding original evidence.
