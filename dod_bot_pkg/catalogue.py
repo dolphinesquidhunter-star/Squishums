@@ -294,6 +294,8 @@ class CatalogueManager:
         identify_bp_cost: int = 2,
         config: Optional[BotConfig] = None,
         supplies: Optional[Any] = None,
+        knowledge: Optional[Any] = None,
+        world_intel: Optional[Any] = None,
     ) -> None:
         self.db = db
         self.gate = gate
@@ -302,6 +304,8 @@ class CatalogueManager:
         self.identify_bp_cost = identify_bp_cost
         self.config = config or BotConfig()
         self.supplies = supplies
+        self.knowledge = knowledge
+        self.world_intel = world_intel
 
         # Active combat tracking per target
         self._active_target: Optional[str] = None

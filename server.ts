@@ -2,17 +2,23 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import express, { type NextFunction, type Request, type Response } from 'express';
+import express, { type Express, type Request, type Response } from 'express';
+import {
+  PROFILE_ID_RE,
+  SUPPORTED_OPERATING_MODES,
+  buildLocalBrainUrl,
+  normalizeOperationalState,
+  resolveBridgeSettings,
+  validateControlPayload,
+  verifySameOriginHeader,
+} from './serverOps';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const ROOT_DIR = __dirname;
-const PROFILES_PATH = path.join(ROOT_DIR, 'dod_profiles.json');
-const DB_PATH = path.join(ROOT_DIR, 'dod_master.db');
+const DEFAULT_ROOT_DIR = __dirname;
 const PORT = Number(process.env.PORT || 3000);
 const HOST = '0.0.0.0';
-const PROFILE_ID_RE = /^[a-z0-9_]{1,40}$/;
 
 interface CommandResult {
   code: number | null;
@@ -22,13 +28,14 @@ interface CommandResult {
 }
 
 function runPython(
+  rootDir: string,
   args: string[],
   options: { stdinText?: string; timeoutMs?: number } = {}
 ): Promise<CommandResult> {
   const timeoutMs = options.timeoutMs ?? 25_000;
   return new Promise((resolve, reject) => {
     const child = spawn('python3', args, {
-      cwd: ROOT_DIR,
+      cwd: rootDir,
       shell: false,
       stdio: ['pipe', 'pipe', 'pipe'],
       env: {
@@ -76,7 +83,7 @@ function runPython(
   });
 }
 
-function loadAllowedProfiles(): {
+function loadAllowedProfiles(profilesPath: string): {
   activeCharacter: string | null;
   researchCharacter: string | null;
   allowedIds: Set<string>;
@@ -84,11 +91,11 @@ function loadAllowedProfiles(): {
   const allowedIds = new Set<string>();
   let activeCharacter: string | null = null;
   let researchCharacter: string | null = null;
-  if (!fs.existsSync(PROFILES_PATH)) {
+  if (!fs.existsSync(profilesPath)) {
     return { activeCharacter, researchCharacter, allowedIds };
   }
   try {
-    const raw = fs.readFileSync(PROFILES_PATH, 'utf8');
+    const raw = fs.readFileSync(profilesPath, 'utf8');
     const parsed = JSON.parse(raw) as {
       active_character?: unknown;
       research_character?: unknown;
@@ -114,12 +121,12 @@ function loadAllowedProfiles(): {
   return { activeCharacter, researchCharacter, allowedIds };
 }
 
-function resolveValidatedProfileId(rawId: unknown): string | null {
+function resolveValidatedProfileId(profilesPath: string, rawId: unknown): string | null {
   if (typeof rawId !== 'string') {
     return null;
   }
   const trimmed = rawId.trim();
-  const { activeCharacter, researchCharacter, allowedIds } = loadAllowedProfiles();
+  const { activeCharacter, researchCharacter, allowedIds } = loadAllowedProfiles(profilesPath);
   if (trimmed === 'active' && activeCharacter && allowedIds.has(activeCharacter)) {
     return activeCharacter;
   }
@@ -132,80 +139,63 @@ function resolveValidatedProfileId(rawId: unknown): string | null {
   return null;
 }
 
-const DB_SUMMARY_SCRIPT = `
-import json, os, sqlite3
-db_path = "dod_master.db"
-if not os.path.exists(db_path):
-    print(json.dumps({"exists": False}))
-    raise SystemExit(0)
-conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
-conn.row_factory = sqlite3.Row
-def count(tbl):
-    try:
-        r = conn.execute(f"SELECT COUNT(*) FROM {tbl}").fetchone()
-        return int(r[0]) if r else 0
-    except Exception:
-        return 0
-state = None
-try:
-    row = conn.execute(
-        "SELECT char_name, level, class_name, race, room_vnum, room_title, room_area, hp_cur, hp_max, mv_cur, mv_max, total_copper, updated_at FROM character_state WHERE id = 1"
-    ).fetchone()
-    if row:
-        state = dict(row)
-except Exception:
-    pass
-chars = []
-try:
-    rows = conn.execute(
-        "SELECT char_name, race, class_name, level, total_xp_gained, cycles_completed, total_kills, current_area, current_room_vnum, status, updated_at FROM research_characters ORDER BY updated_at DESC LIMIT 10"
-    ).fetchall()
-    chars = [dict(r) for r in rows]
-except Exception:
-    pass
-print(json.dumps({
-    "exists": True,
-    "counts": {
-        "cartobot_areas": count("cartobot_areas"),
-        "cartobot_rooms": count("cartobot_rooms"),
-        "cartobot_exits": count("cartobot_exits"),
-        "cartobot_mobs": count("cartobot_mobs"),
-        "cartobot_items": count("cartobot_items"),
-        "cartobot_discrepancies": count("cartobot_discrepancies"),
-        "knowledge_claims": count("knowledge_claims"),
-        "hlist_entries": count("help_entry_archive"),
-        "research_experiments": count("research_experiments"),
-        "command_log": count("command_log"),
-    },
-    "character_state": state,
-    "research_characters": chars,
-}))
-`;
-
-function verifySameOriginHeader(req: Request, res: Response, next: NextFunction): void {
-  const xrw = req.get('x-requested-with');
-  if (xrw !== 'DoD-Workbench') {
-    res.status(403).json({ error: 'Missing required X-Requested-With header.' });
-    return;
+function tryParseJsonObject(raw: string): Record<string, unknown> | null {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return null;
   }
-  const origin = req.get('origin');
-  const host = req.get('host');
-  if (origin && host) {
-    try {
-      const originUrl = new URL(origin);
-      if (originUrl.host !== host) {
-        res.status(403).json({ error: 'Cross-origin credential requests are forbidden.' });
-        return;
-      }
-    } catch {
-      res.status(403).json({ error: 'Invalid request origin.' });
-      return;
-    }
+  try {
+    const parsed = JSON.parse(trimmed) as unknown;
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
   }
-  next();
 }
 
-async function startServer(): Promise<void> {
+export interface WorkbenchAppOptions {
+  rootDir?: string;
+  portOverride?: number;
+  dbPathOverride?: string;
+}
+
+export function createWorkbenchApp(options: WorkbenchAppOptions = {}): Express {
+  const rootDir = path.resolve(options.rootDir ?? DEFAULT_ROOT_DIR);
+  const profilesPath = path.join(rootDir, 'dod_profiles.json');
+  const credentialsPath = path.join(rootDir, 'dod_local_credentials.json');
+  const envFilePath = path.join(rootDir, '.env');
+  const dbPathOverride = options.dbPathOverride;
+  const portOverride = options.portOverride;
+
+  const buildVerifyLauncherBaseArgs = (): string[] => {
+    const args = ['-m', 'dod_bot_pkg.verify_launcher', '--dir', rootDir];
+    if (portOverride !== undefined) {
+      args.push('--port', String(portOverride));
+    }
+    if (dbPathOverride !== undefined) {
+      args.push('--db', dbPathOverride);
+    }
+    return args;
+  };
+
+  const buildDevResearchBaseArgs = (): string[] => {
+    const args = [
+      '-m',
+      'dod_bot_pkg.dev_research',
+      '--profiles',
+      profilesPath,
+      '--credentials',
+      credentialsPath,
+      '--env-file',
+      envFilePath,
+    ];
+    if (dbPathOverride !== undefined) {
+      args.push('--db', dbPathOverride);
+    }
+    return args;
+  };
+
   const app = express();
   app.set('trust proxy', 1);
   app.use(express.json({ limit: '16kb' }));
@@ -213,33 +203,40 @@ async function startServer(): Promise<void> {
   app.get('/api/status', async (_req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
     try {
-      const [valRes, dbRes] = await Promise.all([
-        runPython(['-m', 'dod_bot_pkg.dev_research', '--validate-credentials'], { timeoutMs: 20_000 }),
-        fs.existsSync(DB_PATH)
-          ? runPython(['-c', DB_SUMMARY_SCRIPT], { timeoutMs: 10_000 })
-          : Promise.resolve({ code: 0, stdout: '{"exists":false}', stderr: '', timedOut: false }),
+      const [valRes, runtimeRes] = await Promise.all([
+        runPython(rootDir, [...buildDevResearchBaseArgs(), '--validate-credentials'], {
+          timeoutMs: 20_000,
+        }),
+        runPython(rootDir, [...buildVerifyLauncherBaseArgs(), '--brain-status', '--json'], {
+          timeoutMs: 15_000,
+        }),
       ]);
 
       if (valRes.timedOut || valRes.code !== 0) {
-        res.status(500).json({
-          error: 'Failed to inspect startup credential state.',
-        });
+        res.status(500).json({ error: 'Failed to inspect startup credential state.' });
         return;
       }
 
-      const validationPayload = JSON.parse(valRes.stdout) as Record<string, unknown>;
-      let dbSummary: Record<string, unknown> = { exists: false };
-      if (dbRes.code === 0 && dbRes.stdout.trim()) {
-        try {
-          dbSummary = JSON.parse(dbRes.stdout) as Record<string, unknown>;
-        } catch {
-          dbSummary = { exists: fs.existsSync(DB_PATH) };
-        }
+      const validationPayload = tryParseJsonObject(valRes.stdout);
+      if (!validationPayload) {
+        res.status(500).json({ error: 'Malformed credential status payload.' });
+        return;
       }
+
+      const runtimePayload =
+        !runtimeRes.timedOut && runtimeRes.code === 0 ? tryParseJsonObject(runtimeRes.stdout) : null;
+      const database =
+        runtimePayload && typeof runtimePayload.database === 'object' && runtimePayload.database !== null
+          ? runtimePayload.database
+          : { exists: false, ok: false, status: 'unavailable' };
+      const operationalState = normalizeOperationalState(runtimePayload?.overall_state);
 
       res.json({
         ...validationPayload,
-        database: dbSummary,
+        runtime: runtimePayload,
+        operational_state: operationalState,
+        database,
+        supported_operating_modes: SUPPORTED_OPERATING_MODES,
         checkedAt: new Date().toISOString(),
       });
     } catch {
@@ -247,10 +244,212 @@ async function startServer(): Promise<void> {
     }
   });
 
+  app.post('/api/ops/diagnostics', verifySameOriginHeader, async (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      const diagRes = await runPython(
+        rootDir,
+        [...buildVerifyLauncherBaseArgs(), '--diagnostics', '--json'],
+        { timeoutMs: 25_000 }
+      );
+      if (diagRes.timedOut) {
+        res.status(504).json({ error: 'Operational diagnostics timed out.' });
+        return;
+      }
+      const parsed = tryParseJsonObject(diagRes.stdout);
+      if (!parsed) {
+        res.status(500).json({ error: 'Diagnostics runner produced unreadable output.' });
+        return;
+      }
+      res.json(parsed);
+    } catch {
+      res.status(500).json({ error: 'Failed to execute operational diagnostics.' });
+    }
+  });
+
+  app.post('/api/ops/brain/start', verifySameOriginHeader, async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const body = (req.body ?? {}) as { requireExistingDb?: unknown };
+    const args = [...buildVerifyLauncherBaseArgs(), '--start-brain', '--json'];
+    if (body.requireExistingDb === true) {
+      args.push('--require-existing-db');
+    }
+    try {
+      const startRes = await runPython(rootDir, args, { timeoutMs: 30_000 });
+      if (startRes.timedOut) {
+        res.status(504).json({ ok: false, error: 'Timed out starting BotBrain.' });
+        return;
+      }
+      const parsed = tryParseJsonObject(startRes.stdout);
+      if (!parsed) {
+        res.status(500).json({ ok: false, error: 'Failed to parse BotBrain startup response.' });
+        return;
+      }
+      res.status(parsed.ok ? 200 : 409).json(parsed);
+    } catch {
+      res.status(500).json({ ok: false, error: 'Failed to start BotBrain process.' });
+    }
+  });
+
+  app.post('/api/ops/brain/stop', verifySameOriginHeader, async (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      const stopRes = await runPython(
+        rootDir,
+        [...buildVerifyLauncherBaseArgs(), '--stop-brain', '--json'],
+        { timeoutMs: 20_000 }
+      );
+      if (stopRes.timedOut) {
+        res.status(504).json({ ok: false, error: 'Timed out stopping BotBrain.' });
+        return;
+      }
+      const parsed = tryParseJsonObject(stopRes.stdout);
+      if (!parsed) {
+        res.status(500).json({ ok: false, error: 'Failed to parse BotBrain shutdown response.' });
+        return;
+      }
+      res.status(parsed.ok ? 200 : 409).json(parsed);
+    } catch {
+      res.status(500).json({ ok: false, error: 'Failed to stop BotBrain process.' });
+    }
+  });
+
+  app.post('/api/ops/control', verifySameOriginHeader, async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const validated = validateControlPayload(req.body);
+    if (!validated.ok) {
+      res.status(400).json({ ok: false, error: validated.error });
+      return;
+    }
+
+    const bridge = resolveBridgeSettings(rootDir);
+    const effectivePort = portOverride ?? bridge.port;
+    const url = buildLocalBrainUrl(effectivePort, '/bridge/control');
+
+    try {
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      };
+      if (bridge.bridgeToken) {
+        headers['X-Bridge-Token'] = bridge.bridgeToken;
+      }
+      const upstream = await fetch(url, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          action: validated.action,
+          ...(validated.mode ? { mode: validated.mode } : {}),
+          ...(validated.reason ? { reason: validated.reason } : {}),
+          ...(validated.confirm ? { confirm: validated.confirm } : {}),
+        }),
+        signal: AbortSignal.timeout(8_000),
+      });
+      const text = await upstream.text();
+      const parsed = tryParseJsonObject(text) ?? { ok: upstream.ok, raw_status: upstream.status };
+      res.status(upstream.status).json(parsed);
+    } catch {
+      res.status(503).json({
+        ok: false,
+        error: 'brain_offline_or_failed',
+        message: `BotBrain is offline or unreachable on 127.0.0.1:${effectivePort}.`,
+      });
+    }
+  });
+
+  app.post('/api/ops/character/select', verifySameOriginHeader, async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const body = (req.body ?? {}) as { characterId?: unknown };
+    const validatedId = resolveValidatedProfileId(profilesPath, body.characterId);
+    if (!validatedId || validatedId === 'research') {
+      res.status(400).json({ ok: false, error: 'Unknown or invalid character profile ID.' });
+      return;
+    }
+
+    try {
+      const runtimeRes = await runPython(
+        rootDir,
+        [...buildVerifyLauncherBaseArgs(), '--brain-status', '--json'],
+        { timeoutMs: 12_000 }
+      );
+      const runtime =
+        !runtimeRes.timedOut && runtimeRes.code === 0 ? tryParseJsonObject(runtimeRes.stdout) : null;
+      const brainObj =
+        runtime && typeof runtime.brain === 'object' && runtime.brain !== null
+          ? (runtime.brain as Record<string, unknown>)
+          : null;
+      const brainStatusObj =
+        brainObj && typeof brainObj.status === 'object' && brainObj.status !== null
+          ? (brainObj.status as Record<string, unknown>)
+          : null;
+      const overallState = typeof runtime?.overall_state === 'string' ? runtime.overall_state : '';
+      if (
+        overallState === 'running' ||
+        overallState === 'verifying' ||
+        brainStatusObj?.bridge_connected === true
+      ) {
+        res.status(409).json({
+          ok: false,
+          error: 'Disconnect Mudlet and stop active bot runs before switching the active character profile.',
+        });
+        return;
+      }
+
+      const switchScript = [
+        'import json, sys',
+        'from dod_bot_pkg.config import switch_active_character_profile',
+        'res = switch_active_character_profile(sys.argv[1], sys.argv[2])',
+        'print(json.dumps(res))',
+      ].join('\n');
+
+      const swRes = await runPython(rootDir, ['-c', switchScript, profilesPath, validatedId], {
+        timeoutMs: 12_000,
+      });
+      if (swRes.timedOut || swRes.code !== 0) {
+        res.status(400).json({
+          ok: false,
+          error: 'Refused switching active character profile.',
+        });
+        return;
+      }
+      const parsed = tryParseJsonObject(swRes.stdout);
+      if (!parsed) {
+        res.status(500).json({ ok: false, error: 'Invalid response while switching active character.' });
+        return;
+      }
+      res.json({ ok: true, ...parsed });
+    } catch {
+      res.status(500).json({ ok: false, error: 'Failed to switch active character profile.' });
+    }
+  });
+
+  app.post('/api/ops/replay-sim', verifySameOriginHeader, async (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      const simRes = await runPython(
+        rootDir,
+        [...buildVerifyLauncherBaseArgs(), '--replay-sim-only', '--json'],
+        { timeoutMs: 60_000 }
+      );
+      if (simRes.timedOut) {
+        res.status(504).json({ ok: false, error: 'Offline replay/simulation timed out.' });
+        return;
+      }
+      const parsed = tryParseJsonObject(simRes.stdout);
+      if (!parsed) {
+        res.status(500).json({ ok: false, error: 'Failed to parse offline replay/simulation output.' });
+        return;
+      }
+      res.status(parsed.ok ? 200 : 500).json(parsed);
+    } catch {
+      res.status(500).json({ ok: false, error: 'Failed to execute offline replay/simulation suite.' });
+    }
+  });
+
   app.post('/api/credentials/recover', verifySameOriginHeader, async (req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
     const body = (req.body ?? {}) as { characterId?: unknown; password?: unknown };
-    const validatedId = resolveValidatedProfileId(body.characterId);
+    const validatedId = resolveValidatedProfileId(profilesPath, body.characterId);
     if (!validatedId) {
       res.status(400).json({ error: 'Unknown or invalid character profile ID.' });
       return;
@@ -269,9 +468,9 @@ async function startServer(): Promise<void> {
 
     try {
       const cmdRes = await runPython(
+        rootDir,
         [
-          '-m',
-          'dod_bot_pkg.dev_research',
+          ...buildDevResearchBaseArgs(),
           '--character',
           validatedId,
           '--recover-credentials',
@@ -284,13 +483,15 @@ async function startServer(): Promise<void> {
       );
 
       if (cmdRes.timedOut || cmdRes.code !== 0) {
-        res.status(400).json({
-          error: 'Credential storage failed validation.',
-        });
+        res.status(400).json({ error: 'Credential storage failed validation.' });
         return;
       }
 
-      const parsed = JSON.parse(cmdRes.stdout) as Record<string, unknown>;
+      const parsed = tryParseJsonObject(cmdRes.stdout);
+      if (!parsed) {
+        res.status(500).json({ error: 'Malformed credential storage output.' });
+        return;
+      }
       res.json({
         ok: true,
         profile_id: parsed.profile_id,
@@ -310,7 +511,7 @@ async function startServer(): Promise<void> {
   app.post('/api/live/inspect-readonly', verifySameOriginHeader, async (req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
     const body = (req.body ?? {}) as { characterId?: unknown };
-    const validatedId = resolveValidatedProfileId(body.characterId);
+    const validatedId = resolveValidatedProfileId(profilesPath, body.characterId);
     if (!validatedId) {
       res.status(400).json({ error: 'Unknown or invalid character profile ID.' });
       return;
@@ -318,7 +519,8 @@ async function startServer(): Promise<void> {
 
     try {
       const cmdRes = await runPython(
-        ['-m', 'dod_bot_pkg.dev_research', '--character', validatedId, '--inspect-readonly'],
+        rootDir,
+        [...buildDevResearchBaseArgs(), '--character', validatedId, '--inspect-readonly'],
         { timeoutMs: 65_000 }
       );
       if (cmdRes.timedOut) {
@@ -329,12 +531,22 @@ async function startServer(): Promise<void> {
         res.status(500).json({ error: 'Live read-only inspection process failed.' });
         return;
       }
-      const parsed = JSON.parse(cmdRes.stdout) as Record<string, unknown>;
+      const parsed = tryParseJsonObject(cmdRes.stdout);
+      if (!parsed) {
+        res.status(500).json({ error: 'Malformed live inspection output.' });
+        return;
+      }
       res.json(parsed);
     } catch {
       res.status(500).json({ error: 'Failed to run live read-only inspection.' });
     }
   });
+
+  return app;
+}
+
+async function startServer(): Promise<void> {
+  const app = createWorkbenchApp();
 
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
@@ -344,7 +556,7 @@ async function startServer(): Promise<void> {
     });
     app.use(vite.middlewares);
   } else {
-    const distDir = path.resolve(ROOT_DIR, 'dist');
+    const distDir = path.resolve(DEFAULT_ROOT_DIR, 'dist');
     app.use(express.static(distDir));
     app.get('*', (_req: Request, res: Response) => {
       res.sendFile(path.join(distDir, 'index.html'));
@@ -356,4 +568,6 @@ async function startServer(): Promise<void> {
   });
 }
 
-void startServer();
+if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
+  void startServer();
+}

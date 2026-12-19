@@ -1,0 +1,180 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import type { AddressInfo } from 'node:net';
+import {
+  buildLocalBrainUrl,
+  normalizeOperationalState,
+  resolveBridgeSettings,
+  validateControlPayload,
+} from '../serverOps';
+import { createWorkbenchApp } from '../server';
+
+function startTestServer(rootDir: string, portOverride: number, dbPathOverride: string): Promise<{
+  baseUrl: string;
+  close: () => Promise<void>;
+}> {
+  const app = createWorkbenchApp({ rootDir, portOverride, dbPathOverride });
+  const server = http.createServer(app);
+  return new Promise((resolve) => {
+    server.listen(0, '127.0.0.1', () => {
+      const addr = server.address() as AddressInfo;
+      resolve({
+        baseUrl: `http://127.0.0.1:${addr.port}`,
+        close: () => new Promise<void>((resClose) => server.close(() => resClose())),
+      });
+    });
+  });
+}
+
+test('serverOps pure validators and state classifier enforce allowlists and localhost pinning', () => {
+  assert.equal(buildLocalBrainUrl(4765, '/bridge/control'), 'http://127.0.0.1:4765/bridge/control');
+  assert.throws(() => buildLocalBrainUrl(0, '/bridge/control'));
+  assert.throws(() => buildLocalBrainUrl(4765, '/etc/passwd'));
+
+  const validStop = validateControlPayload({ action: 'botstop', reason: 'test' });
+  assert.equal(validStop.ok, true);
+
+  const invalidAction = validateControlPayload({ action: 'exec_shell' });
+  assert.equal(invalidAction.ok, false);
+
+  const validMode = validateControlPayload({ action: 'set_mode', mode: 'autonomous_verification' });
+  assert.equal(validMode.ok, true);
+
+  const invalidMode = validateControlPayload({ action: 'set_mode', mode: 'unsafe_mode' });
+  assert.equal(invalidMode.ok, false);
+
+  for (const stateId of [
+    'brain_offline_or_failed',
+    'db_unavailable',
+    'bridge_disconnected',
+    'game_disconnected',
+    'bot_stopped',
+    'verifying',
+    'paused_stuck',
+    'running',
+  ]) {
+    assert.equal(normalizeOperationalState(stateId).id, stateId);
+  }
+  assert.equal(normalizeOperationalState('unknown_xyz').id, 'brain_offline_or_failed');
+});
+
+test('resolveBridgeSettings reads .env without leaking outside server', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dod-ops-env-'));
+  try {
+    fs.writeFileSync(
+      path.join(dir, '.env'),
+      'DOD_BRIDGE_PORT=4911\nDOD_BRIDGE_TOKEN="secret_tok_abc"\n',
+      'utf8'
+    );
+    const cfg = resolveBridgeSettings(dir, {});
+    assert.equal(cfg.host, '127.0.0.1');
+    assert.equal(cfg.port, 4911);
+    assert.equal(cfg.authConfigured, true);
+    assert.equal(cfg.bridgeToken, 'secret_tok_abc');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('Express workbench API enforces CSRF, distinguishes missing DB, switches characters safely, and keeps secrets hidden', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dod-ops-http-'));
+  const repoRoot = process.cwd();
+  const dbPath = path.join(dir, 'never_created.db');
+  fs.writeFileSync(
+    path.join(dir, 'dod_profiles.json'),
+    JSON.stringify(
+      {
+        active_character: 'loriska',
+        research_character: 'kaelindra',
+        credentials_file: 'dod_local_credentials.json',
+        trusted_players: [],
+        profiles: {
+          loriska: { name: 'Loriska', race: 'Human', class_name: 'Warrior' },
+          kaelindra: { name: 'Kaelindra', race: 'Half-Elf', class_name: 'Ranger' },
+          example_char: { name: 'ExampleChar' },
+        },
+      },
+      null,
+      2
+    ),
+    'utf8'
+  );
+  fs.writeFileSync(path.join(dir, '.gitignore'), 'dod_local_credentials.json\n.env\n', 'utf8');
+  fs.symlinkSync(path.join(repoRoot, 'dod_bot_pkg'), path.join(dir, 'dod_bot_pkg'));
+
+  const srv = await startTestServer(dir, 49991, dbPath);
+  try {
+    // 1. GET /api/status is non-mutating and reports db_unavailable when DB absent
+    const stRes = await fetch(`${srv.baseUrl}/api/status`);
+    assert.equal(stRes.status, 200);
+    const stBody = (await stRes.json()) as {
+      operational_state?: { id?: string };
+      database?: { exists?: boolean };
+    };
+    assert.equal(stBody.operational_state?.id, 'db_unavailable');
+    assert.equal(stBody.database?.exists, false);
+    assert.equal(fs.existsSync(dbPath), false);
+
+    // 2. Mutating POST without X-Requested-With returns 403
+    const csrfRes = await fetch(`${srv.baseUrl}/api/ops/brain/stop`, { method: 'POST' });
+    assert.equal(csrfRes.status, 403);
+
+    // 3. Control when Brain offline returns 503 brain_offline_or_failed
+    const ctrlOffline = await fetch(`${srv.baseUrl}/api/ops/control`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'DoD-Workbench',
+      },
+      body: JSON.stringify({ action: 'botstop' }),
+    });
+    assert.equal(ctrlOffline.status, 503);
+    const ctrlOfflineBody = (await ctrlOffline.json()) as { error?: string };
+    assert.equal(ctrlOfflineBody.error, 'brain_offline_or_failed');
+
+    // 4. Character switching validates profile IDs and mutates active_character cleanly
+    const badSwitch = await fetch(`${srv.baseUrl}/api/ops/character/select`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'DoD-Workbench',
+      },
+      body: JSON.stringify({ characterId: 'example_char' }),
+    });
+    assert.equal(badSwitch.status, 400);
+
+    const okSwitch = await fetch(`${srv.baseUrl}/api/ops/character/select`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'DoD-Workbench',
+      },
+      body: JSON.stringify({ characterId: 'kaelindra' }),
+    });
+    assert.equal(okSwitch.status, 200);
+    const profilesAfter = JSON.parse(
+      fs.readFileSync(path.join(dir, 'dod_profiles.json'), 'utf8')
+    ) as { active_character?: string };
+    assert.equal(profilesAfter.active_character, 'kaelindra');
+    assert.equal(fs.existsSync(dbPath), false);
+
+    // 5. Non-mutating diagnostics endpoint runs cleanly without creating DB
+    const diagRes = await fetch(`${srv.baseUrl}/api/ops/diagnostics`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'DoD-Workbench',
+      },
+      body: JSON.stringify({}),
+    });
+    assert.equal(diagRes.status, 200);
+    assert.equal(fs.existsSync(dbPath), false);
+  } finally {
+    await srv.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

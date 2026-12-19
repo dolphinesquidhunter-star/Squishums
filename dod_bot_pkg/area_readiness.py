@@ -90,6 +90,7 @@ class AreaReadinessManager:
         bosses: Optional[Any] = None,
         blood: Optional[Any] = None,
         supplies: Optional[Any] = None,
+        knowledge: Optional[Any] = None,
         world_intel: Optional[Any] = None,
         ankheg_min_level: int = 25,
         bp_safety_buffer: int = 15,
@@ -101,6 +102,7 @@ class AreaReadinessManager:
         self.bosses = bosses
         self.blood = blood
         self.supplies = supplies
+        self.knowledge = knowledge
         self.world_intel = world_intel
         self.ankheg_min_level = int(ankheg_min_level)
         self.bp_safety_buffer = int(bp_safety_buffer)

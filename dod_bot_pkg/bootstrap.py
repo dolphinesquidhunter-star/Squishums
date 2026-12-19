@@ -133,6 +133,8 @@ class BootstrapManager:
         sleep_fn: Optional[Callable[[float], Awaitable[None]]] = None,
         step_timeout_sec: Optional[float] = None,
         report_path: Optional[str] = None,
+        knowledge: Optional[Any] = None,
+        world_intel: Optional[Any] = None,
     ) -> None:
         self.db = db
         self.gate = gate
@@ -143,6 +145,8 @@ class BootstrapManager:
         self.login = login
         self.bosses = bosses
         self.config = config
+        self.knowledge = knowledge
+        self.world_intel = world_intel
         self._clock = clock or time.monotonic
         self._sleep = sleep_fn or asyncio.sleep
         self.step_timeout_sec = float(

@@ -12,9 +12,11 @@ from __future__ import annotations
 
 import ast
 import hashlib
+import io
 import json
 import re
 import time
+import zipfile
 from pathlib import Path
 from typing import Any, Optional
 
@@ -28,7 +30,9 @@ from dod_bot_pkg.knowledge import (
     sha256_text,
 )
 
-CARTOBOT_IMPORTER_VERSION = "cartobot_bundle_importer_v2.0"
+CARTOBOT_IMPORTER_VERSION = "cartobot_bundle_importer_v2.1"
+
+DEFAULT_CARTOBOT_ZIP_URL = "https://gangien8000.ngrok.app/cartobot-src.zip"
 
 DEFAULT_CARTOBOT_BUNDLE_PATH = (
     Path(__file__).resolve().parent.parent
@@ -106,6 +110,31 @@ def split_bundle_sections(raw_text: str) -> dict[str, dict[str, Any]]:
             "line_count": line_count,
             "sha256": hashlib.sha256(content.encode("utf-8", errors="replace")).hexdigest(),
         }
+    return sections
+
+
+def parse_cartobot_zip_bytes(zip_bytes: bytes) -> dict[str, dict[str, Any]]:
+    """Parse an in-memory ``cartobot-src.zip`` archive into bundle sections without disk writes."""
+    sections: dict[str, dict[str, Any]] = {}
+    with zipfile.ZipFile(io.BytesIO(zip_bytes), "r") as zf:
+        for info in sorted(zf.infolist(), key=lambda x: x.filename):
+            if info.is_dir():
+                continue
+            fname = info.filename.lstrip("./")
+            relpath = fname if fname.startswith("cartobot/") else f"cartobot/{fname}"
+            if not fname.endswith((".py", ".md", ".txt", ".sh", ".json")):
+                continue
+            raw_bytes = zf.read(info.filename)
+            content = raw_bytes.decode("utf-8", errors="replace")
+            line_count = content.count("\n") + (1 if content and not content.endswith("\n") else 0)
+            sections[relpath] = {
+                "relpath": relpath,
+                "content": content,
+                "start_line": 1,
+                "end_line": max(1, line_count),
+                "line_count": line_count,
+                "sha256": hashlib.sha256(content.encode("utf-8", errors="replace")).hexdigest(),
+            }
     return sections
 
 
@@ -1092,6 +1121,132 @@ def _build_extracted_records(
         ambiguity_reason="unverified_regional_bank_fees_and_unconfirmed_crow_marsh_cap",
     )
 
+    # ------------------------------------------------------------------
+    # 8. 2026-12-17 Cartobot Source Delta (cartobot-src.zip / Areas / Combat / Movement)
+    # ------------------------------------------------------------------
+    bribe_links = _cval("BRIBE_LINKS", {})
+    delta_2026_records: list[dict[str, Any]] = [
+        {
+            "key": "cb_2026_12_17_bribe_links_tredric_bareb",
+            "domain": "transportation",
+            "subject": "Tredric Bareb bribe link #17031 <-> #1931",
+            "predicate": "bribe_gate_bypass",
+            "origin": "cartobot_tested",
+            "lines": _cline("BRIBE_LINKS", "cartobot-src.zip"),
+            "text": (
+                "Cartobot BRIBE_LINKS passage rule: Tredric / Bareb links Blackmoor South Gate (#17031) "
+                "<-> Eastern Meadow/Myrlith approach (#1931) via coin bribe when carrying fare coins."
+            ),
+            "effects": {
+                "bribe_links": bribe_links if isinstance(bribe_links, dict) else {"17031_1931": ["Tredric", "Bareb"]},
+                "vnum_pair": [17031, 1931],
+                "npcs": ["Tredric", "Bareb"],
+            },
+        },
+        {
+            "key": "cb_2026_12_17_willowland_shadowwood_traps",
+            "domain": "world_hazard",
+            "subject": "Willowland and Shadow Wood (#10042-#10130)",
+            "predicate": "traps_hazards_and_vahlkarian_camp",
+            "origin": "cartobot_tested",
+            "lines": "cartobot-src.zip (shadowwood.are / Willowland)",
+            "text": (
+                "Willowland / shadowwood.are (#10042-#10130) contains snare/pit traps, aggressive Vahlkarian camp defenders, "
+                "and high-burst forest hazards requiring conservative avoid/level gating."
+            ),
+            "effects": {
+                "vnum_min": 10042,
+                "vnum_max": 10130,
+                "vnum_ranges": [[10042, 10130]],
+                "area": "Willowland",
+                "zone_file": "shadowwood.are",
+                "subhazards": ["traps", "Vahlkarian camp"],
+                "recommended_avoid": True,
+            },
+        },
+        {
+            "key": "cb_2026_12_17_is_mob_line_exact_start",
+            "domain": "parser_rule",
+            "subject": "is_mob_line exact start matching",
+            "predicate": "mob_line_false_positive_filter",
+            "origin": "cartobot_tested",
+            "lines": _cline("is_mob_line", "cartobot-src.zip"),
+            "text": (
+                "Mob presence detection `is_mob_line()` uses exact line-start matching (or leading aura prefix) "
+                "against known mob strings so player names, tells, and room prose substrings never trigger false targets."
+            ),
+            "effects": {"exact_start_match": True, "prevents_prose_false_targets": True},
+        },
+        {
+            "key": "cb_2026_12_17_kill_cap_and_stay_pay_xp",
+            "domain": "combat_mechanic",
+            "subject": "mob kill queue CAPPED_KILLS ROTATE_NEAR HARD_CAP STAY_PAY_XP",
+            "predicate": "xp_rotation_and_kill_cap_thresholds",
+            "origin": "cartobot_tested",
+            "lines": f"{_cline('CAPPED_KILLS', 'cartobot-src.zip')}",
+            "text": (
+                f"Cartobot kill-rotation thresholds: CAPPED_KILLS={int(_cval('CAPPED_KILLS', 9))}, "
+                f"ROTATE_NEAR={int(_cval('ROTATE_NEAR', 5))}, HARD_CAP={int(_cval('HARD_CAP', 13))}, "
+                f"and STAY_PAY_XP={int(_cval('STAY_PAY_XP', 30000))} XP minimum to stay in zone vs rotating targets."
+            ),
+            "effects": {
+                "capped_kills": int(_cval("CAPPED_KILLS", 9)),
+                "rotate_near": int(_cval("ROTATE_NEAR", 5)),
+                "hard_cap": int(_cval("HARD_CAP", 13)),
+                "stay_pay_xp": int(_cval("STAY_PAY_XP", 30000)),
+            },
+        },
+        {
+            "key": "cb_2026_12_17_crowd_flee_wet_room_one_round_hit",
+            "domain": "combat_mechanic",
+            "subject": "crowd flee HIT_BY_RE WET_ROOM and ONE_ROUND_HIT",
+            "predicate": "multi_attacker_and_burst_safety",
+            "origin": "cartobot_tested",
+            "lines": _cline("HIT_BY_RE", "cartobot-src.zip"),
+            "text": (
+                "Multi-attacker combat guard `HIT_BY_RE` triggers early crowd flee at `crowd_flee_hp=0.8` (80% HP) "
+                "when taking hits from multiple attackers; `ONE_ROUND_HIT` logs high opening-round bursts; "
+                "`WET_ROOM` marks water/wet terrain hazards requiring swim/fly/move checks."
+            ),
+            "effects": {
+                "crowd_flee_hp": float(_cval("CROWD_FLEE_HP", 0.8) if _cval("CROWD_FLEE_HP") is not None else 0.8),
+                "hit_by_pattern": _cval("HIT_BY_RE", {}).get("pattern") if isinstance(_cval("HIT_BY_RE"), dict) else None,
+                "wet_room_pattern": _cval("WET_ROOM", {}).get("pattern") if isinstance(_cval("WET_ROOM"), dict) else None,
+                "one_round_hit_tracked": True,
+            },
+        },
+        {
+            "key": "cb_2026_12_17_burnable_light_step_away_and_shut_rest",
+            "domain": "survival",
+            "subject": "BURNABLE_LIGHT step_away and shut room rest guard",
+            "predicate": "light_chase_and_rest_safety",
+            "origin": "cartobot_tested",
+            "lines": _cline("BURNABLE_LIGHT", "cartobot-src.zip"),
+            "text": (
+                "`BURNABLE_LIGHT` tracks timed burnable light sources separately from permanent glow items; "
+                "`step_away` performs a 2-move retreat to shed chasing mobs/aggressors; "
+                "never rest/sleep inside shut or locked rooms where doors block escape."
+            ),
+            "effects": {
+                "burnable_light_tracked": True,
+                "step_away_moves": 2,
+                "no_rest_in_shut_rooms": True,
+            },
+        },
+    ]
+    for rec in delta_2026_records:
+        add(
+            rec["key"],
+            domain=rec["domain"],
+            subject=rec["subject"],
+            predicate=rec["predicate"],
+            knowledge_origin=rec["origin"],
+            source_file="cartobot/dodbot.py",
+            source_lines=rec["lines"],
+            source_text=rec["text"],
+            effects=rec["effects"],
+        )
+
     return records
 
 
@@ -1099,9 +1254,11 @@ def import_cartobot_bundle(
     target: KnowledgeManager | BotDatabase,
     *,
     bundle_path: Optional[str | Path] = None,
+    zip_path: Optional[str | Path] = None,
+    zip_bytes: Optional[bytes] = None,
     observed_at_utc: Optional[float] = None,
 ) -> dict[str, Any]:
-    """Parse the Cartobot source bundle file and idempotently import all structured knowledge claims.
+    """Parse the Cartobot source bundle or zip archive and idempotently import structured claims.
 
     Strictly preserves Cartobot provenance (`source_table='cartobot_source_bundle'`,
     `source_type='help'`/`'player'`, NEVER `'empirical'`, and `metadata['verified_locally']=False`).
@@ -1114,13 +1271,31 @@ def import_cartobot_bundle(
     else:
         raise TypeError(f"Expected KnowledgeManager or BotDatabase, got {type(target).__name__}")
 
-    bpath = resolve_cartobot_bundle_path(bundle_path)
-    if not bpath.exists():
-        raise FileNotFoundError(f"Cartobot source bundle not found: {bpath}")
+    if zip_bytes is not None:
+        bpath = Path(zip_path) if zip_path is not None else Path("cartobot-src.zip")
+        bundle_hash = hashlib.sha256(zip_bytes).hexdigest()
+        sections = parse_cartobot_zip_bytes(zip_bytes)
+        bundle_text = "\n".join(s["content"] for s in sections.values())
+    elif zip_path is not None and Path(zip_path).exists():
+        bpath = Path(zip_path)
+        raw_zip = bpath.read_bytes()
+        bundle_hash = hashlib.sha256(raw_zip).hexdigest()
+        sections = parse_cartobot_zip_bytes(raw_zip)
+        bundle_text = "\n".join(s["content"] for s in sections.values())
+    else:
+        bpath = resolve_cartobot_bundle_path(bundle_path)
+        if not bpath.exists():
+            raise FileNotFoundError(f"Cartobot source bundle not found: {bpath}")
+        if bpath.suffix.lower() == ".zip":
+            raw_zip = bpath.read_bytes()
+            bundle_hash = hashlib.sha256(raw_zip).hexdigest()
+            sections = parse_cartobot_zip_bytes(raw_zip)
+            bundle_text = "\n".join(s["content"] for s in sections.values())
+        else:
+            bundle_text = bpath.read_text(encoding="utf-8", errors="replace")
+            bundle_hash = hashlib.sha256(bundle_text.encode("utf-8", errors="replace")).hexdigest()
+            sections = split_bundle_sections(bundle_text)
 
-    bundle_text = bpath.read_text(encoding="utf-8", errors="replace")
-    bundle_hash = hashlib.sha256(bundle_text.encode("utf-8", errors="replace")).hexdigest()
-    sections = split_bundle_sections(bundle_text)
     records = _build_extracted_records(bundle_text, sections)
 
     now_f = km._now_epoch(observed_at_utc)

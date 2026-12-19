@@ -920,8 +920,10 @@ function dodBot.renderStatusPanel(status)
     tostring(s.resource_type or "mana")
   )
   local mvText = string.format("%s/%s", tostring(s.mv_cur or "?"), tostring(s.mv_max or "?"))
-  local bridgeLabel = dodBot.isConnected() and ("connected:" .. tostring(dodBot.transportMode))
+  local isConnected = dodBot.isConnected()
+  local bridgeLabel = isConnected and ("connected:" .. tostring(dodBot.transportMode))
     or (dodBot.httpConnecting and "connecting:http" or "disconnected")
+  local bridgeColor = isConnected and "#86efac" or (dodBot.httpConnecting and "#fde047" or "#fca5a5")
   local reasonColor = isStuck and "#fde047" or "#e5e7eb"
 
   local blockedHtml = ""
@@ -963,9 +965,10 @@ function dodBot.renderStatusPanel(status)
     '<div style="font-family:Consolas,monospace;font-size:11px;color:#e5e7eb;padding:4px;">',
     bannerHtml,
     string.format(
-      '<div><b>STATE:</b> <span style="color:%s;">%s</span> | <b>BRIDGE:</b> %s</div>',
+      '<div><b>STATE:</b> <span style="color:%s;">%s</span> | <b>BRIDGE:</b> <span style="color:%s;">%s</span></div>',
       stateColor,
       htmlEscape(s.state or "STOPPED"),
+      bridgeColor,
       htmlEscape(bridgeLabel)
     ),
     string.format(
@@ -1525,6 +1528,12 @@ function dodBot.disconnect(skipRemoteNotify)
   dodBot.transportMode = "none"
   dodBot.rxBuffer = ""
   dodBot.renderStatusPanel(dodBot.lastStatus)
+end
+
+function dodBot.disconnectBridge()
+  dodBot.stopNow("#botdisconnect")
+  dodBot.disconnect(false)
+  logBot("yellow", "Disconnected Mudlet bridge safely (#botdisconnect). Run #botconnect to reconnect.")
 end
 
 function dodBot.scheduleBridgeReconnect(delaySec)
@@ -2799,6 +2808,10 @@ function dodBot.installHandlers()
     dodBot.connect()
   end))
 
+  table.insert(dodBot.aliasIds, tempAlias("^#botdisconnect$", function()
+    dodBot.disconnectBridge()
+  end))
+
   table.insert(dodBot.aliasIds, tempAlias("^#botcheck$", function()
     dodBot.checkConnection()
   end))
@@ -2836,7 +2849,7 @@ function dodBot.installHandlers()
 
   dodBot.configureLuaPaths()
   dodBot.initGeyserPanel()
-  logBot("cyan", "Bridge handlers & Geyser panel installed. Commands: #botconnect, #botverify, #botcheck, #botdiag, #botstart, #botstop, #botrestoreprompt, #botstatus, #botwhy")
+  logBot("cyan", "Bridge handlers & Geyser panel installed. Commands: #botconnect, #botdisconnect, #botverify, #botcheck, #botdiag, #botstart, #botstop, #botrestoreprompt, #botstatus, #botwhy")
 end
 
 dodBot.installHandlers()

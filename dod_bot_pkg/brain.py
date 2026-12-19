@@ -21,9 +21,11 @@ import hmac
 import json
 import logging
 import logging.handlers
+import os
 import random
 import re
 import secrets
+import signal
 import time
 from collections import deque
 from dataclasses import dataclass, field
@@ -44,6 +46,7 @@ from dod_bot_pkg.config import (
     load_active_character_session,
     redact_secrets,
     resolve_bridge_config,
+    resolve_db_path,
     resolve_mud_connection_config,
     scrub_log_text,
 )
@@ -87,9 +90,11 @@ from dod_bot_pkg.parser import (
     ParsedEvent,
     STUN_HOLD_SEC,
     StreamParser,
+    is_boxed_help_line,
     is_non_mob_entity,
     is_pager_prompt,
     looks_like_prompt,
+    normalize_boxed_help_text,
     split_fused_prompt_line,
     strip_ansi,
 )
@@ -277,6 +282,8 @@ class BotBrain:
         simulation_isolated: bool = False,
         sim_transport_send: Optional[Any] = None,
         capture_recorder: Optional[Any] = None,
+        require_existing_db: bool = False,
+        verify_db_integrity: bool = False,
     ) -> None:
         self.config = config or BotConfig()
         self._clock = clock or time.monotonic
@@ -284,7 +291,13 @@ class BotBrain:
         self._simulation_isolated: bool = bool(simulation_isolated)
         self._sim_transport_send = sim_transport_send
         self._capture_recorder = capture_recorder
-        self.db = BotDatabase(self.config.db_path, wall_clock=self._wall_clock)
+        self._shutdown_event: Optional[asyncio.Event] = None
+        self.db = BotDatabase(
+            self.config.db_path,
+            wall_clock=self._wall_clock,
+            require_existing=require_existing_db,
+            verify_integrity=verify_db_integrity,
+        )
         self.parser = StreamParser()
 
         self.writer: Optional[asyncio.StreamWriter] = None
@@ -334,6 +347,7 @@ class BotBrain:
         self.online_players: set[str] = set()
         self._passive_prac_lines: list[str] = []
         self._in_passive_prac: bool = False
+        self._passive_help_lines: list[str] = []
         self._incapacitated_paused: bool = False
         self._user_botstop_tripped: bool = False
         self._mudlet_enabled_flag: bool = False
@@ -385,6 +399,8 @@ class BotBrain:
         self.knowledge = KnowledgeManager(self.db, clock=self._wall_clock)
         self.knowledge_seed_summary = seed_player_knowledge(self.knowledge)
         self.world_intel = WorldIntelligenceEngine(self.db, wall_clock=self._wall_clock)
+        self.run_analyzer.knowledge = self.knowledge
+        self.run_analyzer.world_intel = self.world_intel
         self.cartobot_bundle_import_summary: Optional[dict[str, Any]] = None
         from dod_bot_pkg.cartobot_web import CartobotSyncConfig, CartobotSyncManager
 
@@ -414,6 +430,7 @@ class BotBrain:
             is_stopped=lambda: self.kill_switch_active,
             quest_report_path=self.config.quest_report_path,
             is_captures_failing=lambda: self.consecutive_capture_timeouts > 0,
+            knowledge=self.knowledge,
             world_intel=self.world_intel,
             wall_clock=self._wall_clock,
         )
@@ -423,6 +440,8 @@ class BotBrain:
             survival=self.survival,
             clock=self._clock,
             config=self.config,
+            knowledge=self.knowledge,
+            world_intel=self.world_intel,
         )
         self.blood = BloodManager(
             db=self.db,
@@ -435,12 +454,15 @@ class BotBrain:
                 report_path=self.config.blood_report_path,
             ),
             clock=self._clock,
+            knowledge=self.knowledge,
+            world_intel=self.world_intel,
         )
         self.skills = SkillsManager(
             db=self.db,
             gate=self.gate,
             survival=self.survival,
             blood=self.blood,
+            knowledge=self.knowledge,
             world_intel=self.world_intel,
             wall_clock=self._wall_clock,
         )
@@ -458,6 +480,8 @@ class BotBrain:
             gate=self.gate,
             equipment=self.equipment,
             report_path=self.config.supplies_report_path,
+            knowledge=self.knowledge,
+            world_intel=self.world_intel,
             wall_clock=self._wall_clock,
         )
         self.bosses = BossEngine(
@@ -472,6 +496,8 @@ class BotBrain:
             ankheg_min_level=self.config.ankheg_min_level,
             ankheg_farm_min_level=self.config.ankheg_farm_min_level,
             run_analyzer=self.run_analyzer,
+            knowledge=self.knowledge,
+            world_intel=self.world_intel,
         )
         self.supplies.bosses = self.bosses
         self.catalogue.supplies = self.supplies
@@ -483,6 +509,7 @@ class BotBrain:
             bosses=self.bosses,
             blood=self.blood,
             supplies=self.supplies,
+            knowledge=self.knowledge,
             world_intel=self.world_intel,
             ankheg_min_level=self.config.ankheg_min_level,
             wall_clock=self._wall_clock,
@@ -499,6 +526,7 @@ class BotBrain:
             ankheg_min_level=self.config.ankheg_min_level,
             catalogue=self.catalogue,
             area_readiness=self.area_readiness,
+            knowledge=self.knowledge,
             world_intel=self.world_intel,
         )
         self.survival.mapper = self.mapper
@@ -507,6 +535,8 @@ class BotBrain:
             gate=self.gate,
             config=self.config,
             clock=self._clock,
+            knowledge=self.knowledge,
+            world_intel=self.world_intel,
         )
         self.knat_survey = KnatSurveyManager(
             db=self.db,
@@ -519,6 +549,8 @@ class BotBrain:
             config=self.config,
             is_stopped=lambda: self.kill_switch_active,
             clock=self._clock,
+            knowledge=self.knowledge,
+            world_intel=self.world_intel,
             wall_clock=self._wall_clock,
         )
         self.combat = CombatEngine(
@@ -547,6 +579,8 @@ class BotBrain:
             knowledge_report_path=self.config.knowledge_report_path,
             equipment=self.equipment,
             bosses=self.bosses,
+            knowledge=self.knowledge,
+            world_intel=self.world_intel,
             clock=self._clock,
             wall_clock=self._wall_clock,
         )
@@ -561,6 +595,7 @@ class BotBrain:
             bosses=self.bosses,
             quest_priority_min_level=self.config.quest_priority_min_level,
             quest_report_path=self.config.quest_report_path,
+            knowledge=self.knowledge,
             world_intel=self.world_intel,
             wall_clock=self._wall_clock,
         )
@@ -591,6 +626,8 @@ class BotBrain:
             gate=self.gate,
             config=self.config,
             clock=self._clock,
+            knowledge=self.knowledge,
+            world_intel=self.world_intel,
         )
         self.equipment.lessons = self.lesson_engine
         self.hunting = HuntingManager(
@@ -621,6 +658,8 @@ class BotBrain:
             bosses=self.bosses,
             config=self.config,
             clock=self._clock,
+            knowledge=self.knowledge,
+            world_intel=self.world_intel,
         )
         self.supervisor = ActivePlaySupervisor(
             db=self.db,
@@ -637,6 +676,8 @@ class BotBrain:
             blood=self.blood,
             lesson_engine=self.lesson_engine,
             config=self.config,
+            knowledge=self.knowledge,
+            world_intel=self.world_intel,
             clock=self._clock,
             wall_clock=self._wall_clock,
         )
@@ -658,6 +699,8 @@ class BotBrain:
             knat_survey=self.knat_survey,
             supervisor=self.supervisor,
             gate=self.gate,
+            knowledge=self.knowledge,
+            world_intel=self.world_intel,
             clock=self._clock,
         )
         self.learning.mastery = self.mastery
@@ -1024,6 +1067,67 @@ class BotBrain:
             "last_raw_lines": list(self.last_raw_lines),
             "live_intelligence": self.live_intel.get_summary() if getattr(self, "live_intel", None) is not None else {},
             "world_intelligence": self.world_intel.get_summary() if getattr(self, "world_intel", None) is not None else {},
+        }
+
+    def classify_operational_state(self) -> str:
+        """Explicitly classify current runtime state across operational failure/run modes."""
+        if not self.is_transport_connected():
+            return "bridge_disconnected"
+        if getattr(self, "login", None) is not None and not self.login.is_logged_in:
+            return "game_disconnected"
+        if getattr(self, "verifier", None) is not None and self.verifier.is_running():
+            return "verifying"
+        if getattr(self, "orchestrator", None) is not None and self.orchestrator.paused_stuck:
+            return "paused_stuck"
+        if self.kill_switch_active or not (getattr(self, "orchestrator", None) is not None and self.orchestrator.running):
+            return "bot_stopped"
+        return "running"
+
+    def current_operating_mode(self) -> str:
+        """Return active operating mode identifier without exposing secrets."""
+        if self._simulation_isolated:
+            return "offline_replay_sim"
+        if getattr(self, "verifier", None) is not None and self.verifier.is_running():
+            return "autonomous_verification"
+        if self.runtime_phase == "dev_research" and not self.is_mudlet_gameplay_locked():
+            return "dev_research"
+        return "mudlet_gameplay"
+
+    def get_operational_status_payload(self) -> dict[str, Any]:
+        """Return sanitized, comprehensive operational telemetry for HTTP bridge & control console."""
+        mode = self.active_transport_mode()
+        transport_label = "disconnected" if mode == "none" else mode
+        sess = getattr(self, "session", None)
+        prof = getattr(sess, "profile", None) if sess is not None else None
+        orch_payload = self.orchestrator.build_status_payload() if getattr(self, "orchestrator", None) is not None else {}
+        verif_payload = self.verifier.get_status() if getattr(self, "verifier", None) is not None else {}
+        login_mgr = getattr(self, "login", None)
+        return {
+            "service": "dod_brain",
+            "pid": os.getpid(),
+            "host": self._bridge_host,
+            "port": self._bridge_port,
+            "db_path": str(self.config.db_path),
+            "db_ok": True,
+            "operational_state": self.classify_operational_state(),
+            "operating_mode": self.current_operating_mode(),
+            "runtime_phase": self.runtime_phase,
+            "mudlet_gameplay_locked": self.is_mudlet_gameplay_locked(),
+            "bridge_connected": self.is_transport_connected(),
+            "transport_mode": transport_label,
+            "connection_mode": "mudlet",
+            "auth_required": bool(self._bridge_token),
+            "kill_switch": bool(self.kill_switch_active),
+            "user_botstop_tripped": bool(self._user_botstop_tripped),
+            "mudlet_enabled": bool(self._mudlet_enabled_flag),
+            "mudlet_bridge_version": self._mudlet_bridge_version,
+            "login_state": login_mgr.state.value if login_mgr is not None else "UNKNOWN",
+            "mud_logged_in": bool(login_mgr.is_logged_in) if login_mgr is not None else False,
+            "active_character": str(prof.name) if (prof is not None and prof.name) else None,
+            "active_character_id": str(prof.profile_id) if (prof is not None and prof.profile_id) else None,
+            "orchestrator": orch_payload,
+            "verification": verif_payload,
+            "diagnostics": self.get_diagnostics(),
         }
 
     def record_world_command_response(
@@ -1640,7 +1744,35 @@ class BotBrain:
                     "SELECT 1 FROM knowledge_claims WHERE source_table = 'cartobot_source_bundle' LIMIT 1"
                 ).fetchone():
                     self.cartobot_knowledge_seed_summary = seed_cartobot_knowledge(self.knowledge)
+                _synced_new_knowledge = False
                 try:
+                    import hashlib as _hashlib
+                    from dod_bot_pkg.egg_importer import (
+                        EGG_IMPORTER_VERSION,
+                        import_egg_knowledge,
+                        resolve_egg_path,
+                    )
+
+                    _egg_ledger = self.db.get_kv("egg_import_ledger")
+                    _epath = resolve_egg_path()
+                    if _epath.exists():
+                        _egg_hash = _hashlib.sha256(_epath.read_bytes()).hexdigest()
+                        if (
+                            not isinstance(_egg_ledger, dict)
+                            or _egg_ledger.get("importer_version") != EGG_IMPORTER_VERSION
+                            or _egg_ledger.get("file_hash") != _egg_hash
+                        ):
+                            self.egg_import_summary = import_egg_knowledge(
+                                self.knowledge,
+                                egg_path=_epath,
+                                run_indexers=True,
+                                world_intel=self.world_intel,
+                            )
+                            _synced_new_knowledge = True
+                except Exception as exc:
+                    logger.debug("Skipping egg.txt import (%s)", exc)
+                try:
+                    import hashlib as _hashlib
                     from dod_bot_pkg.cartobot_importer import (
                         CARTOBOT_IMPORTER_VERSION,
                         import_cartobot_bundle,
@@ -1649,20 +1781,30 @@ class BotBrain:
 
                     _ledger = self.db.get_kv("cartobot_bundle_import_ledger")
                     _bpath = resolve_cartobot_bundle_path()
-                    if _bpath.exists() and (
-                        not isinstance(_ledger, dict)
-                        or _ledger.get("importer_version") != CARTOBOT_IMPORTER_VERSION
-                    ):
-                        self.cartobot_bundle_import_summary = import_cartobot_bundle(
-                            self.knowledge,
-                            bundle_path=_bpath,
-                        )
+                    if _bpath.exists():
+                        _bhash = _hashlib.sha256(_bpath.read_bytes()).hexdigest()
+                        if (
+                            not isinstance(_ledger, dict)
+                            or _ledger.get("importer_version") != CARTOBOT_IMPORTER_VERSION
+                            or _ledger.get("bundle_hash") != _bhash
+                        ):
+                            self.cartobot_bundle_import_summary = import_cartobot_bundle(
+                                self.knowledge,
+                                bundle_path=_bpath,
+                            )
+                            _synced_new_knowledge = True
                 except Exception as exc:
                     logger.debug("Skipping Cartobot bundle import (%s)", exc)
                 try:
                     self.cartobot_web_sync_summary = self.cartobot_sync.sync_if_due()
                 except Exception as exc:
                     logger.debug("Skipping Cartobot web sync (%s)", exc)
+                try:
+                    if _synced_new_knowledge or not self.db.get_kv("knowledge_world_intel_synced_v1"):
+                        self.world_intel.sync_to_knowledge_manager(self.knowledge)
+                        self.db.set_kv("knowledge_world_intel_synced_v1", True)
+                except Exception as exc:
+                    logger.debug("Skipping WorldIntel->Knowledge sync (%s)", exc)
                 self.survival.learn_regen_rooms_from_help()
                 self.self_improver.recheck_blocked_goals()
             if self.login.is_logged_in and not self.kill_switch_active:
@@ -2061,6 +2203,56 @@ class BotBrain:
         if self._pending_capture is not None:
             self.combat.mark_streamed_line(raw_ansi)
 
+    def _flush_passive_help_lines(self) -> None:
+        """Persist and index any completed passively observed boxed help block without polluting unknown_lines."""
+        buf = list(self._passive_help_lines)
+        self._passive_help_lines.clear()
+        if not buf:
+            return
+        raw_block = "\n".join(buf).strip()
+        if not raw_block:
+            return
+        topic: Optional[str] = None
+        for ln in buf:
+            m_box = re.search(r"-=\s*([A-Za-z0-9' _\-]+?)\s*=-", ln)
+            if m_box:
+                topic = m_box.group(1).strip().upper()
+                break
+            m_chr = re.search(
+                r"The\s+Chronicles\s+of\s+the\s+DoD(?:\.\.\.|\s{2,})\s*(.+?)\s*(?:\||$)",
+                ln,
+                re.IGNORECASE,
+            )
+            if m_chr and m_chr.group(1).strip():
+                topic = m_chr.group(1).strip().upper()
+                break
+        if not topic:
+            return
+        unboxed = normalize_boxed_help_text(raw_block)
+        if not unboxed.strip():
+            return
+        try:
+            self.db.upsert_help_topic(
+                primary_keyword=topic,
+                min_level=0,
+                aliases=[topic],
+                keywords_raw=topic,
+                body_raw_ansi=raw_block,
+                body_plain=unboxed,
+            )
+            if hasattr(self, "world_intel") and self.world_intel is not None:
+                self.world_intel.extract_help_entry(topic)
+            if hasattr(self, "knowledge") and self.knowledge is not None:
+                self.knowledge.extract_help_topic(
+                    {
+                        "primary_keyword": topic,
+                        "body_raw_ansi": raw_block,
+                        "body_plain": unboxed,
+                    }
+                )
+        except Exception:
+            logger.debug("Failed to persist passive help topic %s", topic, exc_info=True)
+
     def _is_npc_tell_speaker(self, sender: str, full_line: str) -> bool:
         """Return True ONLY when *sender* is reliably identified as an NPC/mob rather than a player."""
         s_low = str(sender or "").strip().lower()
@@ -2400,7 +2592,15 @@ class BotBrain:
             or FADING_WORLD_RE.search(clean_plain)
         )
         prompt_evt = None if (pager_hit or is_explicit_login_line) else self.parser.try_parse_prompt(clean_plain, scrubbed_raw)
-        unrecognised_prompt = (not creation_mode) and (not pager_hit) and (not is_explicit_login_line) and (prompt_evt is None) and looks_like_prompt(clean_plain)
+        in_passive_help_ctx = (self.parser.mode == "help_text") or is_boxed_help_line(clean_plain)
+        unrecognised_prompt = (
+            (not creation_mode)
+            and (not pager_hit)
+            and (not is_explicit_login_line)
+            and (not in_passive_help_ctx)
+            and (prompt_evt is None)
+            and looks_like_prompt(clean_plain)
+        )
         is_prompt = (not pager_hit) and (not is_explicit_login_line) and (prompt_evt is not None or (is_prompt_hint and not unrecognised_prompt))
 
         if prompt_evt is not None:
@@ -2659,9 +2859,20 @@ class BotBrain:
                     evt.kind = "command_output"
             elif evt.kind == "unknown" and _passive_output_recognized:
                 evt.kind = "command_output"
+            if evt.kind == "help_text" and not is_help_capture:
+                self._passive_help_lines.append(evt.plain)
+                if len(self._passive_help_lines) > 400:
+                    self._flush_passive_help_lines()
+            elif self._passive_help_lines and (
+                self.parser.mode != "help_text"
+                or evt.kind in ("prompt_standard", "prompt_combat")
+            ):
+                self._flush_passive_help_lines()
             self.db.log_raw_line(scrubbed_raw, evt.plain, is_prompt, evt.kind)
             self.process_parsed_event(evt)
             last_kind = evt.kind
+        if self._passive_help_lines and self.parser.mode != "help_text":
+            self._flush_passive_help_lines()
         if self._capture_recorder is not None and not _reentrant_split:
             try:
                 self._capture_recorder.record_line_event(
@@ -2927,19 +3138,45 @@ class BotBrain:
                 mode = self.active_transport_mode()
                 if mode == "none":
                     mode = "disconnected"
+                sess = getattr(self, "session", None)
+                prof = getattr(sess, "profile", None) if sess is not None else None
+                login_mgr = getattr(self, "login", None)
                 health_payload: dict[str, Any] = {
                     "ok": True,
                     "service": "dod_brain",
+                    "pid": os.getpid(),
                     "port": self._bridge_port,
+                    "db_path": str(self.config.db_path),
                     "connected": self.is_transport_connected(),
                     "transport_mode": mode,
                     "connection_mode": "mudlet",
                     "auth_required": bool(self._bridge_token),
                     "kill_switch": self.kill_switch_active,
+                    "operational_state": self.classify_operational_state(),
+                    "operating_mode": self.current_operating_mode(),
+                    "login_state": login_mgr.state.value if login_mgr is not None else "UNKNOWN",
+                    "mud_logged_in": bool(login_mgr.is_logged_in) if login_mgr is not None else False,
+                    "active_character": str(prof.name) if (prof is not None and prof.name) else None,
+                    "orchestrator_running": bool(getattr(self, "orchestrator", None) is not None and self.orchestrator.running),
                 }
                 if (not self._bridge_token) or self._is_bridge_token_valid(self._extract_http_token(headers)):
                     health_payload["session_id"] = self._http_session_id
                 await self._write_http_json(writer, 200, health_payload)
+                return
+
+            if method == "GET" and path == "/bridge/status":
+                presented_tok = self._extract_http_token(headers)
+                if not (
+                    self._is_bridge_token_valid(presented_tok)
+                    or self._is_http_session_token_valid(headers)
+                ):
+                    await self._write_http_json(writer, 401, {"ok": False, "error": "unauthorized"})
+                    return
+                await self._write_http_json(
+                    writer,
+                    200,
+                    {"ok": True, **self.get_operational_status_payload()},
+                )
                 return
 
             if method == "GET" and path == "/bridge/poll":
@@ -3196,6 +3433,211 @@ class BotBrain:
                     )
                     return
 
+            if method == "POST" and path == "/bridge/control":
+                if not isinstance(body_obj, dict):
+                    await self._write_http_json(writer, 400, {"ok": False, "error": "invalid_payload"})
+                    return
+                presented_tok = self._extract_http_token(headers, body_obj)
+                if not (
+                    self._is_bridge_token_valid(presented_tok)
+                    or self._is_http_session_token_valid(headers, body_obj)
+                ):
+                    await self._write_http_json(writer, 401, {"ok": False, "error": "unauthorized"})
+                    return
+
+                action = str(body_obj.get("action") or "").strip().lower()
+                reason = str(body_obj.get("reason") or f"http_control:{action or 'unknown'}").strip()
+
+                if action == "botstop":
+                    self._mudlet_enabled_flag = False
+                    self._user_botstop_tripped = True
+                    self.engage_botstop(reason)
+                    await self.orchestrator.push_status_now()
+                    await self._write_http_json(
+                        writer,
+                        200,
+                        {"ok": True, "action": "botstop", "status": self.get_operational_status_payload()},
+                    )
+                    return
+
+                if action == "botstart":
+                    if self._simulation_isolated:
+                        await self._write_http_json(
+                            writer,
+                            409,
+                            {"ok": False, "error": "simulation_isolated", "message": "Cannot start live play in simulation_isolated mode."},
+                        )
+                        return
+                    if not self.is_transport_connected():
+                        await self._write_http_json(
+                            writer,
+                            409,
+                            {
+                                "ok": False,
+                                "error": "bridge_disconnected",
+                                "message": "Mudlet bridge is not connected. Run #botconnect in Mudlet first.",
+                            },
+                        )
+                        return
+                    if self.active_transport_mode() == "dev_telnet_research" or self.runtime_phase == "dev_research":
+                        await self._write_http_json(
+                            writer,
+                            409,
+                            {
+                                "ok": False,
+                                "error": "dev_research_active",
+                                "message": "Cannot start Mudlet gameplay while dev_research Telnet phase is active.",
+                            },
+                        )
+                        return
+                    if getattr(self, "verifier", None) is not None and self.verifier.is_running():
+                        self.verifier.request_stop("switched_to_botstart")
+                    self._user_botstop_tripped = False
+                    self._mudlet_enabled_flag = True
+                    self.kill_switch_active = False
+                    self.db.set_kv("kill_switch_active", False)
+                    self.start_autonomous_if_ready()
+                    await self.orchestrator.push_status_now()
+                    await self._write_http_json(
+                        writer,
+                        200,
+                        {"ok": True, "action": "botstart", "status": self.get_operational_status_payload()},
+                    )
+                    return
+
+                if action == "botstatus":
+                    await self.orchestrator.push_status_now()
+                    await self._write_http_json(
+                        writer,
+                        200,
+                        {"ok": True, "action": "botstatus", "status": self.get_operational_status_payload()},
+                    )
+                    return
+
+                if action == "restore_prompt":
+                    if not self.is_transport_connected():
+                        await self._write_http_json(
+                            writer,
+                            409,
+                            {"ok": False, "error": "bridge_disconnected", "message": "Connect Mudlet before restoring prompt."},
+                        )
+                        return
+                    await self.prompt_manager.restore_prompts()
+                    await self._write_http_json(
+                        writer,
+                        200,
+                        {"ok": True, "action": "restore_prompt", "status": self.get_operational_status_payload()},
+                    )
+                    return
+
+                if action == "disconnect_mudlet":
+                    if self.writer is not None and not self.writer.is_closing():
+                        try:
+                            await self._write_json({"type": "control", "action": "halt"})
+                        except Exception:
+                            pass
+                        await self._close_superseded_luasocket_writer()
+                    self._http_session_active = False
+                    self._http_session_id = None
+                    self._http_session_token = None
+                    self._http_heartbeat_seen = False
+                    self._http_last_seen = 0.0
+                    self._http_outbound_queue.clear()
+                    self._http_outbound_event.set()
+                    self._mudlet_enabled_flag = False
+                    self._user_botstop_tripped = True
+                    self.engage_botstop(reason or "operator_disconnect_mudlet")
+                    await self._write_http_json(
+                        writer,
+                        200,
+                        {
+                            "ok": True,
+                            "action": "disconnect_mudlet",
+                            "status": self.get_operational_status_payload(),
+                        },
+                    )
+                    return
+
+                if action == "set_mode":
+                    req_mode = str(body_obj.get("mode") or "").strip().lower()
+                    if req_mode == "mudlet_gameplay":
+                        rec = await self.activate_mudlet_gameplay_mode(reason="http_control_set_mode")
+                        await self._write_http_json(
+                            writer,
+                            200,
+                            {
+                                "ok": True,
+                                "action": "set_mode",
+                                "mode": req_mode,
+                                "transition": rec,
+                                "status": self.get_operational_status_payload(),
+                            },
+                        )
+                        return
+                    if req_mode == "autonomous_verification":
+                        self._mudlet_enabled_flag = False
+                        self.engage_botstop("mode_switch:autonomous_verification")
+                        await self._write_http_json(
+                            writer,
+                            200,
+                            {
+                                "ok": True,
+                                "action": "set_mode",
+                                "mode": req_mode,
+                                "note": "Gameplay halted; call /bridge/verify/start or #botverify to begin verification.",
+                                "status": self.get_operational_status_payload(),
+                            },
+                        )
+                        return
+                    if req_mode == "dev_research":
+                        confirm_tok = str(body_obj.get("confirm") or "")
+                        try:
+                            rec = self.reset_for_dev_research(confirm=confirm_tok, reason="http_control_set_mode")
+                        except (ValueError, RuntimeError) as exc:
+                            await self._write_http_json(
+                                writer,
+                                409,
+                                {"ok": False, "error": "mode_transition_blocked", "message": str(exc)},
+                            )
+                            return
+                        await self._write_http_json(
+                            writer,
+                            200,
+                            {
+                                "ok": True,
+                                "action": "set_mode",
+                                "mode": req_mode,
+                                "transition": rec,
+                                "status": self.get_operational_status_payload(),
+                            },
+                        )
+                        return
+                    await self._write_http_json(
+                        writer,
+                        400,
+                        {"ok": False, "error": "invalid_mode", "message": f"Unsupported mode {req_mode!r}."},
+                    )
+                    return
+
+                if action == "shutdown":
+                    self._mudlet_enabled_flag = False
+                    self.engage_botstop("http_shutdown")
+                    if self._shutdown_event is not None:
+                        self._shutdown_event.set()
+                    await self._write_http_json(
+                        writer,
+                        200,
+                        {"ok": True, "action": "shutdown", "shutting_down": True},
+                    )
+                    return
+
+                await self._write_http_json(
+                    writer,
+                    400,
+                    {"ok": False, "error": "invalid_action", "message": f"Unknown control action {action!r}."},
+                )
+                return
+
             await self._write_http_json(writer, 404, {"ok": False, "error": "not_found"})
         except Exception as exc:
             logger.debug("HTTP bridge error: %s", exc)
@@ -3341,27 +3783,64 @@ class BotBrain:
             raise RuntimeError(
                 "Refusing to bind BotBrain to non-loopback host without DOD_BRIDGE_TOKEN."
             )
+        self._shutdown_event = asyncio.Event()
+        loop = asyncio.get_running_loop()
+        for sig_name in ("SIGINT", "SIGTERM"):
+            sig = getattr(signal, sig_name, None)
+            if sig is not None:
+                try:
+                    loop.add_signal_handler(sig, self._shutdown_event.set)
+                except (NotImplementedError, RuntimeError):
+                    pass
+
         server = await asyncio.start_server(
             self.handle_client, self._bridge_host, self._bridge_port
         )
         addrs = ", ".join(str(s.getsockname()) for s in server.sockets)
         logger.info("DoD Python Brain listening on %s (DB: %s, mode: mudlet)", addrs, self.config.db_path)
         async with server:
-            await server.serve_forever()
+            serve_task = asyncio.create_task(server.serve_forever())
+            stop_task = asyncio.create_task(self._shutdown_event.wait())
+            done, pending = await asyncio.wait(
+                {serve_task, stop_task},
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+            for t in pending:
+                t.cancel()
+            for t in done:
+                if t is serve_task and not t.cancelled():
+                    exc = t.exception()
+                    if exc is not None:
+                        raise exc
 
 
 async def _run_cli(args: argparse.Namespace) -> None:
+    base_cfg = BotConfig(
+        env_file=args.env_file or None,
+        profiles_path=args.profiles or BotConfig.profiles_path,
+        credentials_path=args.credentials or BotConfig.credentials_path,
+    )
+    resolved_db = resolve_db_path(base_cfg, explicit_db_path=args.db)
+    bridge_cfg = resolve_bridge_config(base_cfg)
+    listen_host = str(args.host or bridge_cfg["host"] or "127.0.0.1")
+    listen_port = int(args.port or bridge_cfg["port"] or 4765)
     cfg = BotConfig(
-        host=args.host or BotConfig.host,
-        port=int(args.port or BotConfig.port),
+        host=listen_host,
+        port=listen_port,
+        env_file=base_cfg.env_file,
+        db_path=str(resolved_db),
+        profiles_path=base_cfg.profiles_path,
+        credentials_path=base_cfg.credentials_path,
         connection_mode="mudlet",
     )
     configure_live_logging(cfg.live_log_path)
-    brain = BotBrain(cfg)
-    if args.host:
-        brain._bridge_host = str(args.host)
-    if args.port:
-        brain._bridge_port = int(args.port)
+    brain = BotBrain(
+        cfg,
+        require_existing_db=bool(getattr(args, "require_existing_db", False)),
+        verify_db_integrity=True,
+    )
+    brain._bridge_host = listen_host
+    brain._bridge_port = listen_port
     try:
         await brain.run()
     finally:
@@ -3373,5 +3852,14 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Dawn of Demise Bot Brain (Mudlet Bridge)")
     parser.add_argument("--host", default=None, help="Bridge listen host (default DOD_BRIDGE_HOST or 127.0.0.1)")
     parser.add_argument("--port", type=int, default=None, help="Bridge listen port (default DOD_BRIDGE_PORT or 4765)")
+    parser.add_argument("--db", default=None, help="SQLite DB path (default DOD_DB_PATH or dod_master.db)")
+    parser.add_argument("--profiles", default=None, help="Profiles JSON path (default dod_profiles.json)")
+    parser.add_argument("--credentials", default=None, help="Local credentials JSON path (default dod_local_credentials.json)")
+    parser.add_argument("--env-file", default=None, help="Optional .env file path")
+    parser.add_argument(
+        "--require-existing-db",
+        action="store_true",
+        help="Fail immediately if the target SQLite DB does not already exist instead of creating a new DB",
+    )
     _cli_args = parser.parse_args()
     asyncio.run(_run_cli(_cli_args))

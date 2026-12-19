@@ -108,12 +108,16 @@ class BloodManager:
         *,
         config: Optional[BloodConfig] = None,
         clock: Optional[Callable[[], float]] = None,
+        knowledge: Optional[Any] = None,
+        world_intel: Optional[Any] = None,
     ) -> None:
         self.db = db
         self.gate = gate
         self.survival = survival
         self.config = config or BloodConfig(safety_buffer=survival.bp_safety_buffer)
         self._clock = clock or time.monotonic
+        self.knowledge = knowledge
+        self.world_intel = world_intel
         self.parser = StreamParser()
         self._taedium_refused_in_combat: bool = False
 

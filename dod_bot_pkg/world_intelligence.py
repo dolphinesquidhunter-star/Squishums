@@ -37,7 +37,7 @@ from dod_bot_pkg.db import (
     WORLD_INTEL_CATEGORIES,
     WORLD_INTEL_PROVENANCE_RANK,
 )
-from dod_bot_pkg.parser import strip_ansi
+from dod_bot_pkg.parser import normalize_boxed_help_text, strip_ansi
 
 # Conservative two-sided ~95% t critical values (df = n - 1) for small sample validation
 _T_CRIT_95: dict[int, float] = {
@@ -1104,8 +1104,9 @@ class WorldIntelligenceEngine:
         doc_sha = self.archive_verbatim_help_entry(
             kw, raw_ansi, plain, source_command=f"help {kw.lower()}"
         )
-        lines = plain.splitlines()
-        plain_low = plain.lower()
+        unboxed = normalize_boxed_help_text(plain) or plain
+        lines = unboxed.splitlines()
+        plain_low = unboxed.lower()
         kw_low = kw.lower()
         try:
             aliases = [str(a).strip() for a in json.loads(row["aliases_json"] or "[]") if str(a).strip()]
@@ -1194,22 +1195,22 @@ class WorldIntelligenceEngine:
                 shop_goods.extend(_clean_list_field(m.group(1)))
                 continue
 
-        for m in _COST_RE.finditer(plain):
+        for m in _COST_RE.finditer(unboxed):
             unit = m.group(2).lower().replace(" ", "_")
             costs.setdefault(unit, f"{m.group(1)} {m.group(2)}")
 
         min_level = int(row["min_level"] or 0)
-        m_min = _MIN_LEVEL_RE.search(plain)
+        m_min = _MIN_LEVEL_RE.search(unboxed)
         if m_min:
             min_level = max(min_level, int(m_min.group(1)))
 
         level_range: Optional[tuple[int, int]] = None
-        m_rng = _LEVEL_RANGE_RE.search(plain)
+        m_rng = _LEVEL_RANGE_RE.search(unboxed)
         if m_rng:
             level_range = (int(m_rng.group(1)), int(m_rng.group(2)))
 
         prereqs: list[str] = []
-        for m in _PREREQ_INLINE_RE.finditer(plain):
+        for m in _PREREQ_INLINE_RE.finditer(unboxed):
             val = m.group(1).strip(" .:'\"")
             if val and val.lower() != kw_low and val.lower() not in {p.lower() for p in prereqs}:
                 prereqs.append(val)
@@ -1222,23 +1223,23 @@ class WorldIntelligenceEngine:
             canon for low_r, canon in _KNOWN_RACES_LOWER.items()
             if re.search(rf"\b{re.escape(low_r)}s?\b", plain_low)
         ]
-        immunities = [x for m in _IMMUNITY_RE.finditer(plain) for x in _clean_list_field(m.group(1))]
-        resistances = [x for m in _RESIST_RE.finditer(plain) for x in _clean_list_field(m.group(1))]
-        vulnerabilities = [x for m in _VULN_RE.finditer(plain) for x in _clean_list_field(m.group(1))]
+        immunities = [x for m in _IMMUNITY_RE.finditer(unboxed) for x in _clean_list_field(m.group(1))]
+        resistances = [x for m in _RESIST_RE.finditer(unboxed) for x in _clean_list_field(m.group(1))]
+        vulnerabilities = [x for m in _VULN_RE.finditer(unboxed) for x in _clean_list_field(m.group(1))]
 
         item_stats: dict[str, int] = {}
-        for m in _ITEM_STAT_RE.finditer(plain):
+        for m in _ITEM_STAT_RE.finditer(unboxed):
             stat_name = m.group(1).lower().replace(" ", "_")
             try:
                 item_stats[stat_name] = int(m.group(2))
             except ValueError:
                 pass
-        item_flags = sorted({m.group(1).lower() for m in _ITEM_FLAG_RE.finditer(plain)})
+        item_flags = sorted({m.group(1).lower() for m in _ITEM_FLAG_RE.finditer(unboxed)})
         wear_slots: list[str] = []
-        for m in _WEAR_SLOT_RE.finditer(plain):
+        for m in _WEAR_SLOT_RE.finditer(unboxed):
             wear_slots.extend(_clean_list_field(m.group(1)))
-        dropped_by = [m.group(1).strip(" .:'\"") for m in _DROP_RE.finditer(plain)]
-        sold_by = [m.group(1).strip(" .:'\"") for m in _SOLD_BY_RE.finditer(plain)]
+        dropped_by = [m.group(1).strip(" .:'\"") for m in _DROP_RE.finditer(unboxed)]
+        sold_by = [m.group(1).strip(" .:'\"") for m in _SOLD_BY_RE.finditer(unboxed)]
         travel_methods_found = [
             tm for tm in _TRAVEL_KEYWORDS if re.search(rf"\b{re.escape(tm)}\b", plain_low)
         ]
@@ -1704,7 +1705,7 @@ class WorldIntelligenceEngine:
 
         claims_extracted = self.extract_help_claims_for_topic(
             kw,
-            plain,
+            unboxed,
             source_sha256=doc_sha,
             syntaxes=syntaxes,
             costs=costs,
@@ -3586,5 +3587,126 @@ class WorldIntelligenceEngine:
         from dod_bot_pkg.cartobot_web import get_cartobot_area_intelligence
 
         return get_cartobot_area_intelligence(self.db, area_name=area_name)
+
+    def sync_to_knowledge_manager(
+        self,
+        knowledge: Optional[Any] = None,
+        *,
+        include_discovery_facts: bool = True,
+        include_claims: bool = True,
+    ) -> dict[str, int]:
+        """Bidirectionally synchronize verified facts & documented claims between
+        WorldIntelligenceEngine and KnowledgeManager while preserving provenance tiers."""
+        from dod_bot_pkg.knowledge import KnowledgeManager
+
+        km = knowledge if isinstance(knowledge, KnowledgeManager) else KnowledgeManager(self.db)
+        facts_synced_to_km = 0
+        claims_synced_to_km = 0
+        claims_synced_to_wi = 0
+
+        if include_discovery_facts:
+            for df in self.db.query_discovery_facts(validated_only=True, limit=2000):
+                ename = str(df.get("entity_name") or "").strip()
+                etype = str(df.get("entity_type") or "mechanic").strip().lower()
+                fname = str(df.get("field_name") or "value").strip().lower()
+                summary = str(df.get("summary") or f"{ename}.{fname}={df.get('fact_value')}").strip()
+                if not ename or not summary:
+                    continue
+                km.record_empirical_observation(
+                    summary,
+                    subject=ename,
+                    domain=etype,
+                    predicate=fname,
+                    effects={"fact_value": df.get("fact_value"), "discovery_fact_id": df.get("fact_id")},
+                    conditions=df.get("context_conditions") or {},
+                    supports_claim=True,
+                    corroborate_on_create=True,
+                    source_entity=ename,
+                    source_topic=f"discovery_fact:{df.get('fact_id')}",
+                    details={"provenance": df.get("provenance"), "sample_count": df.get("sample_count")},
+                )
+                facts_synced_to_km += 1
+
+        if include_claims:
+            for hc in self.db.query_help_claims(limit=5000):
+                ename = str(hc.get("entity_name") or hc.get("topic") or "").strip()
+                etype = str(hc.get("entity_type") or "mechanic").strip().lower()
+                pred = str(hc.get("predicate") or "mechanic_assertion").strip().lower()
+                prov = str(hc.get("provenance") or "documented_help").strip().lower()
+                ctext = str(hc.get("claim_text") or "").strip()
+                if not ename or not ctext:
+                    continue
+                km.submit_player_claim(
+                    ctext,
+                    player_name=f"world_intel:{prov}",
+                    subject=ename,
+                    domain=etype,
+                    predicate=pred,
+                    source_topic=str(hc.get("topic") or ename),
+                    effects=hc.get("structured") or {},
+                    metadata={"knowledge_origin": "documented" if prov == "documented_help" else "inferred", "help_claim_id": hc.get("claim_id")},
+                    is_ambiguous=(prov != "documented_help"),
+                )
+                claims_synced_to_km += 1
+
+        # Also project KnowledgeManager corroborated empirical/experimental claims into WorldIntelligence facts
+        for km_claim in self.db.query_knowledge_claims(
+            include_inactive=False,
+            include_evidence=False,
+            limit=2000,
+        ):
+            src_type = str(km_claim.get("source_type") or "")
+            ver_stat = str(km_claim.get("verification_status") or "")
+            if src_type not in ("empirical", "experimental"):
+                continue
+            if ver_stat not in ("corroborated", "partially_supported") and not (km_claim.get("effects") or {}).get("recommended_avoid"):
+                continue
+            prov_target = "verified_mechanic" if ver_stat == "corroborated" else "live_observation"
+            dom = str(km_claim.get("domain") or "mechanic")
+            subj = str(km_claim.get("subject") or "").strip()
+            pred = str(km_claim.get("predicate") or "assertion").strip()
+            if not subj:
+                continue
+            self.record_fact(
+                dom,
+                subj,
+                pred,
+                km_claim.get("effects") or km_claim.get("claim_summary"),
+                source=str(km_claim.get("source_table") or "knowledge_claims"),
+                provenance=prov_target,
+                confidence=float(km_claim.get("confidence") or 0.85),
+            )
+            claims_synced_to_wi += 1
+
+        return {
+            "discovery_facts_synced_to_km": facts_synced_to_km,
+            "help_claims_synced_to_km": claims_synced_to_km,
+            "empirical_claims_synced_to_wi": claims_synced_to_wi,
+        }
+
+    def query_unified_knowledge(
+        self,
+        entity_name: str,
+        *,
+        entity_type: Optional[str] = None,
+        category: Optional[str] = None,
+        class_name: Optional[str] = None,
+        level: Optional[int] = None,
+        knowledge: Optional[Any] = None,
+    ) -> dict[str, Any]:
+        """Unified query delegating to KnowledgeManager.query_unified_guidance with shared WorldIntelligence."""
+        from dod_bot_pkg.knowledge import KnowledgeManager
+
+        km = knowledge if isinstance(knowledge, KnowledgeManager) else KnowledgeManager(self.db)
+        return km.query_unified_guidance(
+            entity_name,
+            domain=entity_type,
+            entity_type=entity_type,
+            category=category,
+            class_name=class_name,
+            level=level,
+            world_intel=self,
+        )
+
 
 

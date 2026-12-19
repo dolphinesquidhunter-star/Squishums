@@ -28,6 +28,8 @@ from dod_bot_pkg.config import (
     ActiveCharacterSession,
     CharacterCredentials,
     CharacterProfile,
+    INELIGIBLE_REMORT_CLASSES,
+    KNOWN_CLASSES,
     is_placeholder_profile,
     load_active_character_session,
     load_profiles,
@@ -735,6 +737,228 @@ def evaluate_all_class_race_candidates(
         "total_legal_combinations": len(candidates),
         "optimization_reasoning": reasoning,
     }
+
+
+def _canonical_class_name(raw_name: Optional[str]) -> Optional[str]:
+    clean = re.sub(r"\s+", " ", str(raw_name or "").strip())
+    if not clean:
+        return None
+    low = clean.lower()
+    for known in KNOWN_CLASSES:
+        if known.lower() == low:
+            return known
+    for known in CLASS_PROFILES:
+        if known.lower() == low:
+            return known
+    return None
+
+
+def is_remort_class_eligible(
+    class_name: Optional[str],
+    *,
+    first_class: Optional[str] = None,
+    race: Optional[str] = None,
+    alignment: Optional[int] = None,
+    strict_race_check: bool = False,
+) -> tuple[bool, str]:
+    """Validate whether `class_name` is legal for remort/dualclass selection.
+
+    CRITICAL INVARIANT: Angel and Demon are NEVER eligible remort classes.
+    """
+    raw = str(class_name or "").strip()
+    if not raw:
+        return False, "empty_class_name"
+    low = raw.lower()
+    if low in INELIGIBLE_REMORT_CLASSES:
+        return False, f"ineligible_remort_class:{raw}"
+    canon = _canonical_class_name(raw)
+    if not canon:
+        return False, f"unknown_class:{raw}"
+    if canon.lower() in INELIGIBLE_REMORT_CLASSES:
+        return False, f"ineligible_remort_class:{canon}"
+
+    if first_class:
+        from dod_bot_pkg.db import split_class_names
+
+        held = {c.strip().lower() for c in split_class_names(str(first_class))}
+        if str(first_class).strip():
+            held.add(str(first_class).strip().lower())
+        if canon.lower() in held:
+            return False, f"duplicate_existing_class:{canon}"
+
+    if strict_race_check and race:
+        race_low = str(race).strip().lower()
+        legal = [r.lower() for r in CLASS_LEGAL_RACES.get(canon, ())]
+        if legal and race_low not in legal:
+            return False, f"race_ineligible:{race}->{canon}"
+
+    if alignment is not None:
+        c_prof = CLASS_PROFILES.get(canon) or {}
+        pref = str(c_prof.get("preferred_alignment") or "Neutral").lower()
+        if pref == "good" and int(alignment) < -350 and canon == "Paladin":
+            return False, f"alignment_incompatible:{alignment}->{canon}"
+
+    return True, "eligible"
+
+
+def select_remort_second_class(
+    first_class: str,
+    *,
+    race: Optional[str] = None,
+    alignment: Optional[int] = None,
+    available_classes: Optional[list[str]] = None,
+    db: Optional[BotDatabase] = None,
+    knowledge: Optional[Any] = None,
+    world_intel: Optional[Any] = None,
+) -> dict[str, Any]:
+    """Select the highest-scoring eligible 2nd class for DoD `dualclass`.
+
+    Strictly excludes `Angel` and `Demon`, excludes classes already held,
+    accounts for the DoD -10% 2nd-class skill cap penalty, and consults
+    unified knowledge when available.
+    """
+    pool_raw = list(available_classes) if available_classes else list(KNOWN_CLASSES)
+    pool: list[str] = []
+    seen_low: set[str] = set()
+    for item in pool_raw:
+        canon = _canonical_class_name(item) or str(item or "").strip()
+        if not canon:
+            continue
+        if canon.lower() not in seen_low:
+            seen_low.add(canon.lower())
+            pool.append(canon)
+
+    dual_guidance: dict[str, Any] = {}
+    if knowledge is not None and hasattr(knowledge, "query_unified_guidance"):
+        try:
+            dual_guidance = knowledge.query_unified_guidance(
+                "dualclass",
+                domain="mechanic",
+                entity_type="command",
+                world_intel=world_intel,
+            )
+        except Exception:
+            dual_guidance = {}
+
+    excluded_reasons: dict[str, str] = {}
+    candidates: list[dict[str, Any]] = []
+    first_low = str(first_class or "").strip().lower()
+
+    # Synergy boost matrix for complementary DoD class combinations
+    synergy_bonuses: dict[str, tuple[str, ...]] = {
+        "ranger": ("Warrior", "Cleric", "Druid", "Mage", "Thief"),
+        "warrior": ("Ranger", "Cleric", "Druid", "Mage", "Thief"),
+        "cleric": ("Warrior", "Ranger", "Paladin", "Mage", "Druid"),
+        "druid": ("Warrior", "Ranger", "Cleric", "Mage", "Thief"),
+        "mage": ("Warrior", "Cleric", "Ranger", "Thief", "Druid"),
+        "thief": ("Warrior", "Ranger", "Mage", "Cleric", "Assassin"),
+        "paladin": ("Cleric", "Warrior", "Mage", "Druid"),
+        "assassin": ("Warrior", "Mage", "Cleric", "Thief"),
+        "augurer": ("Warrior", "Cleric", "Ranger", "Thief"),
+        "psionicist": ("Warrior", "Cleric", "Ranger", "Thief"),
+        "vampire": ("Warrior", "Mage", "Thief", "Assassin"),
+    }
+    preferred_pair = [c.lower() for c in synergy_bonuses.get(first_low, ())]
+
+    for cls_name in pool:
+        ok, why = is_remort_class_eligible(
+            cls_name,
+            first_class=first_class,
+            race=race,
+            alignment=alignment,
+            strict_race_check=False,
+        )
+        if not ok:
+            excluded_reasons[cls_name] = why
+            continue
+
+        c_prof = CLASS_PROFILES.get(cls_name)
+        if c_prof is None:
+            excluded_reasons[cls_name] = f"no_class_profile:{cls_name}"
+            continue
+
+        race_legal = True
+        if race:
+            legal_races = [r.lower() for r in CLASS_LEGAL_RACES.get(cls_name, ())]
+            if legal_races and str(race).strip().lower() not in legal_races:
+                race_legal = False
+
+        res_safety = float(c_prof["resource_safety"])
+        base_score = (
+            0.30 * float(c_prof["solo_survivability"])
+            + 0.24 * res_safety
+            + 0.18 * float(c_prof["combat_versatility"])
+            + 0.14 * float(c_prof["alignment_freedom"])
+            + 0.14 * float(c_prof["research_breadth"])
+        )
+
+        # Penalize fatal BP=0 / blood dependency in 2nd class (exacerbated by -10% skill cap)
+        if cls_name.lower() == "vampire":
+            base_score -= 0.22
+        if not race_legal:
+            base_score -= 0.18
+
+        if cls_name.lower() in preferred_pair:
+            rank_idx = preferred_pair.index(cls_name.lower())
+            base_score += max(0.02, 0.08 - 0.015 * rank_idx)
+
+        cls_guidance_tier = None
+        if knowledge is not None and hasattr(knowledge, "query_unified_guidance"):
+            try:
+                cg = knowledge.query_unified_guidance(
+                    cls_name,
+                    domain="mechanic",
+                    entity_type="class",
+                    world_intel=world_intel,
+                )
+                cls_guidance_tier = cg.get("provenance_tier")
+                if cg.get("best_claims"):
+                    base_score += 0.015
+            except Exception:
+                pass
+
+        # Alignment match heuristic
+        if alignment is not None:
+            pref_align = str(c_prof.get("preferred_alignment") or "Neutral").lower()
+            if pref_align == "good" and int(alignment) < 0:
+                base_score -= 0.10
+            elif pref_align == "evil" and int(alignment) > 0:
+                base_score -= 0.12
+
+        candidates.append(
+            {
+                "class_name": cls_name,
+                "score": round(base_score, 5),
+                "race_legal": race_legal,
+                "preferred_alignment": str(c_prof.get("preferred_alignment") or "Neutral"),
+                "provenance_tier": cls_guidance_tier,
+                "pros": list(c_prof.get("pros") or []),
+                "cons": list(c_prof.get("cons") or []),
+            }
+        )
+
+    candidates.sort(key=lambda x: (-float(x["score"]), x["class_name"]))
+    selected = candidates[0]["class_name"] if candidates else None
+    if selected and selected.lower() in INELIGIBLE_REMORT_CLASSES:
+        raise RuntimeError(f"Forbidden remort class selected: {selected}")
+
+    rationale = (
+        f"Selected '{selected}' as second class after '{first_class}' "
+        f"(excluded {', '.join(sorted(INELIGIBLE_REMORT_CLASSES))}; accounts for -10% Class 2 skill cap)."
+        if selected
+        else f"No eligible remort second class found after excluding {', '.join(sorted(INELIGIBLE_REMORT_CLASSES))}."
+    )
+    return {
+        "selected_class": selected,
+        "first_class": first_class,
+        "candidates": candidates,
+        "excluded_reasons": excluded_reasons,
+        "ineligible_enforced": sorted(INELIGIBLE_REMORT_CLASSES),
+        "skill_max_penalty_pct": 10,
+        "dualclass_guidance_tier": dual_guidance.get("provenance_tier"),
+        "rationale": rationale,
+    }
+
 
 
 def parse_ability_roll(lines: list[str] | str) -> Optional[dict[str, Any]]:

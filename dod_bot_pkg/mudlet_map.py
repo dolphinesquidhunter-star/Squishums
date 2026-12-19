@@ -169,6 +169,8 @@ class MudletMapBuilder:
         for room in rooms:
             vnum = int(room["vnum"])
             title = str(room["title"]).strip()
+            if not title or title == "Unknown Room" or title.lower().startswith(("you are carrying", "you are wearing")):
+                continue
             area = self.resolve_area_name(room.get("area"))
             room_key = str(room.get("room_key") or f"{vnum}::{title}::{area}")
 

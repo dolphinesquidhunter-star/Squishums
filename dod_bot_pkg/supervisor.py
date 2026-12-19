@@ -100,6 +100,8 @@ class LessonFixEngine:
         clock: Optional[Callable[[], float]] = None,
         rng: Optional[random.Random] = None,
         fixes_report_path: Optional[str] = None,
+        knowledge: Optional[Any] = None,
+        world_intel: Optional[Any] = None,
         wall_clock: Optional[Callable[[], float]] = None,
     ) -> None:
         self.db = db
@@ -110,6 +112,8 @@ class LessonFixEngine:
         self._wall_clock = wall_clock
         self._rng = rng or random.Random()
         self.fixes_report_path = fixes_report_path or self.config.fixes_report_path
+        self.knowledge = knowledge
+        self.world_intel = world_intel
 
         self.avoid_fail_threshold = int(self.config.lesson_avoid_fail_threshold)
         self.avoid_duration_sec = float(self.config.lesson_avoid_duration_sec)
@@ -531,6 +535,8 @@ class ActivePlaySupervisor:
         blood: Any = None,
         lesson_engine: Optional[LessonFixEngine] = None,
         config: Optional[BotConfig] = None,
+        knowledge: Optional[Any] = None,
+        world_intel: Optional[Any] = None,
         clock: Optional[Callable[[], float]] = None,
         wall_clock: Optional[Callable[[], float]] = None,
     ) -> None:
@@ -546,12 +552,20 @@ class ActivePlaySupervisor:
         self.bootstrap = bootstrap
         self.combat = combat
         self.blood = blood
+        self.knowledge = knowledge
+        self.world_intel = world_intel
         self.config = config or BotConfig()
         self._monotonic_clock = clock
         self._clock = clock or time.monotonic
         self._wall_clock = wall_clock
         self.lessons = lesson_engine or LessonFixEngine(
-            db, gate=gate, config=self.config, clock=clock, wall_clock=wall_clock
+            db,
+            gate=gate,
+            config=self.config,
+            clock=clock,
+            knowledge=knowledge,
+            world_intel=world_intel,
+            wall_clock=wall_clock,
         )
 
         self.mode: str = "ACTIVE"  # 'ACTIVE' | 'RECOVERING' | 'BLOCKED'
@@ -915,6 +929,16 @@ class ActivePlaySupervisor:
     async def run_recovery_cycle(self, player_state: dict[str, Any]) -> dict[str, Any]:
         """Execute safe-room recovery, preferring fast regen spots & escalating after 90s of no gain."""
         now = self._clock()
+        rec_eval = self.evaluate_recovery_needed(player_state)
+        if not rec_eval["needs_recovery"]:
+            try:
+                await self.gate.send("stand", cooldown_key="supervisor:stand", respect_cooldown=False)
+            except FailedActionError:
+                pass
+            self.reset_recovery()
+            self.mode = "ACTIVE"
+            return {"mode": "ACTIVE", "action": "stand", "recovered": True}
+
         vitals = (
             int(player_state.get("hp_cur") or 0),
             int(player_state.get("resource_cur") or 0),
@@ -934,16 +958,6 @@ class ActivePlaySupervisor:
 
         self.mode = "RECOVERING"
         self.activity = "recovering"
-
-        rec_eval = self.evaluate_recovery_needed(player_state)
-        if not rec_eval["needs_recovery"]:
-            try:
-                await self.gate.send("stand", cooldown_key="supervisor:stand", respect_cooldown=False)
-            except FailedActionError:
-                pass
-            self.reset_recovery()
-            self.mode = "ACTIVE"
-            return {"mode": "ACTIVE", "action": "stand", "recovered": True}
 
         # Never rest/sleep in an unsafe room
         if not rec_eval["safe_room"]:

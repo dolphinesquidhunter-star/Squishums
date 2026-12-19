@@ -820,6 +820,7 @@ class QuestManager:
         quest_priority_min_level: int = QUEST_PRIORITY_MIN_LEVEL,
         quest_report_path: str = "docs/quest_report.txt",
         riddle_pacing_sec: float = 0.5,
+        knowledge: Optional[Any] = None,
         world_intel: Optional[Any] = None,
         wall_clock: Optional[Callable[[], float]] = None,
     ) -> None:
@@ -831,6 +832,7 @@ class QuestManager:
         self.combat = combat
         self.skills = skills
         self.bosses = bosses
+        self.knowledge = knowledge
         self.world_intel = world_intel
         self._wall_clock = wall_clock
         self.quest_priority_min_level = int(quest_priority_min_level)
@@ -846,8 +848,26 @@ class QuestManager:
         self, quest_name_or_area: str, *, player_level: Optional[int] = None
     ) -> dict[str, Any]:
         """Retrieve documented/verified quest entries, givers, prerequisites, rewards, and travel hints."""
+        unified: dict[str, Any] = {}
+        if self.knowledge is not None and hasattr(self.knowledge, "query_unified_guidance"):
+            try:
+                unified = self.knowledge.query_unified_guidance(
+                    quest_name_or_area,
+                    domain="quest",
+                    entity_type="quest",
+                    level=player_level,
+                    world_intel=self.world_intel,
+                )
+            except Exception:
+                unified = {}
         if self.world_intel is None:
-            return {"query": quest_name_or_area, "matches": [], "travel_methods": []}
+            return {
+                "query": quest_name_or_area,
+                "matches": [],
+                "travel_methods": [],
+                "unified_guidance": unified,
+                "uncertainty_flags": unified.get("uncertainty_flags", []),
+            }
         matches = self.world_intel.search_entities(quest_name_or_area, category="quest", limit=10)
         if player_level is not None:
             lvl = int(player_level)
@@ -860,6 +880,8 @@ class QuestManager:
             "query": quest_name_or_area,
             "matches": matches,
             "travel_methods": travel,
+            "unified_guidance": unified,
+            "uncertainty_flags": unified.get("uncertainty_flags", []),
         }
 
     def _now_utc(self) -> float:

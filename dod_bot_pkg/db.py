@@ -3344,17 +3344,174 @@ _VALID_DIAG_VERIF_OUTCOMES: frozenset[str] = frozenset(
 )
 
 
+def inspect_sqlite_readonly(db_path: str | Path) -> dict[str, Any]:
+    """Inspect an existing SQLite database strictly in read-only URI mode without creating or modifying files."""
+    path = Path(db_path)
+    if not path.exists():
+        return {
+            "exists": False,
+            "ok": False,
+            "status": "missing",
+            "db_path": str(path),
+            "error": "Database file does not exist.",
+        }
+    if not path.is_file():
+        return {
+            "exists": False,
+            "ok": False,
+            "status": "unavailable",
+            "db_path": str(path),
+            "error": "Database path is not a regular file.",
+        }
+
+    resolved = path.resolve()
+    uri_base = resolved.as_uri()
+    conn: Optional[sqlite3.Connection] = None
+    open_mode = "uri_mode_ro"
+    try:
+        try:
+            conn = sqlite3.connect(f"{uri_base}?mode=ro", uri=True, timeout=2.0)
+        except sqlite3.Error:
+            open_mode = "uri_mode_ro_immutable"
+            conn = sqlite3.connect(f"{uri_base}?mode=ro&immutable=1", uri=True, timeout=2.0)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA query_only = ON;")
+        qc_row = conn.execute("PRAGMA quick_check").fetchone()
+        qc = str(qc_row[0]) if qc_row else "unknown"
+        if qc.lower() != "ok":
+            return {
+                "exists": True,
+                "ok": False,
+                "status": "corrupt",
+                "db_path": str(path),
+                "quick_check": qc,
+                "open_mode": open_mode,
+                "error": f"PRAGMA quick_check returned {qc!r}",
+            }
+
+        tables = {
+            str(r["name"])
+            for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
+        }
+
+        def _count(tbl: str) -> int:
+            if tbl not in tables:
+                return 0
+            try:
+                r = conn.execute(f'SELECT COUNT(*) FROM "{tbl}"').fetchone()
+                return int(r[0]) if r else 0
+            except sqlite3.Error:
+                return 0
+
+        def _get_kv(key: str) -> Any:
+            if "bot_kv" not in tables:
+                return None
+            try:
+                r = conn.execute("SELECT value_json FROM bot_kv WHERE key = ?", (key,)).fetchone()
+                return json.loads(r[0]) if r and r[0] is not None else None
+            except Exception:
+                return None
+
+        char_state: Optional[dict[str, Any]] = None
+        if "character_state" in tables:
+            try:
+                r = conn.execute(
+                    "SELECT char_name, level, class_name, race, room_vnum, room_title, room_area, "
+                    "hp_cur, hp_max, mv_cur, mv_max, total_copper, updated_at "
+                    "FROM character_state WHERE id = 1"
+                ).fetchone()
+                if r:
+                    char_state = dict(r)
+            except sqlite3.Error:
+                char_state = None
+
+        research_chars: list[dict[str, Any]] = []
+        if "research_characters" in tables:
+            try:
+                rows = conn.execute(
+                    "SELECT char_name, race, class_name, level, total_xp_gained, cycles_completed, "
+                    "total_kills, current_area, current_room_vnum, status, updated_at "
+                    "FROM research_characters ORDER BY updated_at DESC LIMIT 10"
+                ).fetchall()
+                research_chars = [dict(r) for r in rows]
+            except sqlite3.Error:
+                research_chars = []
+
+        return {
+            "exists": True,
+            "ok": True,
+            "status": "ok",
+            "db_path": str(path),
+            "size_bytes": int(resolved.stat().st_size),
+            "quick_check": qc,
+            "open_mode": open_mode,
+            "mudlet_gameplay_locked": bool(_get_kv("mudlet_gameplay_locked")),
+            "kill_switch_active": _get_kv("kill_switch_active"),
+            "counts": {
+                "cartobot_areas": _count("cartobot_areas"),
+                "cartobot_rooms": _count("cartobot_rooms"),
+                "cartobot_exits": _count("cartobot_exits"),
+                "cartobot_mobs": _count("cartobot_mobs"),
+                "cartobot_items": _count("cartobot_items"),
+                "cartobot_discrepancies": _count("cartobot_discrepancies"),
+                "knowledge_claims": _count("knowledge_claims"),
+                "hlist_entries": _count("help_entry_archive"),
+                "research_experiments": _count("research_experiments"),
+                "command_log": _count("command_log"),
+                "rooms": _count("rooms"),
+            },
+            "character_state": char_state,
+            "research_characters": research_chars,
+        }
+    except sqlite3.Error as exc:
+        return {
+            "exists": True,
+            "ok": False,
+            "status": "corrupt",
+            "db_path": str(path),
+            "open_mode": open_mode,
+            "error": f"SQLite error: {exc}",
+        }
+    except OSError as exc:
+        return {
+            "exists": True,
+            "ok": False,
+            "status": "unavailable",
+            "db_path": str(path),
+            "error": f"OS error: {exc}",
+        }
+    finally:
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+
 class BotDatabase:
     def __init__(
         self,
         db_path: str | Path,
         *,
         wall_clock: Optional[Callable[[], float]] = None,
+        require_existing: bool = False,
+        verify_integrity: bool = False,
     ) -> None:
         self.db_path = str(db_path)
         self._wall_clock = wall_clock
+        is_memory = self.db_path == ":memory:" or self.db_path.startswith("file::memory:")
+        if require_existing and not is_memory:
+            p = Path(self.db_path)
+            if not p.exists() or not p.is_file():
+                raise FileNotFoundError(f"Required existing database not found: {self.db_path}")
         self.conn = sqlite3.connect(self.db_path)
         self.conn.row_factory = sqlite3.Row
+        if verify_integrity and not is_memory:
+            qc_row = self.conn.execute("PRAGMA quick_check").fetchone()
+            qc = str(qc_row[0]) if qc_row else "unknown"
+            if qc.lower() != "ok":
+                self.conn.close()
+                raise sqlite3.DatabaseError(f"SQLite integrity check failed ({qc!r}) for {self.db_path}")
         self._edges_version: int = 0
         self._verified_edges_cache: Optional[
             tuple[int, dict[str, list[dict[str, Any]]], dict[str, dict[str, Any]]]
@@ -4255,6 +4412,7 @@ class BotDatabase:
         "active_bot_prompt_format",
         "active_bot_fprompt_format",
         "bot_prompt_r_verified",
+        "remort_state",
     )
 
     def _collect_character_scoped_kv(self) -> dict[str, Any]:

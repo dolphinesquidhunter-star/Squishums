@@ -38,6 +38,9 @@ KNOWN_CLASSES: tuple[str, ...] = (
     "Psionicist",
 )
 
+# Classes permanently disallowed as remort / dualclass second-class selections
+INELIGIBLE_REMORT_CLASSES: frozenset[str] = frozenset({"angel", "demon"})
+
 KNOWN_RACES: tuple[str, ...] = (
     "Human",
     "Dwarf",
@@ -84,6 +87,7 @@ class BotConfig:
     catalogue_report_path: str = "docs/catalogue_report.txt"
     mastery_report_path: str = "docs/mastery_report.txt"
     max_mortal_level: int = 100
+    remort_auto_enabled: bool = False
 
     non_combat_min_delay: float = 0.8
     non_combat_max_delay: float = 2.5
@@ -294,6 +298,31 @@ def resolve_mud_connection_config(
         "connection_mode": mode,
         "env_file": str(default_env_path),
     }
+
+
+def resolve_db_path(
+    config: Optional[BotConfig] = None,
+    *,
+    env: Optional[Mapping[str, str]] = None,
+    explicit_db_path: Optional[str | Path] = None,
+) -> Path:
+    """Resolve SQLite database path cleanly: explicit CLI/arg > DOD_DB_PATH (.env/env) > config.db_path."""
+    if explicit_db_path is not None and str(explicit_db_path).strip():
+        return Path(str(explicit_db_path).strip())
+    cfg = config or BotConfig()
+    default_env_path = (
+        Path(cfg.env_file)
+        if cfg.env_file
+        else (Path(cfg.profiles_path).parent / ".env")
+    )
+    merged = _merged_env(default_env_path, env=env)
+    env_db = str(merged.get("DOD_DB_PATH") or "").strip()
+    if env_db:
+        cand = Path(env_db)
+        if not cand.is_absolute() and default_env_path.parent and str(default_env_path.parent) not in ("", "."):
+            return default_env_path.parent / cand
+        return cand
+    return Path(cfg.db_path or "dod_master.db")
 
 
 def redact_secrets(text: str, secrets: list[str]) -> str:
@@ -959,5 +988,57 @@ def validate_startup_credentials(
         "missing_credentials_for": missing_for,
         "all_required_ready": bool((active_id or research_id) and not missing_for),
         "characters": characters,
+    }
+
+
+def switch_active_character_profile(
+    profiles_path: str | Path,
+    character_id: str,
+) -> dict[str, Any]:
+    """Atomically switch active_character in dod_profiles.json to a validated existing non-placeholder profile."""
+    p_path = Path(profiles_path)
+    if not p_path.exists():
+        raise FileNotFoundError(f"Profiles file not found: {p_path}")
+    pdata = load_profiles(p_path)
+    profiles = dict(pdata.get("profiles") or {})
+    req = str(character_id or "").strip()
+    if not req:
+        raise ValueError("character_id is required")
+
+    matched_pid: Optional[str] = None
+    if req in profiles:
+        matched_pid = req
+    else:
+        req_low = req.lower()
+        for pid, raw_prof in profiles.items():
+            if str(pid).strip().lower() == req_low or (
+                isinstance(raw_prof, dict) and str(raw_prof.get("name") or "").strip().lower() == req_low
+            ):
+                matched_pid = str(pid)
+                break
+    if not matched_pid or not isinstance(profiles.get(matched_pid), dict):
+        raise ValueError(f"Unknown character profile '{character_id}'")
+
+    raw_prof = profiles[matched_pid]
+    prof_obj = CharacterProfile(
+        profile_id=matched_pid,
+        name=str(raw_prof.get("name") or matched_pid).strip(),
+        race=raw_prof.get("race"),
+        class_name=raw_prof.get("class_name"),
+        preferred_prompt_style=str(raw_prof.get("preferred_prompt_style", "bot")),
+    )
+    if is_placeholder_profile(prof_obj):
+        raise ValueError(f"Refusing to select placeholder profile '{matched_pid}'")
+
+    previous = pdata.get("active_character")
+    updated = dict(pdata)
+    updated["active_character"] = matched_pid
+    _atomic_write_json(p_path, updated, mode=0o644)
+    return {
+        "ok": True,
+        "previous_active_character": previous,
+        "active_character": matched_pid,
+        "char_name": prof_obj.name,
+        "profiles_path": str(p_path),
     }
 

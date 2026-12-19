@@ -337,6 +337,8 @@ class SuppliesManager:
         bosses: Optional[Any] = None,
         report_path: str = "docs/supplies_report.txt",
         auto_seed: bool = True,
+        knowledge: Optional[Any] = None,
+        world_intel: Optional[Any] = None,
         wall_clock: Optional[Callable[[], float]] = None,
     ) -> None:
         self.db = db
@@ -344,6 +346,8 @@ class SuppliesManager:
         self.equipment = equipment
         self.bosses = bosses
         self.report_path = report_path
+        self.knowledge = knowledge
+        self.world_intel = world_intel
         self._wall_clock = wall_clock
         self._restock_backoff_until: float = 0.0
         if auto_seed:

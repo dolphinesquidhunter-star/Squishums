@@ -17,7 +17,7 @@ from typing import Any, Callable, Optional
 
 from dod_bot_pkg.config import KNOWN_CLASSES, KNOWN_RACES
 from dod_bot_pkg.db import BotDatabase
-from dod_bot_pkg.parser import strip_ansi
+from dod_bot_pkg.parser import normalize_boxed_help_text, strip_ansi
 
 HELP_EXTRACTOR_PARSER_VERSION = "phase3a_help_v1"
 PLAYER_CLAIM_PARSER_VERSION = "phase3a_player_v1"
@@ -826,7 +826,6 @@ def extract_candidates_from_help_topic(
 
     doc_hash = sha256_text(body_plain)
     subject = primary_kw.lower()
-    domain = _infer_help_domain(primary_kw, body_plain)
 
     if is_help_refusal_or_missing(body_plain):
         return {
@@ -850,6 +849,9 @@ def extract_candidates_from_help_topic(
             "skipped_reason": "help_refusal_or_missing",
         }
 
+    unboxed_plain = normalize_boxed_help_text(body_plain) or body_plain
+    domain = _infer_help_domain(primary_kw, unboxed_plain)
+
     claims: list[dict[str, Any]] = []
     unparsed: list[dict[str, Any]] = []
     prose_lines: list[str] = []
@@ -860,7 +862,7 @@ def extract_candidates_from_help_topic(
             seen_claim_keys.add(c["claim_key"])
             claims.append(c)
 
-    raw_lines = body_plain.splitlines()
+    raw_lines = unboxed_plain.splitlines()
     for idx, line in enumerate(raw_lines):
         s = line.strip()
         if not s or _PURE_BORDER_RE.match(s):
@@ -2106,6 +2108,25 @@ class KnowledgeManager:
 
         return _summary_cb(self)
 
+    def import_egg_file(
+        self,
+        *,
+        egg_path: Optional[str | Path] = None,
+        observed_at_utc: Optional[float] = None,
+        run_indexers: bool = True,
+        world_intel: Optional[Any] = None,
+    ) -> dict[str, Any]:
+        """Import ``egg.txt`` diagnostics, hlist, and help entries into DB & extractors."""
+        from dod_bot_pkg.egg_importer import import_egg_knowledge as _import_egg
+
+        return _import_egg(
+            self,
+            egg_path=egg_path,
+            observed_at_utc=observed_at_utc,
+            run_indexers=run_indexers,
+            world_intel=world_intel,
+        )
+
     # ------------------------------------------------------------------
     # Empirical & Experimental Feedback, Contradictions & Live Guidance
     # ------------------------------------------------------------------
@@ -2851,6 +2872,143 @@ class KnowledgeManager:
             "best_claim": best,
             "confidence": float(best["confidence"]) if best else 0.0,
             "sample_size": max_samples,
+        }
+
+    def query_unified_guidance(
+        self,
+        subject: str,
+        *,
+        domain: Optional[str] = None,
+        entity_type: Optional[str] = None,
+        category: Optional[str] = None,
+        class_name: Optional[str] = None,
+        level: Optional[int] = None,
+        world_intel: Optional[Any] = None,
+    ) -> dict[str, Any]:
+        """Combine KnowledgeManager and WorldIntelligenceEngine with strict provenance hierarchy.
+
+        Hierarchy (highest wins):
+            verified_mechanic / empirical_corroborated (5)
+            > live_observation (4)
+            > player / player_observation (3)
+            > documented / cartobot_tested (2)
+            > map_inferred / inferred (1)
+            > unverified / untested (0)
+        """
+        from dod_bot_pkg.db import WORLD_INTEL_PROVENANCE_RANK
+
+        eff = self.get_effective_guidance(
+            subject,
+            domain=domain,
+            class_name=class_name,
+            level=level,
+        )
+        wi = world_intel
+        if wi is None:
+            from dod_bot_pkg.world_intelligence import WorldIntelligenceEngine
+
+            wi = WorldIntelligenceEngine(self.db)
+
+        norm_subj = normalize_subject(subject)
+        entities = wi.search_entities(norm_subj, category=category, limit=25)
+        relationships = wi.query_relationships(entity_name=norm_subj, entity_type=entity_type, limit=40)
+        disc_guidance = wi.get_discovery_guidance(entity_type=entity_type, entity_name=norm_subj)
+        contradictions = list(disc_guidance.get("open_contradictions") or [])
+        contradictions.extend(
+            self.db.get_knowledge_contradictions(entity_type=entity_type, entity_name=norm_subj, limit=25)
+        )
+
+        # Evaluate strict provenance tier
+        tier_rank = 0
+        tier_name = "unverified"
+        tier_map = {
+            5: "verified_mechanic",
+            4: "live_observation",
+            3: "player",
+            2: "documented",
+            1: "map_inferred",
+            0: "unverified",
+        }
+        best_claim = eff.get("best_claim")
+        if best_claim:
+            src = str(best_claim.get("source_type") or "")
+            st = str(best_claim.get("verification_status") or "")
+            origin = str((best_claim.get("metadata") or {}).get("knowledge_origin") or "")
+            if src == "empirical" and st == "corroborated":
+                tier_rank = max(tier_rank, 5)
+            elif src == "experimental" and st == "corroborated":
+                tier_rank = max(tier_rank, 5)
+            elif src == "empirical":
+                tier_rank = max(tier_rank, 4)
+            elif origin == "cartobot_tested" or src == "help" or origin == "documented":
+                tier_rank = max(tier_rank, 2)
+            elif src == "player":
+                tier_rank = max(tier_rank, 3)
+
+        for vf in disc_guidance.get("verified_facts") or []:
+            if str(vf.get("status") or "") == "validated":
+                tier_rank = max(tier_rank, 5)
+
+        for ent in entities:
+            prov = str(ent.get("provenance") or "documented")
+            r = int(WORLD_INTEL_PROVENANCE_RANK.get(prov, 0))
+            if r >= 5:
+                tier_rank = max(tier_rank, 5)
+            elif r == 4:
+                tier_rank = max(tier_rank, 4)
+            elif r == 3:
+                tier_rank = max(tier_rank, 3)
+            elif r == 2:
+                tier_rank = max(tier_rank, 2)
+            elif r == 1:
+                tier_rank = max(tier_rank, 1)
+
+        tier_name = tier_map.get(tier_rank, "unverified")
+
+        immune_actions = set(eff.get("immune_actions") or [])
+        resistant_actions = set(eff.get("resistant_actions") or [])
+        vulnerable_actions: set[str] = set()
+        for rel in relationships:
+            rel_name = str(rel.get("relation") or "").lower()
+            dst = str(rel.get("dst_name") or "").strip().lower()
+            if not dst:
+                continue
+            if rel_name == "immune_to":
+                immune_actions.add(dst)
+            elif rel_name == "resistant_to":
+                resistant_actions.add(dst)
+            elif rel_name == "vulnerable_to":
+                vulnerable_actions.add(dst)
+
+        uncertainty_flags: list[str] = []
+        if tier_rank < 4:
+            uncertainty_flags.append("not_yet_live_verified")
+        if eff.get("contradictions_detected") or contradictions:
+            uncertainty_flags.append("open_contradictions_present")
+        if eff.get("unestablished_leads") and not eff.get("established_claims"):
+            uncertainty_flags.append("advisory_only_unverified_claims")
+
+        return {
+            "subject": norm_subj,
+            "provenance_tier": tier_name,
+            "provenance_rank": tier_rank,
+            "avoid_mob": bool(eff.get("avoid_mob")),
+            "avoid_reason": eff.get("avoid_reason"),
+            "immune_actions": sorted(immune_actions),
+            "resistant_actions": sorted(resistant_actions),
+            "vulnerable_actions": sorted(vulnerable_actions),
+            "uncertainty_flags": uncertainty_flags,
+            "contradictions_detected": bool(eff.get("contradictions_detected") or contradictions),
+            "contradictions": contradictions,
+            "established_claims": eff.get("established_claims") or [],
+            "advisory_leads": eff.get("unestablished_leads") or [],
+            "refuted_claims": eff.get("refuted_claims") or [],
+            "verified_facts": disc_guidance.get("verified_facts") or [],
+            "untested_claims": disc_guidance.get("untested_claims") or [],
+            "world_entities": entities,
+            "relationships": relationships,
+            "confidence": float(eff.get("confidence") or (entities[0].get("confidence", 0.0) if entities else 0.0)),
+            "sample_size": int(eff.get("sample_size") or 0),
         }
 
 

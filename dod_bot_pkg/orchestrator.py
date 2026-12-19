@@ -1902,6 +1902,11 @@ class BotOrchestrator:
             outcome = await self.mastery.execute_mastery_task(
                 action, plan.metadata or {}, target=plan.target
             )
+            if action == "execute_remort" and isinstance(outcome, dict) and outcome.get("ok"):
+                self.blocked_reason = None
+                if self.supervisor is not None:
+                    self.supervisor.reset_recovery()
+                    self.supervisor.record_progress()
 
         elif t == "quest":
             if self.quests is not None:

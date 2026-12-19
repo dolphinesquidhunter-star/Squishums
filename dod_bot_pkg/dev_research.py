@@ -26,6 +26,7 @@ import asyncio
 import json
 import logging
 import socket
+import time
 import uuid
 from typing import Any, Callable, Mapping, Optional
 
@@ -33,11 +34,14 @@ from dod_bot_pkg.command_gate import FailedActionError
 from dod_bot_pkg.config import (
     BotConfig,
     is_placeholder_profile,
+    load_active_character_session,
+    load_research_character_session,
+    resolve_db_path,
     resolve_mud_connection_config,
     scrub_log_text,
     validate_startup_credentials,
 )
-from dod_bot_pkg.db import VALID_RESEARCH_EVIDENCE_PROVENANCES
+from dod_bot_pkg.db import VALID_RESEARCH_EVIDENCE_PROVENANCES, inspect_sqlite_readonly
 from dod_bot_pkg.login import LoginState
 from dod_bot_pkg.parser import strip_ansi
 from dod_bot_pkg.telnet_client import TelnetLineClient
@@ -125,6 +129,77 @@ def check_dev_research_readiness(
     return base
 
 
+def check_dev_research_readiness_nonmutating(
+    *,
+    db_path: Optional[str | Path] = None,
+    profiles_path: str | Path = "dod_profiles.json",
+    credentials_path: str | Path = "dod_local_credentials.json",
+    character_id: Optional[str] = None,
+    env_file: Optional[str | Path] = None,
+    env: Optional[Mapping[str, str]] = None,
+) -> dict[str, Any]:
+    """Read-only non-mutating preflight check that never creates or modifies SQLite."""
+    cfg = BotConfig(
+        env_file=str(env_file) if env_file else None,
+        profiles_path=str(profiles_path),
+        credentials_path=str(credentials_path),
+    )
+    resolved_db = resolve_db_path(cfg, env=env, explicit_db_path=db_path)
+    db_info = inspect_sqlite_readonly(resolved_db)
+    mud_cfg = resolve_mud_connection_config(cfg, env=env)
+    host = str(mud_cfg.get("mud_host") or "").strip()
+    port = int(mud_cfg.get("mud_port") or 0)
+    locked = bool(db_info.get("mudlet_gameplay_locked", False)) if db_info.get("ok") else False
+
+    if character_id == "research":
+        sess = load_research_character_session(
+            profiles_path,
+            credentials_path,
+            env_path=cfg.env_file,
+            env=env,
+        )
+    else:
+        sess = load_active_character_session(
+            profiles_path,
+            credentials_path,
+            character_id=character_id,
+            env_path=cfg.env_file,
+            env=env,
+        )
+
+    char_name = str(sess.profile.name) if (sess and sess.profile and sess.profile.name) else None
+    has_creds = bool(sess and sess.credentials and sess.credentials.get_password_for_login())
+    reason = "ok"
+    ready = False
+    if db_info.get("exists") and not db_info.get("ok"):
+        reason = f"db_{db_info.get('status', 'unavailable')}"
+    elif locked:
+        reason = "disabled_by_gameplay_mode"
+    elif not host or not (1 <= port <= 65535):
+        reason = "invalid_mud_endpoint"
+    elif not sess or not sess.profile or not str(sess.profile.name or "").strip():
+        reason = "missing_session_profile"
+    elif is_placeholder_profile(sess.profile):
+        reason = "placeholder_profile"
+    elif not has_creds:
+        reason = "missing_credentials"
+    else:
+        ready = True
+
+    return {
+        "ready": ready,
+        "reason": reason,
+        "mud_host": host,
+        "mud_port": port,
+        "character_name": char_name,
+        "has_credentials": has_creds,
+        "runtime_phase": "mudlet_gameplay" if locked else "mudlet_gameplay",
+        "mudlet_gameplay_locked": locked,
+        "active_transport": "none",
+        "database": db_info,
+    }
+
+
 async def probe_tcp_endpoint(host: str, port: int, *, timeout_sec: float = 5.0) -> dict[str, Any]:
     """Perform a non-authenticated DNS + TCP reachability check without transmitting any bytes."""
     loop = asyncio.get_running_loop()
@@ -152,11 +227,13 @@ async def probe_tcp_endpoint(host: str, port: int, *, timeout_sec: float = 5.0) 
             "error": f"dns_error:{exc.errno}",
         }
 
+    t_conn = time.monotonic()
     try:
         reader, writer = await asyncio.wait_for(
             asyncio.open_connection(host, int(port)),
             timeout=max(0.5, float(timeout_sec)),
         )
+        latency_ms = round((time.monotonic() - t_conn) * 1000.0, 1)
         peer = writer.get_extra_info("peername")
         writer.close()
         try:
@@ -170,6 +247,7 @@ async def probe_tcp_endpoint(host: str, port: int, *, timeout_sec: float = 5.0) 
             "host": host,
             "port": int(port),
             "resolved_port": int(peer[1]) if isinstance(peer, tuple) and len(peer) >= 2 else int(port),
+            "latency_ms": latency_ms,
             "error": None,
         }
     except (asyncio.TimeoutError, TimeoutError):
@@ -1600,11 +1678,12 @@ async def inspect_character_readonly(
 
 def _main() -> int:
     parser = argparse.ArgumentParser(description="Dawn of Demise development-only direct Telnet research runner")
-    parser.add_argument("--db", default="dod_master.db", help="Path to SQLite BotDatabase")
+    parser.add_argument("--db", default=None, help="Path to SQLite BotDatabase (default DOD_DB_PATH or dod_master.db)")
     parser.add_argument("--profiles", default="dod_profiles.json", help="Path to profiles JSON")
     parser.add_argument("--credentials", default="dod_local_credentials.json", help="Path to local credentials JSON")
+    parser.add_argument("--env-file", default=None, help="Path to optional .env config file")
     parser.add_argument("--character", default=None, help="Explicit profile ID or 'research' to load for this run")
-    parser.add_argument("--validate-credentials", action="store_true", help="Validate local credentials, 0o600 permissions, and gitignore exclusions without exposing secrets")
+    parser.add_argument("--validate-credentials", action="store_true", help="Validate local credentials, 0o600 permissions, and gitignore exclusions without exposing secrets or creating SQLite DB")
     parser.add_argument("--inspect-readonly", action="store_true", help="Authenticate existing character and run strictly read-only inspection (score, look, where, quests)")
     parser.add_argument("--create-and-research", action="store_true", help="Create/verify dedicated research character and run initial live research")
     parser.add_argument("--preferred-name", default=None, help="Optional pure-alpha preferred candidate name for research character creation")
@@ -1625,8 +1704,93 @@ def _main() -> int:
     parser.add_argument("--activate-mudlet-gameplay", action="store_true", help="Transition permanently to Mudlet-only autonomous gameplay mode")
     args = parser.parse_args()
 
-    from dod_bot_pkg.brain import BotBrain
     from dod_bot_pkg.config import recover_character_credentials
+
+    resolved_env_file = args.env_file or str(Path(args.profiles).parent / ".env")
+    resolved_db_path = str(
+        resolve_db_path(
+            BotConfig(env_file=resolved_env_file, profiles_path=args.profiles, credentials_path=args.credentials),
+            explicit_db_path=args.db,
+        )
+    )
+
+    if args.validate_credentials:
+        readiness = check_dev_research_readiness_nonmutating(
+            db_path=resolved_db_path,
+            profiles_path=args.profiles,
+            credentials_path=args.credentials,
+            character_id=args.character,
+            env_file=resolved_env_file,
+        )
+        res = {
+            "validation": validate_startup_credentials(
+                args.profiles,
+                args.credentials,
+                env_path=resolved_env_file,
+            ),
+            "readiness": readiness,
+        }
+        print(json.dumps(res, indent=2))
+        return 0
+
+    if args.recover_credentials:
+        import getpass
+        import os
+        import sys
+
+        target_char = args.character or "research"
+        sess_preview = (
+            load_research_character_session(args.profiles, args.credentials)
+            if target_char == "research"
+            else load_active_character_session(args.profiles, args.credentials, character_id=target_char)
+        )
+        target_name_low = (
+            str(sess_preview.profile.name).strip().lower()
+            if sess_preview and sess_preview.profile
+            else str(target_char).strip().lower()
+        )
+        env_r_name = str(os.environ.get("DOD_RESEARCH_CHAR_NAME") or "").strip().lower()
+        env_c_name = str(os.environ.get("DOD_CHAR_NAME") or "").strip().lower()
+        supplied_pw = ""
+        if args.password_stdin:
+            supplied_pw = sys.stdin.readline().rstrip("\r\n")
+        elif os.environ.get("DOD_RESEARCH_CHAR_PASSWORD") and (
+            not env_r_name or env_r_name == target_name_low
+        ):
+            supplied_pw = str(os.environ["DOD_RESEARCH_CHAR_PASSWORD"])
+        elif os.environ.get("DOD_CHAR_PASSWORD") and env_c_name and env_c_name == target_name_low:
+            supplied_pw = str(os.environ["DOD_CHAR_PASSWORD"])
+        elif sys.stdin.isatty():
+            supplied_pw = getpass.getpass(f"Enter existing MUD password for '{target_char}': ")
+        else:
+            raise SystemExit(
+                "Non-interactive shell: supply password via --password-stdin or matching DOD_RESEARCH_CHAR_PASSWORD env var."
+            )
+        rec_res = recover_character_credentials(
+            args.profiles,
+            args.credentials,
+            character_id=target_char,
+            password=supplied_pw,
+        )
+        res = {
+            **rec_res,
+            "readiness_after": check_dev_research_readiness_nonmutating(
+                db_path=resolved_db_path,
+                profiles_path=args.profiles,
+                credentials_path=args.credentials,
+                character_id=target_char,
+                env_file=resolved_env_file,
+            ),
+            "validation_after": validate_startup_credentials(
+                args.profiles,
+                args.credentials,
+                env_path=resolved_env_file,
+            ),
+        }
+        print(json.dumps(res, indent=2))
+        return 0
+
+    from dod_bot_pkg.brain import BotBrain
     from dod_bot_pkg.research_progression import (
         build_saved_progress_report,
         compare_saved_characters,
@@ -1634,7 +1798,8 @@ def _main() -> int:
 
     brain = BotBrain(
         BotConfig(
-            db_path=args.db,
+            env_file=resolved_env_file,
+            db_path=resolved_db_path,
             profiles_path=args.profiles,
             credentials_path=args.credentials,
         )
@@ -1642,15 +1807,7 @@ def _main() -> int:
     try:
         if args.character:
             load_explicit_dev_research_session(brain, character_id=args.character)
-        if args.validate_credentials:
-            res = {
-                "validation": validate_startup_credentials(
-                    args.profiles,
-                    args.credentials,
-                ),
-                "readiness": check_dev_research_readiness(brain),
-            }
-        elif args.inspect_readonly:
+        if args.inspect_readonly:
             target_char = args.character or "research"
             res = asyncio.run(
                 inspect_character_readonly(
@@ -1658,46 +1815,6 @@ def _main() -> int:
                     character_id=target_char,
                 )
             )
-        elif args.recover_credentials:
-            import getpass
-            import os
-            import sys
-
-            target_char = args.character or "research"
-            target_name_low = (
-                str(brain.session.profile.name).strip().lower()
-                if getattr(brain, "session", None) and getattr(brain.session, "profile", None)
-                else str(target_char).strip().lower()
-            )
-            env_r_name = str(os.environ.get("DOD_RESEARCH_CHAR_NAME") or "").strip().lower()
-            env_c_name = str(os.environ.get("DOD_CHAR_NAME") or "").strip().lower()
-            supplied_pw = ""
-            if args.password_stdin:
-                supplied_pw = sys.stdin.readline().rstrip("\r\n")
-            elif os.environ.get("DOD_RESEARCH_CHAR_PASSWORD") and (
-                not env_r_name or env_r_name == target_name_low
-            ):
-                supplied_pw = str(os.environ["DOD_RESEARCH_CHAR_PASSWORD"])
-            elif os.environ.get("DOD_CHAR_PASSWORD") and env_c_name and env_c_name == target_name_low:
-                supplied_pw = str(os.environ["DOD_CHAR_PASSWORD"])
-            elif sys.stdin.isatty():
-                supplied_pw = getpass.getpass(f"Enter existing MUD password for '{target_char}': ")
-            else:
-                raise SystemExit(
-                    "Non-interactive shell: supply password via --password-stdin or matching DOD_RESEARCH_CHAR_PASSWORD env var."
-                )
-            rec_res = recover_character_credentials(
-                args.profiles,
-                args.credentials,
-                character_id=target_char,
-                password=supplied_pw,
-            )
-            load_explicit_dev_research_session(brain, character_id=target_char)
-            res = {
-                **rec_res,
-                "readiness_after": check_dev_research_readiness(brain),
-                "validation_after": validate_startup_credentials(args.profiles, args.credentials),
-            }
         elif args.activate_mudlet_gameplay:
             res = asyncio.run(brain.activate_mudlet_gameplay_mode(reason="cli_transition"))
         elif args.show_creation:

@@ -196,11 +196,15 @@ class AreaLadderManager:
         config: Optional[BotConfig] = None,
         clock: Optional[Callable[[], float]] = None,
         auto_seed: bool = True,
+        knowledge: Optional[Any] = None,
+        world_intel: Optional[Any] = None,
     ) -> None:
         self.db = db
         self.gate = gate
         self.config = config or BotConfig()
         self._clock = clock or time.monotonic
+        self.knowledge = knowledge
+        self.world_intel = world_intel
         self._recent_appearances: dict[str, dict[str, Any]] = {}
         if auto_seed:
             self.seed_defaults()
@@ -785,6 +789,8 @@ class KnatSurveyManager:
         config: Optional[BotConfig] = None,
         is_stopped: Optional[Callable[[], bool]] = None,
         clock: Optional[Callable[[], float]] = None,
+        knowledge: Optional[Any] = None,
+        world_intel: Optional[Any] = None,
         wall_clock: Optional[Callable[[], float]] = None,
     ) -> None:
         self.db = db
@@ -798,6 +804,8 @@ class KnatSurveyManager:
         self.is_stopped = is_stopped or (lambda: False)
         self._monotonic_clock = clock
         self._clock = clock or time.monotonic
+        self.knowledge = knowledge
+        self.world_intel = world_intel
         self._wall_clock = wall_clock
         self._service_backoff_until: dict[str, float] = {}
 

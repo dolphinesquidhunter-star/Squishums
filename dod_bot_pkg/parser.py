@@ -731,6 +731,134 @@ def strip_ansi(text: str) -> str:
     return ANSI_RE.sub("", text).replace("\r", "")
 
 
+_TWIN_BOX_ROW_RE = re.compile(
+    r"^\s*\|\s*(?:/\||\|:)\s*(.*?)\s*\|\:\s*(.*?)\s*\|\:\|\|?\s*$"
+)
+_CHRONICLE_HEADER_RE = re.compile(
+    r"^\s*\|\s*The\s+[Cc]hronicles\s+of\s+the\s+DoD(?:\.\.\.|\s{2,})\s*(.*?)\s*\|\s*$",
+    re.IGNORECASE,
+)
+_HELP_BOX_START_RE = re.compile(
+    r"^(?:"
+    r"\s*\|?\s*/\|\s*-=.+?=-|"
+    r"\s*\|\|:\|.*\|:\|\|?|"
+    r"\s*\|\s*The\s+[Cc]hronicles\s+of\s+the\s+DoD(?:\.\.\.|\s{2,})|"
+    r"\s*-=[A-Za-z0-9' _\-]+=-"
+    r")",
+    re.IGNORECASE,
+)
+_HELP_BOX_END_RE = re.compile(
+    r"^\s*(?:'----`?|`-{15,}'?|\(\)_{15,}\)?)\s*$"
+)
+_HELP_BOX_TOP_LEADER_RE = re.compile(
+    r"^\s*(?:"
+    r"_{20,}|"
+    r"\.-{15,}\.|"
+    r"_{15,}\s{1,6}_{15,}|"
+    r"__/[\s_/]{10,}\\/[\s_/]{10,}\\__|"
+    r"\(\)_{15,}\)?"
+    r")\s*$"
+)
+
+
+def is_boxed_help_line(text: str) -> bool:
+    """Return True if *text* matches any SMAUG twin-panel box or Chronicles parchment frame."""
+    clean = strip_ansi(text or "").strip()
+    if not clean:
+        return False
+    return bool(
+        _HELP_BOX_START_RE.match(clean)
+        or _HELP_BOX_TOP_LEADER_RE.match(clean)
+        or _HELP_BOX_END_RE.match(clean)
+        or _TWIN_BOX_ROW_RE.match(clean)
+        or _CHRONICLE_HEADER_RE.match(clean)
+    )
+
+
+def normalize_boxed_help_text(plain_text: str) -> str:
+    """Unbox SMAUG twin-panel spell boxes and Chronicles parchment scrolls cleanly."""
+    lines = strip_ansi(str(plain_text or "")).splitlines()
+    if not lines:
+        return ""
+
+    twin_rows: list[tuple[str, str]] = []
+    twin_hits = 0
+    chronicle_title: Optional[str] = None
+    chronicle_rows: list[str] = []
+    chronicle_hits = 0
+
+    for ln in lines:
+        m_twin = _TWIN_BOX_ROW_RE.match(ln)
+        if m_twin:
+            twin_hits += 1
+            twin_rows.append((m_twin.group(1).strip(), m_twin.group(2).strip()))
+            continue
+        m_chr_hdr = _CHRONICLE_HEADER_RE.match(ln)
+        if m_chr_hdr:
+            chronicle_hits += 1
+            chronicle_title = m_chr_hdr.group(1).strip()
+            continue
+        stripped = ln.strip()
+        if stripped.startswith("|") and stripped.endswith("|") and len(stripped) >= 4:
+            inner = stripped[1:-1].strip()
+            if not (set(inner) <= set("_-=/|\\ ")):
+                chronicle_hits += 1
+                chronicle_rows.append(inner)
+
+    if twin_hits >= 2:
+        left_parts: list[str] = []
+        right_parts: list[str] = []
+        syntax_accum: list[str] = []
+        in_syntax = False
+        for left, right in twin_rows:
+            if right:
+                right_parts.append(right)
+            if not left:
+                in_syntax = False
+                continue
+            m_title = re.match(r"^-=(.+?)=-$", left)
+            if m_title:
+                left_parts.append(m_title.group(1).strip())
+                in_syntax = False
+                continue
+            if left.lower().startswith("syntax:"):
+                in_syntax = True
+                rest = left[7:].strip()
+                if rest:
+                    syntax_accum.append(rest)
+                continue
+            if in_syntax:
+                syntax_accum.append(left)
+            else:
+                left_parts.append(left)
+        out_lines: list[str] = []
+        if left_parts:
+            out_lines.extend(left_parts)
+        if syntax_accum:
+            out_lines.append("Syntax: " + " ".join(syntax_accum))
+        if right_parts:
+            if out_lines:
+                out_lines.append("")
+            out_lines.append(" ".join(right_parts))
+        return "\n".join(out_lines).strip()
+
+    if chronicle_hits >= 2 and (chronicle_title or chronicle_rows):
+        out_chr: list[str] = []
+        if chronicle_title:
+            out_chr.append(chronicle_title)
+        if chronicle_rows:
+            merged_chr: list[str] = []
+            for seg in chronicle_rows:
+                if merged_chr and merged_chr[-1].endswith("-") and not merged_chr[-1].endswith(" -"):
+                    merged_chr[-1] = merged_chr[-1][:-1] + seg
+                else:
+                    merged_chr.append(seg)
+            out_chr.append(" ".join(merged_chr))
+        return "\n".join(out_chr).strip()
+
+    return "\n".join(lines).strip()
+
+
 def is_pager_prompt(text: str) -> bool:
     """True when text is a MUD pagination/more prompt rather than a command-ready prompt."""
     clean = strip_ansi(text).strip()
@@ -895,6 +1023,34 @@ def extract_keywords(keyword_str: str) -> list[str]:
     return tokens
 
 
+def _join_hlist_parts(parts: list[str], raw_parts: Optional[list[str]] = None) -> str:
+    """Reassemble wrapped `hlist` keyword fragments, unwrapping mid-word quoted splits."""
+    if not parts:
+        return ""
+    out = parts[0].strip()
+    for idx in range(1, len(parts)):
+        nxt = parts[idx].strip()
+        if not nxt:
+            continue
+        prev_raw = raw_parts[idx - 1] if (raw_parts and idx - 1 < len(raw_parts)) else ""
+        had_trailing_space = prev_raw.endswith((" ", "\t"))
+        in_open_sq = (out.count("'") % 2) == 1
+        in_open_dq = (out.count('"') % 2) == 1
+        nxt_head = re.split(r"[\s'\"]", nxt, maxsplit=1)[0]
+        # Mid-word wrap inside an open quote when previous line did not end in space
+        # and continuation starts with a short fragment (e.g., "'BECKLINEO\nN CASTLE'")
+        if (
+            not had_trailing_space
+            and (in_open_sq or in_open_dq)
+            and re.match(r"^[A-Za-z]{1,2}(?:\s|['\"]|$)", nxt_head)
+            and out[-1:].isalpha()
+        ):
+            out = f"{out}{nxt}"
+        else:
+            out = f"{out} {nxt}"
+    return out.strip()
+
+
 def parse_hlist_block(lines: list[str]) -> tuple[Optional[tuple[int, int]], list[dict[str, Any]], list[str]]:
     level_range: Optional[tuple[int, int]] = None
     entries: list[dict[str, Any]] = []
@@ -905,7 +1061,7 @@ def parse_hlist_block(lines: list[str]) -> tuple[Optional[tuple[int, int]], list
         nonlocal pending
         if pending is None:
             return
-        kw_raw = " ".join(pending["parts"]).strip()
+        kw_raw = _join_hlist_parts(pending["parts"], pending.get("raw_parts"))
         tokens = extract_keywords(kw_raw)
         if tokens:
             entries.append(
@@ -919,7 +1075,8 @@ def parse_hlist_block(lines: list[str]) -> tuple[Optional[tuple[int, int]], list
         pending = None
 
     for raw in lines:
-        s = strip_ansi(raw).rstrip()
+        s_clean = strip_ansi(raw).replace("\n", "")
+        s = s_clean.rstrip()
         if not s.strip():
             continue
         m_hdr = HLIST_HEADER_RE.match(s.strip())
@@ -933,13 +1090,16 @@ def parse_hlist_block(lines: list[str]) -> tuple[Optional[tuple[int, int]], list
         m_entry = HLIST_ENTRY_START_RE.match(s)
         if m_entry:
             flush()
+            part0_raw = s_clean[m_entry.start(2):]
             pending = {
                 "min_level": int(m_entry.group(1)),
                 "parts": [m_entry.group(2).strip()],
+                "raw_parts": [part0_raw],
             }
             continue
         if pending is not None:
             pending["parts"].append(s.strip())
+            pending["raw_parts"].append(s_clean)
         else:
             unknown.append(s.strip())
 
@@ -1324,7 +1484,10 @@ class StreamParser:
             if self.mode == "corpse":
                 self.mode = "normal"
         if self._hlist_pending is not None:
-            kw_str = " ".join(self._hlist_pending["parts"]).strip()
+            kw_str = _join_hlist_parts(
+                self._hlist_pending["parts"],
+                self._hlist_pending.get("raw_parts"),
+            )
             tokens = extract_keywords(kw_str)
             events.append(
                 ParsedEvent(
@@ -1647,14 +1810,17 @@ class StreamParser:
             m_entry = HLIST_ENTRY_START_RE.match(plain)
             if m_entry:
                 flushed = self.flush_pending()
+                raw_no_nl = plain.replace("\n", "")
                 self._hlist_pending = {
                     "min_level": int(m_entry.group(1)),
                     "parts": [m_entry.group(2).strip()],
+                    "raw_parts": [raw_no_nl[m_entry.start(2):]],
                     "raw_ansi": raw_ansi,
                 }
                 return flushed
             elif self._hlist_pending is not None:
                 self._hlist_pending["parts"].append(stripped)
+                self._hlist_pending.setdefault("raw_parts", []).append(plain.replace("\n", ""))
                 self._hlist_pending["raw_ansi"] += "\n" + raw_ansi
                 return []
 
@@ -1674,6 +1840,45 @@ class StreamParser:
             if not self._slist_buffer:
                 self.mode = "normal"
             return evts
+
+        # Detect twin-panel help boxes and Chronicles parchment scrolls passively
+        # even when issued outside an explicit CommandGate `help` capture.
+        if _HELP_BOX_START_RE.match(stripped) or (
+            self.mode == "normal" and _HELP_BOX_TOP_LEADER_RE.match(stripped)
+        ):
+            self.mode = "help_text"
+            return flushed + [
+                ParsedEvent(
+                    kind="help_text",
+                    plain=stripped,
+                    raw_ansi=raw_ansi,
+                    data={"boxed_help": True},
+                )
+            ]
+
+        if self.mode == "help_text":
+            # Break out immediately if an asynchronous combat/world event arrives
+            if (
+                PLAYER_DEATH_RE.match(stripped)
+                or MOB_DEAD_RE.match(stripped)
+                or EXITS_DISPLAY_RE.match(stripped)
+                or INCOMING_HIT_RE.match(stripped)
+                or OUTGOING_HIT_RE.match(stripped)
+                or INCOMING_DIRECT_HIT_RE.match(stripped)
+                or OUTGOING_DIRECT_HIT_RE.match(stripped)
+            ):
+                self.mode = "normal"
+            else:
+                if _HELP_BOX_END_RE.match(stripped):
+                    self.mode = "normal"
+                return flushed + [
+                    ParsedEvent(
+                        kind="help_text",
+                        plain=stripped,
+                        raw_ansi=raw_ansi,
+                        data={"boxed_help": True},
+                    )
+                ]
 
         if stripped in HUNGER_LINES or HUNGER_RE.search(stripped):
             sev = HUNGER_LINES.get(stripped, 3 if "starv" in stripped.lower() else 2)

@@ -14,6 +14,8 @@ __pycache__/
 *.pyc
 .pytest_cache/
 dod_verify_brain.pid.json
+dod_brain.pid.json
 backups/
 reports/
 Verification_Report_*.txt
+Replay_Sim_Report_*.txt

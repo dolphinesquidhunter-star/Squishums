@@ -82,13 +82,127 @@ class TaskPlanner:
         self.enforce_catalogue_phase = bool(enforce_catalogue_phase)
         self.quest_priority_min_level = int(quest_priority_min_level)
 
+    def _query_unified(
+        self,
+        subject: str,
+        *,
+        domain: Optional[str] = None,
+        entity_type: Optional[str] = None,
+        category: Optional[str] = None,
+        player_state: Optional[dict[str, Any]] = None,
+    ) -> dict[str, Any]:
+        """Retrieve combined KnowledgeManager + WorldIntelligence guidance safely."""
+        clean_subj = str(subject or "").strip()
+        if not clean_subj:
+            return {}
+        ps = player_state or {}
+        cls_name = ps.get("class_name")
+        lvl = ps.get("level")
+        if self.knowledge is not None and hasattr(self.knowledge, "query_unified_guidance"):
+            try:
+                return dict(
+                    self.knowledge.query_unified_guidance(
+                        clean_subj,
+                        domain=domain,
+                        entity_type=entity_type,
+                        category=category,
+                        class_name=str(cls_name) if cls_name else None,
+                        level=int(lvl) if lvl is not None else None,
+                        world_intel=self.world_intel,
+                    )
+                )
+            except Exception:
+                pass
+        if self.world_intel is not None and hasattr(self.world_intel, "query_unified_knowledge"):
+            try:
+                return dict(
+                    self.world_intel.query_unified_knowledge(
+                        clean_subj,
+                        entity_type=entity_type,
+                        category=category,
+                        class_name=str(cls_name) if cls_name else None,
+                        level=int(lvl) if lvl is not None else None,
+                        knowledge=self.knowledge,
+                    )
+                )
+            except Exception:
+                pass
+        return {}
+
+    def _build_decision_knowledge_context(
+        self,
+        player_state: dict[str, Any],
+        *,
+        guided: Optional[dict[str, Any]] = None,
+    ) -> dict[str, Any]:
+        """Gather compact relevant help mechanics, hazards, and uncertainty flags for this decision cycle."""
+        cur_area = str(player_state.get("room_area") or player_state.get("area") or "").strip()
+        hunt_target = str(self.db.get_kv("active_hunt_target") or "").strip()
+        cls_name = str(player_state.get("class_name") or "").strip()
+
+        area_g = self._query_unified(cur_area, entity_type="area", category="area", player_state=player_state) if cur_area else {}
+        hunt_g = self._query_unified(hunt_target, domain="combat_encounter", entity_type="mob", category="mob", player_state=player_state) if hunt_target else {}
+        cls_g = self._query_unified(cls_name, domain="mechanic", entity_type="class", player_state=player_state) if cls_name else {}
+
+        uncertainties: list[str] = []
+        hazards: list[str] = []
+        for label, g in (("area", area_g), ("hunt_target", hunt_g), ("class", cls_g)):
+            if not g:
+                continue
+            for uf in g.get("uncertainty_flags") or []:
+                tag = f"{label}:{uf}"
+                if tag not in uncertainties:
+                    uncertainties.append(tag)
+            if g.get("avoid_mob"):
+                hazards.append(f"avoid_mob:{g.get('subject') or hunt_target}")
+            for imm in g.get("immune_actions") or []:
+                hazards.append(f"{label}:immune_to:{imm}")
+
+        rk = player_state.get("room_key")
+        room_flags_low = ""
+        if rk and hasattr(self.db, "get_room"):
+            try:
+                rm = self.db.get_room(str(rk))
+                if rm:
+                    room_flags_low = str(rm.get("flags") or "").lower()
+            except Exception:
+                room_flags_low = ""
+        if any(tok in room_flags_low for tok in ("water", "swim", "underwater", "wet")):
+            hazards.append("room:wet_or_water")
+        if any(tok in room_flags_low for tok in ("shut", "locked", "no_recall")):
+            hazards.append("room:restricted_exit_or_recall")
+
+        return {
+            "current_area": cur_area or None,
+            "area_provenance": area_g.get("provenance_tier") if area_g else None,
+            "active_hunt_target": hunt_target or None,
+            "hunt_provenance": hunt_g.get("provenance_tier") if hunt_g else None,
+            "hunt_avoid": bool(hunt_g.get("avoid_mob")) if hunt_g else False,
+            "class_provenance": cls_g.get("provenance_tier") if cls_g else None,
+            "uncertainty_flags": uncertainties,
+            "hazards": hazards,
+            "guided_area_count": len((guided or {}).get("areas") or []),
+            "guided_ability_count": len((guided or {}).get("abilities") or []),
+            "guided_quest_count": len((guided or {}).get("quests") or []),
+        }
+
     def get_knowledge_guided_priorities(self, player_state: dict[str, Any]) -> dict[str, Any]:
         """Return ranked area, ability, equipment, quest, mob, and exploration priorities
-        from WorldIntelligenceEngine (live-verified strictly ranked ahead of documented)."""
+        from unified KnowledgeManager + WorldIntelligenceEngine (live-verified strictly ahead of documented)."""
         if self.world_intel is None:
-            return {"areas": [], "abilities": [], "equipment": [], "quests": [], "mobs": [], "exploration_targets": []}
+            empty = {
+                "areas": [],
+                "abilities": [],
+                "equipment": [],
+                "quests": [],
+                "mobs": [],
+                "exploration_targets": [],
+            }
+            empty["knowledge_context"] = self._build_decision_knowledge_context(player_state, guided=empty)
+            return empty
         raw_classes = player_state.get("classes") or player_state.get("class_name") or ""
-        return dict(
+        cur_area = player_state.get("area") or player_state.get("current_area") or player_state.get("room_area")
+        res = dict(
             self.world_intel.recommend_for_character(
                 level=int(player_state.get("level") or 1),
                 classes=raw_classes,
@@ -96,9 +210,28 @@ class TaskPlanner:
                 equipped_items=player_state.get("equipped_items") or (),
                 hp_max=player_state.get("hp_max"),
                 survivability_score=player_state.get("survivability_score"),
-                current_area=player_state.get("area") or player_state.get("current_area"),
+                current_area=cur_area,
             )
         )
+        # Enrich top recommendations with unified uncertainty/provenance/hazard metadata
+        for bucket, etype, key_field in (
+            ("areas", "area", "area_name"),
+            ("abilities", "spell", "name"),
+            ("quests", "quest", "name"),
+            ("mobs", "mob", "mob_name"),
+        ):
+            for entry in (res.get(bucket) or [])[:5]:
+                subj = entry.get(key_field) or entry.get("name")
+                if not subj:
+                    continue
+                ug = self._query_unified(str(subj), entity_type=etype, player_state=player_state)
+                if ug:
+                    entry["unified_provenance_tier"] = ug.get("provenance_tier")
+                    entry["uncertainty_flags"] = list(ug.get("uncertainty_flags") or [])
+                    if ug.get("avoid_mob"):
+                        entry["avoid_mob"] = True
+        res["knowledge_context"] = self._build_decision_knowledge_context(player_state, guided=res)
+        return res
 
     def assess_character_progression(
         self, player_state: Optional[dict[str, Any]] = None
@@ -561,6 +694,19 @@ class TaskPlanner:
         return False
 
     def plan_next_task(self, player_state: dict[str, Any]) -> PlannedTask:
+        guided_priorities = self.get_knowledge_guided_priorities(player_state)
+        k_ctx = dict(guided_priorities.get("knowledge_context") or {})
+        task = self._plan_next_task_impl(player_state, k_ctx)
+        meta = dict(task.metadata or {})
+        meta.setdefault("knowledge_context", k_ctx)
+        task.metadata = meta
+        return task
+
+    def _plan_next_task_impl(
+        self,
+        player_state: dict[str, Any],
+        k_ctx: dict[str, Any],
+    ) -> PlannedTask:
         # 1. SURVIVAL & RECOVERY (highest priority)
         corpse_rem = self.survival.corpse_time_remaining()
         if corpse_rem is not None:
@@ -570,7 +716,7 @@ class TaskPlanner:
                 category="survival",
                 reason=f"Corpse timer active ({int(corpse_rem)}s remaining)",
                 target=info.get("room_key"),
-                metadata={"remaining_sec": corpse_rem, "room_vnum": info.get("room_vnum")},
+                metadata={"remaining_sec": corpse_rem, "room_vnum": info.get("room_vnum"), "knowledge_context": k_ctx},
             )
 
         if self.ladder is not None:
@@ -581,7 +727,7 @@ class TaskPlanner:
                     category="survival",
                     reason=f"Roaming aggro threat '{roam['mob_name']}' — retreating safely",
                     target=str(roam["mob_name"]),
-                    metadata={"action": "retreat_roaming_aggro", **roam},
+                    metadata={"action": "retreat_roaming_aggro", "knowledge_context": k_ctx, **roam},
                 )
 
         blood_low = (
@@ -590,7 +736,7 @@ class TaskPlanner:
             else False
         ) or self.survival.needs_early_bp_refill()
         if blood_low:
-            bp_meta: dict[str, Any] = {"resource_cur": player_state.get("resource_cur")}
+            bp_meta: dict[str, Any] = {"resource_cur": player_state.get("resource_cur"), "knowledge_context": k_ctx}
             if self.blood is not None:
                 bp_meta.update(self.blood.get_bp_status())
             return PlannedTask(
@@ -608,6 +754,7 @@ class TaskPlanner:
                 task_type="hunger",
                 category="survival",
                 reason="Character is hungry",
+                metadata={"knowledge_context": k_ctx},
             )
 
         if getattr(self.combat, "thirst_pending", False) and not (
@@ -617,6 +764,7 @@ class TaskPlanner:
                 task_type="thirst",
                 category="survival",
                 reason="Character is thirsty",
+                metadata={"knowledge_context": k_ctx},
             )
 
         in_combat = bool(player_state.get("in_combat"))
@@ -627,6 +775,7 @@ class TaskPlanner:
                 category="hunting",
                 reason="Active combat in progress",
                 target=kw,
+                metadata={"knowledge_context": k_ctx},
             )
 
         if hasattr(self.survival, "compute_rest_threshold"):
@@ -638,7 +787,7 @@ class TaskPlanner:
                     category="survival",
                     reason=f"Partial rest for next fight ({rest_plan.get('reason')})",
                     target=str(hunt_t) if hunt_t else None,
-                    metadata=rest_plan,
+                    metadata={**rest_plan, "knowledge_context": k_ctx},
                 )
 
         if self.area_readiness is not None:
@@ -671,22 +820,56 @@ class TaskPlanner:
                         target=str(hunt_t) if hunt_t else None,
                         metadata=res_chk,
                     )
-                if rec_act == "restock_heals" and self.supplies is not None:
-                    restock_plan = self.supplies.needs_restock()
-                    if restock_plan is not None:
+                if rec_act == "restock_heals":
+                    if self.supplies is not None:
+                        restock_plan = self.supplies.needs_restock()
+                        if restock_plan is not None:
+                            return PlannedTask(
+                                task_type="supplies_restock",
+                                category="equipment",
+                                reason="AreaReadiness: restocking heals/consumables",
+                                metadata=restock_plan,
+                            )
+                    has_vital_deficit = any(
+                        str(r).startswith(("hp_below_", "low_hp", "low_bp", "low_mv", "low_m", "low_mana", "low_psi"))
+                        for r in (res_chk.get("reasons") or [])
+                    )
+                    if has_vital_deficit:
                         return PlannedTask(
-                            task_type="supplies_restock",
-                            category="equipment",
-                            reason="AreaReadiness: restocking heals/consumables",
-                            metadata=restock_plan,
+                            task_type="rest",
+                            category="survival",
+                            reason=f"AreaReadiness rest for >=2 pulls ({', '.join(res_chk.get('reasons') or [])})",
+                            target=str(hunt_t) if hunt_t else None,
+                            metadata=res_chk,
                         )
-                return PlannedTask(
-                    task_type="rest",
-                    category="survival",
-                    reason=f"AreaReadiness rest for >=2 pulls ({', '.join(res_chk.get('reasons') or [])})",
-                    target=str(hunt_t) if hunt_t else None,
-                    metadata=res_chk,
-                )
+                else:
+                    return PlannedTask(
+                        task_type="rest",
+                        category="survival",
+                        reason=f"AreaReadiness rest for >=2 pulls ({', '.join(res_chk.get('reasons') or [])})",
+                        target=str(hunt_t) if hunt_t else None,
+                        metadata=res_chk,
+                    )
+
+        # Resume in-progress dualclass class selection immediately after survival safety
+        if self.mastery is not None and hasattr(self.mastery, "get_remort_state"):
+            r_state = self.mastery.get_remort_state(player_state.get("char_name"))
+            if r_state.get("stage") == "selecting_remort_class" and self.mastery.should_attempt_remort(player_state):
+                sel_rem = self.mastery.select_remort_second_class(player_state)
+                if sel_rem.get("selected_class"):
+                    return PlannedTask(
+                        task_type="mastery",
+                        category="mastery",
+                        reason=f"Completing dualclass selection into {sel_rem['selected_class']}",
+                        target=str(sel_rem["selected_class"]),
+                        metadata={
+                            "action": "execute_remort",
+                            "selected_class": sel_rem["selected_class"],
+                            "first_class": sel_rem.get("first_class"),
+                            "ineligible_enforced": sel_rem.get("ineligible_enforced", []),
+                            "knowledge_context": k_ctx,
+                        },
+                    )
 
         # 2. TRAINING (unlocked untrained skills or available stat train_points)
         pts = player_state.get("practice_points")
@@ -696,12 +879,26 @@ class TaskPlanner:
         ):
             untrained = self.skills.get_untrained_unlocked_skills()
             if untrained:
+                sk_g = self._query_unified(
+                    str(untrained[0]["name"]),
+                    domain="mechanic",
+                    entity_type="spell",
+                    player_state=player_state,
+                )
                 return PlannedTask(
                     task_type="training",
                     category="training",
                     reason=f"{len(untrained)} unlocked skill(s) below adept",
                     target=untrained[0]["name"],
-                    metadata={"action": "train_skills", "untrained_count": len(untrained)},
+                    metadata={
+                        "action": "train_skills",
+                        "untrained_count": len(untrained),
+                        "knowledge_context": k_ctx,
+                        "skill_guidance": {
+                            "provenance_tier": sk_g.get("provenance_tier"),
+                            "uncertainty_flags": sk_g.get("uncertainty_flags", []),
+                        },
+                    },
                 )
         train_pts = int(player_state.get("train_points") or 0)
         if train_pts > 0 and not (
@@ -759,6 +956,32 @@ class TaskPlanner:
             else None
         )
         ready_clerk = self._ready_clerk_in_current_room(player_state)
+
+        # At max mortal level (100+): trigger autonomous remort (`dualclass`) when enabled and not yet dualclassed
+        if (
+            level >= max_mortal
+            and self.mastery is not None
+            and hasattr(self.mastery, "should_attempt_remort")
+            and self.mastery.should_attempt_remort(player_state)
+        ):
+            sel_rem = self.mastery.select_remort_second_class(player_state)
+            if sel_rem.get("selected_class"):
+                return PlannedTask(
+                    task_type="mastery",
+                    category="mastery",
+                    reason=(
+                        f"Class 1 reached max mortal Lv{level}: executing remort (`dualclass`) "
+                        f"into {sel_rem['selected_class']}"
+                    ),
+                    target=str(sel_rem["selected_class"]),
+                    metadata={
+                        "action": "execute_remort",
+                        "selected_class": sel_rem["selected_class"],
+                        "first_class": sel_rem.get("first_class"),
+                        "ineligible_enforced": sel_rem.get("ineligible_enforced", []),
+                        "knowledge_context": k_ctx,
+                    },
+                )
 
         # At max mortal level (100+): right after Survival/Recovery & Training/Carry,
         # prioritize Questing FIRST (in_progress/pending -> solvable quest_catalog -> safe quest hubs/clerks/questmaster).
@@ -1294,18 +1517,15 @@ class TaskPlanner:
             excl_h, _ = self.hunting.is_excluded_mob(str(hunt_target), player_state, room_key=player_state.get("room_key"))
             if excl_h:
                 hunt_target = None
-        if hunt_target and self.knowledge is not None:
-            try:
-                g_h = self.knowledge.get_effective_guidance(
-                    str(hunt_target),
-                    domain="combat_encounter",
-                    class_name=player_state.get("class_name"),
-                    level=level,
-                )
-                if g_h.get("avoid_mob"):
-                    hunt_target = None
-            except Exception:
-                pass
+        if hunt_target and (self.knowledge is not None or self.world_intel is not None):
+            ug_h = self._query_unified(
+                str(hunt_target),
+                domain="combat_encounter",
+                entity_type="mob",
+                player_state=player_state,
+            )
+            if ug_h.get("avoid_mob"):
+                hunt_target = None
         if hunt_target:
             target_low = str(hunt_target).strip().lower()
             if self.bosses is not None and "ankheg" in target_low and hasattr(self.bosses, "can_farm_ankheg"):
@@ -1439,25 +1659,45 @@ class TaskPlanner:
         # Active target selection in current room or routing to rooms with safe mobs
         if self.hunting is not None:
             mobs_here = self.hunting._mobs_in_current_room(player_state)
-            safe_ranked: list[tuple[float, int, str]] = []
+            safe_ranked: list[tuple[float, int, str, dict[str, Any]]] = []
             for mname in mobs_here:
                 excl, _ = self.hunting.is_excluded_mob(
                     mname, player_state, room_key=player_state.get("room_key")
                 )
-                if not excl:
-                    xp_rate = self.hunting.score_mob_xp_per_min(mname, player_state)
-                    verified_rank = 0 if self._mob_is_consider_verified(mname) else 1
-                    safe_ranked.append((xp_rate, verified_rank, mname))
+                if excl:
+                    continue
+                ug_m = self._query_unified(
+                    mname,
+                    domain="combat_encounter",
+                    entity_type="mob",
+                    player_state=player_state,
+                )
+                if ug_m.get("avoid_mob"):
+                    continue
+                xp_rate = self.hunting.score_mob_xp_per_min(mname, player_state)
+                verified_rank = 0 if self._mob_is_consider_verified(mname) else 1
+                safe_ranked.append((xp_rate, verified_rank, mname, ug_m))
             if safe_ranked:
                 safe_ranked.sort(key=lambda x: (-x[0], x[1], x[2]))
                 best_mob = safe_ranked[0][2]
+                best_ug = safe_ranked[0][3]
                 best_kw = self._short_target_keyword(best_mob, player_state=player_state) or CombatEngine._keyword_from_mob(best_mob)
                 return PlannedTask(
                     task_type="hunting",
                     category="hunting",
                     reason=f"Target available in room: '{best_mob}' (xp/min={safe_ranked[0][0]})",
                     target=best_kw,
-                    metadata={"action": "pick_and_hunt", "mob_name": best_mob},
+                    metadata={
+                        "action": "pick_and_hunt",
+                        "mob_name": best_mob,
+                        "knowledge_context": k_ctx,
+                        "target_guidance": {
+                            "provenance_tier": best_ug.get("provenance_tier"),
+                            "immune_actions": best_ug.get("immune_actions", []),
+                            "vulnerable_actions": best_ug.get("vulnerable_actions", []),
+                            "uncertainty_flags": best_ug.get("uncertainty_flags", []),
+                        },
+                    },
                 )
 
             dest = self.hunting.find_mob_room_destination(player_state)

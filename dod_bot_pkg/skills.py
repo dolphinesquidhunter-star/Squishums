@@ -332,6 +332,7 @@ class SkillsManager:
         survival: SurvivalPlanner,
         blood: Optional[Any] = None,
         *,
+        knowledge: Optional[Any] = None,
         world_intel: Optional[Any] = None,
         wall_clock: Optional[Callable[[], float]] = None,
     ) -> None:
@@ -339,6 +340,7 @@ class SkillsManager:
         self.gate = gate
         self.survival = survival
         self.blood = blood
+        self.knowledge = knowledge
         self.world_intel = world_intel
         self._wall_clock = wall_clock
         self._train_stats_backoff_until: float = 0.0
@@ -367,11 +369,25 @@ class SkillsManager:
             level=level, classes=classes, known_skills=known_skills or (), limit=limit
         )
         abilities = list(rec.get("abilities") or [])
-        if hasattr(self.world_intel, "get_discovery_guidance"):
-            for item in abilities:
-                nm = str(item.get("name") or "").strip()
-                if not nm:
-                    continue
+        for item in abilities:
+            nm = str(item.get("name") or "").strip()
+            if not nm:
+                continue
+            if self.knowledge is not None and hasattr(self.knowledge, "query_unified_guidance"):
+                try:
+                    ug = self.knowledge.query_unified_guidance(
+                        nm,
+                        domain="mechanic",
+                        class_name=classes if isinstance(classes, str) else (classes[0] if classes else None),
+                        level=level,
+                        world_intel=self.world_intel,
+                    )
+                    item["provenance_tier"] = ug.get("provenance_tier")
+                    item["uncertainty_flags"] = list(ug.get("uncertainty_flags") or [])
+                    item["contradictions_detected"] = bool(ug.get("contradictions_detected"))
+                except Exception:
+                    pass
+            if hasattr(self.world_intel, "get_discovery_guidance"):
                 try:
                     dg = self.world_intel.get_discovery_guidance(entity_type="spell", entity_name=nm)
                     ver = [
@@ -489,6 +505,39 @@ class SkillsManager:
             return "combat"
         return "utility"
 
+    def _active_skill_max_penalty_pct(
+        self,
+        char_name: Optional[str] = None,
+        *,
+        skill_class: Optional[str] = None,
+    ) -> int:
+        """Return active dualclass/remort max-skill percentage penalty (e.g. 10 for Class 2)."""
+        st = self.db.get_character_state()
+        cname = str(char_name or st.get("char_name") or "").strip().lower()
+        rstate = None
+        if cname:
+            rstate = self.db.get_kv(f"remort_state:{cname}")
+        if not isinstance(rstate, dict):
+            cand = self.db.get_kv("remort_state")
+            if isinstance(cand, dict):
+                rcname = str(cand.get("char_name") or "").strip().lower()
+                if (not cname) or (not rcname) or rcname == cname:
+                    rstate = cand
+        if not isinstance(rstate, dict):
+            return 0
+        penalty = max(0, min(50, int(rstate.get("skill_max_penalty_pct") or 0)))
+        if penalty <= 0:
+            return 0
+        stage = str(rstate.get("stage") or "").strip().lower()
+        second_cls = str(rstate.get("second_class") or "").strip().lower()
+        if stage in ("class2_leveling", "class2_complete"):
+            if skill_class and second_cls and str(skill_class).strip().lower() != second_cls:
+                # Class 1 skills restored at re-av retain normal caps; only Class 2 carries -10% penalty
+                if stage == "class2_complete":
+                    return 0
+            return penalty
+        return 0
+
     def get_unlocked_skills_for_character(
         self,
         *,
@@ -550,7 +599,9 @@ class SkillsManager:
             is_deferred = bool(deferred_until is not None and float(deferred_until) > now_utc)
             if is_deferred and not include_deferred:
                 continue
-            adept = int(sk["adept_pct"])
+            base_adept = int(sk["adept_pct"])
+            penalty = self._active_skill_max_penalty_pct(cname, skill_class=str(sk.get("class") or cls))
+            adept = max(1, base_adept - penalty) if penalty > 0 else base_adept
             usable = cur_pct > 0
             enriched.append(
                 {
@@ -559,6 +610,8 @@ class SkillsManager:
                     "level": int(sk["level"]),
                     "name": sk["name"],
                     "adept_pct": adept,
+                    "base_adept_pct": base_adept,
+                    "skill_max_penalty_pct": penalty,
                     "current_pct": cur_pct,
                     "trainer_capped": trainer_capped,
                     "trainer_cap_pct": trainer_cap_pct,
@@ -1718,6 +1771,22 @@ class SkillsManager:
                     PRACTICE_GAIN_RE.search(joined)
                     or "you practice " in joined.lower()
                 )
+                if PRACTICE_ADEPT_MSG_RE.search(joined) and cur_pct >= adept and not gain_msg_seen:
+                    cur_pct = max(cur_pct, adept)
+                    self.db.upsert_character_skill(
+                        char_name=cname,
+                        class_name=cls,
+                        skill_type=sk["type"],
+                        skill_name=sk_name,
+                        unlocked_level=sk["level"],
+                        current_pct=cur_pct,
+                        adept_pct=adept,
+                        category=sk["category"],
+                        practice_verified=True,
+                        last_verified_at=now_iso,
+                        clear_deferral=True,
+                    )
+                    break
                 if cap_msg_seen and not gain_msg_seen:
                     self.db.mark_skill_trainer_capped(
                         char_name=cname,

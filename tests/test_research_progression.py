@@ -569,12 +569,13 @@ class ResearchProgressionTests(unittest.TestCase):
                         self.assertTrue(auth2["authenticated"], auth2)
                         ctrl2 = ResearchProgressionController(brain2, sess2, target_level=100)
                         init2 = await ctrl2.initialize_character()
+                        self.assertEqual(init2["profile"]["level"], 1)
                         self.assertEqual(init2["profile"]["race"], "Dwarf")
                         self.assertEqual(init2["profile"]["class_name"], "Warrior")
                         self.assertIn("bash", init2["profile"]["skills"])
                         self.assertNotIn("firebolt", init2["profile"]["skills"])
 
-                        # Run 1 autonomous cycle for Borin
+                        # Run 1 autonomous cycle for Borin (navigates via shared map to slay rat)
                         loop2 = await ctrl2.run_progression_loop(max_cycles=1)
                         self.assertEqual(loop2["cycles_run"], 1)
 
@@ -582,10 +583,17 @@ class ResearchProgressionTests(unittest.TestCase):
                         rep_ariela = build_saved_progress_report(brain2.db, "Ariela")
                         rep_borin = build_saved_progress_report(brain2.db, "Borin")
                         self.assertEqual(rep_ariela["character"]["level"], 2)
-                        self.assertEqual(rep_borin["character"]["level"], 1)
+                        self.assertEqual(rep_ariela["character"]["class_name"], "Mage")
+                        self.assertEqual(rep_ariela["character"]["race"], "Elf")
+                        self.assertEqual(rep_borin["character"]["class_name"], "Warrior")
+                        self.assertEqual(rep_borin["character"]["race"], "Dwarf")
                         self.assertIn("firebolt", rep_ariela["learned_abilities"])
                         self.assertNotIn("bash", rep_ariela["learned_abilities"])
+                        self.assertIn("bash", rep_borin["learned_abilities"])
+                        self.assertNotIn("firebolt", rep_borin["learned_abilities"])
                         self.assertGreaterEqual(rep_ariela["research_discoveries"]["verified_hypotheses_count"], 1)
+                        self.assertEqual(rep_borin["research_discoveries"]["verified_hypotheses_count"], 0)
+                        self.assertGreaterEqual(rep_borin["exploration_coverage"]["shared_known_rooms"], 3)
 
                         # Class/race comparison lists both groups cleanly
                         cmp = compare_saved_characters(brain2.db)

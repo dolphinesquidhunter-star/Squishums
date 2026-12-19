@@ -20,7 +20,7 @@ type NavSection = 'overview' | 'credentials' | 'tester' | 'files' | 'safety' | '
 
 const NAV_ITEMS: Array<{ id: NavSection; label: string; icon: typeof ListChecks }> = [
   { id: 'overview', label: 'Sample Gate & Spec', icon: ListChecks },
-  { id: 'credentials', label: 'Credentials & Live Ops', icon: KeyRound },
+  { id: 'credentials', label: 'Live Ops & Credentials', icon: KeyRound },
   { id: 'tester', label: 'Parser & Log Tester', icon: Terminal },
   { id: 'files', label: 'Deliverable Files', icon: FileCode2 },
   { id: 'safety', label: 'SQLite & Safety Guards', icon: Database },
@@ -82,17 +82,17 @@ export default function App() {
       </aside>
 
       <div className="flex-1 min-w-0 flex flex-col">
-        <header className="bg-white border-b border-slate-200 px-6 py-4 flex items-center justify-between gap-4">
-          <div className="text-sm font-medium text-slate-600 truncate">
-            <span>DoD Workbench</span>
-            <span className="mx-2 text-slate-300">/</span>
+        <header className="bg-white border-b border-slate-200 px-4 sm:px-6 py-3.5 sm:py-4 flex items-center justify-between gap-2 sm:gap-4">
+          <div className="text-xs sm:text-sm font-medium text-slate-600 truncate">
+            <span className="hidden sm:inline">DoD Workbench</span>
+            <span className="hidden sm:inline mx-2 text-slate-300">/</span>
             <span className="text-slate-900 font-semibold">{activeNav.label}</span>
           </div>
           <div className="flex items-center gap-3 shrink-0">
             <button
               type="button"
               onClick={handleDownloadBundleManifest}
-              className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-md transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 py-2 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-md transition-colors whitespace-nowrap shrink-0"
             >
               <Download className="w-3.5 h-3.5" />
               <span>Export All Files</span>

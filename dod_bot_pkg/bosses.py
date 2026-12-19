@@ -271,6 +271,8 @@ class BossEngine:
         ankheg_farm_window_max: int = 22,
         ankheg_farm_min_heals: int = 5,
         run_analyzer: Optional[Any] = None,
+        knowledge: Optional[Any] = None,
+        world_intel: Optional[Any] = None,
         wall_clock: Optional[Callable[[], float]] = None,
     ) -> None:
         self.db = db
@@ -288,6 +290,8 @@ class BossEngine:
         self.ankheg_farm_window_max = int(ankheg_farm_window_max)
         self.ankheg_farm_min_heals = int(ankheg_farm_min_heals)
         self.run_analyzer = run_analyzer
+        self.knowledge = knowledge
+        self.world_intel = world_intel
 
     def _now_utc(self) -> float:
         if self._wall_clock is not None:

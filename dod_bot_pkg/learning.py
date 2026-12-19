@@ -53,6 +53,8 @@ class LearningEngine:
         self_improver: Optional[Any] = None,
         mastery: Optional[Any] = None,
         live_intel: Optional[Any] = None,
+        knowledge: Optional[Any] = None,
+        world_intel: Optional[Any] = None,
         clock: Optional[Callable[[], float]] = None,
         wall_clock: Optional[Callable[[], float]] = None,
         report_interval_sec: float = PROGRESS_REPORT_INTERVAL_SEC,
@@ -66,6 +68,8 @@ class LearningEngine:
         self.self_improver = self_improver
         self.mastery = mastery
         self.live_intel = live_intel
+        self.knowledge = knowledge
+        self.world_intel = world_intel
         self._monotonic_clock = clock
         self._clock = clock or time.monotonic
         self._wall_clock = wall_clock

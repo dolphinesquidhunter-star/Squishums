@@ -103,9 +103,13 @@ class RunAnalyzer:
         *,
         clock: Optional[Callable[[], float]] = None,
         retention_caps: Optional[dict[str, int]] = None,
+        knowledge: Optional[Any] = None,
+        world_intel: Optional[Any] = None,
     ) -> None:
         self.db = db
         self._clock = clock or time.monotonic
+        self.knowledge = knowledge
+        self.world_intel = world_intel
         self.retention_caps: dict[str, int] = dict(DEFAULT_RETENTION_CAPS)
         if retention_caps:
             for k, v in retention_caps.items():

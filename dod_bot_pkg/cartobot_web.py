@@ -622,8 +622,12 @@ def parse_cartobot_items_html(html_text: str) -> list[dict[str, Any]]:
             item_name = strip_ansi(row[idx_name]).strip()
             if not item_name or item_name.lower() in ("item", "name", "total"):
                 continue
+            if _CARTOBOT_PLAYER_OR_AFK_RE.search(item_name):
+                continue
             area_name = strip_ansi(row[idx_area]).strip() if (idx_area is not None and idx_area < len(row) and row[idx_area].strip()) else None
             mob_source = strip_ansi(row[idx_mob]).strip() if (idx_mob is not None and idx_mob < len(row) and row[idx_mob].strip()) else None
+            if mob_source and (_CARTOBOT_PLAYER_OR_AFK_RE.search(mob_source) or is_non_mob_entity(mob_source)):
+                mob_source = None
             ikey = _make_key(f"{item_name}|{mob_source or ''}|{area_name or ''}", prefix="item")
             if ikey in seen:
                 continue
@@ -836,9 +840,17 @@ def reconcile_cartobot_with_local(
             )
             continue
 
-        # Prefer visited / empirical local record for comparison
+        # Prefer clean, visited, empirical local record over any phantom title artifact
+        from dod_bot_pkg.mapper import _is_non_room_interleaved_line
+
+        clean_matches = [
+            m for m in matches
+            if str(m.get("title") or "").strip() not in ("", "Unknown Room")
+            and not _is_non_room_interleaved_line(str(m.get("title") or ""))
+        ]
+        pool = clean_matches if clean_matches else matches
         best_local = sorted(
-            matches,
+            pool,
             key=lambda m: (1 if int(m.get("visited") or 0) == 1 else 0, 1 if m.get("provenance") == "live_observation" else 0),
             reverse=True,
         )[0]

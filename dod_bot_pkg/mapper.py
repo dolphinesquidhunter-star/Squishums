@@ -331,11 +331,11 @@ def parse_exits_text(exits_inner: str) -> list[ParsedExit]:
 
 
 _INTERLEAVED_EMOTE_RE = re.compile(
-    r"^[A-Z][A-Za-z0-9'-]{1,24}\s+(?:"
+    r"^(?:[A-Z][A-Za-z0-9'-]{1,24}(?:\s+[A-Z][A-Za-z0-9'-]{1,24})?|Someone|The\s+[A-Za-z-]+)\s+(?:"
     r"nods(?:\s+solemnly)?|smiles|grins|laughs|giggles|chuckles|sighs|shrugs|"
-    r"bows|waves|winks|frowns|glances|looks\s+at\s+you|points\s+at\s+you|"
-    r"shimmers\s+beneath.+|heals\s+you.+|says(?:,|\s+to\s+you,)|"
-    r"gives\s+you\s+.+|hands\s+you\s+.+|quaffs?\s+.+|recites?\s+.+"
+    r"bows|waves|winks|frowns|glances|stares(?:\s+at\s+you)?|looks\s+at\s+you|points\s+at\s+you|"
+    r"shimmers\s+beneath.+|heals\s+you.+|says(?:,|\s+to\s+you,)|tells\s+you|"
+    r"gives\s+you\s+.+|hands\s+you\s+.+|drops\s+.+|gets\s+.+|quaffs?\s+.+|recites?\s+.+"
     r")[.!]*$",
     re.IGNORECASE,
 )
@@ -344,9 +344,31 @@ _INVENTORY_HEADER_OR_NOISE_RE = re.compile(
     r"^(?:"
     r"You are carrying(?:\s*\(\s*\d+\s*/\s*\d+\s*\))?:|"
     r"You are wearing:|"
+    r"Your inventory:|"
+    r"<(?:used as [^>]+|worn [^>]+|wielded[^>]*)>\s*|"
+    r"\(\s*\d+\s*\)\s+.+|"
+    r"Nothing\.(?:\s*)$|"
     r"\[(?:BOT|HP|\d+/\d+hp)|<BOTF\||"
+    r"Welcome back to Dawn of Demise\.|Reconnecting\.|"
     r"\.\.\.Everything begins to fade to black\."
     r")",
+    re.IGNORECASE,
+)
+
+_INVENTORY_START_RE = re.compile(
+    r"^(?:You are carrying(?:\s*\(\s*\d+\s*/\s*\d+\s*\))?:|You are wearing:|Your inventory:)\s*$",
+    re.IGNORECASE,
+)
+
+_INVENTORY_ITEM_CONTINUATION_RE = re.compile(
+    r"^(?:"
+    r"\s+.*|"
+    r"Nothing\.|"
+    r"\(\s*\d+\s*\)\s+.+|"
+    r"<(?:used|worn|wielded)[^>]*>.*|"
+    r"(?:\((?:Glowing|Humming|Magical|Invis|Hum|Glow)\)\s*)*"
+    r"(?:a|an|the|some)\s+[a-z0-9' -]{2,55}"
+    r")$",
     re.IGNORECASE,
 )
 
@@ -397,11 +419,24 @@ def parse_look_block(lines: list[str], fallback_area: str = "Unknown Area") -> P
 
     area_banner: Optional[tuple[int, int, int]] = None
     filtered: list[str] = []
+    in_inventory_block = False
     for line in plain_lines:
+        st = line.strip()
         m_area = AREA_LEVEL_BANNER_RE.search(line)
         if m_area:
+            in_inventory_block = False
             area_banner = (int(m_area.group(1)), int(m_area.group(2)), int(m_area.group(3)))
             continue
+        if _INVENTORY_START_RE.match(st):
+            in_inventory_block = True
+            continue
+        if in_inventory_block:
+            if EXITS_LINE_RE.match(st) or looks_like_prompt(st):
+                in_inventory_block = False
+            elif _INVENTORY_ITEM_CONTINUATION_RE.match(line):
+                continue
+            else:
+                in_inventory_block = False
         if _is_non_room_interleaved_line(line):
             continue
         filtered.append(line)
@@ -978,6 +1013,7 @@ class WorldMapper:
         catalogue: Optional[Any] = None,
         area_readiness: Optional[Any] = None,
         world_intel: Optional[Any] = None,
+        knowledge: Optional[Any] = None,
     ) -> None:
         self.db = db
         self.gate = gate
@@ -992,6 +1028,7 @@ class WorldMapper:
         self.catalogue = catalogue
         self.area_readiness = area_readiness
         self.world_intel = world_intel
+        self.knowledge = knowledge
         import time as _time
         self._clock = clock or _time.monotonic
         self._wall_clock = wall_clock
@@ -1196,9 +1233,76 @@ class WorldMapper:
         title = str(room_row.get("title") or "").strip()
         if not title or title == "Unknown Room":
             return True
-        if _is_non_room_interleaved_line(title) and not str(room_row.get("exits_raw") or "").strip():
+        if _is_non_room_interleaved_line(title):
             return True
         return False
+
+    def sanitize_phantom_rooms(self) -> dict[str, int]:
+        """Remove or reconcile corrupted phantom rooms (e.g. inventory/emote titles) cleanly."""
+        rows = [
+            dict(r)
+            for r in self.db.conn.execute("SELECT * FROM rooms ORDER BY vnum ASC").fetchall()
+        ]
+        by_vnum: dict[int, list[dict[str, Any]]] = {}
+        for r in rows:
+            if r.get("vnum") is not None:
+                by_vnum.setdefault(int(r["vnum"]), []).append(r)
+
+        removed = 0
+        reassigned_exits = 0
+        for r in rows:
+            if not self._is_corrupted_phantom_room(r):
+                continue
+            rk = str(r.get("room_key") or "")
+            vnum = r.get("vnum")
+            replacement: Optional[dict[str, Any]] = None
+            if vnum is not None:
+                cands = [
+                    c for c in by_vnum.get(int(vnum), [])
+                    if c.get("room_key") != rk and not self._is_corrupted_phantom_room(c)
+                ]
+                cands.sort(
+                    key=lambda c: (
+                        1 if c.get("visited") else 0,
+                        1 if str(c.get("exits_raw") or "").strip() else 0,
+                        1 if str(c.get("area") or "") != "Unknown Area" else 0,
+                    ),
+                    reverse=True,
+                )
+                if cands:
+                    replacement = cands[0]
+
+            if replacement is not None:
+                rep_key = str(replacement["room_key"])
+                for col in ("from_room_key", "to_room_key"):
+                    try:
+                        cur = self.db.conn.execute(
+                            f"UPDATE OR IGNORE room_exits SET {col} = ? WHERE {col} = ?",
+                            (rep_key, rk),
+                        )
+                        reassigned_exits += max(0, int(cur.rowcount or 0))
+                    except Exception:
+                        pass
+            for tbl, col in (
+                ("room_exits", "from_room_key"),
+                ("room_exits", "to_room_key"),
+                ("floor_items", "room_key"),
+                ("quest_givers", "room_key"),
+                ("regeneration_rooms", "room_key"),
+            ):
+                try:
+                    self.db.conn.execute(f"DELETE FROM {tbl} WHERE {col} = ?", (rk,))
+                except Exception:
+                    pass
+            self.db.conn.execute("DELETE FROM rooms WHERE room_key = ?", (rk,))
+            if self.current_room_key == rk:
+                self.current_room_key = str(replacement["room_key"]) if replacement else None
+            removed += 1
+
+        if removed > 0:
+            self.db.conn.commit()
+            self.db.invalidate_edges_cache()
+        return {"phantom_rooms_removed": removed, "exits_reassigned": reassigned_exits}
 
     async def sync_current_room(
         self, current_area: str = "Unknown Area", *, skip_if_known: bool = False
@@ -1377,6 +1481,22 @@ class WorldMapper:
                 )
             self.current_room_key = preserved_key
             return preserved_key
+
+        # Guard against bounced / transient title pollution overwriting an established visited room on the same vnum
+        if not is_synthetic:
+            existing_valid = [
+                r for r in self.db.get_rooms_by_vnum(eff_vnum)
+                if r.get("visited") and not self._is_corrupted_phantom_room(r)
+            ]
+            if existing_valid and all(str(r.get("title") or "") != parsed.title for r in existing_valid):
+                if not parsed.exits_raw:
+                    best = existing_valid[0]
+                    logger.warning(
+                        "Preserving visited vnum #%d title %r against exitless title mismatch %r",
+                        eff_vnum, best.get("title"), parsed.title,
+                    )
+                    self.current_room_key = str(best["room_key"])
+                    return str(best["room_key"])
 
         room_key = self.db.upsert_room(
             vnum=eff_vnum,
@@ -3627,6 +3747,101 @@ class WorldMapper:
             "dest_area": dest_area or None,
             "resource_cost": res_used,
             "lines": lines,
+        }
+
+    async def navigate_to(
+        self,
+        goal_room_key: str,
+        *,
+        max_steps: int = 35,
+        avoid_dangerous: bool = True,
+        allow_cartobot: bool = True,
+    ) -> dict[str, Any]:
+        """Navigate step-by-step from the current room to `goal_room_key` via verified/Cartobot routes."""
+        if self.is_stopped():
+            return {"arrived": False, "steps": 0, "reason": "stopped"}
+        cur_key = self.current_room_key or self.db.get_character_state().get("room_key")
+        if not cur_key:
+            cur_key = await self.sync_current_room()
+        if not cur_key:
+            return {"arrived": False, "steps": 0, "reason": "no_current_room"}
+        if cur_key == goal_room_key:
+            return {"arrived": True, "steps": 0, "room_key": cur_key}
+
+        st = self.db.get_character_state()
+        char_lvl = int(st["level"]) if st.get("level") is not None else None
+        now_u = self._now_utc()
+
+        path = find_shortest_path(
+            self.db,
+            cur_key,
+            goal_room_key,
+            avoid_dangerous=avoid_dangerous,
+            char_level=char_lvl,
+            now_utc=now_u,
+        )
+        uses_cartobot = False
+        if not path and allow_cartobot:
+            route = plan_world_route(
+                self.db,
+                cur_key,
+                goal_room_key,
+                allow_cartobot=True,
+                avoid_dangerous=avoid_dangerous,
+                char_level=char_lvl,
+            )
+            if route.get("found"):
+                path = [
+                    (str(d), str(rk))
+                    for d, rk in (route.get("path") or [])
+                ]
+                uses_cartobot = bool(route.get("uses_cartobot"))
+
+        if not path:
+            return {
+                "arrived": False,
+                "steps": 0,
+                "room_key": cur_key,
+                "reason": "no_path_found",
+            }
+
+        limit = max(1, int(max_steps))
+        steps_taken = 0
+        for direction, next_key in path[:limit]:
+            if self.is_stopped():
+                return {
+                    "arrived": False,
+                    "steps": steps_taken,
+                    "room_key": self.current_room_key or cur_key,
+                    "reason": "stopped",
+                }
+            expect = None if (not next_key or str(next_key).startswith("cb_")) else str(next_key)
+            ok_m, new_rk = await self.step_move(str(direction), expected_to_key=expect)
+            steps_taken += 1
+            if not ok_m:
+                return {
+                    "arrived": False,
+                    "steps": steps_taken,
+                    "room_key": new_rk or self.current_room_key or cur_key,
+                    "reason": f"step_failed:{direction}",
+                    "uses_cartobot": uses_cartobot,
+                }
+            cur_key = new_rk or self.current_room_key or cur_key
+            if cur_key == goal_room_key:
+                return {
+                    "arrived": True,
+                    "steps": steps_taken,
+                    "room_key": cur_key,
+                    "uses_cartobot": uses_cartobot,
+                }
+
+        arrived = (self.current_room_key or cur_key) == goal_room_key
+        return {
+            "arrived": arrived,
+            "steps": steps_taken,
+            "room_key": self.current_room_key or cur_key,
+            "reason": "arrived" if arrived else "max_steps_reached",
+            "uses_cartobot": uses_cartobot,
         }
 
     async def travel_to_destination(

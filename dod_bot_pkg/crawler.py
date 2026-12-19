@@ -156,6 +156,7 @@ class MasterCrawler:
         max_hlist_level: int = 100,
         quest_report_path: Optional[str] = None,
         is_captures_failing: Optional[Callable[[], bool]] = None,
+        knowledge: Optional[Any] = None,
         world_intel: Optional[WorldIntelligenceEngine] = None,
         wall_clock: Optional[Callable[[], float]] = None,
         max_help_attempts: int = 4,
@@ -170,8 +171,8 @@ class MasterCrawler:
         self.quest_catalog = QuestCatalogManager(
             db, report_path=quest_report_path or "docs/quest_report.txt"
         )
-        self.knowledge = KnowledgeManager(db)
         self._wall_clock = wall_clock or getattr(db, "_wall_clock", None) or time.time
+        self.knowledge = knowledge if knowledge is not None else KnowledgeManager(db, clock=self._wall_clock)
         self.world_intel = world_intel or WorldIntelligenceEngine(db, wall_clock=self._wall_clock)
         self.max_help_attempts = max(1, int(max_help_attempts))
         self.retry_backoff_base_sec = max(0.0, float(retry_backoff_base_sec))

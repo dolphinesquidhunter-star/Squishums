@@ -367,18 +367,46 @@ class CombatEngine:
         self, mob_name: str, candidate_actions: list[str]
     ) -> dict[str, Any]:
         """Rank candidate combat actions against documented/verified mob immunities and vulnerabilities."""
+        unified: dict[str, Any] = {}
+        if self.knowledge is not None and hasattr(self.knowledge, "query_unified_guidance"):
+            try:
+                unified = self.knowledge.query_unified_guidance(
+                    mob_name,
+                    domain="combat_encounter",
+                    entity_type="mob",
+                    world_intel=self.world_intel,
+                )
+            except Exception:
+                unified = {}
         if self.world_intel is None:
             return {
                 "mob_name": mob_name,
-                "immunities": {},
-                "vulnerabilities": {},
+                "immunities": {str(x): "unified" for x in (unified.get("immune_actions") or [])},
+                "vulnerabilities": {str(x): "unified" for x in (unified.get("vulnerable_actions") or [])},
                 "prefer": [],
                 "avoid": [],
                 "neutral": list(candidate_actions),
-                "verified_discovery_facts": [],
-                "untested_claims": [],
+                "verified_discovery_facts": list(unified.get("verified_facts") or []),
+                "untested_claims": list(unified.get("untested_claims") or []),
+                "avoid_mob": bool(unified.get("avoid_mob")),
+                "uncertainty_flags": list(unified.get("uncertainty_flags") or []),
+                "provenance_tier": unified.get("provenance_tier", "unverified"),
             }
         res = dict(self.world_intel.get_combat_action_guidance(mob_name, candidate_actions))
+        for imm_item in unified.get("immune_actions") or []:
+            imm_low = str(imm_item).strip().lower()
+            if imm_low:
+                res.setdefault("immunities", {})[imm_low] = str(unified.get("provenance_tier") or "documented")
+                for act in candidate_actions:
+                    if imm_low in str(act).lower() and not any(
+                        (a.get("action") if isinstance(a, dict) else a) == act for a in res.setdefault("avoid", [])
+                    ):
+                        res["avoid"].append(act)
+                        if act in res.get("neutral", []):
+                            res["neutral"].remove(act)
+        res["avoid_mob"] = bool(unified.get("avoid_mob"))
+        res["uncertainty_flags"] = list(unified.get("uncertainty_flags") or [])
+        res["provenance_tier"] = unified.get("provenance_tier", "unverified")
         if hasattr(self.world_intel, "get_discovery_guidance"):
             try:
                 dg = self.world_intel.get_discovery_guidance(

@@ -26,9 +26,14 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Optional
 
+from dod_bot_pkg.character_creation import (
+    is_remort_class_eligible as _creation_is_remort_class_eligible,
+    select_remort_second_class as _creation_select_remort_second_class,
+)
 from dod_bot_pkg.combat import CombatEngine
-from dod_bot_pkg.config import BotConfig
-from dod_bot_pkg.db import BotDatabase
+from dod_bot_pkg.command_gate import FailedActionError
+from dod_bot_pkg.config import BotConfig, INELIGIBLE_REMORT_CLASSES, KNOWN_CLASSES
+from dod_bot_pkg.db import BotDatabase, split_class_names
 from dod_bot_pkg.hunting import EXCLUDED_NPC_ROLE_RE, clean_mob_name_from_presence, derive_mob_keywords
 from dod_bot_pkg.mapper import CLERK_MOB_RE, find_shortest_path
 from dod_bot_pkg.parser import strip_ansi
@@ -103,6 +108,8 @@ class MasteryCoordinator:
         knat_survey: Optional[Any] = None,
         supervisor: Optional[Any] = None,
         gate: Optional[Any] = None,
+        knowledge: Optional[Any] = None,
+        world_intel: Optional[Any] = None,
         clock: Optional[Callable[[], float]] = None,
     ) -> None:
         self.db = db
@@ -127,6 +134,8 @@ class MasteryCoordinator:
         self.knat_survey = knat_survey
         self.supervisor = supervisor
         self.gate = gate or (getattr(catalogue, "gate", None) if catalogue is not None else None)
+        self.knowledge = knowledge
+        self.world_intel = world_intel
         self._clock = clock or time.monotonic
 
     # ------------------------------------------------------------------
@@ -378,6 +387,7 @@ class MasteryCoordinator:
         ]
         overall_mastery_pct = round(sum(axis_pcts) / len(axis_pcts), 2)
 
+        remort = self.get_remort_state(st.get("char_name"))
         return {
             "char_name": st.get("char_name"),
             "class_name": st.get("class_name"),
@@ -385,6 +395,11 @@ class MasteryCoordinator:
             "max_mortal_level": max_mortal,
             "at_max_mortal_level": level >= max_mortal,
             "level_progress_pct": round(min(100.0, 100.0 * level / max(1, max_mortal)), 2),
+            "remort_stage": remort.get("stage"),
+            "first_class": remort.get("first_class"),
+            "second_class": remort.get("second_class"),
+            "completed_classes": list(remort.get("completed_classes") or []),
+            "skill_max_penalty_pct": int(remort.get("skill_max_penalty_pct") or 0),
             "glory": glory,
             "glory_help_present": bool(glory_help),
             "glory_rules": glory_rules,
@@ -1089,4 +1104,545 @@ class MasteryCoordinator:
             self.record_snapshot()
             return {"action": action, "ok": bool(q_res.get("accepted")), "quest": q_res}
 
+        if action == "execute_remort":
+            target_cls = (
+                metadata.get("selected_class")
+                or metadata.get("target_second_class")
+                or target
+            )
+            res_remort = await self.execute_remort_transition(
+                target_second_class=str(target_cls) if target_cls else None,
+            )
+            self.record_snapshot()
+            return {"action": action, **res_remort}
+
         return {"action": action, "ok": False, "reason": "unsupported_mastery_action"}
+
+    # ------------------------------------------------------------------
+    # 4. Multi-Class & Remort (`dualclass`) Progression Lifecycle
+    # ------------------------------------------------------------------
+    @staticmethod
+    def is_remort_class_eligible(
+        class_name: Optional[str],
+        *,
+        first_class: Optional[str] = None,
+        race: Optional[str] = None,
+        alignment: Optional[int] = None,
+    ) -> tuple[bool, str]:
+        """Validate remort second-class eligibility (Angel and Demon ALWAYS excluded)."""
+        return _creation_is_remort_class_eligible(
+            class_name,
+            first_class=first_class,
+            race=race,
+            alignment=alignment,
+        )
+
+    def _default_remort_state(
+        self,
+        char_name: Optional[str],
+        class_name: Optional[str] = None,
+    ) -> dict[str, Any]:
+        parts = split_class_names(class_name) if class_name else []
+        first_cls = parts[0] if parts else (str(class_name).strip() if class_name else None)
+        second_cls = parts[1] if len(parts) > 1 else None
+        return {
+            "char_name": str(char_name or "").strip() or None,
+            "stage": "class2_leveling" if second_cls else "class1_leveling",
+            "first_class": first_cls,
+            "second_class": second_cls,
+            "completed_classes": [],
+            "skill_max_penalty_pct": 10 if second_cls else 0,
+            "pre_remort_skills": [],
+            "pre_remort_equipped": [],
+            "dualclass_attempts": 0,
+            "last_attempt_ts": None,
+            "last_error": None,
+            "selected_rationale": None,
+        }
+
+    def get_remort_state(self, char_name: Optional[str] = None) -> dict[str, Any]:
+        st = self.db.get_character_state()
+        eff_name = str(char_name or st.get("char_name") or "").strip()
+        cls_name = st.get("class_name")
+        raw: Optional[dict[str, Any]] = None
+        if eff_name:
+            cand = self.db.get_kv(f"remort_state:{eff_name.lower()}")
+            if isinstance(cand, dict):
+                raw = dict(cand)
+        if raw is None:
+            cand2 = self.db.get_kv("remort_state")
+            if isinstance(cand2, dict):
+                r_cname = str(cand2.get("char_name") or "").strip().lower()
+                if (not eff_name) or (not r_cname) or r_cname == eff_name.lower():
+                    raw = dict(cand2)
+        base = self._default_remort_state(eff_name or None, cls_name)
+        if raw:
+            base.update(raw)
+        if eff_name and not base.get("char_name"):
+            base["char_name"] = eff_name
+        return base
+
+    def save_remort_state(
+        self,
+        state: dict[str, Any],
+        *,
+        char_name: Optional[str] = None,
+    ) -> dict[str, Any]:
+        st = self.db.get_character_state()
+        eff_name = str(char_name or state.get("char_name") or st.get("char_name") or "").strip()
+        payload = dict(state)
+        if eff_name:
+            payload["char_name"] = eff_name
+            self.db.set_kv(f"remort_state:{eff_name.lower()}", payload)
+        active_name = str(st.get("char_name") or "").strip().lower()
+        if (not eff_name) or (not active_name) or eff_name.lower() == active_name:
+            self.db.set_kv("remort_state", payload)
+        return payload
+
+    def sync_remort_progress(
+        self, player_state: Optional[dict[str, Any]] = None
+    ) -> dict[str, Any]:
+        """Synchronize per-character multi-class & remort stage from character state."""
+        st = dict(player_state or self.db.get_character_state())
+        cname = str(st.get("char_name") or "").strip()
+        cls_raw = str(st.get("class_name") or "").strip()
+        lvl = int(st.get("level") or 1)
+        max_mortal = self._effective_max_mortal_level()
+
+        rstate = self.get_remort_state(cname or None)
+        parts = split_class_names(cls_raw) if cls_raw else []
+        if not rstate.get("first_class") and parts:
+            rstate["first_class"] = parts[0]
+        if len(parts) > 1 and not rstate.get("second_class"):
+            rstate["second_class"] = parts[1]
+            if int(rstate.get("skill_max_penalty_pct") or 0) == 0:
+                rstate["skill_max_penalty_pct"] = 10
+
+        completed = list(rstate.get("completed_classes") or [])
+        completed_low = {c.strip().lower() for c in completed if str(c).strip()}
+        stage = str(rstate.get("stage") or "class1_leveling")
+
+        if stage == "selecting_remort_class":
+            pass
+        elif rstate.get("second_class"):
+            first_c = rstate.get("first_class")
+            second_c = str(rstate["second_class"])
+            if first_c and first_c.strip().lower() not in completed_low:
+                completed.append(first_c)
+                completed_low.add(first_c.strip().lower())
+            if lvl >= max_mortal:
+                if second_c.strip().lower() not in completed_low:
+                    completed.append(second_c)
+                    completed_low.add(second_c.strip().lower())
+                rstate["stage"] = "class2_complete"
+            else:
+                rstate["stage"] = "class2_leveling"
+            if int(rstate.get("skill_max_penalty_pct") or 0) <= 0:
+                rstate["skill_max_penalty_pct"] = 10
+        else:
+            first_c = rstate.get("first_class") or cls_raw or None
+            if lvl >= max_mortal:
+                if first_c and first_c.strip().lower() not in completed_low:
+                    completed.append(first_c)
+                rstate["stage"] = "ready_for_remort"
+            else:
+                rstate["stage"] = "class1_leveling"
+
+        rstate["completed_classes"] = completed
+        return self.save_remort_state(rstate, char_name=cname or None)
+
+    def should_attempt_remort(
+        self,
+        player_state: Optional[dict[str, Any]] = None,
+        *,
+        ignore_auto_flag: bool = False,
+    ) -> bool:
+        """Return True when character is eligible and ready to execute `dualclass now`."""
+        st = dict(player_state or self.db.get_character_state())
+        if st.get("in_combat"):
+            return False
+        if self.survival is not None and self.survival.corpse_time_remaining() is not None:
+            return False
+
+        rstate = self.sync_remort_progress(st)
+        stage = str(rstate.get("stage") or "class1_leveling")
+        if stage == "selecting_remort_class":
+            return True
+        if stage in ("class2_leveling", "class2_complete"):
+            return False
+        if len(rstate.get("completed_classes") or []) >= 2:
+            return False
+        if rstate.get("second_class"):
+            return False
+
+        level = int(st.get("level") or 1)
+        if level < self._effective_max_mortal_level():
+            return False
+
+        if not ignore_auto_flag:
+            auto_kv = self.db.get_kv("remort_auto_enabled")
+            if auto_kv is None:
+                auto_on = bool(getattr(self.config, "remort_auto_enabled", False))
+            else:
+                auto_on = bool(auto_kv)
+            if not auto_on:
+                return False
+
+        if self.gate is not None and self.gate.is_on_cooldown("mastery:dualclass"):
+            return False
+        return True
+
+    def select_remort_second_class(
+        self,
+        player_state: Optional[dict[str, Any]] = None,
+        *,
+        available_classes: Optional[list[str]] = None,
+    ) -> dict[str, Any]:
+        """Choose the best eligible 2nd class, strictly excluding Angel and Demon."""
+        st = dict(player_state or self.db.get_character_state())
+        rstate = self.get_remort_state(st.get("char_name"))
+        first_cls = str(
+            rstate.get("first_class") or st.get("class_name") or "Warrior"
+        ).strip()
+        return _creation_select_remort_second_class(
+            first_class=first_cls,
+            race=st.get("race"),
+            alignment=st.get("alignment"),
+            available_classes=available_classes,
+            db=self.db,
+            knowledge=self.knowledge,
+            world_intel=self.world_intel,
+        )
+
+    async def prepare_remort_transition(
+        self,
+        player_state: Optional[dict[str, Any]] = None,
+        *,
+        stow_gear: bool = True,
+    ) -> dict[str, Any]:
+        """Snapshot Class 1 skills/gear, consult `dualclass` knowledge, and stow gear before remort."""
+        st = dict(player_state or self.db.get_character_state())
+        cname = str(st.get("char_name") or "Player").strip()
+        rstate = self.sync_remort_progress(st)
+        first_cls = str(rstate.get("first_class") or st.get("class_name") or "").strip()
+
+        dual_guidance: dict[str, Any] = {}
+        if self.knowledge is not None and hasattr(self.knowledge, "query_unified_guidance"):
+            try:
+                dual_guidance = self.knowledge.query_unified_guidance(
+                    "dualclass",
+                    domain="mechanic",
+                    entity_type="command",
+                    player_state=st,
+                    world_intel=self.world_intel,
+                )
+            except Exception:
+                dual_guidance = {}
+
+        skills_snapshot = (
+            self.db.get_character_skills(cname, first_cls) if first_cls else []
+        )
+        eq_snapshot = list(self.db.get_equipped_gear())
+
+        rstate["pre_remort_skills"] = [
+            {
+                "class_name": s.get("class_name"),
+                "skill_name": s.get("skill_name"),
+                "skill_type": s.get("skill_type"),
+                "unlocked_level": s.get("unlocked_level"),
+                "current_pct": s.get("current_pct"),
+                "adept_pct": s.get("adept_pct"),
+            }
+            for s in skills_snapshot
+        ]
+        rstate["pre_remort_equipped"] = eq_snapshot
+
+        removed_ok = False
+        if stow_gear and eq_snapshot and self.gate is not None:
+            try:
+                r_rem = await self.gate.send(
+                    "remove all",
+                    cooldown_key="mastery:remort_remove_all",
+                    respect_cooldown=False,
+                )
+                removed_ok = (r_rem.outcome == "ok")
+            except FailedActionError:
+                removed_ok = False
+
+        selection = self.select_remort_second_class(st)
+        rstate["selected_rationale"] = selection.get("rationale")
+        self.save_remort_state(rstate, char_name=cname)
+
+        return {
+            "first_class": first_cls,
+            "skills_saved": len(rstate["pre_remort_skills"]),
+            "equipped_saved": len(eq_snapshot),
+            "gear_removed": removed_ok,
+            "dualclass_guidance_tier": dual_guidance.get("provenance_tier"),
+            "selection": selection,
+        }
+
+    @staticmethod
+    def _parse_buffer_classes(lines: list[str]) -> list[str]:
+        """Extract any class names offered by the DoD dualclass selection prompt."""
+        joined = "\n".join(strip_ansi(l) for l in (lines or []))
+        found: list[str] = []
+        seen: set[str] = set()
+        for cls_name in KNOWN_CLASSES:
+            if re.search(rf"\b{re.escape(cls_name)}\b", joined, re.IGNORECASE):
+                low = cls_name.lower()
+                if low not in seen:
+                    seen.add(low)
+                    found.append(cls_name)
+        return found
+
+    async def execute_remort_transition(
+        self,
+        player_state: Optional[dict[str, Any]] = None,
+        *,
+        target_second_class: Optional[str] = None,
+    ) -> dict[str, Any]:
+        """Execute `dualclass now` -> select 2nd eligible class (never Angel/Demon) -> transition to Class 2 Lv1."""
+        st = dict(player_state or self.db.get_character_state())
+        cname = str(st.get("char_name") or "Player").strip()
+        rstate = self.sync_remort_progress(st)
+        first_cls = str(rstate.get("first_class") or st.get("class_name") or "").strip()
+
+        if target_second_class is not None:
+            ok_elig, why_elig = self.is_remort_class_eligible(
+                target_second_class,
+                first_class=first_cls or None,
+                race=st.get("race"),
+                alignment=st.get("alignment"),
+            )
+            if not ok_elig:
+                rstate["last_error"] = why_elig
+                self.save_remort_state(rstate, char_name=cname)
+                return {
+                    "ok": False,
+                    "reason": why_elig,
+                    "first_class": first_cls,
+                    "stage": rstate.get("stage"),
+                }
+
+        if rstate.get("stage") in ("class2_leveling", "class2_complete") and rstate.get("second_class"):
+            return {
+                "ok": False,
+                "reason": "already_dualclassed",
+                "first_class": first_cls,
+                "second_class": rstate.get("second_class"),
+                "stage": rstate.get("stage"),
+            }
+
+        if self.gate is None:
+            return {"ok": False, "reason": "no_command_gate"}
+
+        max_mortal = self._effective_max_mortal_level()
+        cur_lvl = int(st.get("level") or 1)
+        if rstate.get("stage") != "selecting_remort_class" and cur_lvl < max_mortal:
+            return {
+                "ok": False,
+                "reason": f"below_max_mortal_level:{cur_lvl}<{max_mortal}",
+                "stage": rstate.get("stage"),
+            }
+
+        prep = await self.prepare_remort_transition(st)
+        rstate = self.get_remort_state(cname)
+        rstate["dualclass_attempts"] = int(rstate.get("dualclass_attempts") or 0) + 1
+        rstate["last_attempt_ts"] = self._clock()
+        self.save_remort_state(rstate, char_name=cname)
+
+        all_lines: list[str] = []
+        if rstate.get("stage") != "selecting_remort_class":
+            try:
+                res_dc = await self.gate.send(
+                    "dualclass now",
+                    cooldown_key="mastery:dualclass",
+                    respect_cooldown=False,
+                )
+            except FailedActionError as exc:
+                rstate["last_error"] = str(exc)
+                self.save_remort_state(rstate, char_name=cname)
+                return {"ok": False, "reason": f"dualclass_gate_error:{exc}", "prep": prep}
+
+            dc_lines = [strip_ansi(l) for l in (res_dc.lines or [])]
+            all_lines.extend(dc_lines)
+            dc_low = "\n".join(dc_lines).lower()
+
+            if any(
+                err in dc_low
+                for err in (
+                    "huh?",
+                    "cannot dual",
+                    "can't dual",
+                    "not high enough",
+                    "must be level",
+                    "already dual",
+                    "only once",
+                    "syntax:",
+                )
+            ):
+                reason_str = "dualclass_refused"
+                if "already dual" in dc_low or "only once" in dc_low:
+                    reason_str = "already_dualclassed"
+                elif "must be level" in dc_low or "not high enough" in dc_low:
+                    reason_str = "level_requirement_not_met"
+                elif "huh?" in dc_low:
+                    reason_str = "command_unavailable"
+                rstate["last_error"] = reason_str
+                self.save_remort_state(rstate, char_name=cname)
+                return {"ok": False, "reason": reason_str, "lines": dc_lines, "prep": prep}
+
+            if res_dc.outcome != "ok" and not any(
+                tok in dc_low for tok in ("choose", "select", "class", "buffer")
+            ):
+                rstate["last_error"] = f"dualclass_outcome:{res_dc.outcome}"
+                self.save_remort_state(rstate, char_name=cname)
+                return {"ok": False, "reason": rstate["last_error"], "lines": dc_lines, "prep": prep}
+
+            rstate["stage"] = "selecting_remort_class"
+            self.save_remort_state(rstate, char_name=cname)
+
+        offered = self._parse_buffer_classes(all_lines)
+        # Filter offered classes strictly (never Angel or Demon, never first_class)
+        eligible_offered = [
+            c
+            for c in offered
+            if self.is_remort_class_eligible(
+                c,
+                first_class=first_cls or None,
+                race=st.get("race"),
+                alignment=st.get("alignment"),
+            )[0]
+        ]
+
+        chosen_class: Optional[str] = None
+        if target_second_class:
+            ok_t, why_t = self.is_remort_class_eligible(
+                target_second_class,
+                first_class=first_cls or None,
+                race=st.get("race"),
+                alignment=st.get("alignment"),
+            )
+            if not ok_t:
+                return {"ok": False, "reason": why_t}
+            canon_t = _creation_select_remort_second_class(
+                first_class=first_cls or "",
+                available_classes=[target_second_class],
+            ).get("selected_class")
+            if eligible_offered and canon_t and canon_t not in eligible_offered:
+                chosen_class = None
+            else:
+                chosen_class = canon_t or target_second_class
+
+        if chosen_class is None:
+            sel_res = self.select_remort_second_class(
+                st,
+                available_classes=eligible_offered or None,
+            )
+            chosen_class = sel_res.get("selected_class")
+
+        if not chosen_class or chosen_class.strip().lower() in INELIGIBLE_REMORT_CLASSES:
+            reason_no = "no_eligible_remort_class"
+            rstate["last_error"] = reason_no
+            self.save_remort_state(rstate, char_name=cname)
+            return {"ok": False, "reason": reason_no, "offered": offered}
+
+        try:
+            res_cls = await self.gate.send(
+                chosen_class.lower(),
+                cooldown_key="mastery:dualclass_select",
+                respect_cooldown=False,
+            )
+        except FailedActionError as exc:
+            rstate["last_error"] = f"select_class_error:{exc}"
+            self.save_remort_state(rstate, char_name=cname)
+            return {"ok": False, "reason": rstate["last_error"], "chosen_class": chosen_class}
+
+        cls_lines = [strip_ansi(l) for l in (res_cls.lines or [])]
+        all_lines.extend(cls_lines)
+        cls_low = "\n".join(cls_lines).lower()
+
+        if any(
+            yn in cls_low
+            for yn in ("(y/n)", "are you sure", "confirm", "is this correct")
+        ):
+            try:
+                res_yn = await self.gate.send(
+                    "y",
+                    cooldown_key="mastery:dualclass_confirm",
+                    respect_cooldown=False,
+                )
+                all_lines.extend(strip_ansi(l) for l in (res_yn.lines or []))
+            except FailedActionError:
+                pass
+
+        joined_all_low = "\n".join(all_lines).lower()
+        if any(
+            bad in joined_all_low
+            for bad in ("not a valid class", "cannot choose", "ineligible", "not allowed", "invalid selection")
+        ):
+            rstate["last_error"] = "class_selection_rejected_by_server"
+            self.save_remort_state(rstate, char_name=cname)
+            return {
+                "ok": False,
+                "reason": "class_selection_rejected_by_server",
+                "chosen_class": chosen_class,
+                "lines": all_lines,
+            }
+
+        # Complete transition into Class 2 Level 1 with -10% skill max cap penalty
+        completed = list(rstate.get("completed_classes") or [])
+        if first_cls and first_cls.lower() not in {c.lower() for c in completed}:
+            completed.append(first_cls)
+
+        rstate["stage"] = "class2_leveling"
+        rstate["first_class"] = first_cls or rstate.get("first_class")
+        rstate["second_class"] = chosen_class
+        rstate["completed_classes"] = completed
+        rstate["skill_max_penalty_pct"] = 10
+        rstate["last_error"] = None
+        self.save_remort_state(rstate, char_name=cname)
+
+        # Update character state for Class 2 Level 1 progression while retaining world knowledge
+        new_class_display = chosen_class
+        self.db.update_character_vitals(
+            level=1,
+            class_name=new_class_display,
+            xp_cur=0,
+        )
+        # Clear stale Class 1 hunt/gear/training transient markers so Class 2 bootstraps cleanly
+        self.db.set_kv("active_hunt_target", None)
+        self.db.set_kv("active_hunt_keyword", None)
+        self.db.set_kv("best_known_loadout", None)
+        self.db.set_kv("loadout_reeval_needed", True)
+        self.db.set_kv("last_outleveled_recheck_level", 0)
+        try:
+            self.db.conn.execute("DELETE FROM equipped_gear")
+            self.db.conn.commit()
+        except Exception:
+            pass
+
+        if self.skills is not None:
+            if hasattr(self.skills, "_skill_training_backoff_until"):
+                self.skills._skill_training_backoff_until = 0.0
+            if hasattr(self.skills, "_train_stats_backoff_until"):
+                self.skills._train_stats_backoff_until = 0.0
+            if hasattr(self.skills, "build_combat_rotation"):
+                try:
+                    self.skills.build_combat_rotation(class_name=new_class_display)
+                except Exception:
+                    pass
+
+        return {
+            "ok": True,
+            "stage": "class2_leveling",
+            "first_class": rstate["first_class"],
+            "second_class": chosen_class,
+            "completed_classes": completed,
+            "skill_max_penalty_pct": 10,
+            "skills_saved": prep["skills_saved"],
+            "equipped_saved": prep["equipped_saved"],
+            "lines": all_lines,
+        }
+
