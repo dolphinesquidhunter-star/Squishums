@@ -1,0 +1,415 @@
+Log session starting at 21:11:42 on Wednesday, 16 December 2026.
+quests
+Quest Name                | Area                                   | Complete
+--------------------------+----------------------------------------+------------
+Kill Yigos                | Hobgoblin Keep                         | No
+
+[BOT|64/64hp 146/146m 0/15bp 238/240mv evil 49237/44513 night Room:<#1730>  Style:E Flags:] >
+score
+Name         : Loriska the Missionary.
+Class        : Cleric
+Race         : Drow
+-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-
+Level        : 5          Alignment    : fiendish
+Age          : 135        Played       : 15 hours
+-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-
+Strength     : 16
+Dexterity    : 14
+Constitution : 12         Armor        : hardly equipped
+Intelligence : 17
+Wisdom       : 16         Hitpoints    : 64    /    64
+Charisma     : 12         Mana         : 146   /   146
+Luck         : 15         Move         : 238   /   240
+-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-
+Experience   : 49,237     Total Copper : 2,603      Glory : 0(0)
+-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-
+MDeaths      : 00001
+Mkills       : 00047
+-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-
+Your body is moving at a normal rate.
+You feel great.
+You are standing.
+
+[BOT|64/64hp 146/146m 0/15bp 238/240mv evil 49237/44513 night Room:<#1730>  Style:E Flags:] >
+practice
+[SPELLS]
+armor                 0% bless                21% blindness             0% 
+cause light          24% cause serious         0% continual light       0% 
+create food          29% create water         19% cure blindness        0% 
+cure light           21% cure serious         19% detect evil           0% 
+detect invis          0% detect magic          0% detect poison         0% 
+faerie fire          24% know alignment        0% refresh               0% 
+
+[SKILLS]
+aid                   0% cook                  0% defensive style       0% 
+dig                   0% evasive style        19% standard style        0% 
+warmup               21% 
+
+[WEAPONS]
+axes                  0% bludgeons             0% flexible arms         0% 
+long blades           0% piercing arms         0% pugilism              0% 
+short blades         19% talonous arms         0% 
+
+[TRAPS]
+
+[TONGUES]
+common              100% drow                100% dwarven               0% 
+elvish                0% gith                  0% goblin                0% 
+halfling              0% ogre                  0% orcish                0% 
+pixie                 0% 
+
+You have 1 practice sessions left.
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 dawn Room:<#1730>  Style:E Flags:] >
+slist
+SPELL SKILL LIST
+------------------
+Level 1
+  Spell:                armor 	 Current: 0   Max: 95   MinPos: fighting (evasive) 
+  Spell:          cause light 	 Current: 24  Max: 95   MinPos: fighting (defensive) 
+  Spell:           cure light 	 Current: 21  Max: 95   MinPos: fighting (defensive) 
+  Skill:                 cook 	 Current: 0   Max: 95   MinPos: fighting (defensive) 
+  Skill:        evasive style 	 Current: 19  Max: 80   MinPos: fighting (defensive) 
+  Skill:       standard style 	 Current: 0   Max: 60   MinPos: fighting (defensive) 
+ Weapon:                 axes 	 Current: 0   Max: 45   MinPos: fighting (defensive) 
+ Weapon:            bludgeons 	 Current: 0   Max: 95   MinPos: fighting (defensive) 
+ Weapon:        flexible arms 	 Current: 0   Max: 60   MinPos: fighting (defensive) 
+ Weapon:          long blades 	 Current: 0   Max: 45   MinPos: fighting (defensive) 
+ Weapon:        piercing arms 	 Current: 0   Max: 45   MinPos: fighting (defensive) 
+ Weapon:             pugilism 	 C
+urrent: 0   Max: 50   MinPos: fighting (defensive) 
+ Weapon:         short blades 	 Current: 19  Max: 60   MinPos: fighting (defensive) 
+ Weapon:        talonous arms 	 Current: 0   Max: 50   MinPos: fighting (defensive) 
+ Tongue:               common 	 Current: 100 Max: 99   MinPos: fighting (defensive) 
+ Tongue:                 drow 	 Current: 100 Max: 95   MinPos: fighting (defensive) 
+ Tongue:              dwarven 	 Current: 0   Max: 99   MinPos: fighting (defensive) 
+ Tongue:               elvish 	 Current: 0   Max: 99   MinPos: fighting (defensive) 
+ Tongue:                 gith 	 Current: 0   Max: 99   MinPos: fighting (defensive) 
+ Tongue:               goblin 	 Current: 0   Max: 99   MinPos: fighting (defensive) 
+ Tongue:             halfling 	 Current: 0   Max: 99   MinPos: fighting (defensive) 
+ Tongue:                 ogre 	 Current: 0   Max: 99   MinPos: fighting (defensive) 
+ Tongue:               orcish 	 Current: 0   Max: 99   MinPos: fighting (defensive) 
+ Tongue:                pixie 	 Current: 0   Max: 99   MinPos: fighting (defensive) 
+Level 2
+  Spell:      continual light 	 Current: 0   Max: 95   MinPos: fighting (evasive) 
+  Spell:         create water 	 Current: 19  Max: 95   MinPos: fighting (evasive) 
+  Spell:          faerie fire 	 Current: 24  Max: 95   MinPos: fighting 
+  Skill:                  dig 	 Current: 0   Max: 85   MinPos: standing 
+  Skill:               warmup 	 Current: 21  Max: 95   MinPos: sitting 
+Level 3
+  Spell:          create food 	 Current: 29 
+ Max: 95   MinPos: fighting (evasive) 
+  Spell:         detect magic 	 Current: 0   Max: 95   MinPos: fighting (evasive) 
+  Spell:              refresh 	 Current: 0   Max: 95   MinPos: fighting 
+Level 4
+  Spell:       cure blindness 	 Current: 0   Max: 95   MinPos: fighting 
+  Spell:          detect evil 	 Current: 0   Max: 95   MinPos: fighting (defensive) 
+  Skill:                  aid 	 Current: 0   Max: 95   MinPos: fighting (aggressive) 
+Level 5
+  Spell:                bless 	 Current: 21  Max: 95   MinPos: fighting 
+  Spell:            blindness 	 Current: 0   Max: 95   MinPos: fighting (berserk) 
+  Spell:        cause serious 	 Current: 0   Max: 95   MinPos: fighting (aggressive) 
+  Spell:         cure serious 	 Current: 19  Max: 95   MinPos: fighting (defensive) 
+  Spell:         detect invis 	 Current: 0   Max: 95   MinPos: fighting (berserk) 
+  Spell:        detect poison 	 Current: 0   Max: 95   MinPos: standing 
+  Spell:       know alignment 	 Current: 0   Max: 95   MinPos: fighting (defensive) 
+  Skill:      defensive style 	 Current: 0   Max: 75   MinPos: fighting (defensive) 
+Level 6
+  Spell:           protection 	 Current: 0   Max: 95   MinPos: fighting (evasive) 
+  Skill:               search 	 Current: 0   Max: 95   MinPos: standing 
+Level 7
+  Spell:        detect hidden 	 Current: 0   Max: 95   MinPos: standing 
+  Spell:         detect traps 	 Current: 0   Max: 75   MinPos: standing 
+  Spell:           earthquake 	 Current: 0   Max: 95   MinPos: fighting 
+Level 8
+  Spell:                float 	 Current: 0   Max: 95   MinPos: fighting 
+  Spell:               poison 	 Current: 0   Max: 95   MinPos: fighting (evasive) 
+  Spell:               summon 	 Current: 0   Max: 95   MinPos: fighting (evasive) 
+Level 9
+  Spell:       cause critical 	 Current: 0   Max: 95   MinPos: fighting 
+  Spell:        cure critical 	 Current: 0   Max: 95   MinPos: fighting 
+  Spell:          cure poison 	 Current: 0   Max: 90   MinPos: fighting (defensive) 
+  Spell:          infravision 	 Current: 0   Max: 80   MinPos: fighting 
+  Skill:                climb 	 Current: 0   Max: 80   MinPos: standing 
+Level 10
+  Spell:        create symbol 	 Current: 0   Max: 95   MinPos: fighting (evasive) 
+  Spell:          dispel evil 	 Current: 0   Max: 95   MinPos: fighting (aggressive) 
+  Spell:             identify 	 Current: 0   Max: 95   MinPos: fighting (evasive) 
+  Spell:     minor invocation 	 Current: 0   Max: 95   MinPos: fighting (evasive) 
+Level 11
+  Spell:       call lightning 	 Current: 0   Max: 80   MinPos: fighting 
+  Spell:                  fly 	 Current: 0   Max: 95   MinPos: fighting 
+  Spell:        locate object 	 Current: 0   Max: 95   MinPos: fighting (evasive) 
+Level 12
+  Spell:                curse 	 Current: 0   Max: 95   MinPos: fighting (aggressive) 
+  Spell:             lethargy 	 Current: 0   Max: 95   MinPos: fighting (evasive) 
+  Spell:         remove curse 	 Current: 0   Max: 95   MinPos: fighting (evasive) 
+Level 13
+  Spell:      control weather 	 Current: 0   Max: 95   MinPos: standing 
+  Spell:          flamestrike 	 Current: 0   Max: 95   MinPos: fighting (defensive) 
+  Spell:            sanctuary 	 Current: 0   Max: 95   MinPos: standing 
+  Spell:       word of recall 	 Current: 0   Max: 95   MinPos: resting 
+Level 14
+  Spell:           faerie fog 	 Current: 0   Max: 95   MinPos: standing 
+  Spell:                 heal 	 Current: 0   Max: 95   MinPos: fighting (aggressive) 
+  Skill:             meditate 	 Current: 0   Max: 95   MinPos: resting 
+Lev
+el 15
+  Spell:          create fire 	 Current: 0   Max: 95   MinPos: fighting (evasive) 
+  Spell:              fortify 	 Current: 0   Max: 95   MinPos: fighting 
+  Spell:                 harm 	 Current: 0   Max: 95   MinPos: fighting (aggressive) 
+  Spell:          remove trap 	 Current: 0   Max: 70   MinPos: standing 
+  Skill:                 cuff 	 Current: 0   Max: 80   MinPos: fighting 
+  Skill:        second attack 	 Current: 0   Max: 50   MinPos: fighting (berserk) 
+Level 16
+  Spell:         dispel magic 	 Current: 0   Max: 95   MinPos: fighting 
+  Skill:                mount 	 Current: 0   Max: 85   MinPos: standing 
+Level 17
+  Spell:           mass invis 	 Current: 0   Max: 95   MinPos: standing 
+Level 18
+  Spell:     beacon of recall 	 Current: 0   Max: 95   MinPos: resting 
+  Spell:     major invocation 	 Current: 0   Max: 95   MinPos: standing 
+Level 19
+  Spell:          benediction 	 Current: 0   Max: 95   MinPos: fighting (defensive) 
+Level 20
+  Skill:     aggressive style 	 Current: 0   Max: 50   MinPos: fighting (aggressive) 
+  Skill:                 swat 	 Current: 0   Max: 80   MinPos: fighting 
+ Weapon:      missile weapons 	 Current: 0   Max: 75   MinPos: fighting 
+Level 21
+  Spell:          midas touch 	 Current: 0   Max: 95   MinPos: fighting (evasive) 
+  Spell:                 scry 	 Current: 0   Max: 95   MinPos: fighting 
+Level 22
+  Spell:          aqua breath 	 Current: 0   Max: 95   MinPos: standing 
+  Spell:                dream 	 Current: 0   Max: 95   MinPos: standing 
+Level 23
+  Spell:            alertness 	 Current: 0   Max: 92   MinPos: fighting (evasive) 
+Level 24
+  Spell:                sleep 	 Current: 0   Max: 92   MinPos: standing 
+Level 25
+  Skill:                dodge 	 Current: 0   Max: 50   MinPos: fighting (aggressive) 
+Level 26
+  Spell:            transport 	 Current: 0   Max: 95   MinPos: fighting (evasive) 
+Level 27
+  Spell:          indignation 	 Current: 0   Max: 95   MinPos: fighting (evasive) 
+Level 28
+  Spell:       charged be
+acon 	 Current: 0   Max: 95   MinPos: fighting (defensive) 
+  Spell:           fireshield 	 Current: 0   Max: 95   MinPos: fighting (evasive) 
+Level 29
+  Spell:            grounding 	 Current: 0   Max: 95   MinPos: fighting (evasive) 
+Level 30
+  Spell:          restoration 	 Current: 0   Max: 95   MinPos: fighting (defensive) 
+Level 31
+  Spell:            lightbolt 	 Current: 0   Max: 95   MinPos: fighting 
+Level 32
+  Spell:      unravel defense 	 Current: 0   Max: 95   MinPos: fighting 
+Level 33
+  Skill:               rescue 	 Current: 0   Max: 20   MinPos: fighting (berserk) 
+Level 34
+  Skill:               scribe 	 Current: 0   Max: 75   MinPos: standing 
+Level 35
+  Spell:          shockshield 	 Current: 0   Max: 95   MinPos: fighting (evasive) 
+Level 36
+  Spell:            replenish 	 Current: 0   Max: 95   MinPos: fighting (defensive) 
+Level 37
+  Spell:               uplift 	 Current: 0   Max: 95   MinPos: standing 
+Level 38
+  Spell:           true sight 	 Current: 0   Max: 95   MinPos: standing 
+Level 39
+  Spell:         solar flight 	 Current: 0   Max: 80   MinPos: standing 
+Level 40
+  Spell:    necromantic touch 	 Current: 0   Max: 95   MinPos: fighting 
+  Spell:           resilience 	 Current: 0   Max: 95   MinPos: fighting (evasive) 
+  Skill:        berserk style 	 Current: 0   Max: 20   MinPos: fighting (defensive) 
+  Skill:                 brew 	 Current: 0   Max: 70   MinPos: standing 
+  Skill:         third attack 	 Current: 0   Max: 30   MinPos: fighting (berserk) 
+Level 41
+  Skill:               trance 	 Current: 0   Max: 95   MinPos: resting 
+Level 42
+  Spell:         animate dead 	 Current: 0   Max: 85   MinPos: fighting (defensive) 
+  Spell:      antimagic shell 	 Current: 0   Max: 70   MinPos: fighting (evasive) 
+  Spell:             divinity 	 Current: 0   Max: 95   MinPos: fighting (defensive) 
+Level 43
+  Spell:      ethereal funnel 	 Current: 0   Max: 95   MinPos: fighting (defensive) 
+Level 44
+  Spell:                knock 	 Current: 0   Max: 70   MinPos: standing 
+  Spell:             recharge 	 Current: 0   Max: 65   MinPos: fighting (evasive) 
+Level 45
+  Spell:        holy sanctity 	 Current: 0   Max: 95   MinPos: fighting (evasive) 
+  Spell:                 myst 	 Current: 0   Max: 95   MinPos: standing 
+Level 46
+  Spell:              fatigue 	 Current: 0   Max: 92   MinPos: fighting 
+Level 47
+  Spell:     heavenly warding 	 Current: 0   Max: 95   MinPos: fighting (evasive) 
+Level 48
+  Spell:      spiritual wrath 	 Current: 0   Max: 95   MinPos: fighting (defensive) 
+Level 50
+  Spell:    restorative cloud 	 Current: 0   Max: 95   MinPos: standing 
+  Spell:          spirit lash 	 Current: 0   Max: 95   MinPos: fighting 
+Level 55
+  Spell:          turn undead 	 Current: 0   Max: 50   MinPos: fighting (defensive) 
+Level 57
+  Spell:        miscast magic 	 Current: 0   Max: 85   MinPos: sitting 
+Level 60
+  Spell:           life force 	 Current: 0   Max: 85   MinPos: fighting 
+Level 70
+  Skill:               prayer 	 Current: 0   Max: 95   MinPos: resting 
+Level 75
+  Spell:                haste 	 Current: 0   Max: 95   MinPos: sitting 
+Level 80
+  Spell:              ensnare 	 Current: 0   Max: 95   MinPos: fighting 
+Level 83
+  Spell:              silence 	 Current: 0   Max: 65   MinPos: fighting (defensive) 
+Level 88
+  Spell:           call eagle 	 Current: 0   Max: 95   MinPos: standing 
+Level 90
+  Spell:           armageddon 	 Current: 0   Max: 95   MinPos: fighting 
+Level 92
+  Spell:     cerebral defense 	 Current: 0   Max: 50   MinPos: fighting (evasive) 
+Level 94
+  Spell:       silence radius 	 Current: 0   Max: 50   MinPos: fighting (defensive) 
+Level 95
+  Spell:          divine aura 	 Current: 0   Max: 85   MinPos: standing 
+  Spell:            holy word 	 Current: 0   Max: 95   MinPos: fighting 
+Level 98
+  Spell:    aegis of the gods 	 Current: 0   Max: 50   MinPos: fighting (evasive) 
+Level 100
+  Spell:    thaumaturgic ward 	 Current: 0   Max: 50   MinPos: fighting (evasive) 
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 dawn Room:<#1730>  Style:E Flags:] >
+help rest
+Syntax: rest
+Syntax: sit
+Syntax: sleep
+Syntax: stand
+Syntax: wake
+
+These commands change you position. When you REST, SIT, or SLEEP,
+you regenerate hit points, mana points, and movement points faster.
+However, you are more vulnerable to attack, and if you SLEEP,
+you won't hear many things happen.
+
+Use STAND or WAKE to come back to a standing position.  You can
+also WAKE other sleeping characters.
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 dawn Room:<#1730>  Style:E Flags:] >
+help sleep
+Syntax: rest
+Syntax: sit
+Syntax: sleep
+Syntax: stand
+Syntax: wake
+
+These commands change you position. When you REST, SIT, or SLEEP,
+you regenerate hit points, mana points, and movement points faster.
+However, you are more vulnerable to attack, and if you SLEEP,
+you won't hear many things happen.
+
+Use STAND or WAKE to come back to a standing position.  You can
+also WAKE other sleeping characters.
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 dawn Room:<#1730>  Style:E Flags:] >
+help sit
+Syntax: rest
+Syntax: sit
+Syntax: sleep
+Syntax: stand
+Syntax: wake
+
+These commands change you position. When you REST, SIT, or SLEEP,
+you regenerate hit points, mana points, and movement points faster.
+However, you are more vulnerable to attack, and if you SLEEP,
+you won't hear many things happen.
+
+Use STAND or WAKE to come back to a standing position.  You can
+also WAKE other sleeping characters.
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 dawn Room:<#1730>  Style:E Flags:] >
+help unlock
+Syntax: open   <object|direction>
+Syntax: close  <object|direction>
+Syntax: lock   <object|direction>
+Syntax: unlock <object|direction>
+Syntax: pick   <object|direction>
+
+OPEN and CLOSE open and close an object or a door.
+
+LOCK and UNLOCK lock and unlock a closed object or door.  You must have
+the requisite key to LOCK or UNLOCK.
+
+PICK can open a lock without having the key.  In order to PICK successfully,
+you must practice the appropriate skill.
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 dawn Room:<#1730>  Style:E Flags:] >
+help eat
+Syntax:  drink <object>                  (drink liquid from a drink container)
+Syntax:  eat   <object>                  (eat food or a magical pill)
+         eat   <object> <container>      (eat directly from a container)
+ 
+Drink instructs your character to drink from a fountain or a drink
+container to alleviate thirst.
+ 
+Eat instructs your character to eat an item of food or a magical pill
+(which functions in a similar fashion as a potion); pills do not fill
+stomach space.
+ 
+When you are hungry or thirsty (you will see messages at each tick that
+tell you if you are starving or dying of thirst, and can check your
+current state with 'score'), you will not regain hitpoints, movement
+points, or mana back as rapidly as if you were well fed and hydrated.
+ 
+If you stay hungry or thirsty too long and you are not an Avatar, your
+mental state will begin to suffer.  Your combat skills will be affected,
+your coordination will suffer and you may begin to either hallucinate or
+become depressed.  Eating, drinking and a little rest will solve this
+problem after a short period of time.
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 dawn Room:<#1730>  Style:E Flags:] >
+help drink
+Syntax:  drink <object>                  (drink liquid from a drink container)
+Syntax:  eat   <object>                  (eat food or a magical pill)
+         eat   <object> <container>      (eat directly from a container)
+ 
+Drink instructs your character to drink from a fountain or a drink
+container to alleviate thirst.
+ 
+Eat instructs your character to eat an item of food or a magical pill
+(which functions in a similar fashion as a potion); pills do not fill
+stomach space.
+ 
+When you are hungry or thirsty (you will see messages at each tick that
+tell you if you are starving or dying of thirst, and can check your
+current state with 'score'), you will not regain hitpoints, movement
+points, or mana back as rapidly as if you were well fed and hydrated.
+ 
+If you stay hungry or thirsty too long and you are not an Avatar, your
+mental state will begin to suffer.  Your combat skills will be affected,
+your coordination will suffer and you may begin to either hallucinate or
+become depressed.  Eating, drinking and a little rest will solve this
+problem after a short period of time.
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 dawn Room:<#1730>  Style:E Flags:] >
+help fly
+     ______________________________  ______________________________
+  __/                              \/                              \__
+ | /|           -=Fly=-            |: This spell enables that      |:||
+ ||:|                              |: target character to fly.  It |:||
+ ||:| Syntax:                      |: is useful in saving movement |:||
+ ||:| cast 'fly' <character>       |: points, preventing a         |:||
+ ||:|                              |: character from falling when  |:||
+ ||:|                              |: in the air, moving over water|:||
+ ||:|                              |: or through the air, and in   |:||
+ ||:|                              |: preventing an opponent       |:||
+ ||:|                              |: from tripping you.           |:||
+ ||:|                              |:                              |:||
+ ||:|_____________________________ |: _____________________________|:||
+ ||/______________________________\|:/______________________________\||
+ |_______________________________      _______________________________|
+                                 '----`                                  
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 dawn Room:<#1730>  Style:E Flags:] >
+help spells
+No help on that word.
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 dawn Room:<#1730>  Style:E Flags:] >
+Log session ending at 21:12:41 on Wednesday, 16 December 2026.

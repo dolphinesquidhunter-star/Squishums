@@ -1,0 +1,112 @@
+C:\Users\shotu\Desktop\DodBot>python -m dod_bot_pkg.brain
+2026-12-16 20:44:08,013 [INFO] dod_config: Local credentials file not found (dod_local_credentials.json); running without auto-login secrets.
+2026-12-16 20:44:08,661 [INFO] dod_brain: DoD Python Brain listening on ('127.0.0.1', 4765) (DB: dod_master.db, mode: mudlet)
+2026-12-16 20:44:15,349 [INFO] dod_brain: Mudlet connected via HTTP bridge (session=mudlet-1797475455-2-899197)
+2026-12-16 20:44:15,467 [WARNING] dod_mudlet_map: Vnum #1715 title changed from 'Newbie Message Board Room' to 'Kid nods solemnly.' — flagging in log instead of overwriting.
+2026-12-16 20:44:15,472 [WARNING] dod_mudlet_map: Vnum #1716 title changed from 'Underground Hideout' to 'You are carrying(3/5):' — flagging in log instead of overwriting.
+2026-12-16 20:44:15,473 [WARNING] dod_mudlet_map: Vnum #1716 title changed from 'Underground Hideout' to 'Training Room' — flagging in log instead of overwriting.
+2026-12-16 20:44:15,473 [WARNING] dod_mudlet_map: Vnum #1716 title changed from 'Underground Hideout' to 'Hidden Tunnel' — flagging in log instead of overwriting.
+2026-12-16 20:44:15,474 [WARNING] dod_mudlet_map: Vnum #1716 title changed from 'Underground Hideout' to 'Southeast Outer Courtyard' — flagging in log instead of overwriting.
+2026-12-16 20:44:15,475 [WARNING] dod_mudlet_map: Vnum #1716 title changed from 'Underground Hideout' to 'Northeast Outer Courtyard' — flagging in log instead of overwriting.
+2026-12-16 20:44:15,475 [WARNING] dod_mudlet_map: Vnum #1716 title changed from 'Underground Hideout' to 'The Reading Room' — flagging in log instead of overwriting.
+2026-12-16 20:44:15,477 [WARNING] dod_mudlet_map: Vnum #1716 title changed from 'Underground Hideout' to 'A Plain Underground Room, before the Smithy' — flagging in log instead of overwriting.
+2026-12-16 20:44:15,479 [WARNING] dod_mudlet_map: Vnum #1716 title changed from 'Underground Hideout' to 'The Avatar of Hilorex utters the word 'piyart'.' — flagging in log instead of overwriting.
+2026-12-16 20:44:15,521 [INFO] dod_orchestrator: Orchestrator stopped (Connected via Mudlet HTTP bridge (waiting for #botstart))
+2026-12-16 20:44:15,522 [WARNING] dod_brain: KILL SWITCH ENGAGED (Connected via Mudlet HTTP bridge (waiting for #botstart)) — all bot sending halted.
+2026-12-16 20:44:26,153 [INFO] dod_login: Game prompt observed — existing-character login complete.
+2026-12-16 20:44:41,569 [INFO] dod_brain: Hunger severity 3: You are starving to death.
+2026-12-16 20:44:51,751 [WARNING] dod_mapper: Vnum #1716 reused! Current=(Underground Hideout, Hobgoblin Keep), prev=[{'room_key': '1716::Underground Hideout::area Hobgoblin Keep (By Minex/Tank)', 'title': 'Underground Hideout', 'area': 'area Hobgoblin Keep (By Minex/Tank)'}, {'room_key': '1716::You are carrying(3/5):::Hobgoblin Keep', 'title': 'You are carrying(3/5):', 'area': 'Hobgoblin Keep'}, {'room_key': '1716::Training Room::Hobgoblin Keep', 'title': 'Training Room', 'area': 'Hobgoblin Keep'}, {'room_key': '1716::Hidden Tunnel::area Hobgoblin Keep (By Minex/Tank)', 'title': 'Hidden Tunnel', 'area': 'area Hobgoblin Keep (By Minex/Tank)'}, {'room_key': '1716::Southeast Outer Courtyard::area Hobgoblin Keep (By Minex/Tank)', 'title': 'Southeast Outer Courtyard', 'area': 'area Hobgoblin Keep (By Minex/Tank)'}, {'room_key': '1716::Northeast Outer Courtyard::area Hobgoblin Keep (By Minex/Tank)', 'title': 'Northeast Outer Courtyard', 'area': 'area Hobgoblin Keep (By Minex/Tank)'}, {'room_key': '1716::The Reading Room::area Hobgoblin Keep (By Minex/Tank)', 'title': 'The Reading Room', 'area': 'area Hobgoblin Keep (By Minex/Tank)'}, {'room_key': '1716::A Plain Underground Room, before the Smithy::area Hobgoblin Keep (By Minex/Tank)', 'title': 'A Plain Underground Room, before the Smithy', 'area': 'area Hobgoblin Keep (By Minex/Tank)'}, {'room_key': "1716::The Avatar of Hilorex utters the word 'piyart'.::Hobgoblin Keep", 'title': "The Avatar of Hilorex utters the word 'piyart'.", 'area': 'Hobgoblin Keep'}]
+2026-12-16 20:45:08,919 [INFO] dod_orchestrator: [STATE] Loriska (Cleric Lv5) | HP 64/64 mana 146/146 MV 240/240 | Room: #1716 Underground Hideout (Hobgoblin Keep) | Gear=15
+2026-12-16 20:45:08,940 [INFO] dod_orchestrator: [NEEDS] lack=[low_heals, hungry, pending_training] ok=[weapon, armor, vitals_ok]
+2026-12-16 20:45:08,941 [INFO] dod_orchestrator: [GOAL] Survival -> hunger: Character is hungry
+2026-12-16 20:45:12,824 [WARNING] dod_orchestrator: Hunger unsatisfied (no_viable_food_source); backing off hunger checks for 30s and continuing.
+2026-12-16 20:45:12,825 [INFO] dod_orchestrator: [STATE] Loriska (Cleric Lv5) | HP 64/64 mana 121/146 MV 240/240 | Room: #1716 Underground Hideout (Hobgoblin Keep) | Gear=15
+2026-12-16 20:45:13,112 [INFO] dod_orchestrator: [GOAL] Training -> training(short blades): 41 unlocked skill(s) below adept
+2026-12-16 20:45:13,195 [INFO] dod_orchestrator: [NEEDS] lack=[low_heals, hungry] ok=[weapon, armor, vitals_ok]
+2026-12-16 20:45:13,797 [INFO] dod_orchestrator: [GOAL] Leveling -> travel(1716::Underground Hideout::Hobgoblin Keep): Keep ladder step 'orc_thief' -> orc thief (gate Lv3) -> discovering 'orc thief' via frontier at 'Underground Hideout'
+2026-12-16 20:45:15,040 [INFO] dod_supervisor: [FIX] issue='Alas, you cannot go that way.' -> action=mark_exit_blocked_and_reroute (worked)
+2026-12-16 20:45:23,109 [INFO] dod_orchestrator: [STATE] Loriska (Cleric Lv5) | HP 64/64 mana 121/146 MV 239/240 | Room: #1729 Underground Hideout (Hobgoblin Keep) | Gear=15
+2026-12-16 20:45:23,729 [INFO] dod_orchestrator: [GOAL] Questing -> quest(Hobgoblin Keep): Executing quest: Hobgoblin Keep
+2026-12-16 20:45:37,754 [INFO] dod_orchestrator: [STATE] Loriska (Cleric Lv5) | HP 64/64 mana 71/146 MV 239/240 | Room: #1729 Underground Hideout (Hobgoblin Keep) | Gear=15
+2026-12-16 20:45:37,775 [INFO] dod_orchestrator: [NEEDS] lack=[low_heals] ok=[weapon, armor, vitals_ok]
+2026-12-16 20:45:39,646 [INFO] dod_orchestrator: [GOAL] Survival -> rest: AreaReadiness rest for >=2 pulls (low_mana:71<73)
+2026-12-16 20:45:44,189 [INFO] dod_orchestrator: [FIX] issue='stalled_objective:rest' -> action=alt_recovery:sync_current_room
+2026-12-16 20:45:44,247 [INFO] dod_orchestrator: [STATE] Loriska (Cleric Lv5) | HP 64/64 mana 71/146 MV 239/240 | Room: #1729 Training Room (Hobgoblin Keep) | Gear=15
+2026-12-16 20:45:47,208 [INFO] dod_orchestrator: [STATE] Loriska (Cleric Lv5) | HP 64/64 mana 73/146 MV 240/240 | Room: #1729 Training Room (Hobgoblin Keep) | Gear=15
+2026-12-16 20:45:47,812 [INFO] dod_orchestrator: [GOAL] Leveling -> travel(1730::Magical Room::Hobgoblin Keep): Keep ladder step 'orc_thief' -> orc thief (gate Lv3) -> discovering 'orc thief' via area_sweep at 'Magical Room'
+2026-12-16 20:45:52,020 [INFO] dod_orchestrator: [LEARN] new items (+2, total=28): A delicious fig is here
+2026-12-16 20:45:52,021 [INFO] dod_orchestrator: [STATE] Loriska (Cleric Lv5) | HP 64/64 mana 73/146 MV 238/240 | Room: #1730 Magical Room (Hobgoblin Keep) | Gear=15
+2026-12-16 20:45:52,816 [INFO] dod_orchestrator: [GOAL] Questing -> quest(Hobgoblin Keep): Executing quest: Hobgoblin Keep
+2026-12-16 20:46:05,031 [INFO] dod_orchestrator: [FIX] issue='stalled_objective:quest' -> action=alt_recovery:explore
+2026-12-16 20:46:07,848 [INFO] dod_orchestrator: Orchestrator stopped (#botstop)
+2026-12-16 20:46:07,849 [WARNING] dod_brain: KILL SWITCH ENGAGED (#botstop) — all bot sending halted.
+2026-12-16 20:50:34,351 [INFO] dod_brain: [LEARN] new unknown_format (distinct=3508): level       list        languages   leave       light       leaveclan
+2026-12-16 20:50:34,363 [INFO] dod_brain: [LEARN] new unknown_format (distinct=3509): leaveorder  leaveguild  north       name        ne          nw
+2026-12-16 20:50:34,458 [INFO] dod_brain: [LEARN] new unknown_format (distinct=3510): rfinger     rwhois      rtell       rbeep       rreply      rwho
+2026-12-16 20:50:34,487 [INFO] dod_brain: [LEARN] new unknown_format (distinct=3511): rquery      rchannels   racetalk    remains     retell      rfinger
+2026-12-16 20:50:34,500 [INFO] dod_brain: [LEARN] new unknown_format (distinct=3512): rwhois      rinfo       recall      south       se          sw
+2026-12-16 20:50:34,513 [INFO] dod_brain: [LEARN] new unknown_format (distinct=3513): say         save        sacrifice   score       sleep       stand
+2026-12-16 20:50:34,525 [INFO] dod_brain: [LEARN] new unknown_format (distinct=3514): stat        statreport  sell        shout       shove       sit
+2026-12-16 20:50:34,537 [INFO] dod_brain: [LEARN] new unknown_format (distinct=3515): slist       smoke       socials     southeast   southwest   supplicate
+2026-12-16 20:50:34,549 [INFO] dod_brain: [LEARN] new unknown_format (distinct=3516): skin        style       swear       simplescore statistics  savethrowreport
+2026-12-16 20:51:15,093 [INFO] dod_brain: [LEARN] new unknown_format (distinct=3517): \ /`\\          IMC                 Information           //`\ /
+2026-12-16 20:51:15,106 [INFO] dod_brain: [LEARN] new unknown_format (distinct=3518): `   \\         Maps                Movement             //   '
+2026-12-16 20:51:15,118 [INFO] dod_brain: [LEARN] new unknown_format (distinct=3519): \\        Objects             Newcommands         //
+2026-12-16 20:51:33,825 [INFO] dod_orchestrator: Orchestrator stopped (#botstop)
+2026-12-16 20:51:33,826 [WARNING] dod_brain: KILL SWITCH ENGAGED (#botstop) — all bot sending halted.
+2026-12-16 20:54:43,403 [INFO] dod_brain: Hunger severity 1: You are a mite peckish.
+2026-12-16 20:55:51,947 [INFO] dod_brain: Hunger severity 2: You are hungry.
+2026-12-16 20:56:47,254 [INFO] dod_brain: Hunger severity 2: You are really hungry.
+2026-12-16 21:00:13,606 [INFO] dod_brain: Hunger severity 3: You are STARVING!
+2026-12-16 21:02:53,096 [INFO] dod_brain: Hunger severity 3: You are STARVING!
+2026-12-16 21:05:14,506 [WARNING] dod_login: Unexpected MUD disconnect detected (reconnect attempt 1/5, backoff=2.0s).
+2026-12-16 21:05:14,818 [INFO] dod_login: Game prompt observed — existing-character login complete.
+2026-12-16 21:07:49,201 [INFO] dod_brain: Hunger severity 3: You are STARVING!
+2026-12-16 21:10:29,190 [INFO] dod_brain: Hunger severity 3: You are STARVING!
+2026-12-16 21:12:23,245 [INFO] dod_brain: Hunger severity 2: When you are hungry or thirsty (you will see messages at each tick that
+2026-12-16 21:12:23,246 [INFO] dod_brain: Hunger severity 3: tell you if you are starving or dying of thirst, and can check your
+2026-12-16 21:12:25,008 [INFO] dod_brain: Hunger severity 2: When you are hungry or thirsty (you will see messages at each tick that
+2026-12-16 21:12:25,009 [INFO] dod_brain: Hunger severity 3: tell you if you are starving or dying of thirst, and can check your
+Log session starting at 21:15:35 on Wednesday, 16 December 2026.
+help kill yigos
+Hobgoblin Keep Quest:
+The notorious hobgoblin, Yigos, has turned the once defensive southern
+keep of Myrlith into his place of evil operations.  The commander
+plans to take over the entire island, once his army has gained in
+strength.  Put an end to his plot by venturing into the keep and 
+defeating the Hobgoblin commander.
+ 
+Suggested Level : 5-8
+Difficulty      : Easy
+Quest Points    : Very Low
+Mobiles         : Easy     Vast numbers of tough Hobgoblins.  Watch out
+                           for the Ankheg, though.
+Puzzle          : Easy     Find your way to the commander
+Overall         : Easy     This should be the first quest that a player
+                           should complete, and hence, is very easy to
+                           do.
+Equipment       : Fair     The equipment found here should be ample
+                           enough to replace the newbie eq provided
+                           by Gurg.
+ 
+Just for fun:
+Where IS Yigos' shield?
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 day Room:<#1730>  Style:E Flags:] >
+help hobgoblin keep
+  __________________________________________________________________
+()__________________________________________________________________)
+ | The chronicles of the DoD...                      Hobgoblin Keep |
+ |                                                                  |
+ | The hobgoblin keep is based on the southern portions of the      |
+ | Isle of Myrlith.  The keep itself was actually given to a        |
+ | Knight of Tamwich for his heroic efforts to the land.  However,  |
+ | his reign was short.  Yigos, an extraordinarily strong and smart |
+ | hobgoblin, and his followers raided the keep a few years after   |
+ | the duke had rightfully claimed it.  Currently, the hobgoblins   |
+ | plans are to take over everything on this isle.                  |
+ |__________________________________________________________________|
+()__________________________________________________________________)
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 day Room:<#1730>  Style:E Flags:] >
+Log session ending at 21:15:58 on Wednesday, 16 December 2026.

@@ -1,0 +1,242 @@
+Log session starting at 21:05:50 on Wednesday, 16 December 2026.
+help hlist
+Syntax: hlist <low level range> <high level range>
+ 
+This command will give you a listing of available help files. The list
+is in alphabetical order based on the first triggering keyword. While
+this command was initially designed as a maintenance tool to help us
+track help files, it is also available to players so that they can
+capture a listing of the help files available to them. 
+ 
+Note - You may only view help files that are coded for viewing by your
+       level or lower.
+ 
+Note - The list of help files is quite extensive, and the command does
+       not as yet have a way to filter/shorten the list. Screen capture
+       is, at present, your only recourse.
+ 
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 night Room:<#1730>  Style:E Flags:] >
+help movement
+                           -=MOVEMENT=-
+   _                                                          _
+|\_\\-\         Climb        Down           East           /-//_/|
+|   \\-|        Enter        Exit           Float         |-//   |
+ \ /`\\         Fly          Movebasics     North          //`\ /
+  `   \\        Northeast    Northwest      Rest          //   '
+       \\       Sit          Sleep          Somewhere    //
+        `       South        Southeast      Southwest    `
+                Stand        Unlock         Up
+                Wake         West           Where
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 night Room:<#1730>  Style:E Flags:] >
+help movebasics
+This discusses the process of moving your character from one place in the
+game to another.  The common movements are north, east, south, west, up
+down, northeast, southeast, southwest, and northwest.  You may also move
+in these directions by the use of n, e, s, w, u, d, ne, se, sw, and nw.
+ 
+If you need to pass through a door, at times they require being unlocked
+and opened. To unlock a door, you type UNLOCK <direction or door name>.
+To open a door, you type OPEN <direction or door name>.
+ 
+At times, you may run out of movement points or require healing.  To allow
+for faster recovery, you may SIT, REST, or SLEEP.  When are finished with
+your recovery, and wish to continue adventuring, type WAKE or STAND.
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 night Room:<#1730>  Style:E Flags:] >
+help eating drinking hunger thirst
+No help on that word.
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 night Room:<#1730>  Style:E Flags:] >
+help eating
+Eating and drinking are very important...
+ 
+If you let yourself starve or dehydrate, your mental state will be affected,
+and you may have problems performing even the simplest of tasks.
+ 
+Typing 'score' will give you an indication of your current mental state.
+ 
+Sitting, resting and sleeping will increasingly contribute to better your
+mental state (if done while not starving/dehydrating).
+ 
+Being hurt badly in battle ("That really did HURT", and "You wish that your
+wounds would stop BLEEDING so much!") as well as poisoning will also have a
+rapid negative affect on your mental state.
+ 
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 night Room:<#1730>  Style:E Flags:] >
+help drinking
+Eating and drinking are very important...
+ 
+If you let yourself starve or dehydrate, your mental state will be affected,
+and you may have problems performing even the simplest of tasks.
+ 
+Typing 'score' will give you an indication of your current mental state.
+ 
+Sitting, resting and sleeping will increasingly contribute to better your
+mental state (if done while not starving/dehydrating).
+ 
+Being hurt badly in battle ("That really did HURT", and "You wish that your
+wounds would stop BLEEDING so much!") as well as poisoning will also have a
+rapid negative affect on your mental state.
+ 
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 night Room:<#1730>  Style:E Flags:] >
+help hunger
+Eating and drinking are very important...
+ 
+If you let yourself starve or dehydrate, your mental state will be affected,
+and you may have problems performing even the simplest of tasks.
+ 
+Typing 'score' will give you an indication of your current mental state.
+ 
+Sitting, resting and sleeping will increasingly contribute to better your
+mental state (if done while not starving/dehydrating).
+ 
+Being hurt badly in battle ("That really did HURT", and "You wish that your
+wounds would stop BLEEDING so much!") as well as poisoning will also have a
+rapid negative affect on your mental state.
+ 
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 night Room:<#1730>  Style:E Flags:] >
+help thirst
+Eating and drinking are very important...
+ 
+If you let yourself starve or dehydrate, your mental state will be affected,
+and you may have problems performing even the simplest of tasks.
+ 
+Typing 'score' will give you an indication of your current mental state.
+ 
+Sitting, resting and sleeping will increasingly contribute to better your
+mental state (if done while not starving/dehydrating).
+ 
+Being hurt badly in battle ("That really did HURT", and "You wish that your
+wounds would stop BLEEDING so much!") as well as poisoning will also have a
+rapid negative affect on your mental state.
+ 
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 night Room:<#1730>  Style:E Flags:] >
+help cleric
+A cleric is a healer and protector of the weak.  Clerics have in their
+control many varied and sundry healing spells, as well as spells to affect
+one's chances in battle, and one's armor.  Clerics do possess some combat
+spells and skills, but combat is far from the focus of the class.  The
+cleric is a fountain of wisdom and healing that many players rely on.
+ 
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 night Room:<#1730>  Style:E Flags:] >
+help skills
+Type 'practice' to get a list of skills currently available to you and
+to see to what extent you have them practiced.  Type 'slist' to view a
+list of all skills available at each level to your class.
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 night Room:<#1730>  Style:E Flags:] >
+help slist
+Syntax: SLIST
+Syntax: SLIST <lo> <hi>
+Syntax: SLIST <class>
+
+SLIST without an argument gives you a compleat list of the spells and
+skills available to your class, also indicating the maximum level to
+which you can practice it.
+
+SLIST class gives you the spell/skill listing of that class, all levels
+
+SLIST lo hi gives you a list of spells and skills available to your class
+from levels lo to hi.
+
+Example:
+    <554hp 156m 700mv> <#2> slist 2 2
+    SPELL & SKILL LIST
+    ------------------
+    Level 2
+      skill :                mount   Current:  75 Max: 85 
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 night Room:<#1730>  Style:E Flags:] >
+
+You are STARVING!
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 night Room:<#1730>  Style:E Flags:] >
+help practice
+Syntax: practice
+Syntax: practice show <all/spells/skills/weapons/tongues>
+Syntax: practice <skill>
+
+PRACTICE without an argument tells you your current ability level in all
+the skills and spells available to you.  You can check this anywhere.
+Using practice show spells will list all of your current spells.  
+You may use one of the above arguments to show all your
+spells/skills/tongues/weapons.
+
+PRACTICE with an argument practice that skill or spell.  Your learning
+percentage starts off at 0% (unlearned), and can be practiced once.  
+After this initial practice, the skill/spell must be used to develop it 
+to the level of 'adept' (Adept is not always necessarily 100%)  You must 
+be at a guild master to practice.
+
+The higher your wisdom, the more practice sessions you will have each time you
+gain a level.  Unused sessions are saved until you do use them.
+ 
+All characters may practice skills, spells, and weapons in the Academy.
+ 
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 night Room:<#1730>  Style:E Flags:] >
+help quests
+Syntax: quests
+ 
+QUESTS displays which auto-quests you have completed as well as your
+currently active quest. It shows the quest name and the area associated
+with the quest.  
+ 
+Upon entering the game, you automatically start with a quest - Kill
+Yigos - in the Hobgoblin Keep. Once you have passed this quest, you
+may obtain a new one from either Lara, the town Elder of Knat, or
+Gwiadith, the City Clerk of Blackmoor.  
+ 
+Type help 'quest name' to get a summary of the quest. Also, you can
+type help 'area name'  to get information on the area where the quest
+takes place. Upon the completion of a quest, you'll be rewarded with a
+preset amount of experience points and glory points (the amount depends
+on the difficulty of the quest).
+ 
+Type help 'current quests' to get a list of any other quests currently
+being run by the Immortals.
+ 
+See also: 'QUESTING LAWS', 'QUEST HELPFILES', GLORY
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 night Room:<#1730>  Style:E Flags:] >
+help questing laws
+THE LAWS OF QUESTING
+ 
+Questing is a great feature of this world, and as such is prone to many
+possibilities of abuse. Here at DoD, we have both Auto-Quests and Imm-
+Run Quests and both have a set of laws to follow.  These are:
+ 
+ * Players can request help on auto-quests, either via public channels or 
+   private channels.
+ 
+ * Please do NOT bother immortals with questions on completing your quest.
+ 
+ * Please do NOT spam the channels with questions on your quest.  If 
+   your question goes unanswered, then wait awhile before asking again.
+ 
+ * Multi-playing is allowed on any auto-quest.
+ 
+ * For Imm-Quests, absolutely NO multiplaying is allowed, unless the
+   immortal running the quest says otherwise.
+ 
+See also: QUESTS GLORY MULTIPLAYING
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 night Room:<#1730>  Style:E Flags:] >
+help help
+Syntax: help
+Syntax: help <keyword>
+
+HELP without any arguments shows a one-page command summary.
+
+HELP <keyword> shows a page of help on that keyword.  The keywords include
+all the commands, spells, and skills listed in the game.
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 night Room:<#1730>  Style:E Flags:] >
+Log session ending at 21:08:32 on Wednesday, 16 December 2026.
