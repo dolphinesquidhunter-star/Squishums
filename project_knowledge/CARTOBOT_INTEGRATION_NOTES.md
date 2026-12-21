@@ -24,3 +24,16 @@ Do not equate matching function names or copied comments with equivalent behavio
 - Verify imported data has actual runtime consumers; imported map/catalogue data alone is not behavioral integration.
 
 A complete current-source Cartobot-to-Squishums reconciliation has not yet been established. Populate the comparison ledger with exact source locations and test evidence.
+
+## Current Verified Provenance & Assimilation Update (Non-Git Workspace Snapshot)
+- **Dual Cartobot Sources Reconciled**:
+  - Embedded bundle in `dod_bot_pkg/cartobot_bundle.py`: `dodbot.py` (`6,429` lines) + `README.md` (`1,239` lines), world JSON (`37` areas, `2,291` rooms, `5,858` exits, `997` mobs, `601` items).
+  - Newer on-disk sources: `/cartobot/dodbot.py` (`8,544` lines via `wc -l`) and `/cartobot/README.md` (`1,667` lines).
+  - `dod_bot_pkg/cartobot_importer.py` (`cartobot_bundle_importer_v2.2`) now supplements default bundle imports via `supplement_sections_from_disk_cartobot()` and extracts the `8,544`-line deltas into `knowledge_claims`.
+- **Verified Behavioral Integrations into Active Squishums Runtime**:
+  - **Hunger & Fig/Avatar Handling** (`dod_bot_pkg/survival.py`): `"fig"` is in `FOOD_KEYWORDS`; `SLEEP_HAZARD_RE` detects poison ticks (`you feel very sick`, `you shiver and suffer`) so sleeping characters wake immediately instead of idling under poison DoT.
+  - **Killtrack Formula & SMAUG Ring Parity** (`dod_bot_pkg/hunting.py`): `compute_killtrack_size(level)` implements `max(2, min(25, (level + 3) * 25 // 100))` and tracks distinct mob kinds with per-kind counts up to `50` in FIFO order matching SMAUG `pcdata->killed`.
+  - **Warmup Cooldown & Expiry + Poison Debuff Tracking** (`dod_bot_pkg/combat.py`, `dod_bot_pkg/skills.py`): `use_frenzy_warcry` integrates `"warmup"` (`4h` cooldown on `"rigorous warm-up"`, `60s` on `"cramps"`), and `"muscles have cooled down"` clears both the active buff and `skills:warmup` cooldowns.
+  - **Negative Weapon Filtering & Quest Level Gating** (`dod_bot_pkg/equipment.py`, `dod_bot_pkg/planner.py`): `equip_if_upgrade` and `build_gear_wishlist` block weapons with `(hitroll + damroll) < 0` when already wielding, and catalog quest reward goals require `suggested_level <= char_level`, `puzzle_solvable`, and `not needs_review`.
+  - **Class-Isolated `slist` Parsing** (`dod_bot_pkg/parser.py`, `dod_bot_pkg/crawler.py`): Wrapped multi-class `slist` output and `Class: <name>` isolation keep class skill tables uncontaminated.
+

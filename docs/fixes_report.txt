@@ -1,27 +1,15 @@
 DAWN OF DEMISE BOT — AUTOMATIC FIXES REPORT
 ======================================================
-Total fix rules: 6 | Applied events: 0 | Unresolved: 12
+Total fix rules: 6 | Applied events: 2 | Unresolved: 0
 
 --- Rules ---
   - [seeded] seed_blocked_exit active=True trigger='alas, you cannot go that way' -> mark_exit_blocked_and_reroute (applied=0, ok=0, fail=0, conf=0.85)
   - [seeded] seed_cannot_carry active=True trigger='you can't carry that' -> drop_or_store_excess (applied=0, ok=0, fail=0, conf=0.85)
-  - [seeded] seed_missing_item_keyword active=True trigger='you do not see that here' -> try_next_item_keyword (applied=0, ok=0, fail=0, conf=0.85)
   - [seeded] seed_missing_target active=True trigger='they aren't here' -> rescan_room_and_pick_another_target (applied=0, ok=0, fail=0, conf=0.85)
   - [seeded] seed_scroll_too_complex active=True trigger='too complex' -> mark_scroll_unusable (applied=0, ok=0, fail=0, conf=0.85)
   - [seeded] seed_unrecognised_prompt active=True trigger='prompt format not recognised' -> tolerant_prompt_parse (applied=0, ok=0, fail=0, conf=0.85)
+  - [seeded] seed_missing_item_keyword active=True trigger='you do not see that here' -> try_next_item_keyword (applied=2, ok=0, fail=2, conf=0.45)
 
 --- Recent Fix Applications ---
-
---- Unresolved Failures ---
-  ! Huh?
-  ! Huh?
-  ! Huh?
-  ! Huh?
-  ! Huh?
-  ! Huh?
-  ! You see nothing like that here.
-  ! You see nothing like that here.
-  ! Huh?
-  ! Huh?
-  ! You see nothing like that here.
-  ! You see nothing like that here.
+  * failed='You do not see that here.' -> fix=seed_missing_item_keyword (try_next_item_keyword) | worked=False
+  * failed='You do not see that here.' -> fix=seed_missing_item_keyword (try_next_item_keyword) | worked=False

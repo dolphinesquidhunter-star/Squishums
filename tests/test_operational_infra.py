@@ -12,7 +12,13 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from dod_bot_pkg.config import BotConfig, resolve_db_path, switch_active_character_profile
+from dod_bot_pkg.config import (
+    BotConfig,
+    parse_env_file,
+    resolve_bridge_config,
+    resolve_db_path,
+    switch_active_character_profile,
+)
 from dod_bot_pkg.db import BotDatabase, inspect_sqlite_readonly
 from dod_bot_pkg.dev_research import check_dev_research_readiness_nonmutating
 from dod_bot_pkg.verify_launcher import (
@@ -265,6 +271,26 @@ class OperationalInfraTests(unittest.TestCase):
         self.assertIn("dod_local_credentials.json", gi)
         self.assertIn("dod_brain.pid.json", gi)
         self.assertIn(".env", gi)
+
+        env_ex = parse_env_file(repo_root / ".env.example")
+        self.assertEqual(env_ex.get("DOD_BRIDGE_TOKEN"), "")
+        self.assertEqual(env_ex.get("DOD_DB_PATH"), "dod_master.db")
+
+        # Omitted or empty DOD_BRIDGE_TOKEN must resolve cleanly without auth required;
+        # deliberately configured DOD_BRIDGE_TOKEN must enable auth_required=True.
+        with tempfile.TemporaryDirectory() as td:
+            no_env_cfg = BotConfig(env_file=str(Path(td) / "missing.env"), profiles_path=str(Path(td) / "dod_profiles.json"))
+            b_omitted = resolve_bridge_config(no_env_cfg, env={})
+            self.assertEqual(b_omitted["bridge_token"], "")
+            self.assertFalse(b_omitted["auth_required"])
+
+            b_empty = resolve_bridge_config(no_env_cfg, env={"DOD_BRIDGE_TOKEN": ""})
+            self.assertEqual(b_empty["bridge_token"], "")
+            self.assertFalse(b_empty["auth_required"])
+
+            b_set = resolve_bridge_config(no_env_cfg, env={"DOD_BRIDGE_TOKEN": "deliberate-tok"})
+            self.assertEqual(b_set["bridge_token"], "deliberate-tok")
+            self.assertTrue(b_set["auth_required"])
 
 
 if __name__ == "__main__":

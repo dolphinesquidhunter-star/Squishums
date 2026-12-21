@@ -75,20 +75,20 @@ CURRENCY_COPPER_MULTIPLIERS: dict[str, int] = {
     "gold": 100,
     "gp": 100,
     "g": 100,
-    "platinum": 1000,
-    "plat": 1000,
-    "pp": 1000,
-    "p": 1000,
+    "platinum": 500,
+    "plat": 500,
+    "pp": 500,
+    "p": 500,
 }
 
 
 def normalize_currency_to_copper(amount: Optional[int], currency: str = "gold") -> int:
-    """Convert any DoD coin denomination (copper=1, silver=10, electrum=50, gold=100, platinum=1000) to copper."""
+    """Convert any DoD coin denomination (copper=1, silver=10, electrum=50, gold=100, platinum=500) to copper."""
     if amount is None or int(amount) <= 0:
         return 0
     cur = (currency or "gold").strip().lower()
     if "platinum" in cur or cur in ("p", "plat", "pp"):
-        mult = 1000
+        mult = 500
     elif "electrum" in cur or cur in ("ep", "e"):
         mult = 50
     elif "gold" in cur or cur in ("g", "gp"):
@@ -124,6 +124,10 @@ HEAL_KEYWORDS = (
     "refresh",
     "regenerate",
 )
+CURE_POISON_KEYWORDS = (
+    "cure poison",
+    "neutralize poison",
+)
 MANA_RESTORE_KEYWORDS = (
     "restore mana",
     "mana restore",
@@ -151,6 +155,126 @@ BUFF_KEYWORDS = (
     "fireshield",
     "iceshield",
 )
+
+FATAL_CONSUMABLE_RE = re.compile(
+    r"\b(?:blood\s+of\s+the\s+martyr|blood_of_the_martyr|instant\s+death|"
+    r"kills?\s+you|fatal|lethal|suicide|slay\s+self|death\s+potion)\b",
+    re.IGNORECASE,
+)
+BENIGN_CURE_PHRASE_RE = re.compile(
+    r"\b(?:cure\s+poison|neutralize\s+poison|remove\s+curse|cure\s+blind(?:ness)?|"
+    r"cure\s+disease|resist\s+poison|poison\s+immunity)\b",
+    re.IGNORECASE,
+)
+HARMFUL_CONSUMABLE_RE = re.compile(
+    r"\b(?:poison|curse|blind(?:ness)?|plague|harm|cause\s+(?:light|serious|critical)|"
+    r"weaken|energy\s+drain|disease|acid\s+blast|fireball|lightning\s+bolt|"
+    r"burning\s+hands|dispel\s+magic|wither)\b",
+    re.IGNORECASE,
+)
+CONSUMABLE_PERM_REJECT_RE = re.compile(
+    r"\b(?:cannot|can't)\s+(?:quaff|recite|use|drink)|wrong\s+(?:class|alignment|race)|"
+    r"zaps\s+you|too\s+high\s+a?\s*level|you\s+fail\s+to\s+(?:recite|quaff)|"
+    r"burns?\s+your|poisons?\s+you|you\s+choke|not\s+a\s+(?:potion|scroll)|"
+    r"your\s+alignment\s+prevents|you\s+aren't\s+allowed\b",
+    re.IGNORECASE,
+)
+CONSUMABLE_NOEFFECT_RE = re.compile(
+    r"\b(?:nothing\s+(?:happens|seems\s+to\s+happen)|you\s+do\s+not\s+have|"
+    r"you\s+don't\s+have|aren't\s+carrying|you\s+fail\b)",
+    re.IGNORECASE,
+)
+SHOP_BUY_CONFIRM_RE = re.compile(
+    r"\b(?:you\s+buy|you\s+now\s+have|hands\s+you|gives\s+you|you\s+receive)\b",
+    re.IGNORECASE,
+)
+SHOP_BUY_REFUSE_RE = re.compile(
+    r"\b(?:can't\s+carry|cannot\s+carry|can't\s+afford|cannot\s+afford|"
+    r"don't\s+have\s+enough\s+(?:money|gold|coins|copper|silver|platinum)|"
+    r"don't\s+sell|doesn't\s+sell|haven't\s+got\s+that|not\s+for\s+sale|"
+    r"shop\s+is\s+closed|sorry,\s+we\s+are\s+closed|we\s+are\s+closed|"
+    r"closed\s+for\s+the\s+night)\b",
+    re.IGNORECASE,
+)
+
+
+def buy_exact_phrase(item_name: Optional[str], keyword: str) -> str:
+    """Return multi-word SMAUG buy target when item_name has >=2 non-article words, else keyword."""
+    kw = (keyword or "").strip()
+    raw = strip_ansi(item_name or "").strip()
+    if not raw:
+        return kw
+    cleaned = re.sub(r"^\(\s*unlimited\s*\)\s*", "", raw, flags=re.IGNORECASE).strip()
+    cleaned = re.sub(r"^(?:a|an|the|some)\s+", "", cleaned, flags=re.IGNORECASE).strip()
+    cleaned = re.sub(r"['\".,!?;:()\[\]]", " ", cleaned)
+    tokens = [t for t in cleaned.split() if t]
+    non_stop = [t for t in tokens if t.lower() not in {"of", "the", "a", "an", "some"}]
+    if len(non_stop) >= 2:
+        return " ".join(tokens)
+    return kw or (tokens[-1] if tokens else "")
+
+
+async def execute_buy_exact(
+    gate: CommandGate,
+    item_name: Optional[str],
+    keyword: str,
+    *,
+    cooldown_key: str,
+    respect_cooldown: bool = True,
+) -> tuple[Optional[Any], str, bool]:
+    """Execute shop purchase using SMAUG `buy '<multi word>'` first with safe fallback to `buy <kw>`.
+
+    Returns (gate_result, command_used, shop_closed).
+    """
+    kw = (keyword or "").strip()
+    phrase = buy_exact_phrase(item_name, kw)
+    candidates: list[str] = []
+    if phrase and " " in phrase and phrase.lower() != kw.lower():
+        candidates.append(f"buy '{phrase}'")
+    if kw:
+        candidates.append(f"buy {kw}")
+    elif phrase:
+        candidates.append(f"buy {phrase}")
+
+    last_res = None
+    last_cmd = candidates[-1] if candidates else f"buy {kw}"
+    for idx, cmd in enumerate(candidates):
+        has_fallback = idx + 1 < len(candidates)
+        try:
+            res = await gate.send(
+                cmd,
+                cooldown_key=f"{cooldown_key}:exact" if (has_fallback and " '" in cmd) else cooldown_key,
+                respect_cooldown=respect_cooldown,
+            )
+        except FailedActionError:
+            if has_fallback:
+                continue
+            raise
+        last_res = res
+        last_cmd = cmd
+        joined = "\n".join(strip_ansi(l) for l in (res.lines or []))
+        low = joined.lower()
+        if any(
+            tok in low
+            for tok in (
+                "shop is closed",
+                "sorry, we are closed",
+                "come back later",
+                "we are closed",
+                "closed for the night",
+            )
+        ):
+            return res, cmd, True
+        if has_fallback:
+            if SHOP_BUY_CONFIRM_RE.search(joined):
+                return res, cmd, False
+            if SHOP_BUY_REFUSE_RE.search(joined):
+                return res, cmd, False
+            # Unrecognized response (e.g. "They don't have that." or generic mock "Ok."/[]) -> fallback
+            continue
+        return res, cmd, False
+    return last_res, last_cmd, False
+
 
 SEEDED_SUPPLIES: tuple[dict[str, Any], ...] = (
     {
@@ -339,6 +463,7 @@ class SuppliesManager:
         auto_seed: bool = True,
         knowledge: Optional[Any] = None,
         world_intel: Optional[Any] = None,
+        clock: Optional[Callable[[], float]] = None,
         wall_clock: Optional[Callable[[], float]] = None,
     ) -> None:
         self.db = db
@@ -348,6 +473,8 @@ class SuppliesManager:
         self.report_path = report_path
         self.knowledge = knowledge
         self.world_intel = world_intel
+        self._monotonic_clock = clock
+        self._clock = clock or getattr(gate, "_clock", None) or time.monotonic
         self._wall_clock = wall_clock
         self._restock_backoff_until: float = 0.0
         if auto_seed:
@@ -356,7 +483,7 @@ class SuppliesManager:
     def _now_utc(self) -> float:
         if self._wall_clock is not None:
             return float(self._wall_clock())
-        clk = getattr(self.gate, "_clock", None)
+        clk = self._monotonic_clock or getattr(self.gate, "_clock", None)
         if clk is not None and clk is not time.monotonic:
             val = float(clk())
             return val if val >= 1_000_000_000.0 else (1_700_000_000.0 + val)
@@ -368,8 +495,7 @@ class SuppliesManager:
         return int(raw_lvl) if raw_lvl is not None else None
 
     def is_restock_backed_off(self) -> bool:
-        clk = getattr(self.gate, "_clock", None)
-        now = clk() if clk is not None else time.monotonic()
+        now = float(self._clock())
         return now < self._restock_backoff_until
 
     # ------------------------------------------------------------------
@@ -767,7 +893,7 @@ class SuppliesManager:
                 g_val = int(m_gold.group(1).replace(",", "")) if m_gold else 0
                 s_val = int(m_silv.group(1).replace(",", "")) if m_silv else 0
                 c_val = int(m_ccoin.group(1).replace(",", "")) if m_ccoin else 0
-                total_c = p_val * 1000 + g_val * 100 + e_val * 50 + s_val * 10 + c_val
+                total_c = p_val * 500 + g_val * 100 + e_val * 50 + s_val * 10 + c_val
                 updates["total_copper"] = total_c
                 updates["gold"] = total_c // 100
                 self.db.set_kv(
@@ -847,15 +973,23 @@ class SuppliesManager:
         low = strip_ansi(text).lower()
         found: list[str] = []
         is_heal = False
+        is_cure_poison = False
         is_mana = False
         is_psi = False
         is_buff = False
+
+        if FATAL_CONSUMABLE_RE.search(low):
+            return "fatal", ["fatal"], False
 
         for m in SPELL_LINE_RE.finditer(low):
             sp = m.group(1).strip().strip("'\"")
             if sp:
                 found.append(sp)
 
+        for kw in CURE_POISON_KEYWORDS:
+            if kw in low:
+                found.append(kw)
+                is_cure_poison = True
         for kw in HEAL_KEYWORDS:
             if kw in low:
                 found.append(kw)
@@ -874,6 +1008,11 @@ class SuppliesManager:
                 is_buff = True
 
         dedup = list(dict.fromkeys(found))
+        cleaned_harm = BENIGN_CURE_PHRASE_RE.sub(" ", low)
+        if HARMFUL_CONSUMABLE_RE.search(cleaned_harm):
+            return "harmful", dedup, False
+        if is_cure_poison and not is_heal:
+            return "cure_poison", dedup, True
         if is_heal:
             return "healing", dedup, True
         if is_psi:
@@ -883,6 +1022,73 @@ class SuppliesManager:
         if is_buff:
             return "buff", dedup, True
         return "unknown", dedup, False
+
+    def classify_consumable_safety(
+        self,
+        item: Any,
+        *,
+        is_order_member: Optional[bool] = None,
+    ) -> dict[str, Any]:
+        """Classify consumable safety: verified_beneficial, conditional, unknown, conflicting, verified_harmful, known_fatal."""
+        order_ok = self.is_order_member() if is_order_member is None else bool(is_order_member)
+        if isinstance(item, str):
+            item_dict: dict[str, Any] = {
+                "item_key": "",
+                "item_name": item,
+                "raw_text": item,
+                "effect_text": item,
+                "role": "",
+                "identified": True,
+                "needs_verification": False,
+            }
+        else:
+            item_dict = dict(item)
+
+        ikey = str(item_dict.get("item_key") or "").lower()
+        iname = str(item_dict.get("item_name") or "").lower()
+        role = str(item_dict.get("role") or "").lower()
+        raw_t = str(item_dict.get("raw_text") or "").lower()
+        eff_t = str(item_dict.get("effect_text") or "").lower()
+        effs_raw = item_dict.get("effects_json") or item_dict.get("effects") or ""
+        if isinstance(effs_raw, list):
+            effs_t = " ".join(str(x).lower() for x in effs_raw)
+        else:
+            effs_t = str(effs_raw).lower()
+
+        blob = f"{ikey} {iname} {raw_t} {eff_t} {effs_t}"
+        if FATAL_CONSUMABLE_RE.search(blob) or role == "fatal":
+            return {"safety_status": "known_fatal", "usable": False, "reason": "known_fatal_consumable"}
+
+        cleaned_harm = BENIGN_CURE_PHRASE_RE.sub(" ", blob)
+        has_harmful = bool(HARMFUL_CONSUMABLE_RE.search(cleaned_harm)) or role in ("harmful", "poison")
+        beneficial_roles = ("healing", "mana_restore", "psi_restore", "buff", "cure_poison", "identify", "recall")
+        has_beneficial = (
+            role in beneficial_roles
+            or any(kw in blob for kw in (*HEAL_KEYWORDS, *CURE_POISON_KEYWORDS, *MANA_RESTORE_KEYWORDS, *PSI_RESTORE_KEYWORDS, *BUFF_KEYWORDS))
+            or role in ("food", "water")
+        )
+
+        if has_harmful and has_beneficial:
+            return {"safety_status": "conflicting", "usable": False, "reason": "conflicting_harmful_and_beneficial"}
+        if has_harmful:
+            return {"safety_status": "verified_harmful", "usable": False, "reason": "verified_harmful_consumable"}
+
+        if not bool(item_dict.get("identified")) or bool(item_dict.get("needs_verification")) or (
+            role in ("", "unknown") and not has_beneficial
+        ):
+            return {"safety_status": "unknown", "usable": False, "reason": "unverified_or_unknown_consumable"}
+
+        cond_re = re.search(
+            r"\b(?:only\s+works|good\s+only|evil\s+only|neutral\s+only|anti-(?:good|evil|neutral)|in\s+combat\s+only)\b",
+            blob,
+        )
+        if bool(item_dict.get("order_only")) and not order_ok:
+            return {"safety_status": "conditional", "usable": False, "reason": "not_order_member"}
+        if cond_re:
+            return {"safety_status": "conditional", "usable": False, "reason": f"conditional_restriction:{cond_re.group(0)}"}
+        if bool(item_dict.get("order_only")) or bool(item_dict.get("requires_drop")):
+            return {"safety_status": "conditional", "usable": True, "reason": "conditional_requirements_met"}
+        return {"safety_status": "verified_beneficial", "usable": True, "reason": "verified_beneficial"}
 
     def verify_consumable_from_lines(
         self,
@@ -900,8 +1106,37 @@ class SuppliesManager:
         order_only: Optional[bool] = None,
     ) -> dict[str, Any]:
         plain = "\n".join(strip_ansi(l) for l in lines if strip_ansi(l).strip())
-        role, effects, known = self.classify_consumable_text(plain)
+        role, effects, known = self.classify_consumable_text(f"{item_name}\n{plain}")
         st = self.db.get_character_state()
+
+        if role in ("fatal", "harmful"):
+            self.db.upsert_consumable(
+                item_key=item_key,
+                item_name=item_name,
+                keyword=keyword,
+                item_type=item_type,
+                role=role,
+                effects=effects,
+                count=count if count is not None else 0,
+                identified=True,
+                raw_text=plain,
+                kind=item_type.lower(),
+                effect_text=", ".join(effects),
+                source_type=source_type,
+                source_name=source_name,
+                source_room_key=source_room_key,
+                price=price,
+                order_only=order_only,
+                needs_verification=False,
+                last_verified=utc_now_iso(),
+            )
+            return {
+                "verified": False,
+                "item_key": item_key,
+                "role": role,
+                "safety_status": "known_fatal" if role == "fatal" else "verified_harmful",
+                "effects": effects,
+            }
 
         if not known:
             self.db.log_unknown_line(
@@ -1155,13 +1390,64 @@ class SuppliesManager:
         return {"allowed": True, "ok": res.outcome == "ok", "lines": res.lines}
 
     # ------------------------------------------------------------------
-    # 4. Scroll Int-Gating (Permanent per-character block on "too complex")
+    # 4. Scroll Int-Gating (HELP SCRIBE + Permanent per-char block) & Failure Blocklist
     # ------------------------------------------------------------------
+    @staticmethod
+    def required_scroll_int(item_level: Optional[int]) -> Optional[int]:
+        """HELP SCRIBE INT thresholds: <20 unrestricted, 70-80 -> 23, 80-90 -> 24, 90-100 -> 25."""
+        if item_level is None:
+            return None
+        lvl = int(item_level)
+        if lvl < 20:
+            return None
+        if 70 <= lvl <= 79:
+            return 23
+        if 80 <= lvl <= 89:
+            return 24
+        if lvl >= 90:
+            return 25
+        return min(25, 16 + (lvl // 10))
+
+    def record_consumable_failure(
+        self,
+        item_key: str,
+        *,
+        character_name: Optional[str] = None,
+        reason: str,
+        raw_text: str = "",
+    ) -> None:
+        st = self.db.get_character_state()
+        char_name = (character_name or st.get("char_name") or "Player").strip().lower()
+        failures = dict(self.db.get_kv("consumable_failures", {}) or {})
+        failures[f"{char_name}::{item_key.strip().lower()}"] = {
+            "reason": reason,
+            "raw_text": raw_text[:200],
+            "updated_at": utc_now_iso(),
+        }
+        self.db.set_kv("consumable_failures", failures)
+
+    def is_consumable_blocked(
+        self,
+        item_key: str,
+        *,
+        character_name: Optional[str] = None,
+    ) -> tuple[bool, Optional[str]]:
+        st = self.db.get_character_state()
+        char_name = (character_name or st.get("char_name") or "Player").strip().lower()
+        failures = self.db.get_kv("consumable_failures", {}) or {}
+        if isinstance(failures, dict):
+            entry = failures.get(f"{char_name}::{item_key.strip().lower()}")
+            if isinstance(entry, dict):
+                return True, str(entry.get("reason") or "consumable_previously_rejected")
+        return False, None
+
     def can_recite_scroll(
         self,
         item_key: str,
         *,
         character_name: Optional[str] = None,
+        item_level: Optional[int] = None,
+        intelligence: Optional[int] = None,
     ) -> tuple[bool, Optional[str]]:
         st = self.db.get_character_state()
         char_name = (character_name or st.get("char_name") or "Player").strip()
@@ -1170,6 +1456,21 @@ class SuppliesManager:
             return (
                 False,
                 f"scroll_too_complex_permanently_blocked(min_int_seen={req.get('min_int_seen')})",
+            )
+        eff_level = item_level
+        if eff_level is None:
+            row = self.db.conn.execute(
+                "SELECT item_level FROM consumables WHERE LOWER(item_key) = LOWER(?)",
+                (item_key,),
+            ).fetchone()
+            if row and row["item_level"] is not None:
+                eff_level = int(row["item_level"])
+        req_int = self.required_scroll_int(eff_level)
+        eff_int = intelligence if intelligence is not None else st.get("intelligence")
+        if req_int is not None and eff_int is not None and int(eff_int) < req_int:
+            return (
+                False,
+                f"scroll_int_gate_blocked(level={eff_level},need_int={req_int},have_int={eff_int})",
             )
         return True, None
 
@@ -1197,6 +1498,12 @@ class SuppliesManager:
                 continue
             if not allow_unverified and bool(r.get("needs_verification")):
                 continue
+            safety = self.classify_consumable_safety(r, is_order_member=order_ok)
+            if not safety.get("usable"):
+                continue
+            blocked, _ = self.is_consumable_blocked(r["item_key"], character_name=char_name)
+            if blocked:
+                continue
             if bool(r.get("order_only")) and not order_ok:
                 continue
             if r.get("item_level") is not None and int(r["item_level"]) > char_lvl:
@@ -1204,7 +1511,12 @@ class SuppliesManager:
             if in_combat and str(r.get("role") or "").lower() in ("mana_restore", "psi_restore"):
                 continue
             if str(r.get("item_type") or "").lower() == "scroll":
-                ok_int, _ = self.can_recite_scroll(r["item_key"], character_name=char_name)
+                ok_int, _ = self.can_recite_scroll(
+                    r["item_key"],
+                    character_name=char_name,
+                    item_level=r.get("item_level"),
+                    intelligence=st.get("intelligence"),
+                )
                 if not ok_int:
                     continue
             out.append(r)
@@ -1227,7 +1539,7 @@ class SuppliesManager:
         """At flee_hp, return best heal consumable ONLY if hp_cur > expected_burst; else None (flee)."""
         if expected_burst > 0 and hp_cur <= expected_burst:
             return None
-        cands = self._eligible_consumables(roles=("healing",), in_combat=True, allow_unverified=True)
+        cands = self._eligible_consumables(roles=("healing",), in_combat=True, allow_unverified=False)
         if not cands:
             return None
         top = cands[0]
@@ -1259,7 +1571,7 @@ class SuppliesManager:
         item = next((r for r in rows if r["item_key"].lower() == req_low or r["keyword"].lower() == req_low), None)
         if item is None:
             roles_tuple = (req_low,)
-            eligible = self._eligible_consumables(roles=roles_tuple, in_combat=combat_flag, allow_unverified=True)
+            eligible = self._eligible_consumables(roles=roles_tuple, in_combat=combat_flag, allow_unverified=False)
             item = eligible[0] if eligible else None
 
         if item is None:
@@ -1275,9 +1587,30 @@ class SuppliesManager:
         if not bool(item.get("identified")):
             return {"used": False, "reason": "consumable_not_identified"}
 
+        safety = self.classify_consumable_safety(item)
+        if not safety.get("usable"):
+            return {"used": False, "reason": safety.get("reason"), "safety_status": safety.get("safety_status")}
+
+        blocked, b_reason = self.is_consumable_blocked(item["item_key"], character_name=char_name)
+        if blocked:
+            return {"used": False, "reason": b_reason}
+
+        char_lvl = int(st.get("level") or 1)
+        if item.get("item_level") is not None and int(item["item_level"]) > char_lvl:
+            return {"used": False, "reason": f"item_level_{item['item_level']}_exceeds_{char_lvl}"}
+
         itype = str(item.get("item_type") or "").lower()
+        if itype == "scroll" and st.get("intelligence") is None:
+            await self.ensure_score_stats()
+            st = self.db.get_character_state()
+
         if itype == "scroll":
-            ok_scroll, s_reason = self.can_recite_scroll(item["item_key"], character_name=char_name)
+            ok_scroll, s_reason = self.can_recite_scroll(
+                item["item_key"],
+                character_name=char_name,
+                item_level=item.get("item_level"),
+                intelligence=st.get("intelligence"),
+            )
             if not ok_scroll:
                 return {"used": False, "reason": s_reason}
 
@@ -1286,9 +1619,6 @@ class SuppliesManager:
             return {"used": False, "reason": f"unsupported_type:{itype}"}
 
         await self.ensure_supply_helps_read([verb])
-        if itype == "scroll" and st.get("intelligence") is None:
-            await self.ensure_score_stats()
-            st = self.db.get_character_state()
 
         cmd = f"{verb} {item['keyword']}"
         cd_key = f"supplies:use:{item['item_key']}"
@@ -1317,6 +1647,30 @@ class SuppliesManager:
                 "reason": "too_complex",
                 "min_int_seen": cur_int,
                 "item_key": item["item_key"],
+            }
+
+        if CONSUMABLE_PERM_REJECT_RE.search(joined):
+            self.record_consumable_failure(
+                item["item_key"],
+                character_name=char_name,
+                reason="permanent_use_rejection",
+                raw_text=joined,
+            )
+            self.gate.record_failure(cmd, joined, cooldown_key=cd_key)
+            return {
+                "used": False,
+                "reason": "permanent_use_rejection",
+                "item_key": item["item_key"],
+                "lines": res.lines,
+            }
+
+        if CONSUMABLE_NOEFFECT_RE.search(joined):
+            self.gate.record_failure(cmd, joined, cooldown_key=cd_key)
+            return {
+                "used": False,
+                "reason": "consumable_had_no_effect_or_missing",
+                "item_key": item["item_key"],
+                "lines": res.lines,
             }
 
         if res.outcome != "ok":
@@ -1699,8 +2053,14 @@ class SuppliesManager:
                     continue
                 if bool(c.get("order_only")) and not order_ok:
                     continue
+                safety_c = self.classify_consumable_safety(c, is_order_member=order_ok)
+                if safety_c.get("safety_status") in ("known_fatal", "verified_harmful", "conflicting"):
+                    continue
+                blocked_c, _ = self.is_consumable_blocked(c["item_key"])
+                if blocked_c:
+                    continue
                 if str(c.get("item_type") or "").lower() == "scroll":
-                    ok_s, _ = self.can_recite_scroll(c["item_key"])
+                    ok_s, _ = self.can_recite_scroll(c["item_key"], item_level=c.get("item_level"))
                     if not ok_s:
                         continue
                 src_room = c.get("source_room_key")
@@ -1737,13 +2097,22 @@ class SuppliesManager:
                         continue
                     kw = c["keyword"]
                     try:
-                        res = await self.gate.send(f"buy {kw}", cooldown_key=f"supplies:buy:{kw}")
-                        joined_buy = "\n".join(strip_ansi(l) for l in (res.lines or [])).lower()
-                        if any(tok in joined_buy for tok in ("shop is closed", "sorry, we are closed", "come back later", "we are closed", "closed for the night")):
+                        res, _, shop_shut = await execute_buy_exact(
+                            self.gate,
+                            c.get("item_name"),
+                            kw,
+                            cooldown_key=f"supplies:buy:{kw}",
+                        )
+                        if shop_shut:
                             if hasattr(self.gate, "_cooldowns"):
                                 clk = getattr(self.gate, "_clock", None)
                                 now_clk = clk() if clk is not None else self._now_utc()
                                 self.gate._cooldowns[shop_key_cd.lower()] = (1, now_clk + 300.0)
+                            continue
+                        if res is None:
+                            continue
+                        joined_buy = "\n".join(strip_ansi(l) for l in (res.lines or []))
+                        if SHOP_BUY_REFUSE_RE.search(joined_buy):
                             continue
                         if res.outcome == "ok":
                             if c.get("price") is not None:

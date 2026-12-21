@@ -1277,6 +1277,8 @@ CREATE TABLE IF NOT EXISTS character_skills (
     current_pct INTEGER NOT NULL DEFAULT 0,
     adept_pct INTEGER NOT NULL DEFAULT 100,
     category TEXT NOT NULL DEFAULT 'utility',
+    min_pos TEXT,
+    required_style TEXT,
     trainer_capped INTEGER NOT NULL DEFAULT 0,
     trainer_cap_pct INTEGER,
     practice_verified INTEGER NOT NULL DEFAULT 0,
@@ -3821,6 +3823,14 @@ class BotDatabase:
         if "deferred_until_utc" not in existing:
             self.conn.execute(
                 "ALTER TABLE character_skills ADD COLUMN deferred_until_utc REAL"
+            )
+        if "min_pos" not in existing:
+            self.conn.execute(
+                "ALTER TABLE character_skills ADD COLUMN min_pos TEXT"
+            )
+        if "required_style" not in existing:
+            self.conn.execute(
+                "ALTER TABLE character_skills ADD COLUMN required_style TEXT"
             )
 
     def _migrate_shop_items_columns(self) -> None:
@@ -7573,6 +7583,76 @@ class BotDatabase:
         rec = self.get_character_skill_record(char_name, class_name, skill_name)
         return int(rec.get("current_pct") or 0) if rec else 0
 
+    _POSITION_RANKS: dict[str, int] = {
+        "dead": 0,
+        "mortal": 1,
+        "mortally": 1,
+        "incap": 2,
+        "incapacitated": 2,
+        "stunned": 3,
+        "sleeping": 4,
+        "sleep": 4,
+        "resting": 5,
+        "rest": 5,
+        "sitting": 6,
+        "sit": 6,
+        "fighting": 7,
+        "berserk": 7,
+        "aggressive": 7,
+        "defensive": 7,
+        "evasive": 7,
+        "standing": 8,
+        "stand": 8,
+    }
+    _STYLE_CALM_ORDER: dict[str, int] = {
+        "evasive": 0,
+        "defensive": 1,
+        "standard": 2,
+        "aggressive": 3,
+        "berserk": 4,
+    }
+
+    @classmethod
+    def is_position_compatible(
+        cls,
+        current_position: Optional[str],
+        min_pos: Optional[str],
+        *,
+        in_combat: bool = False,
+    ) -> bool:
+        req = str(min_pos or "").strip().lower()
+        if not req:
+            return True
+        req_rank = cls._POSITION_RANKS.get(req)
+        if req_rank is None:
+            return True
+        cur = str(current_position or "").strip().lower()
+        if in_combat:
+            cur_rank = cls._POSITION_RANKS.get(cur, 7)
+            if cur_rank > 7:
+                cur_rank = 7
+        elif not cur:
+            return True
+        else:
+            cur_rank = cls._POSITION_RANKS.get(cur, 8)
+        return cur_rank >= req_rank
+
+    @classmethod
+    def is_style_compatible(
+        cls,
+        current_style: Optional[str],
+        required_style: Optional[str],
+    ) -> bool:
+        req = str(required_style or "").strip().lower()
+        cur = str(current_style or "").strip().lower()
+        if not req or not cur:
+            return True
+        req_ord = cls._STYLE_CALM_ORDER.get(req)
+        cur_ord = cls._STYLE_CALM_ORDER.get(cur)
+        if req_ord is None or cur_ord is None:
+            return cur == req
+        return cur_ord <= req_ord
+
     def evaluate_skill_usability(
         self,
         class_name: Optional[str],
@@ -7580,8 +7660,12 @@ class BotDatabase:
         level: Optional[int] = None,
         *,
         char_name: Optional[str] = None,
+        position: Optional[str] = None,
+        combat_style: Optional[str] = None,
+        in_combat: Optional[bool] = None,
+        enforce_position_style: bool = True,
     ) -> dict[str, Any]:
-        """Distinguish class unlock level, practice percentage, deferral, and runtime usability."""
+        """Distinguish class unlock level, practice percentage, MinPos/style, and runtime usability."""
         st = self.get_character_state()
         cls = (class_name or st.get("class_name") or "").strip()
         if not cls or not skill_name or not skill_name.strip():
@@ -7592,6 +7676,10 @@ class BotDatabase:
                 "skill_level": None,
                 "current_pct": 0,
                 "adept_pct": None,
+                "min_pos": None,
+                "required_style": None,
+                "position_compatible": True,
+                "style_compatible": True,
                 "practice_verified": False,
                 "trainer_capped": False,
                 "practice_failed_reason": None,
@@ -7619,6 +7707,13 @@ class BotDatabase:
         trainer_capped = bool(cs_row.get("trainer_capped")) if cs_row else False
         failed_reason = cs_row.get("practice_failed_reason") if cs_row else None
         deferred_until = cs_row.get("deferred_until_utc") if cs_row else None
+        min_pos = cs_row.get("min_pos") if cs_row else None
+        req_style = cs_row.get("required_style") if cs_row else None
+        eff_pos = position if position is not None else st.get("position")
+        eff_style = combat_style if combat_style is not None else st.get("combat_style")
+        eff_combat = bool(in_combat) if in_combat is not None else bool(st.get("in_combat"))
+        pos_ok = self.is_position_compatible(eff_pos, min_pos, in_combat=eff_combat)
+        style_ok = self.is_style_compatible(eff_style, req_style)
 
         if slist_row is not None:
             sk_lvl = int(slist_row["level"])
@@ -7631,6 +7726,10 @@ class BotDatabase:
                     "skill_level": sk_lvl,
                     "current_pct": cur_pct,
                     "adept_pct": adept_pct,
+                    "min_pos": min_pos,
+                    "required_style": req_style,
+                    "position_compatible": pos_ok,
+                    "style_compatible": style_ok,
                     "practice_verified": prac_verified,
                     "trainer_capped": trainer_capped,
                     "practice_failed_reason": failed_reason,
@@ -7645,6 +7744,10 @@ class BotDatabase:
                     "skill_level": None,
                     "current_pct": 0,
                     "adept_pct": None,
+                    "min_pos": None,
+                    "required_style": None,
+                    "position_compatible": True,
+                    "style_compatible": True,
                     "practice_verified": False,
                     "trainer_capped": False,
                     "practice_failed_reason": None,
@@ -7660,6 +7763,10 @@ class BotDatabase:
                     "skill_level": sk_lvl,
                     "current_pct": cur_pct,
                     "adept_pct": adept_pct,
+                    "min_pos": min_pos,
+                    "required_style": req_style,
+                    "position_compatible": pos_ok,
+                    "style_compatible": style_ok,
                     "practice_verified": prac_verified,
                     "trainer_capped": trainer_capped,
                     "practice_failed_reason": failed_reason,
@@ -7674,6 +7781,10 @@ class BotDatabase:
                 "skill_level": sk_lvl,
                 "current_pct": 0,
                 "adept_pct": adept_pct,
+                "min_pos": min_pos,
+                "required_style": req_style,
+                "position_compatible": pos_ok,
+                "style_compatible": style_ok,
                 "practice_verified": False,
                 "trainer_capped": False,
                 "practice_failed_reason": None,
@@ -7687,6 +7798,44 @@ class BotDatabase:
                 "skill_level": sk_lvl,
                 "current_pct": 0,
                 "adept_pct": adept_pct,
+                "min_pos": min_pos,
+                "required_style": req_style,
+                "position_compatible": pos_ok,
+                "style_compatible": style_ok,
+                "practice_verified": prac_verified,
+                "trainer_capped": trainer_capped,
+                "practice_failed_reason": failed_reason,
+                "deferred_until_utc": deferred_until,
+            }
+        if enforce_position_style and not pos_ok:
+            return {
+                "usable": False,
+                "unlocked": True,
+                "reason": "incompatible_position",
+                "skill_level": sk_lvl,
+                "current_pct": cur_pct,
+                "adept_pct": adept_pct,
+                "min_pos": min_pos,
+                "required_style": req_style,
+                "position_compatible": False,
+                "style_compatible": style_ok,
+                "practice_verified": prac_verified,
+                "trainer_capped": trainer_capped,
+                "practice_failed_reason": failed_reason,
+                "deferred_until_utc": deferred_until,
+            }
+        if enforce_position_style and not style_ok:
+            return {
+                "usable": False,
+                "unlocked": True,
+                "reason": "incompatible_style",
+                "skill_level": sk_lvl,
+                "current_pct": cur_pct,
+                "adept_pct": adept_pct,
+                "min_pos": min_pos,
+                "required_style": req_style,
+                "position_compatible": pos_ok,
+                "style_compatible": False,
                 "practice_verified": prac_verified,
                 "trainer_capped": trainer_capped,
                 "practice_failed_reason": failed_reason,
@@ -7699,6 +7848,10 @@ class BotDatabase:
             "skill_level": sk_lvl,
             "current_pct": cur_pct,
             "adept_pct": adept_pct,
+            "min_pos": min_pos,
+            "required_style": req_style,
+            "position_compatible": pos_ok,
+            "style_compatible": style_ok,
             "practice_verified": prac_verified,
             "trainer_capped": trainer_capped,
             "practice_failed_reason": failed_reason,
@@ -8840,6 +8993,13 @@ class BotDatabase:
     ) -> None:
         self.conn.execute(
             """
+            INSERT OR IGNORE INTO shops (shop_key, shopkeeper, room_key, room_vnum, area, raw_list_text, updated_at)
+            VALUES (?, ?, NULL, NULL, NULL, '', ?)
+            """,
+            (shop_key, shop_key.split("::")[-1] or "merchant", utc_now_iso()),
+        )
+        self.conn.execute(
+            """
             INSERT INTO shop_items (shop_key, item_name, price, currency, level, qty_text, raw_line, charisma_seen, updated_at)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(shop_key, item_name, price) DO UPDATE SET
@@ -9112,6 +9272,8 @@ class BotDatabase:
         current_pct: int,
         adept_pct: int,
         category: str,
+        min_pos: Optional[str] = None,
+        required_style: Optional[str] = None,
         trainer_capped: Optional[bool] = None,
         trainer_cap_pct: Optional[int] = None,
         overwrite_pct: bool = False,
@@ -9126,15 +9288,18 @@ class BotDatabase:
         pv_val = 1 if practice_verified else (0 if practice_verified is False else None)
         ow_flag = 1 if overwrite_pct else 0
         clr_flag = 1 if clear_deferral else 0
+        min_pos_clean = min_pos.strip().lower() if isinstance(min_pos, str) and min_pos.strip() else None
+        req_style_clean = required_style.strip().lower() if isinstance(required_style, str) and required_style.strip() else None
         now_iso = utc_now_iso()
         self.conn.execute(
             """
             INSERT INTO character_skills (
                 char_name, class_name, skill_type, skill_name, unlocked_level,
-                current_pct, adept_pct, category, trainer_capped, trainer_cap_pct,
+                current_pct, adept_pct, category, min_pos, required_style,
+                trainer_capped, trainer_cap_pct,
                 practice_verified, last_practiced_at, last_verified_at,
                 practice_failed_reason, deferred_until_utc, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, 0), ?, COALESCE(?, 0), ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, 0), ?, COALESCE(?, 0), ?, ?, ?, ?, ?)
             ON CONFLICT(char_name, class_name, skill_name) DO UPDATE SET
                 skill_type = excluded.skill_type,
                 unlocked_level = MIN(character_skills.unlocked_level, excluded.unlocked_level),
@@ -9144,6 +9309,8 @@ class BotDatabase:
                 END,
                 adept_pct = excluded.adept_pct,
                 category = excluded.category,
+                min_pos = COALESCE(excluded.min_pos, character_skills.min_pos),
+                required_style = COALESCE(excluded.required_style, character_skills.required_style),
                 trainer_capped = COALESCE(?, character_skills.trainer_capped),
                 trainer_cap_pct = COALESCE(?, character_skills.trainer_cap_pct),
                 practice_verified = CASE
@@ -9171,6 +9338,8 @@ class BotDatabase:
                 int(current_pct),
                 int(adept_pct),
                 category,
+                min_pos_clean,
+                req_style_clean,
                 tc_val,
                 trainer_cap_pct,
                 pv_val,
@@ -10692,7 +10861,7 @@ class BotDatabase:
     ) -> None:
         now = utc_now_iso()
         existing = self.conn.execute(
-            "SELECT count FROM consumables WHERE item_key = ?",
+            "SELECT count, identified FROM consumables WHERE item_key = ?",
             (item_key,),
         ).fetchone()
         if existing:
@@ -10710,6 +10879,12 @@ class BotDatabase:
         eff_uses = int(uses) if uses is not None else 1
         eff_order = 1 if order_only else 0
         eff_nv = 1 if needs_verification else 0
+        if needs_verification is not None:
+            upd_nv: Optional[int] = 1 if needs_verification else 0
+        elif existing and identified and int(existing["identified"] or 0) == 0:
+            upd_nv = 0
+        else:
+            upd_nv = None
         eff_verb = use_verb.strip().lower() if use_verb else None
         eff_req_drop = 1 if requires_drop else 0
 
@@ -10773,7 +10948,7 @@ class BotDatabase:
                 now,
                 uses,
                 (1 if order_only else 0) if order_only is not None else None,
-                (1 if needs_verification else 0) if needs_verification is not None else None,
+                upd_nv,
                 eff_verb,
                 (1 if requires_drop else 0) if requires_drop is not None else None,
             ),

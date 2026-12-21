@@ -46,7 +46,21 @@ KEYWORD_TOKEN_RE = re.compile(
     r"'([^']+)'|\"([^\"]+)\"|(?<!\S)['\"]([^'\"\n]+)$|(\S+)"
 )
 SLIST_ENTRY_RE = re.compile(
-    r"(Spell|Skill|Weapon|Tongue)\s+(\d+):\s+(.+?)\s*\((\d+)%\)"
+    r"(Spell|Skill|Weapon|Tongue|Trap)\s+(\d+):\s+(.+?)\s*\((\d+)%\)"
+)
+SLIST_DETAIL_ENTRY_RE = re.compile(
+    r"(Spell|Skill|Weapon|Tongue|Trap)\s*:\s*([A-Za-z0-9' -]+?)"
+    r"(?:\s+Current:\s*(\d+)%?)?"
+    r"\s+Max:\s*(\d+)%?"
+    r"(?:\s+MinPos:\s*([A-Za-z]+)(?:\s*\(([^)]+)\))?)?",
+    re.IGNORECASE,
+)
+SLIST_LEVEL_HDR_RE = re.compile(r"^\s*Level\s+(\d+)\s*:?\s*$", re.IGNORECASE)
+SLIST_DECOR_RE = re.compile(r"^\s*(?:SPELL\s*(?:&\s*)?SKILL\s*LIST|[-=_]{3,})\s*$", re.IGNORECASE)
+SLIST_ANY_RE = re.compile(
+    r"(?:(?:Spell|Skill|Weapon|Tongue|Trap)\s+\d+:)"
+    r"|(?:(?:Level\s+\d+\s*:\s*)?(?:Spell|Skill|Weapon|Tongue|Trap)\s*:\s*.+?\s+(?:Current:\s*\d|Max:\s*\d))",
+    re.IGNORECASE,
 )
 
 HUNGER_LINES = {
@@ -61,12 +75,12 @@ THIRST_LINES = {
 }
 
 HUNGER_RE = re.compile(
-    r"\b(?:You are (?:\w+\s+)?hungry|You are STARVING|starving to death|famished|a mite peckish)\b",
+    r"^(?:You are (?:\w+\s+)?hungry|You are STARVING(?:\s+to\s+death)?|You are starving(?:\s+to\s+death)?|You are famished|You (?:are|feel) a mite peckish)[.!]*$",
     re.IGNORECASE,
 )
 
 THIRST_RE = re.compile(
-    r"\b(?:You are (?:\w+\s+)?thirsty|DYING of THIRST|dying of thirst|parched)\b",
+    r"^(?:You are (?:\w+\s+)?thirsty|You are DYING of THIRST|You are dying of thirst|Your mouth is parched|You feel parched)[.!]*$",
     re.IGNORECASE,
 )
 
@@ -630,14 +644,14 @@ def parse_favor_rank(text: str) -> Optional[dict[str, Any]]:
 
 
 def parse_fare_copper(text: str) -> int:
-    """Parse coin amounts like '5 gold' or '25 silver' into copper (platinum=1000, gold=100, electrum=50, silver=10, copper=1)."""
+    """Parse coin amounts like '5 gold' or '25 silver' into copper (platinum=500, gold=100, electrum=50, silver=10, copper=1)."""
     clean = strip_ansi(str(text or ""))
     total = 0
     for m in _FARE_RE.finditer(clean):
         amt = int(m.group(1).replace(",", ""))
         unit = m.group(2).lower()
         if unit in ("platinum", "plat", "pp"):
-            total += amt * 1000
+            total += amt * 500
         elif unit in ("gold", "gp"):
             total += amt * 100
         elif unit in ("electrum", "ep"):
@@ -1107,10 +1121,131 @@ def parse_hlist_block(lines: list[str]) -> tuple[Optional[tuple[int, int]], list
     return level_range, entries, unknown
 
 
+_SLIST_INLINE_LEVEL_RE = re.compile(
+    r"^\s*Level\s+(\d+)\s*:\s*(?=(?:Spell|Skill|Weapon|Tongue|Trap)\s*:)",
+    re.IGNORECASE,
+)
+_SLIST_NEW_RECORD_RE = re.compile(
+    r"^(?:"
+    r"SPELL\s*(?:&\s*)?SKILL\s*LIST|"
+    r"[-=_]{3,}|"
+    r"Level\s+\d+\s*:?\s*$|"
+    r"(?:Level\s+\d+\s*:\s*)?(?:Spell|Skill|Weapon|Tongue|Trap)\s*:|"
+    r"(?:Spell|Skill|Weapon|Tongue|Trap)\s+\d+:"
+    r")",
+    re.IGNORECASE,
+)
+
+
+def _unwrap_slist_lines(lines: list[str]) -> list[str]:
+    """Reassemble 80-col hard-wrapped DoD `slist` fragments without merging separate entries."""
+    rebuilt_raw: list[str] = []
+    for raw in lines:
+        clean = strip_ansi(raw).rstrip("\r\n")
+        st = clean.strip()
+        if not st:
+            continue
+        if not rebuilt_raw:
+            rebuilt_raw.append(clean)
+            continue
+
+        prev_raw = rebuilt_raw[-1]
+        prev_st = prev_raw.strip()
+
+        prev_is_complete = bool(
+            SLIST_DECOR_RE.match(prev_st)
+            or SLIST_LEVEL_HDR_RE.match(prev_st)
+            or (
+                SLIST_ENTRY_RE.search(prev_st)
+                and prev_st.endswith(")")
+            )
+            or (
+                SLIST_DETAIL_ENTRY_RE.search(prev_st)
+                and not re.search(r"MinPo?s?:?$", prev_st, re.IGNORECASE)
+            )
+        )
+        cur_is_new_record = bool(_SLIST_NEW_RECORD_RE.match(st))
+
+        should_join = False
+        if not prev_is_complete and not cur_is_new_record:
+            should_join = True
+        elif re.match(r"^(?:urrent:|Max:|MinPos:|s:|el\s+\d+\b|ell:|\((?:evasive|defensive|aggressive|berserk)\)$)", st, re.IGNORECASE):
+            should_join = True
+        elif re.search(r"MinPo?s?:?$", prev_st, re.IGNORECASE) and not cur_is_new_record:
+            should_join = True
+
+        if should_join:
+            is_format_b_context = bool(
+                SLIST_ENTRY_RE.search(prev_st)
+                or SLIST_ENTRY_RE.search(st)
+                or re.search(r"\(\d+%\)", st)
+            )
+            mid_word_break = (
+                (not is_format_b_context)
+                and not prev_raw[-1:].isspace()
+                and not clean[:1].isspace()
+                and prev_raw[-1:].isalnum()
+                and clean[:1].isalpha()
+            )
+            if mid_word_break:
+                rebuilt_raw[-1] = prev_raw + clean
+            else:
+                rebuilt_raw[-1] = prev_raw.rstrip() + " " + clean.lstrip()
+        else:
+            rebuilt_raw.append(clean)
+
+    return [r.strip() for r in rebuilt_raw if r.strip()]
+
+
 def parse_slist_block(class_name: str, lines: list[str]) -> tuple[list[dict[str, Any]], list[str]]:
-    plain_lines = [strip_ansi(l).strip() for l in lines if strip_ansi(l).strip()]
-    joined = " ".join(plain_lines)
+    plain_lines = _unwrap_slist_lines(lines)
     entries: list[dict[str, Any]] = []
+    unknown: list[str] = []
+
+    # Format A: Real DoD `slist` / `slist <lo> <hi>` / `HELP SLIST` lines (or `Level N: Skill: ... Max: ...`)
+    if any(SLIST_DETAIL_ENTRY_RE.search(l) for l in plain_lines):
+        current_level = 1
+        for line in plain_lines:
+            if SLIST_DECOR_RE.match(line):
+                continue
+            m_lvl = SLIST_LEVEL_HDR_RE.match(line)
+            if m_lvl:
+                current_level = int(m_lvl.group(1))
+                continue
+            parse_target = line
+            m_inline = _SLIST_INLINE_LEVEL_RE.match(line)
+            if m_inline:
+                current_level = int(m_inline.group(1))
+                parse_target = line[m_inline.end():].strip()
+            matches = list(SLIST_DETAIL_ENTRY_RE.finditer(parse_target))
+            if not matches:
+                unknown.append(line)
+                continue
+            for m in matches:
+                sk_type = m.group(1).strip().title()
+                sk_name = m.group(2).strip()
+                has_cur = m.group(3) is not None
+                cur_pct = int(m.group(3)) if has_cur else None
+                max_pct = int(m.group(4))
+                min_pos = m.group(5).strip().lower() if m.group(5) else None
+                req_style = m.group(6).strip().lower() if m.group(6) else None
+                entries.append(
+                    {
+                        "class": class_name,
+                        "type": sk_type,
+                        "level": current_level,
+                        "name": sk_name,
+                        "adept_pct": max_pct,
+                        "current_pct": cur_pct,
+                        "min_pos": min_pos,
+                        "required_style": req_style,
+                        "has_current": has_cur,
+                    }
+                )
+        return entries, unknown
+
+    # Format B: Wrapped `Spell 1: armor (95%)` class progression lines
+    joined = " ".join(plain_lines)
     matched_spans: list[tuple[int, int]] = []
 
     for m in SLIST_ENTRY_RE.finditer(joined):
@@ -1122,13 +1257,16 @@ def parse_slist_block(class_name: str, lines: list[str]) -> tuple[list[dict[str,
                 "level": int(m.group(2)),
                 "name": m.group(3).strip(),
                 "adept_pct": int(m.group(4)),
+                "current_pct": None,
+                "min_pos": None,
+                "required_style": None,
+                "has_current": False,
             }
         )
 
     if not entries:
         return [], plain_lines
 
-    unknown: list[str] = []
     cursor = 0
     for start, end in matched_spans:
         chunk = joined[cursor:start].strip()
@@ -1454,6 +1592,7 @@ class StreamParser:
         self.hlist_range: Optional[tuple[int, int]] = None
         self._hlist_pending: Optional[dict[str, Any]] = None
         self._slist_class: Optional[str] = None
+        self._slist_level: int = 1
         self._slist_buffer: str = ""
         self._corpse_pending: Optional[dict[str, Any]] = None
 
@@ -1461,6 +1600,7 @@ class StreamParser:
         self.flush_pending()
         self.mode = "slist"
         self._slist_class = class_name
+        self._slist_level = 1
         self._slist_buffer = ""
 
     def flush_pending(self) -> list[ParsedEvent]:
@@ -1510,6 +1650,50 @@ class StreamParser:
 
     def _drain_slist_buffer(self, force: bool = False) -> list[ParsedEvent]:
         events: list[ParsedEvent] = []
+        buf = self._slist_buffer.strip()
+        if not buf:
+            self._slist_buffer = ""
+            return events
+
+        m_inline = _SLIST_INLINE_LEVEL_RE.match(buf)
+        if m_inline:
+            self._slist_level = int(m_inline.group(1))
+            buf = buf[m_inline.end():].strip()
+
+        # Prefer real DoD `Spell: name Current: C Max: M [MinPos: pos [(style)]]` format when present
+        detail_matches = list(SLIST_DETAIL_ENTRY_RE.finditer(buf))
+        if detail_matches:
+            for m in detail_matches:
+                sk_type = m.group(1).strip().title()
+                sk_name = m.group(2).strip()
+                has_cur = m.group(3) is not None
+                cur_pct = int(m.group(3)) if has_cur else None
+                max_pct = int(m.group(4))
+                min_pos = m.group(5).strip().lower() if m.group(5) else None
+                req_style = m.group(6).strip().lower() if m.group(6) else None
+                events.append(
+                    ParsedEvent(
+                        kind="slist_entry",
+                        plain=m.group(0),
+                        raw_ansi=m.group(0),
+                        data={
+                            "class_name": self._slist_class or "Unknown",
+                            "entry_type": sk_type,
+                            "min_level": int(self._slist_level or 1),
+                            "name": sk_name,
+                            "learned_pct": max_pct,
+                            "current_pct": cur_pct,
+                            "max_pct": max_pct,
+                            "min_pos": min_pos,
+                            "required_style": req_style,
+                            "has_current": has_cur,
+                        },
+                    )
+                )
+            consumed_end = detail_matches[-1].end()
+            self._slist_buffer = buf[consumed_end:].lstrip()
+            return events
+
         matches = list(SLIST_ENTRY_RE.finditer(self._slist_buffer))
         if not matches:
             if force and self._slist_buffer.strip():
@@ -1541,6 +1725,11 @@ class StreamParser:
                         "min_level": int(m.group(2)),
                         "name": m.group(3).strip(),
                         "learned_pct": int(m.group(4)),
+                        "current_pct": None,
+                        "max_pct": int(m.group(4)),
+                        "min_pos": None,
+                        "required_style": None,
+                        "has_current": False,
                     },
                 )
             )
@@ -1825,7 +2014,13 @@ class StreamParser:
                 return []
 
         if self.mode == "slist":
-            if self._slist_buffer or SLIST_ENTRY_RE.search(stripped):
+            if SLIST_DECOR_RE.match(stripped):
+                return []
+            m_slvl = SLIST_LEVEL_HDR_RE.match(stripped)
+            if m_slvl:
+                self._slist_level = int(m_slvl.group(1))
+                return []
+            if self._slist_buffer or SLIST_ANY_RE.search(stripped):
                 self._slist_buffer = (self._slist_buffer + " " + stripped).strip()
                 evts = self._drain_slist_buffer(force=False)
                 if not self._slist_buffer:
@@ -1833,7 +2028,16 @@ class StreamParser:
                 return evts
             self.mode = "normal"
 
-        if SLIST_ENTRY_RE.search(stripped):
+        if SLIST_DECOR_RE.match(stripped):
+            self.mode = "slist"
+            self._slist_level = 1
+            return []
+        m_slvl0 = SLIST_LEVEL_HDR_RE.match(stripped)
+        if m_slvl0:
+            self.mode = "slist"
+            self._slist_level = int(m_slvl0.group(1))
+            return []
+        if SLIST_ANY_RE.search(stripped):
             self.mode = "slist"
             self._slist_buffer = stripped
             evts = self._drain_slist_buffer(force=False)

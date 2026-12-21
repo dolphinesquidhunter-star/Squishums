@@ -30,6 +30,12 @@ from dod_bot_pkg.command_gate import CommandGate, FailedActionError
 from dod_bot_pkg.db import BotDatabase
 from dod_bot_pkg.mapper import find_shortest_path
 from dod_bot_pkg.parser import parse_container_contents, parse_corpse_contents, strip_ansi
+from dod_bot_pkg.supplies import (
+    SHOP_BUY_CONFIRM_RE,
+    SHOP_BUY_REFUSE_RE,
+    execute_buy_exact,
+    normalize_currency_to_copper,
+)
 from dod_bot_pkg.survival import SurvivalPlanner
 
 logger = logging.getLogger("dod_equipment")
@@ -103,6 +109,53 @@ _COMBAT_GEAR_DURABILITY_RE = re.compile(
     r"|\b(?:your\s+equipment|your\s+armor|your\s+weapon)\s+needs\s+(?:immediate\s+)?repair\b",
     re.IGNORECASE,
 )
+
+_PERMANENT_UNWEARABLE_RE = re.compile(
+    r"(?:you\s+are\s+zapped|zapped\s+by|wrong\s+alignment|anti[-_ ]?good|anti[-_ ]?evil|"
+    r"anti[-_ ]?neutral|only\s+usable\s+by|not\s+for\s+your\s+class|your\s+class\s+cannot|"
+    r"your\s+race\s+cannot|wrong\s+race|not\s+meant\s+for\s+mortals|"
+    r"you\s+must\s+be\s+level\s+\d+\s+to\s+use|won't\s+fit\s+overtop|"
+    r"not\s+the\s+right\s+size|too\s+small|too\s+large|wrong\s+size|"
+    r"doesn't\s+fit|does\s+not\s+fit|unwearable|"
+    r"you\s+(?:can't|cannot)\s+(?:wear|wield|hold|use)\s+that\s*[.!]?$)",
+    re.IGNORECASE,
+)
+_NODROP_RESPONSE_RE = re.compile(
+    r"\b(?:can't\s+let\s+go|cannot\s+let\s+go|you\s+(?:can't|cannot)\s+drop|"
+    r"it\s+is\s+cursed|curse\s+prevents|nodrop|no[-_ ]?drop)\b",
+    re.IGNORECASE,
+)
+_WORTH_ALIGN_RE = re.compile(r"\bAlignment\s*:\s*([+-]?\d+)", re.IGNORECASE)
+_WORTH_HITROLL_RE = re.compile(r"\bHit(?:roll)?\s*:\s*([+-]?\d+)", re.IGNORECASE)
+_WORTH_DAMROLL_RE = re.compile(r"\bDam(?:roll)?\s*:\s*([+-]?\d+)", re.IGNORECASE)
+_WORTH_ARMOR_RE = re.compile(r"\b(?:Armor(?:\s+Class)?|AC)\s*:\s*([+-]?\d+)", re.IGNORECASE)
+
+SHOP_SELL_CONFIRM_RE = re.compile(
+    r"\b(?:you\s+sell|gives\s+you|hands\s+you)\b|\bfor\s+\d+\s+(?:copper|silver|electrum|gold|platinum|coins?)\b",
+    re.IGNORECASE,
+)
+SHOP_SELL_REFUSE_RE = re.compile(
+    r"\b(?:don't\s+buy|doesn't\s+buy|do\s+not\s+buy|not\s+interested\s+in|won't\s+buy|"
+    r"doesn't\s+want|cannot\s+buy|i\s+don't\s+deal\s+in|no\s+interest\s+in)\b",
+    re.IGNORECASE,
+)
+SHOP_LOW_CASH_RE = re.compile(
+    r"\b(?:can't\s+afford|cannot\s+afford|don't\s+have\s+enough\s+(?:money|gold|coins|copper|silver|platinum)|"
+    r"out\s+of\s+money|no\s+money\s+left)\b",
+    re.IGNORECASE,
+)
+
+_WEAPON_TYPE_SKILL_MAP: dict[str, tuple[str, ...]] = {
+    "short blades": ("short blades", "short blade", "dagger", "dirk", "knife", "stiletto", "pierce", "piercing"),
+    "long blades": ("long blades", "long blade", "sword", "longsword", "shortsword", "broadsword", "claymore", "scimitar", "blade"),
+    "piercing arms": ("piercing arms", "piercing arm", "spear", "lance", "pike", "polearm", "halberd", "trident", "javelin"),
+    "bludgeons": ("bludgeons", "bludgeon", "mace", "club", "hammer", "maul", "morningstar", "warhammer", "staff"),
+    "flexible arms": ("flexible arms", "flexible arm", "whip", "flail", "chain"),
+    "pugilism": ("pugilism", "hand to hand", "knuckle", "fist"),
+    "talonous arms": ("talonous arms", "talonous arm", "talon", "claw"),
+    "axes": ("axes", "axe", "battleaxe", "hatchet"),
+    "missile weapons": ("missile weapons", "missile", "archery", "bow", "crossbow", "sling"),
+}
 
 EQUIP_SLOT_CANON = {
     "about body": "about",
@@ -311,7 +364,7 @@ class EquipmentManager:
         self,
         db: BotDatabase,
         gate: CommandGate,
-        survival: SurvivalPlanner,
+        survival: Optional[SurvivalPlanner] = None,
         catalogue: Optional[CatalogueManager] = None,
         identify_mana_reserve: int = 20,
         knowledge: Optional[Any] = None,
@@ -321,9 +374,14 @@ class EquipmentManager:
     ) -> None:
         self.db = db
         self.gate = gate
-        self.survival = survival
+        eff_survival = (
+            survival
+            if survival is not None
+            else SurvivalPlanner(db=db, gate=gate, clock=clock, wall_clock=wall_clock)
+        )
+        self.survival = eff_survival
         self.catalogue = catalogue or CatalogueManager(
-            db=db, gate=gate, survival=survival
+            db=db, gate=gate, survival=eff_survival
         )
         self.identify_mana_reserve = identify_mana_reserve
         self.knowledge = knowledge
@@ -543,6 +601,8 @@ class EquipmentManager:
 
         if cls and item.get("name") and self.db.is_item_restricted_for_class(str(item["name"]), cls):
             return False, f"cached_item_restriction:{cls}"
+        if item.get("name") and self.is_item_unwearable(str(item["name"]), class_name=cls):
+            return False, f"unwearable_blocked:{cls or 'char'}"
 
         # Check alignment flags from "Special properties" and help text rules
         if align is not None:
@@ -768,6 +828,16 @@ class EquipmentManager:
             elif "luck" in label:
                 breakdown["luck"] = breakdown.get("luck", 0.0) + val * weights["luck"]
 
+        if slot in ("wield", "dual_wield") or str(item.get("item_type") or "").strip().lower() == "weapon":
+            wsb = self.weapon_skill_bonus(
+                item, class_name=cls, char_name=st.get("char_name")
+            )
+            if wsb["raw_score_bonus"] > 0:
+                breakdown["weapon_skill_bonus"] = round(
+                    wsb["raw_score_bonus"] * max(1.0, float(weights.get("weapon_avg", 1.0))),
+                    3,
+                )
+
         total = round(sum(breakdown.values()), 3)
         parts = [f"{k}={round(v, 2)}" for k, v in sorted(breakdown.items(), key=lambda kv: abs(kv[1]), reverse=True)]
         reason = f"'{name}' scored {total} for {cls or 'Default'} Lv{lvl or 1} ({', '.join(parts) if parts else 'base stats'})"
@@ -782,6 +852,216 @@ class EquipmentManager:
             breakdown=breakdown,
             explanation=reason,
         )
+
+    @staticmethod
+    def _normalize_item_tag(name: str) -> str:
+        return re.sub(r"\s*\(\d+\)$", "", strip_ansi(str(name or "")).strip()).strip().lower()
+
+    def _char_kv_bucket(self, kv_key: str, char_name: Optional[str] = None) -> dict[str, Any]:
+        st = self.db.get_character_state()
+        cname = str(char_name or st.get("char_name") or "default").strip().lower() or "default"
+        raw = self.db.get_kv(kv_key, {})
+        if not isinstance(raw, dict):
+            return {}
+        bucket = raw.get(cname)
+        return dict(bucket) if isinstance(bucket, dict) else {}
+
+    def _set_char_kv_bucket(self, kv_key: str, bucket: dict[str, Any], char_name: Optional[str] = None) -> None:
+        st = self.db.get_character_state()
+        cname = str(char_name or st.get("char_name") or "default").strip().lower() or "default"
+        raw = self.db.get_kv(kv_key, {})
+        root = dict(raw) if isinstance(raw, dict) else {}
+        root[cname] = bucket
+        self.db.set_kv(kv_key, root)
+
+    def mark_item_unwearable(
+        self,
+        item_name: str,
+        *,
+        reason: str = "unwearable",
+        class_name: Optional[str] = None,
+        item_key: Optional[str] = None,
+        raw_line: Optional[str] = None,
+        char_name: Optional[str] = None,
+    ) -> None:
+        norm = self._normalize_item_tag(item_name)
+        if not norm:
+            return
+        bucket = self._char_kv_bucket("unwearable_items", char_name=char_name)
+        bucket[norm] = {"reason": reason, "ts": self._now_utc(), "item_key": item_key}
+        self._set_char_kv_bucket("unwearable_items", bucket, char_name=char_name)
+        cls = (class_name or self.db.get_character_state().get("class_name") or "").strip().lower()
+        if cls:
+            self.db.record_item_restriction(
+                norm, cls, reason, item_key=item_key, raw_line=raw_line
+            )
+
+    def is_item_unwearable(
+        self,
+        item_name: str,
+        *,
+        class_name: Optional[str] = None,
+        char_name: Optional[str] = None,
+    ) -> bool:
+        norm = self._normalize_item_tag(item_name)
+        if not norm:
+            return False
+        bucket = self._char_kv_bucket("unwearable_items", char_name=char_name)
+        if norm in bucket:
+            return True
+        cls = (class_name or self.db.get_character_state().get("class_name") or "").strip().lower()
+        if cls and self.db.is_item_restricted_for_class(norm, cls):
+            return True
+        return False
+
+    def mark_item_nodrop(
+        self,
+        item_name: str,
+        *,
+        reason: str = "nodrop",
+        item_key: Optional[str] = None,
+        char_name: Optional[str] = None,
+    ) -> None:
+        norm = self._normalize_item_tag(item_name)
+        if not norm:
+            return
+        bucket = self._char_kv_bucket("nodrop_items", char_name=char_name)
+        bucket[norm] = {"reason": reason, "ts": self._now_utc(), "item_key": item_key}
+        self._set_char_kv_bucket("nodrop_items", bucket, char_name=char_name)
+        if item_key:
+            self.db.flag_item_needs_review(item_key, f"nodrop:{reason}")
+
+    def is_item_nodrop(
+        self,
+        item_name: str,
+        *,
+        char_name: Optional[str] = None,
+    ) -> bool:
+        norm = self._normalize_item_tag(item_name)
+        if not norm:
+            return False
+        bucket = self._char_kv_bucket("nodrop_items", char_name=char_name)
+        return norm in bucket
+
+    def extract_weapon_skill_type(self, item: dict[str, Any]) -> Optional[str]:
+        """Extract SMAUG/DoD weapon skill category (`Weapon type:` / stats / weapon name)."""
+        raw_id = strip_ansi(str(item.get("raw_identify_text") or ""))
+        m_wt = re.search(r"\bWeapon\s+type\s*:\s*([A-Za-z][A-Za-z -]+)", raw_id, re.IGNORECASE)
+        if m_wt:
+            return m_wt.group(1).strip().lower()
+        for raw_label, raw_val in item.get("stats") or []:
+            lbl = str(raw_label).strip().lower()
+            val = str(raw_val).strip().lower()
+            if lbl in ("weapon_type", "weapon type", "weapon_skill", "weapon skill", "attack_type", "damage_type"):
+                if val:
+                    return val
+        inferred = self._infer_weapon_type(item, raw_id)
+        return inferred.lower() if inferred else None
+
+    def weapon_skill_bonus(
+        self,
+        item: dict[str, Any],
+        *,
+        class_name: Optional[str] = None,
+        char_name: Optional[str] = None,
+    ) -> dict[str, Any]:
+        """Compute SMAUG `weapon_prof_bonus_check`: bonus=(learned-50)//10; score=bonus/2 + bonus//4."""
+        wtype = self.extract_weapon_skill_type(item)
+        if not wtype:
+            return {"skill_name": None, "learned_pct": 0, "bonus": 0, "raw_score_bonus": 0.0}
+
+        st = self.db.get_character_state()
+        cname = char_name or st.get("char_name")
+        cls = class_name or st.get("class_name")
+        rows = self.db.get_character_skills(char_name=cname, class_name=cls)
+
+        wtype_low = wtype.strip().lower()
+        wtype_root = wtype_low.split()[0].rstrip("s")
+        candidate_aliases: set[str] = {wtype_low, wtype_low.rstrip("s"), wtype_root}
+        for grp_name, members in _WEAPON_TYPE_SKILL_MAP.items():
+            if wtype_low == grp_name or wtype_low in members or wtype_root in members:
+                candidate_aliases.update(members)
+                candidate_aliases.add(grp_name)
+
+        matched_name: Optional[str] = None
+        best_pct = 0
+        for row in rows:
+            sname = str(row.get("skill_name") or "").strip().lower()
+            if not sname:
+                continue
+            s_root = sname.split()[0].rstrip("s")
+            if (
+                sname == wtype_low
+                or sname.rstrip("s") == wtype_low.rstrip("s")
+                or s_root == wtype_root
+                or sname in candidate_aliases
+                or s_root in candidate_aliases
+            ):
+                pct = int(row.get("current_pct") or 0)
+                if pct >= best_pct:
+                    best_pct = pct
+                    matched_name = str(row.get("skill_name") or sname)
+
+        if matched_name is None:
+            for alias in sorted(candidate_aliases):
+                pct = self.db.get_character_skill_pct(cname, cls, alias)
+                if pct > best_pct:
+                    best_pct = pct
+                    matched_name = alias
+
+        if best_pct <= 50:
+            return {
+                "skill_name": matched_name,
+                "learned_pct": best_pct,
+                "bonus": 0,
+                "raw_score_bonus": 0.0,
+            }
+        b = (best_pct - 50) // 10
+        raw_bonus = (b / 2.0) + (b // 4)
+        return {
+            "skill_name": matched_name,
+            "learned_pct": best_pct,
+            "bonus": b,
+            "raw_score_bonus": float(raw_bonus),
+        }
+
+    def parse_worth_output(self, lines: list[str], *, persist_vitals: bool = True) -> dict[str, Optional[int]]:
+        """Parse DoD/SMAUG `worth` output (`Hitroll`, `Damroll`, `Alignment`, `Armor`)."""
+        joined = "\n".join(strip_ansi(l) for l in (lines or []))
+        m_align = _WORTH_ALIGN_RE.search(joined)
+        m_hit = _WORTH_HITROLL_RE.search(joined)
+        m_dam = _WORTH_DAMROLL_RE.search(joined)
+        m_ac = _WORTH_ARMOR_RE.search(joined)
+        parsed: dict[str, Optional[int]] = {
+            "alignment": int(m_align.group(1)) if m_align else None,
+            "hitroll": int(m_hit.group(1)) if m_hit else None,
+            "damroll": int(m_dam.group(1)) if m_dam else None,
+            "ac": int(m_ac.group(1)) if m_ac else None,
+        }
+        if persist_vitals:
+            upd = {k: v for k, v in parsed.items() if v is not None}
+            if upd:
+                self.db.update_character_vitals(**upd)
+        return parsed
+
+    async def check_worth_stats(
+        self,
+        *,
+        respect_cooldown: bool = False,
+        cooldown_key: str = "equipment:worth",
+    ) -> dict[str, Optional[int]]:
+        """Query `worth` via CommandGate and update character hitroll/damroll/alignment."""
+        try:
+            wres = await self.gate.send(
+                "worth",
+                cooldown_key=cooldown_key,
+                respect_cooldown=respect_cooldown,
+            )
+        except FailedActionError:
+            return {"alignment": None, "hitroll": None, "damroll": None, "ac": None}
+        if wres.outcome != "ok" or not wres.lines:
+            return {"alignment": None, "hitroll": None, "damroll": None, "ac": None}
+        return self.parse_worth_output(wres.lines, persist_vitals=True)
 
     def compare_items(
         self,
@@ -1083,6 +1363,7 @@ class EquipmentManager:
         *,
         target_slot: Optional[str] = None,
         verify_score: bool = False,
+        verify_worth: bool = False,
     ) -> dict[str, Any]:
         ev = self.score_item(item_or_key)
         if not ev.identified:
@@ -1241,6 +1522,20 @@ class EquipmentManager:
                 "evaluation": ev,
             }
 
+        is_weapon = (
+            chosen_slot in ("wield", "dual_wield")
+            or bool(item_dict and str(item_dict.get("item_type") or "").strip().lower() == "weapon")
+        )
+        if is_weapon and equipped_by_slot.get("wield") is not None and item_dict is not None:
+            hd_sum = self._weapon_hit_dam_sum(item_dict)
+            if hd_sum is not None and hd_sum < 0:
+                return {
+                    "equipped": False,
+                    "reason": "negative_hitroll_damroll_weapon",
+                    "target_slot": chosen_slot,
+                    "evaluation": ev,
+                }
+
         old_key_for_loop = (
             cur_gear.get("item_key") or cur_gear.get("item_name")
             if cur_gear
@@ -1263,9 +1558,19 @@ class EquipmentManager:
                 "evaluation": ev,
             }
 
-        pre_state_for_score = self.db.get_character_state() if verify_score else {}
+        need_stat_verify = bool(verify_score or verify_worth)
+        pre_state_for_score = self.db.get_character_state() if need_stat_verify else {}
         hitroll_before = pre_state_for_score.get("hitroll")
         damroll_before = pre_state_for_score.get("damroll")
+        if verify_worth and hitroll_before is None and slots_to_remove:
+            worth_pre = await self.check_worth_stats(
+                respect_cooldown=False,
+                cooldown_key=f"equipment:worth_pre:{chosen_slot}",
+            )
+            if worth_pre.get("hitroll") is not None:
+                hitroll_before = worth_pre["hitroll"]
+            if damroll_before is None and worth_pre.get("damroll") is not None:
+                damroll_before = worth_pre["damroll"]
 
         equip_cmd = self._equip_command_for_slot(chosen_slot, item_keyword)
         removed_items: list[tuple[str, dict[str, Any]]] = []
@@ -1305,12 +1610,6 @@ class EquipmentManager:
         restriction_reason: Optional[str] = None
         too_heavy = False
         raw_lines_text = ""
-        _PERM_EQUIP_RESTRICTION_RE = re.compile(
-            r"(?:you are zapped|zapped by|wrong alignment|anti[-_ ]?good|anti[-_ ]?evil|"
-            r"anti[-_ ]?neutral|only usable by|not for your class|your class cannot|"
-            r"you must be level \d+ to use|won't fit overtop)",
-            re.IGNORECASE,
-        )
         try:
             eres = await self.gate.send(
                 equip_cmd,
@@ -1319,8 +1618,8 @@ class EquipmentManager:
             raw_lines_text = "\n".join(strip_ansi(l) for l in eres.lines)
             if _TOO_HEAVY_RE.search(raw_lines_text):
                 too_heavy = True
-            elif _PERM_EQUIP_RESTRICTION_RE.search(raw_lines_text):
-                restriction_reason = self._extract_wear_restriction_reason(eres.lines) or f"restricted:{raw_lines_text[:120]}"
+            elif _PERMANENT_UNWEARABLE_RE.search(raw_lines_text):
+                restriction_reason = self._extract_wear_restriction_reason(eres.lines) or f"unwearable:{raw_lines_text[:120]}"
             joined = raw_lines_text.lower()
             if (
                 not too_heavy
@@ -1333,17 +1632,17 @@ class EquipmentManager:
             raw_lines_text = str(exc)
             if _TOO_HEAVY_RE.search(raw_lines_text):
                 too_heavy = True
-            elif _PERM_EQUIP_RESTRICTION_RE.search(raw_lines_text):
-                restriction_reason = self._extract_wear_restriction_reason([raw_lines_text]) or f"restricted:{raw_lines_text[:120]}"
+            elif _PERMANENT_UNWEARABLE_RE.search(raw_lines_text):
+                restriction_reason = self._extract_wear_restriction_reason([raw_lines_text]) or f"unwearable:{raw_lines_text[:120]}"
             confirmed_worn = False
 
         if not confirmed_worn:
             if restriction_reason and not too_heavy:
                 cls = (self.db.get_character_state().get("class_name") or "unknown").strip().lower()
-                self.db.record_item_restriction(
+                self.mark_item_unwearable(
                     ev.name,
-                    cls,
-                    restriction_reason,
+                    reason=restriction_reason,
+                    class_name=cls,
                     item_key=ev.item_key,
                     raw_line=raw_lines_text,
                 )
@@ -1364,90 +1663,104 @@ class EquipmentManager:
                 "evaluation": ev,
             }
 
-        # Optional post-wear `score` verification for hitroll rollback
+        # Optional post-wear `score` / `worth` verification for hitroll rollback
         hitroll_delta = 0
         damroll_delta = 0
-        if verify_score and removed_items and not self.gate.is_on_cooldown(f"equipment:score_verify:{chosen_slot}"):
-            if hitroll_before is None:
-                # Try reading score if pre-state lacked it? Only compare when pre hitroll was known.
-                pass
-            else:
+        if need_stat_verify and removed_items and not self.gate.is_on_cooldown(f"equipment:score_verify:{chosen_slot}"):
+            if hitroll_before is not None:
+                hit_after: Optional[int] = None
+                dam_after: Optional[int] = None
                 try:
-                    sres = await self.gate.send(
-                        "score",
-                        cooldown_key=f"equipment:score_verify:{chosen_slot}",
-                        respect_cooldown=False,
-                    )
-                    if sres.outcome == "ok" and sres.lines:
-                        s_joined = "\n".join(strip_ansi(l) for l in sres.lines)
-                        m_hit = re.search(r"\bHit(?:roll)?\s*:\s*([+-]?\d+)", s_joined, re.IGNORECASE)
-                        m_dam = re.search(r"\bDam(?:roll|age)?\s*:\s*([+-]?\d+)", s_joined, re.IGNORECASE)
-                        hit_after = int(m_hit.group(1)) if m_hit else None
-                        dam_after = int(m_dam.group(1)) if m_dam else None
-                        if hit_after is not None:
-                            hitroll_delta = hit_after - int(hitroll_before)
-                            if dam_after is not None and damroll_before is not None:
-                                damroll_delta = dam_after - int(damroll_before)
-                            self.db.update_character_vitals(
-                                hitroll=hit_after,
-                                **({"damroll": dam_after} if dam_after is not None else {}),
+                    if not verify_worth:
+                        sres = await self.gate.send(
+                            "score",
+                            cooldown_key=f"equipment:score_verify:{chosen_slot}",
+                            respect_cooldown=False,
+                        )
+                        if sres.outcome == "ok" and sres.lines:
+                            s_joined = "\n".join(strip_ansi(l) for l in sres.lines)
+                            m_hit = re.search(r"\bHit(?:roll)?\s*:\s*([+-]?\d+)", s_joined, re.IGNORECASE)
+                            m_dam = re.search(r"\bDam(?:roll|age)?\s*:\s*([+-]?\d+)", s_joined, re.IGNORECASE)
+                            hit_after = int(m_hit.group(1)) if m_hit else None
+                            dam_after = int(m_dam.group(1)) if m_dam else None
+                    if hit_after is None:
+                        worth_after = await self.check_worth_stats(
+                            respect_cooldown=False,
+                            cooldown_key=f"equipment:worth_post:{chosen_slot}",
+                        )
+                        hit_after = worth_after.get("hitroll")
+                        if dam_after is None:
+                            dam_after = worth_after.get("damroll")
+                    if hit_after is not None:
+                        hitroll_delta = hit_after - int(hitroll_before)
+                        if dam_after is not None and damroll_before is not None:
+                            damroll_delta = dam_after - int(damroll_before)
+                        self.db.update_character_vitals(
+                            hitroll=hit_after,
+                            **({"damroll": dam_after} if dam_after is not None else {}),
+                        )
+                        needs_rollback = (
+                            hitroll_delta < 0
+                            and (
+                                chosen_slot in ("wield", "dual_wield")
+                                or (hitroll_delta + damroll_delta) < 0
+                                or abs(hitroll_delta) >= 2
                             )
-                            needs_rollback = (
-                                hitroll_delta < 0
-                                and (
-                                    chosen_slot in ("wield", "dual_wield")
-                                    or (hitroll_delta + damroll_delta) < 0
-                                    or abs(hitroll_delta) >= 2
+                        )
+                        if needs_rollback:
+                            try:
+                                await self.gate.send(
+                                    f"remove {item_keyword}",
+                                    cooldown_key=f"equipment:rollback_remove:{chosen_slot}:{item_keyword}",
+                                    respect_cooldown=False,
                                 )
-                            )
-                            if needs_rollback:
+                            except FailedActionError:
+                                pass
+                            for prev_slot, prev_gear in reversed(removed_items):
+                                restore_cmd = self._equip_command_for_slot(prev_slot, prev_gear["keyword"])
                                 try:
                                     await self.gate.send(
-                                        f"remove {item_keyword}",
-                                        cooldown_key=f"equipment:rollback_remove:{chosen_slot}:{item_keyword}",
+                                        restore_cmd,
+                                        cooldown_key=f"equipment:rollback_restore:{prev_slot}",
                                         respect_cooldown=False,
                                     )
                                 except FailedActionError:
                                     pass
-                                for prev_slot, prev_gear in reversed(removed_items):
-                                    restore_cmd = self._equip_command_for_slot(prev_slot, prev_gear["keyword"])
-                                    try:
-                                        await self.gate.send(
-                                            restore_cmd,
-                                            cooldown_key=f"equipment:rollback_restore:{prev_slot}",
-                                            respect_cooldown=False,
-                                        )
-                                    except FailedActionError:
-                                        pass
-                                self.db.record_gear_swap_history(
-                                    slot=chosen_slot,
-                                    old_item_key=old_key_for_loop,
-                                    new_item_key=new_key_for_loop,
-                                    old_item_name=cur_gear["item_name"] if cur_gear else None,
-                                    new_item_name=ev.name,
-                                    outcome="rolled_back",
-                                    reason=f"hitroll_dropped:{hitroll_before}->{hit_after}",
-                                    hitroll_delta=hitroll_delta,
-                                    damroll_delta=damroll_delta,
+                            self.db.record_gear_swap_history(
+                                slot=chosen_slot,
+                                old_item_key=old_key_for_loop,
+                                new_item_key=new_key_for_loop,
+                                old_item_name=cur_gear["item_name"] if cur_gear else None,
+                                new_item_name=ev.name,
+                                outcome="rolled_back",
+                                reason=f"hitroll_dropped:{hitroll_before}->{hit_after}",
+                                hitroll_delta=hitroll_delta,
+                                damroll_delta=damroll_delta,
+                            )
+                            self.db.upsert_process_lesson(
+                                domain="equipment",
+                                scope=f"slot:{chosen_slot}",
+                                lesson_key=f"hitroll_rollback:{chosen_slot}:{new_key_for_loop}",
+                                trigger_condition="post_wear_score_hitroll_regression",
+                                action={"type": "rollback_gear_swap", "slot": chosen_slot, "hitroll_delta": hitroll_delta},
+                                regressions_delta=1,
+                                evidence={"old_item": cur_gear["item_name"] if cur_gear else None, "new_item": ev.name, "hitroll_before": hitroll_before, "hitroll_after": hit_after},
+                            )
+                            if verify_worth and chosen_slot not in ("wield", "dual_wield"):
+                                self.mark_item_unwearable(
+                                    ev.name,
+                                    reason=f"worth_hitroll_dropped:{hitroll_before}->{hit_after}",
+                                    item_key=ev.item_key,
                                 )
-                                self.db.upsert_process_lesson(
-                                    domain="equipment",
-                                    scope=f"slot:{chosen_slot}",
-                                    lesson_key=f"hitroll_rollback:{chosen_slot}:{new_key_for_loop}",
-                                    trigger_condition="post_wear_score_hitroll_regression",
-                                    action={"type": "rollback_gear_swap", "slot": chosen_slot, "hitroll_delta": hitroll_delta},
-                                    regressions_delta=1,
-                                    evidence={"old_item": cur_gear["item_name"] if cur_gear else None, "new_item": ev.name, "hitroll_before": hitroll_before, "hitroll_after": hit_after},
-                                )
-                                return {
-                                    "equipped": False,
-                                    "rolled_back": True,
-                                    "reason": f"hitroll_rollback:{hitroll_before}->{hit_after}",
-                                    "hitroll_delta": hitroll_delta,
-                                    "damroll_delta": damroll_delta,
-                                    "target_slot": chosen_slot,
-                                    "evaluation": ev,
-                                }
+                            return {
+                                "equipped": False,
+                                "rolled_back": True,
+                                "reason": f"hitroll_rollback:{hitroll_before}->{hit_after}",
+                                "hitroll_delta": hitroll_delta,
+                                "damroll_delta": damroll_delta,
+                                "target_slot": chosen_slot,
+                                "evaluation": ev,
+                            }
                 except FailedActionError:
                     pass
 
@@ -1659,7 +1972,392 @@ class EquipmentManager:
             return True
         if self.db.is_item_kept(name):
             return True
+        if self.is_item_nodrop(name):
+            return True
         return False
+
+    # ------------------------------------------------------------------
+    # Merchant Economy Guards (Categories, Cash, Sell Cap, Refusal, CHA)
+    # ------------------------------------------------------------------
+    def _get_merchant_state(self, shop_key: str) -> dict[str, Any]:
+        all_m = self.db.get_kv("merchant_sales_history", {})
+        if not isinstance(all_m, dict):
+            return {}
+        entry = all_m.get(str(shop_key or "unknown"))
+        return dict(entry) if isinstance(entry, dict) else {}
+
+    def _set_merchant_state(self, shop_key: str, state: dict[str, Any]) -> None:
+        all_m = self.db.get_kv("merchant_sales_history", {})
+        root = dict(all_m) if isinstance(all_m, dict) else {}
+        root[str(shop_key or "unknown")] = state
+        self.db.set_kv("merchant_sales_history", root)
+
+    def reset_merchant_session(self, shop_key: Optional[str] = None) -> None:
+        """Reset per-shop sell copy counts and transient cash/refusal holds (e.g. on reset)."""
+        if shop_key is None:
+            self.db.set_kv("merchant_sales_history", {})
+            return
+        all_m = self.db.get_kv("merchant_sales_history", {})
+        if isinstance(all_m, dict) and str(shop_key) in all_m:
+            root = dict(all_m)
+            root.pop(str(shop_key), None)
+            self.db.set_kv("merchant_sales_history", root)
+
+    def record_merchant_accepted_type(self, shop_key: str, item_type: str) -> None:
+        t = str(item_type or "").strip().lower()
+        if not t:
+            return
+        mstate = self._get_merchant_state(shop_key)
+        accepted = list(mstate.get("accepted_types") or [])
+        if t not in accepted:
+            accepted.append(t)
+        mstate["accepted_types"] = accepted
+        self._set_merchant_state(shop_key, mstate)
+
+    def record_merchant_refusal(
+        self,
+        shop_key: str,
+        item_name: str,
+        *,
+        reason: str,
+        item_type: Optional[str] = None,
+        ttl_sec: float = 600.0,
+    ) -> None:
+        mstate = self._get_merchant_state(shop_key)
+        refused = dict(mstate.get("refused_offers") or {})
+        now = self._now_utc()
+        refused[self._normalize_item_tag(item_name)] = {
+            "reason": reason,
+            "until": now + float(ttl_sec),
+        }
+        if item_type:
+            itype = str(item_type).strip().lower()
+            refused[f"type:{itype}"] = {
+                "reason": reason,
+                "until": now + float(ttl_sec),
+            }
+        mstate["refused_offers"] = refused
+        self._set_merchant_state(shop_key, mstate)
+
+    def record_shop_price_quote(
+        self,
+        shop_key: str,
+        item_name: str,
+        price: int,
+        currency: str = "gold",
+        *,
+        price_kind: str = "buy",
+        charisma: Optional[int] = None,
+    ) -> None:
+        """Track buy vs sell prices separately, keyed by shop, item, and observed charisma."""
+        st = self.db.get_character_state()
+        cha = charisma if charisma is not None else st.get("charisma")
+        all_q = self.db.get_kv("merchant_price_quotes", {})
+        root = dict(all_q) if isinstance(all_q, dict) else {}
+        shop_q = dict(root.get(str(shop_key or "unknown")) or {})
+        norm = self._normalize_item_tag(item_name)
+        kind = "sell" if str(price_kind).lower() == "sell" else "buy"
+        key = f"{kind}:{norm}"
+        quotes = list(shop_q.get(key) or [])
+        quotes.append(
+            {
+                "price": int(price),
+                "currency": str(currency or "gold").lower(),
+                "copper": normalize_currency_to_copper(int(price), currency),
+                "charisma": int(cha) if cha is not None else None,
+                "ts": self._now_utc(),
+            }
+        )
+        shop_q[key] = quotes[-10:]
+        root[str(shop_key or "unknown")] = shop_q
+        self.db.set_kv("merchant_price_quotes", root)
+
+    def get_shop_price_quote(
+        self,
+        shop_key: str,
+        item_name: str,
+        *,
+        price_kind: str = "buy",
+        charisma: Optional[int] = None,
+    ) -> Optional[dict[str, Any]]:
+        all_q = self.db.get_kv("merchant_price_quotes", {})
+        if not isinstance(all_q, dict):
+            return None
+        shop_q = all_q.get(str(shop_key or "unknown"))
+        if not isinstance(shop_q, dict):
+            return None
+        kind = "sell" if str(price_kind).lower() == "sell" else "buy"
+        quotes = shop_q.get(f"{kind}:{self._normalize_item_tag(item_name)}") or []
+        if not quotes:
+            return None
+        if charisma is not None:
+            for q in reversed(quotes):
+                if q.get("charisma") == int(charisma):
+                    return dict(q)
+        return dict(quotes[-1])
+
+    def can_sell_to_merchant(
+        self,
+        shop_key: str,
+        item_name: str,
+        *,
+        item_type: Optional[str] = None,
+        max_copies: int = 2,
+    ) -> tuple[bool, str]:
+        if self.is_item_nodrop(item_name):
+            return False, "nodrop_blocked"
+        mstate = self._get_merchant_state(shop_key)
+        now = self._now_utc()
+        cash_until = mstate.get("cash_exhausted_until")
+        if isinstance(cash_until, (int, float)) and now < float(cash_until):
+            return False, "merchant_cash_exhausted"
+        refused = mstate.get("refused_offers") or {}
+        norm = self._normalize_item_tag(item_name)
+        if norm in refused:
+            until = refused[norm].get("until", 0)
+            if now < float(until):
+                return False, f"merchant_refused_item:{refused[norm].get('reason', 'refused')}"
+        itype = str(item_type or "").strip().lower()
+        if itype and f"type:{itype}" in refused:
+            until = refused[f"type:{itype}"].get("until", 0)
+            if now < float(until):
+                return False, f"merchant_refused_type:{itype}"
+        accepted = mstate.get("accepted_types")
+        if itype and isinstance(accepted, list) and accepted and itype not in [str(x).lower() for x in accepted]:
+            return False, f"merchant_type_mismatch:{itype}"
+        sold_counts = mstate.get("sold_counts") or {}
+        if int(sold_counts.get(norm, 0)) >= max(1, int(max_copies)):
+            return False, f"merchant_sell_cap_reached:{max_copies}"
+        return True, "ok"
+
+    async def sell_item_to_merchant(
+        self,
+        shop_key: str,
+        item_name: str,
+        item_keyword: str,
+        *,
+        item_type: Optional[str] = None,
+        max_copies: int = 2,
+    ) -> dict[str, Any]:
+        """Sell an item using category/cash/copy-cap/nodrop/CHA guards and confirmed coin credit."""
+        ok_can, why_can = self.can_sell_to_merchant(
+            shop_key, item_name, item_type=item_type, max_copies=max_copies
+        )
+        if not ok_can:
+            return {"sold": False, "reason": why_can, "item_name": item_name}
+
+        try:
+            sres = await self.gate.send(
+                f"sell {item_keyword}",
+                cooldown_key=f"equipment:sell:{item_keyword}",
+            )
+        except FailedActionError as exc:
+            return {"sold": False, "reason": str(exc), "item_name": item_name}
+
+        joined = "\n".join(strip_ansi(l) for l in (sres.lines or []))
+        if _NODROP_RESPONSE_RE.search(joined):
+            self.mark_item_nodrop(item_name, reason=joined.strip()[:120] or "cursed_nodrop")
+            return {"sold": False, "reason": "nodrop", "item_name": item_name}
+
+        if SHOP_LOW_CASH_RE.search(joined):
+            mstate = self._get_merchant_state(shop_key)
+            mstate["cash_exhausted_until"] = self._now_utc() + 600.0
+            self._set_merchant_state(shop_key, mstate)
+            return {"sold": False, "reason": "merchant_low_cash", "item_name": item_name}
+
+        if SHOP_SELL_REFUSE_RE.search(joined):
+            ref_type = item_type if (item_type and str(item_type).lower() in joined.lower()) else None
+            self.record_merchant_refusal(
+                shop_key,
+                item_name,
+                reason=joined.strip()[:120] or "refused",
+                item_type=ref_type,
+            )
+            return {"sold": False, "reason": "merchant_refused", "item_name": item_name}
+
+        if sres.outcome != "ok":
+            return {"sold": False, "reason": sres.failure_reason or sres.outcome, "item_name": item_name}
+
+        if not SHOP_SELL_CONFIRM_RE.search(joined):
+            return {"sold": False, "reason": "unconfirmed_sell_response", "item_name": item_name, "lines": sres.lines}
+
+        copper_gained = 0
+        sale_price = 0
+        sale_cur = "copper"
+        m_coin = re.search(
+            r"for\s+(\d+)\s+(copper|silver|electrum|gold|platinum)",
+            joined,
+            re.IGNORECASE,
+        )
+        if m_coin:
+            sale_price = int(m_coin.group(1))
+            sale_cur = m_coin.group(2).lower()
+            copper_gained = normalize_currency_to_copper(sale_price, sale_cur)
+            cur_c = int(self.db.get_character_state().get("total_copper") or 0)
+            self.db.update_character_vitals(total_copper=cur_c + copper_gained)
+            self.record_shop_price_quote(
+                shop_key,
+                item_name,
+                sale_price,
+                sale_cur,
+                price_kind="sell",
+            )
+
+        mstate = self._get_merchant_state(shop_key)
+        sold_counts = dict(mstate.get("sold_counts") or {})
+        norm = self._normalize_item_tag(item_name)
+        sold_counts[norm] = int(sold_counts.get(norm, 0)) + 1
+        mstate["sold_counts"] = sold_counts
+        if item_type:
+            accepted = list(mstate.get("accepted_types") or [])
+            if str(item_type).lower() not in accepted:
+                accepted.append(str(item_type).lower())
+            mstate["accepted_types"] = accepted
+        self._set_merchant_state(shop_key, mstate)
+        return {
+            "sold": True,
+            "item_name": item_name,
+            "copper_gained": copper_gained,
+            "price": sale_price,
+            "currency": sale_cur,
+            "lines": sres.lines,
+        }
+
+    async def buy_shop_item_guarded(
+        self,
+        shop_key: str,
+        item_name: str,
+        item_keyword: str,
+        *,
+        expected_price: Optional[int] = None,
+        currency: str = "gold",
+        cooldown_key: Optional[str] = None,
+    ) -> dict[str, Any]:
+        """Buy using `buy_exact`, handle CHA-shifted `can't afford` via `list` refresh, and confirm purchase."""
+        mstate = self._get_merchant_state(shop_key)
+        refused = mstate.get("refused_offers") or {}
+        norm = self._normalize_item_tag(item_name)
+        if norm in refused and self._now_utc() < float(refused[norm].get("until", 0)):
+            return {
+                "bought": False,
+                "reason": f"buy_backoff:{refused[norm].get('reason', 'refused')}",
+                "item_name": item_name,
+            }
+
+        cd_key = cooldown_key or f"equipment:buy:{item_keyword}"
+        try:
+            bres, cmd_used, shop_closed = await execute_buy_exact(
+                self.gate,
+                item_name,
+                item_keyword,
+                cooldown_key=cd_key,
+            )
+        except FailedActionError as exc:
+            return {"bought": False, "reason": str(exc), "item_name": item_name}
+
+        if shop_closed:
+            self.record_merchant_refusal(shop_key, item_name, reason="shop_closed", ttl_sec=180.0)
+            return {"bought": False, "reason": "shop_closed", "command": cmd_used, "item_name": item_name}
+
+        if bres is None:
+            return {
+                "bought": False,
+                "reason": "buy_failed",
+                "command": cmd_used,
+                "item_name": item_name,
+            }
+
+        joined = "\n".join(strip_ansi(l) for l in (bres.lines or []))
+        if SHOP_BUY_REFUSE_RE.search(joined):
+            if "afford" in joined.lower() or "enough money" in joined.lower() or "enough gold" in joined.lower():
+                # CHA / level affects shop cost: refresh `list` once and enter backoff instead of spinning
+                try:
+                    lres = await self.gate.send(
+                        "list",
+                        cooldown_key=f"equipment:list_refresh:{shop_key}",
+                        respect_cooldown=False,
+                    )
+                    if lres.outcome == "ok" and lres.lines:
+                        cha = self.db.get_character_state().get("charisma")
+                        for ln in lres.lines:
+                            pm = re.search(
+                                r"(\d+)\s+(copper|silver|electrum|gold|platinum)",
+                                strip_ansi(ln),
+                                re.IGNORECASE,
+                            )
+                            if pm and (norm in ln.lower() or item_keyword.lower() in ln.lower()):
+                                new_p = int(pm.group(1))
+                                new_c = pm.group(2).lower()
+                                self.db.upsert_shop_item(
+                                    shop_key,
+                                    item_name,
+                                    new_p,
+                                    new_c,
+                                    None,
+                                    None,
+                                    strip_ansi(ln).strip(),
+                                    charisma_seen=cha,
+                                )
+                                self.record_shop_price_quote(
+                                    shop_key,
+                                    item_name,
+                                    new_p,
+                                    new_c,
+                                    price_kind="buy",
+                                    charisma=cha,
+                                )
+                                break
+                except FailedActionError:
+                    pass
+                self.record_merchant_refusal(shop_key, item_name, reason="cant_afford", ttl_sec=300.0)
+                return {"bought": False, "reason": "cant_afford", "command": cmd_used, "item_name": item_name}
+            self.record_merchant_refusal(shop_key, item_name, reason=joined.strip()[:120] or "refused", ttl_sec=600.0)
+            return {"bought": False, "reason": "merchant_refused", "command": cmd_used, "item_name": item_name}
+
+        if bres.outcome != "ok":
+            return {
+                "bought": False,
+                "reason": bres.failure_reason or bres.outcome,
+                "command": cmd_used,
+                "item_name": item_name,
+            }
+
+        if not SHOP_BUY_CONFIRM_RE.search(joined):
+            return {
+                "bought": False,
+                "reason": "unconfirmed_buy_response",
+                "command": cmd_used,
+                "item_name": item_name,
+                "lines": bres.lines,
+            }
+
+        paid_copper = 0
+        m_paid = re.search(
+            r"for\s+(\d+)\s+(copper|silver|electrum|gold|platinum)",
+            joined,
+            re.IGNORECASE,
+        )
+        if m_paid:
+            p_amt = int(m_paid.group(1))
+            p_cur = m_paid.group(2).lower()
+            paid_copper = normalize_currency_to_copper(p_amt, p_cur)
+            self.record_shop_price_quote(shop_key, item_name, p_amt, p_cur, price_kind="buy")
+        elif expected_price is not None and int(expected_price) > 0:
+            paid_copper = normalize_currency_to_copper(int(expected_price), currency)
+            self.record_shop_price_quote(shop_key, item_name, int(expected_price), currency, price_kind="buy")
+
+        if paid_copper > 0:
+            cur_c = int(self.db.get_character_state().get("total_copper") or 0)
+            if cur_c >= paid_copper:
+                self.db.update_character_vitals(total_copper=cur_c - paid_copper)
+
+        return {
+            "bought": True,
+            "command": cmd_used,
+            "item_name": item_name,
+            "paid_copper": paid_copper,
+            "lines": bres.lines,
+        }
 
     async def manage_carry_and_weight(
         self,
@@ -1702,7 +2400,7 @@ class EquipmentManager:
         # Locate shops in DB
         shop_rows = self.db.conn.execute("SELECT * FROM shops").fetchall()
 
-        # If no bag in inventory, try to buy a bag from a known shop
+        # If no bag in inventory, try to buy a bag from a known shop via buy_shop_item_guarded
         if bag_item is None and shop_rows:
             bag_shop_items = self.db.conn.execute(
                 """
@@ -1717,13 +2415,17 @@ class EquipmentManager:
                 moved = await self._travel_to_room(bag_offer["room_key"], mapper=mapper)
                 if moved:
                     b_kw = self.derive_item_keyword(bag_offer["item_name"])
-                    try:
-                        bres = await self.gate.send(f"buy {b_kw}", cooldown_key=f"equipment:buy:{b_kw}")
-                        if bres.outcome == "ok":
-                            bought_bag = bag_offer["item_name"]
-                            bag_item = {"name": bag_offer["item_name"], "keyword": b_kw}
-                    except FailedActionError:
-                        pass
+                    bres = await self.buy_shop_item_guarded(
+                        str(bag_offer["shop_key"]),
+                        str(bag_offer["item_name"]),
+                        b_kw,
+                        expected_price=bag_offer["price"],
+                        currency=str(bag_offer["currency"] or "gold"),
+                        cooldown_key=f"equipment:buy:{b_kw}",
+                    )
+                    if bres.get("bought"):
+                        bought_bag = bag_offer["item_name"]
+                        bag_item = {"name": bag_offer["item_name"], "keyword": b_kw}
 
         # Stow spare wearable gear inside bag
         equipped_names = {g["item_name"].lower() for g in self.db.get_equipped_gear()}
@@ -1761,6 +2463,7 @@ class EquipmentManager:
         if (snap.carrying_count >= eff_trigger or over_weight) and shop_rows:
             st_shop = self.db.get_character_state()
             cur_key = st_shop.get("room_key")
+            chosen_shop_room: Optional[str] = None
             chosen_shop_key: Optional[str] = None
             best_len = 10**9
             char_lvl = self._char_level_for_path(st_shop)
@@ -1770,7 +2473,8 @@ class EquipmentManager:
                 if not r_key:
                     continue
                 if r_key == cur_key:
-                    chosen_shop_key = r_key
+                    chosen_shop_room = r_key
+                    chosen_shop_key = str(sr["shop_key"])
                     best_len = 0
                     break
                 p = (
@@ -1787,9 +2491,10 @@ class EquipmentManager:
                 )
                 if p is not None and len(p) < best_len:
                     best_len = len(p)
-                    chosen_shop_key = r_key
+                    chosen_shop_room = r_key
+                    chosen_shop_key = str(sr["shop_key"])
 
-            if chosen_shop_key and await self._travel_to_room(chosen_shop_key, mapper=mapper):
+            if chosen_shop_room and chosen_shop_key and await self._travel_to_room(chosen_shop_room, mapper=mapper):
                 for it in list(snap.items):
                     if snap.carrying_count <= eff_target_after:
                         break
@@ -1797,15 +2502,22 @@ class EquipmentManager:
                         continue
                     if self._is_protected_item(it["name"]) or it["name"].lower() in equipped_names:
                         continue
-                    try:
-                        sres = await self.gate.send(
-                            f"sell {it['keyword']}", cooldown_key=f"equipment:sell:{it['keyword']}"
-                        )
-                        if sres.outcome == "ok":
-                            sold.append(it["name"])
-                            snap.carrying_count = max(0, snap.carrying_count - 1)
-                    except FailedActionError:
-                        pass
+                    db_matches = self.db.find_items_by_name_or_keyword(it["name"])
+                    inferred_type = next(
+                        (str(m.get("item_type")) for m in db_matches if m.get("item_type")),
+                        None,
+                    )
+                    s_out = await self.sell_item_to_merchant(
+                        chosen_shop_key,
+                        it["name"],
+                        it["keyword"],
+                        item_type=inferred_type,
+                    )
+                    if s_out.get("sold"):
+                        sold.append(it["name"])
+                        snap.carrying_count = max(0, snap.carrying_count - 1)
+                    elif s_out.get("reason") == "merchant_low_cash":
+                        break
 
         self.db.update_character_vitals(inventory_count=min(snap.carrying_count, snap.carrying_max))
         if not stowed and not sold and not bought_bag:
@@ -1897,6 +2609,33 @@ class EquipmentManager:
     def _is_phase_gating_active(self, respect_phase: bool = False) -> bool:
         return bool(respect_phase or self.db.get_kv("catalogue_phase_gating_enabled"))
 
+    @staticmethod
+    def _parse_catalog_suggested_level(raw: Any) -> Optional[int]:
+        if raw is None:
+            return None
+        m = re.search(r"\d+", str(raw))
+        return int(m.group(0)) if m else None
+
+    @staticmethod
+    def _weapon_hit_dam_sum(item: dict[str, Any]) -> Optional[int]:
+        found = False
+        total = 0
+        for raw_label, raw_val in (item.get("stats") or []):
+            label = str(raw_label).strip().lower()
+            if (
+                "hitroll" in label
+                or "hit roll" in label
+                or label == "hit"
+                or "damroll" in label
+                or "damage roll" in label
+                or label == "dam"
+            ):
+                m_num = re.search(r"-?\d+", str(raw_val))
+                if m_num:
+                    found = True
+                    total += int(m_num.group(0))
+        return total if found else None
+
     def build_gear_wishlist(self, *, respect_phase: bool = False) -> list[dict[str, Any]]:
         """Per-slot gap analysis across item_stats, mob_drops, shop_items, and quest_catalog."""
         if self._is_phase_gating_active(respect_phase) and self.catalogue is not None:
@@ -1904,23 +2643,33 @@ class EquipmentManager:
             if phase == "learning":
                 self._record_data_gate_skip("gear_wishlist", "skipped: catalogue phase is learning")
                 return []
+        char_lvl = int((self.db.get_character_state().get("level")) or 1)
         equipped_by_slot = {
             g["slot"].lower(): g for g in self.db.get_equipped_gear()
         }
         all_items = self.db.conn.execute("SELECT * FROM items").fetchall()
         item_evals_by_name: dict[str, ItemEvaluation] = {}
+        item_hit_dam_by_key: dict[str, Optional[int]] = {}
         for it_row in all_items:
             full = self.db.get_item_with_stats(it_row["item_key"])
             if not full:
                 continue
             ev = self.score_item(full)
             if ev.identified and ev.usable and ev.slot:
+                if ev.item_key:
+                    item_hit_dam_by_key[ev.item_key] = self._weapon_hit_dam_sum(full)
                 prev = item_evals_by_name.get(ev.name.lower())
                 if prev is None or ev.score > prev.score:
                     item_evals_by_name[ev.name.lower()] = ev
 
         candidates: list[dict[str, Any]] = []
         seen_keys: set[tuple[str, str, str]] = set()
+
+        def _weapon_hd_blocked(ev_obj: ItemEvaluation, slot_name: str) -> bool:
+            if slot_name not in ("wield", "dual_wield") or "wield" not in equipped_by_slot:
+                return False
+            hd = item_hit_dam_by_key.get(ev_obj.item_key or "")
+            return hd is not None and hd < 0
 
         def _effective_slot_score(slot_name: str) -> float:
             s_low = slot_name.lower()
@@ -1942,6 +2691,8 @@ class EquipmentManager:
             if ev is None:
                 continue
             slot = (ev.slot or "").lower()
+            if _weapon_hd_blocked(ev, slot):
+                continue
             eq_score = _effective_slot_score(slot)
             upgrade = round(ev.score - eq_score, 3)
             if upgrade <= 0:
@@ -1986,6 +2737,8 @@ class EquipmentManager:
             if ev is None:
                 continue
             slot = (ev.slot or "").lower()
+            if _weapon_hd_blocked(ev, slot):
+                continue
             eq_score = _effective_slot_score(slot)
             upgrade = round(ev.score - eq_score, 3)
             if upgrade <= 0:
@@ -2022,6 +2775,10 @@ class EquipmentManager:
                 "needs_review",
             ):
                 continue
+            sug_lvl = self._parse_catalog_suggested_level(q.get("suggested_level"))
+            in_prog_q = bool(existing_q and str(existing_q.get("status") or "").lower() in ("in_progress", "active"))
+            if sug_lvl is not None and sug_lvl > char_lvl and not in_prog_q:
+                continue
             eq_r = q.get("equipment_rating")
             eq_note = q.get("equipment_note") or ""
             rank = self.db.get_rating_rank(eq_r) if eq_r else None
@@ -2036,6 +2793,8 @@ class EquipmentManager:
                     break
             if matched_ev is not None:
                 slot = (matched_ev.slot or "quest").lower()
+                if _weapon_hd_blocked(matched_ev, slot):
+                    continue
                 eq_score = _effective_slot_score(slot)
                 cand_score = matched_ev.score
                 item_label = matched_ev.name
@@ -2078,6 +2837,8 @@ class EquipmentManager:
             if iname_low in known_names:
                 continue
             slot = (ev.slot or "").lower()
+            if _weapon_hd_blocked(ev, slot):
+                continue
             eq_score = _effective_slot_score(slot)
             upgrade = round(ev.score - eq_score, 3)
             if upgrade <= 0:
@@ -2259,6 +3020,13 @@ class EquipmentManager:
                 return {**cand, "risk_acceptable": True, "risk_reason": "acceptable_mob_risk"}
 
             if src_type == "quest":
+                cq = self.db.get_quest_catalog_entry(src_name) if src_name else None
+                if cq:
+                    if not int(cq.get("puzzle_solvable", 1)) or int(cq.get("needs_review") or 0) == 1:
+                        continue
+                    sug_lvl = self._parse_catalog_suggested_level(cq.get("suggested_level"))
+                    if sug_lvl is not None and sug_lvl > char_lvl:
+                        continue
                 diff_low = str(cand.get("difficulty") or "").lower()
                 if any(w in diff_low for w in ("deadly", "impossible", "extreme")):
                     continue
@@ -3292,7 +4060,7 @@ class EquipmentManager:
                         if not (ev.identified and ev.usable and ev.slot and ev.slot.lower() == slot):
                             continue
                         cur_str = str(offer.get("currency") or "gold").lower()
-                        mult = 1000 if "plat" in cur_str else (100 if "gold" in cur_str else (10 if "silv" in cur_str else 1))
+                        mult = 500 if "plat" in cur_str else (100 if "gold" in cur_str else (10 if "silv" in cur_str else 1))
                         cost_c = int(offer.get("price") or 0) * mult
                         if cost_c <= eff_copper - est_cost:
                             best_shop_step = {
@@ -3431,7 +4199,7 @@ class EquipmentManager:
         level: Optional[int] = None,
         alignment: Optional[int] = None,
     ) -> dict[str, dict[str, Any]]:
-        """Pick highest-scoring identified usable item per slot for (class, level, alignment)."""
+        """Optimize total equipment set score across hand clusters (2H vs 1H+shield/hold vs dual-wield) and paired slots."""
         st = self.db.get_character_state()
         cls = class_name if class_name is not None else st.get("class_name")
         lvl = level if level is not None else st.get("level")
@@ -3448,63 +4216,98 @@ class EquipmentManager:
                 continue
             by_slot.setdefault(ev.slot, []).append((ev.score, full, ev))
 
+        for cands in by_slot.values():
+            cands.sort(key=lambda tup: (tup[0], str(tup[2].name)), reverse=True)
+
+        def _make_entry(slot_name: str, tup: tuple[float, dict[str, Any], ItemEvaluation]) -> dict[str, Any]:
+            sc, it, ev_obj = tup
+            return {
+                "item_key": ev_obj.item_key,
+                "name": ev_obj.name,
+                "slot": slot_name,
+                "score": sc,
+                "keyword": self.derive_item_keyword(ev_obj.name, it.get("keywords")),
+                "level": it.get("level"),
+                "two_handed": (slot_name == "wield" and self.is_two_handed_weapon(it)),
+                "evaluation": ev_obj,
+            }
+
         loadout: dict[str, dict[str, Any]] = {}
-        wield_2nd_cand: Optional[tuple[float, dict[str, Any], ItemEvaluation]] = None
-        wield_best_is_2h = False
+        hand_slots = {"wield", "dual_wield", "shield", "hold"}
 
         for slot, cands in sorted(by_slot.items()):
-            cands.sort(key=lambda tup: (tup[0], str(tup[2].name)), reverse=True)
-            best_score, best_item, best_ev = cands[0]
-            loadout[slot] = {
-                "item_key": best_ev.item_key,
-                "name": best_ev.name,
-                "slot": slot,
-                "score": best_score,
-                "keyword": self.derive_item_keyword(best_ev.name, best_item.get("keywords")),
-                "level": best_item.get("level"),
-                "two_handed": (slot == "wield" and self.is_two_handed_weapon(best_item)),
-                "evaluation": best_ev,
-            }
-            if slot == "wield":
-                wield_best_is_2h = self.is_two_handed_weapon(best_item)
-                for c in cands[1:]:
-                    if not self.is_two_handed_weapon(c[1]):
-                        wield_2nd_cand = c
-                        break
+            if slot in hand_slots or not cands:
+                continue
+            loadout[slot] = _make_entry(slot, cands[0])
             if slot in PAIRED_EQUIP_SLOTS and len(cands) > 1:
-                sc2, it2, ev2 = cands[1]
-                loadout[f"{slot}_2"] = {
-                    "item_key": ev2.item_key,
-                    "name": ev2.name,
-                    "slot": f"{slot}_2",
-                    "score": sc2,
-                    "keyword": self.derive_item_keyword(ev2.name, it2.get("keywords")),
-                    "level": it2.get("level"),
-                    "evaluation": ev2,
-                }
+                loadout[f"{slot}_2"] = _make_entry(f"{slot}_2", cands[1])
 
-        if (
-            "dual_wield" not in loadout
-            and wield_2nd_cand is not None
-            and not wield_best_is_2h
-            and self._has_dual_wield_unlocked(cls, lvl)
-        ):
-            sc_dw, it_dw, ev_dw = wield_2nd_cand
-            shield_hold_score = (
-                float(loadout["shield"]["score"]) if "shield" in loadout else 0.0
-            ) + (
-                float(loadout["hold"]["score"]) if "hold" in loadout else 0.0
+        # Joint hand-cluster optimization: compare legal subsets of {wield, dual_wield, shield, hold}
+        wield_cands = by_slot.get("wield", [])
+        dual_cands = [c for c in by_slot.get("dual_wield", []) if not self.is_two_handed_weapon(c[1])]
+        shield_cands = by_slot.get("shield", [])
+        hold_cands = by_slot.get("hold", [])
+
+        wield_2h = [c for c in wield_cands if self.is_two_handed_weapon(c[1])]
+        wield_1h = [c for c in wield_cands if not self.is_two_handed_weapon(c[1])]
+
+        candidates_sets: list[tuple[float, dict[str, dict[str, Any]]]] = []
+
+        # Config A: Shield + Hold only (no wielded weapon)
+        cfg_a: dict[str, dict[str, Any]] = {}
+        if shield_cands:
+            cfg_a["shield"] = _make_entry("shield", shield_cands[0])
+        if hold_cands:
+            cfg_a["hold"] = _make_entry("hold", hold_cands[0])
+        if cfg_a:
+            candidates_sets.append((sum(v["score"] for v in cfg_a.values()), cfg_a))
+
+        # Config B: Best 2H weapon alone (blocks shield, hold, dual_wield)
+        if wield_2h:
+            cfg_b = {"wield": _make_entry("wield", wield_2h[0])}
+            candidates_sets.append((cfg_b["wield"]["score"], cfg_b))
+
+        # Config C: Best 1H mainhand + best shield + best hold
+        if wield_1h:
+            cfg_c: dict[str, dict[str, Any]] = {"wield": _make_entry("wield", wield_1h[0])}
+            if shield_cands:
+                cfg_c["shield"] = _make_entry("shield", shield_cands[0])
+            if hold_cands:
+                cfg_c["hold"] = _make_entry("hold", hold_cands[0])
+            candidates_sets.append((sum(v["score"] for v in cfg_c.values()), cfg_c))
+
+        # Config D: Best distinct (1H mainhand, 1H offhand) dual-wield pair (blocks shield & hold)
+        if wield_1h and self._has_dual_wield_unlocked(cls, lvl):
+            off_pool = sorted(dual_cands + wield_1h, key=lambda tup: (tup[0], str(tup[2].name)), reverse=True)
+            best_pair_score = -1.0
+            best_pair: Optional[dict[str, dict[str, Any]]] = None
+            for m_tup in wield_1h[:5]:
+                m_id = m_tup[2].item_key or m_tup[2].name.lower()
+                for o_tup in off_pool:
+                    o_id = o_tup[2].item_key or o_tup[2].name.lower()
+                    if o_id == m_id:
+                        continue
+                    pair_score = m_tup[0] + o_tup[0]
+                    if pair_score > best_pair_score:
+                        best_pair_score = pair_score
+                        best_pair = {
+                            "wield": _make_entry("wield", m_tup),
+                            "dual_wield": _make_entry("dual_wield", o_tup),
+                        }
+                    break
+            if best_pair is not None:
+                candidates_sets.append((best_pair_score, best_pair))
+
+        if candidates_sets:
+            candidates_sets.sort(
+                key=lambda item: (
+                    round(item[0], 4),
+                    1 if ("shield" in item[1] or "hold" in item[1]) else 0,
+                    len(item[1]),
+                ),
+                reverse=True,
             )
-            if sc_dw > shield_hold_score:
-                loadout["dual_wield"] = {
-                    "item_key": ev_dw.item_key,
-                    "name": ev_dw.name,
-                    "slot": "dual_wield",
-                    "score": sc_dw,
-                    "keyword": self.derive_item_keyword(ev_dw.name, it_dw.get("keywords")),
-                    "level": it_dw.get("level"),
-                    "evaluation": ev_dw,
-                }
+            loadout.update(candidates_sets[0][1])
 
         return loadout
 
@@ -3601,6 +4404,44 @@ class EquipmentManager:
         loadout = self.best_known_loadout()
         equipped: list[dict[str, Any]] = []
         skipped: list[dict[str, Any]] = []
+
+        def _is_available(item_name: str) -> bool:
+            nl = item_name.lower()
+            in_bag = nl in bag_lookup or any(nl in bn or bn in nl for bn in bag_lookup)
+            if avail_low is not None:
+                return nl in avail_low or in_bag
+            if inv_names is not None and inv_names:
+                return nl in inv_names or in_bag
+            return True
+
+        # If transitioning from an equipped 2H weapon to a multi-piece 1H+(shield/hold/dual_wield) set
+        # whose joint score exceeds the 2H weapon, remove the 2H weapon first so individual pieces equip cleanly.
+        cur_gear = {g["slot"].lower(): g for g in self.db.get_equipped_gear()}
+        cur_wield = cur_gear.get("wield")
+        hand_slots = ("wield", "dual_wield", "shield", "hold")
+        desired_hand = {
+            s: loadout[s]
+            for s in hand_slots
+            if s in loadout and _is_available(str(loadout[s]["name"]))
+        }
+        if (
+            cur_wield is not None
+            and self._is_equipped_slot_two_handed(cur_wield)
+            and desired_hand
+            and not desired_hand.get("wield", {}).get("two_handed")
+        ):
+            cur_hand_score = sum(float(cur_gear[s]["score"]) for s in hand_slots if s in cur_gear)
+            desired_hand_score = sum(float(v["score"]) for v in desired_hand.values())
+            if desired_hand_score > cur_hand_score and str(cur_wield.get("item_name") or "").lower() != str(desired_hand.get("wield", {}).get("name") or "").lower():
+                try:
+                    rres = await self.gate.send(
+                        f"remove {cur_wield['keyword']}",
+                        cooldown_key=f"equipment:remove:wield:{cur_wield['keyword']}",
+                    )
+                    if rres.outcome == "ok":
+                        self._delete_equipped_gear_slot("wield")
+                except FailedActionError:
+                    pass
 
         for slot, info in loadout.items():
             name_low = str(info["name"]).lower()
@@ -3763,7 +4604,7 @@ class EquipmentManager:
                 if not supplies.can_afford(price, currency):
                     continue
             else:
-                mult = 1000 if "plat" in currency else (100 if "gold" in currency else (10 if "silv" in currency else 1))
+                mult = 500 if "plat" in currency else (100 if "gold" in currency else (10 if "silv" in currency else 1))
                 if price > 0 and eff_copper < price * mult:
                     continue
 

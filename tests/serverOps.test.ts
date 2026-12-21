@@ -62,9 +62,24 @@ test('serverOps pure validators and state classifier enforce allowlists and loca
   assert.equal(normalizeOperationalState('unknown_xyz').id, 'brain_offline_or_failed');
 });
 
-test('resolveBridgeSettings reads .env without leaking outside server', () => {
+test('resolveBridgeSettings reads .env without leaking outside server and treats DOD_BRIDGE_TOKEN as optional', () => {
+  const emptyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dod-ops-noenv-'));
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dod-ops-env-'));
   try {
+    // 1. Omitted completely (no .env, no env var) -> localhost defaults, authConfigured=false
+    const omittedCfg = resolveBridgeSettings(emptyDir, {});
+    assert.equal(omittedCfg.host, '127.0.0.1');
+    assert.equal(omittedCfg.port, 4765);
+    assert.equal(omittedCfg.authConfigured, false);
+    assert.equal(omittedCfg.bridgeToken, '');
+
+    // 2. Empty string "" (matches .env.example) -> authConfigured=false
+    fs.writeFileSync(path.join(emptyDir, '.env'), 'DOD_BRIDGE_TOKEN=""\n', 'utf8');
+    const blankCfg = resolveBridgeSettings(emptyDir, {});
+    assert.equal(blankCfg.authConfigured, false);
+    assert.equal(blankCfg.bridgeToken, '');
+
+    // 3. Deliberately configured token -> authConfigured=true and preserves token
     fs.writeFileSync(
       path.join(dir, '.env'),
       'DOD_BRIDGE_PORT=4911\nDOD_BRIDGE_TOKEN="secret_tok_abc"\n',
@@ -76,6 +91,7 @@ test('resolveBridgeSettings reads .env without leaking outside server', () => {
     assert.equal(cfg.authConfigured, true);
     assert.equal(cfg.bridgeToken, 'secret_tok_abc');
   } finally {
+    fs.rmSync(emptyDir, { recursive: true, force: true });
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });

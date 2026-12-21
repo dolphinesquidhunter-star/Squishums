@@ -20,6 +20,11 @@ from dod_bot_pkg.command_gate import CommandGate, FailedActionError, GateResult
 from dod_bot_pkg.db import BotDatabase, valid_utc_epoch as _valid_utc_epoch
 from dod_bot_pkg.mapper import find_shortest_path
 from dod_bot_pkg.parser import FUMBLE_RE, STUN_HOLD_SEC, StreamParser, strip_ansi
+from dod_bot_pkg.supplies import (
+    SHOP_BUY_REFUSE_RE,
+    execute_buy_exact,
+    normalize_currency_to_copper,
+)
 
 HILOREX_APPEAR_RE = re.compile(r"^(.+?)\s+suddenly appears\.?$", re.IGNORECASE)
 GET_ITEM_RE = re.compile(r"^You get (.+?)\.$", re.IGNORECASE)
@@ -115,9 +120,27 @@ DRINK_SUCCESS_HINTS: tuple[str, ...] = (
 )
 
 BP_CLASSES = {"vampire", "demon"}
-CORPSE_RECOVERY_SECONDS = 900.0  # ~15 real minutes
+CORPSE_RECOVERY_SECONDS = 900.0  # ~15 real minutes (prefer immediate CR over conflicting 15m/40-60m docs)
 FEVER_TTL_SEC = 1800.0
 BLIND_FOOD_SKIP_SEC = 600.0
+FOOD_SPEND = 12  # max copper budget per stop for food shop purchases (Cartobot FOOD_SPEND)
+WET_ROOM_PATTERNS: tuple[str, ...] = (
+    "An Underground Lake",
+    "Sanctuary Lake",
+    "A Long Water-filled Tunnel",
+)
+WET_ROOM_RE = re.compile(
+    r"\b(?:an\s+underground\s+lake|.*sanctuary\s+lake|a\s+long\s+water-filled\s+tunnel|"
+    r"underwater|submerged|water-filled|deep\s+water)\b",
+    re.IGNORECASE,
+)
+_NPC_SPEECH_OR_PRESENCE_RE = re.compile(
+    r"\b(?:says|tells\s+you|asks\s+you|exclaims|whispers|shouts|yells|gossips|chats|"
+    r"mutters|grins|laughs|scowls|glances|stands\s+here|is\s+standing\s+here|"
+    r"is\s+sitting\s+here|is\s+resting\s+here|is\s+sleeping\s+here|watches\s+over|"
+    r"wanders|patrols|is\s+here,\s+fighting|selling)\b",
+    re.IGNORECASE,
+)
 BLIND_FOODS: tuple[str, ...] = (
     "apple",
     "pear",
@@ -151,7 +174,8 @@ DARK_ROOM_RE = re.compile(
 )
 SLEEP_HAZARD_RE = re.compile(
     r"\b(?:you\s+choke|choking|drowning|you\s+are\s+drowning|cannot\s+breathe|can'?t\s+breathe|"
-    r"suffocating|poison\s+burns|acid\s+burns|you\s+are\s+burning|scorch(?:es|ing)\s+you|wounds?\s+fester)\b",
+    r"suffocating|poison\s+burns|acid\s+burns|you\s+are\s+burning|scorch(?:es|ing)\s+you|wounds?\s+fester|"
+    r"you\s+feel\s+very\s+sick|you\s+shiver\s+and\s+suffer(?:\s+from\s+poison)?)\b",
     re.IGNORECASE,
 )
 SLEEP_FEVER_RE = re.compile(
@@ -201,6 +225,7 @@ class SurvivalPlanner:
         self.knowledge = knowledge
         self.area_readiness = area_readiness
         self.world_intel = world_intel
+        self._last_create_food_cast_ts: Optional[float] = None
 
     def _now_utc(self) -> float:
         if self._wall_clock is not None:
@@ -220,8 +245,13 @@ class SurvivalPlanner:
     # ------------------------------------------------------------------
     # Food matching & auto-learning
     # ------------------------------------------------------------------
-    def match_foods_in_lines(self, lines: list[str]) -> list[dict[str, Any]]:
-        """Match inventory or room lines against known `food_items` rows."""
+    def match_foods_in_lines(
+        self,
+        lines: list[str],
+        *,
+        exclude_npc_speech: bool = True,
+    ) -> list[dict[str, Any]]:
+        """Match inventory or room lines against known `food_items` rows, excluding NPC speech/presence."""
         foods = self.db.get_food_items()
         # Longest name first so "slice of wayfarer's bread" matches before "bread"
         foods_sorted = sorted(foods, key=lambda f: len(f["name"]), reverse=True)
@@ -231,6 +261,8 @@ class SurvivalPlanner:
         for raw in lines:
             clean = strip_ansi(raw).strip()
             if not clean:
+                continue
+            if exclude_npc_speech and _NPC_SPEECH_OR_PRESENCE_RE.search(clean):
                 continue
             low = clean.lower()
             for food in foods_sorted:
@@ -616,10 +648,100 @@ class SurvivalPlanner:
         self.db.set_kv("stun_hold_until_utc", None)
         return False
 
-    async def rest_or_sleep_safe(self, *, prefer_sleep: bool = True) -> dict[str, Any]:
-        """Sleep when safe & allowed, honoring stun hold, fever TTL, and waking on hazard."""
+    def is_wet_room(
+        self,
+        room_key: Optional[str] = None,
+        room_lines: Optional[list[str]] = None,
+    ) -> bool:
+        """Return True when room is a Cartobot WET_ROOM or carries underwater/drowning hazard."""
+        texts: list[str] = []
+        rk = room_key or self.db.get_character_state().get("room_key")
+        if rk:
+            rm = self.db.get_room(rk)
+            if rm:
+                for col in ("title", "description", "danger_reason", "raw_ansi_look"):
+                    if rm.get(col):
+                        texts.append(str(rm[col]))
+        if room_lines:
+            texts.extend(strip_ansi(str(l)) for l in room_lines if l)
+        blob = "\n".join(texts)
+        if not blob.strip():
+            return False
+        if WET_ROOM_RE.search(blob):
+            return True
+        low = blob.lower()
+        return any(pat.lower() in low for pat in WET_ROOM_PATTERNS)
+
+    async def _evacuate_wet_room_for_rest(
+        self,
+        *,
+        mapper: Optional[Any] = None,
+    ) -> dict[str, Any]:
+        """Move out of a wet/drowning room to the nearest safe dry adjacent/nearby room before rest/sleep."""
+        st = self.db.get_character_state()
+        cur_rk = st.get("room_key")
+        if not self.is_wet_room(cur_rk):
+            return {"was_wet": False, "moved": False, "room_key": cur_rk}
+        if not cur_rk:
+            return {"was_wet": True, "moved": False, "room_key": None}
+
+        eff_mapper = mapper or self.mapper
+        # Try direct verified dry non-dangerous exit first
+        for ex in self.db.get_room_exits(cur_rk):
+            if ex.get("is_locked") or ex.get("blocked_reason"):
+                continue
+            nxt_rk = ex.get("to_room_key")
+            if not nxt_rk:
+                continue
+            rm_to = self.db.get_room(nxt_rk)
+            if not rm_to or rm_to.get("dangerous") or rm_to.get("aggro_on_entry"):
+                continue
+            if self.is_wet_room(nxt_rk):
+                continue
+            direction = str(ex["direction"])
+            ok_m = False
+            moved_rk = cur_rk
+            if eff_mapper is not None and hasattr(eff_mapper, "step_move"):
+                ok_m, moved_rk = await eff_mapper.step_move(direction, expected_to_key=nxt_rk)
+            else:
+                try:
+                    mres = await self.gate.send(direction, cooldown_key=f"survival:dry_move:{direction}")
+                    ok_m = mres.outcome == "ok"
+                    if ok_m:
+                        self.db.update_character_vitals(
+                            room_key=nxt_rk,
+                            room_vnum=rm_to.get("vnum"),
+                            room_title=rm_to.get("title"),
+                            room_area=rm_to.get("area"),
+                        )
+                        moved_rk = nxt_rk
+                except FailedActionError:
+                    ok_m = False
+            if ok_m and moved_rk and not self.is_wet_room(moved_rk):
+                return {"was_wet": True, "moved": True, "direction": direction, "room_key": moved_rk}
+        return {"was_wet": True, "moved": False, "room_key": cur_rk}
+
+    async def rest_or_sleep_safe(
+        self,
+        *,
+        prefer_sleep: bool = True,
+        mapper: Optional[Any] = None,
+    ) -> dict[str, Any]:
+        """Sleep when safe & allowed, evacuating wet rooms, honoring stun hold, fever TTL, and waking on hazard."""
         if self.is_stun_hold_active():
             return {"command": None, "mode": "stun_hold", "stun_blocked": True, "lines": []}
+
+        evac = await self._evacuate_wet_room_for_rest(mapper=mapper)
+        still_wet = bool(evac.get("was_wet") and not evac.get("moved"))
+        if still_wet:
+            # Never sleep in a wet/drowning room if we could not evacuate to dry ground
+            return {
+                "command": None,
+                "mode": "wet_room_blocked",
+                "wet_blocked": True,
+                "moved_from_wet": False,
+                "lines": [],
+            }
 
         if prefer_sleep and not self._is_sleep_blocked_by_fever():
             try:
@@ -634,7 +756,13 @@ class SurvivalPlanner:
                         return {"command": "rest", "mode": "resting", "fever_fallback": True, "lines": rres.lines}
                 if sres.outcome == "ok":
                     self.db.update_character_vitals(position="sleeping")
-                    return {"command": "sleep", "mode": "sleeping", "fever_fallback": False, "lines": lines}
+                    return {
+                        "command": "sleep",
+                        "mode": "sleeping",
+                        "fever_fallback": False,
+                        "moved_from_wet": bool(evac.get("moved")),
+                        "lines": lines,
+                    }
             except FailedActionError:
                 pass
 
@@ -642,7 +770,13 @@ class SurvivalPlanner:
             rres = await self.gate.send("rest", cooldown_key="survival:safe_rest", respect_cooldown=False)
             if rres.outcome == "ok":
                 self.db.update_character_vitals(position="resting")
-            return {"command": "rest", "mode": "resting", "fever_fallback": False, "lines": rres.lines}
+            return {
+                "command": "rest",
+                "mode": "resting",
+                "fever_fallback": False,
+                "moved_from_wet": bool(evac.get("moved")),
+                "lines": rres.lines,
+            }
         except FailedActionError as exc:
             return {"command": "rest", "mode": "error", "reason": str(exc), "lines": []}
 
@@ -1036,6 +1170,82 @@ class SurvivalPlanner:
     # ------------------------------------------------------------------
     # Ordered food planner
     # ------------------------------------------------------------------
+    def _has_hilorex_copper_or_unobserved(self) -> bool:
+        """Cartobot: Hilorex charges 1 cp; skip if confirmed broke (currency_breakdown/corpse active and 0 cp)."""
+        st = self.db.get_character_state()
+        copper = int(st.get("total_copper") or 0)
+        gold = int(st.get("gold") or 0)
+        if copper >= 1 or gold >= 1:
+            return True
+        if self.db.get_kv("currency_breakdown") is not None:
+            return False
+        corpse = self.db.get_kv("corpse_recovery")
+        if isinstance(corpse, dict) and corpse.get("active"):
+            return False
+        return True
+
+    def _local_affordable_food_offers(self, room_key: Optional[str]) -> list[dict[str, Any]]:
+        """Find affordable food offers (<= FOOD_SPEND=12 cp) in current room or safe 1-step adjacent shop."""
+        if not room_key:
+            return []
+        st = self.db.get_character_state()
+        eff_copper = max(int(st.get("total_copper") or 0), int(st.get("gold") or 0) * 100)
+        if eff_copper <= 0:
+            return []
+
+        known_foods = {f["name"].lower(): f["eat_keyword"] for f in self.db.get_food_items()}
+        food_pat = re.compile(
+            r"\b(?:bread|loaf|ration|steak|meat|apple|pear|herring|mushroom|berry|pie|cheese|pastry|cake|jerky|carrot|food)\b",
+            re.IGNORECASE,
+        )
+
+        # Candidate rooms: current room (dist 0) + safe verified 1-step neighbors (dist 1)
+        room_hops: list[tuple[int, Optional[str], str]] = [(0, None, room_key)]
+        for ex in self.db.get_room_exits(room_key):
+            if ex.get("is_locked") or ex.get("blocked_reason") or not ex.get("to_room_key"):
+                continue
+            rm_to = self.db.get_room(ex["to_room_key"])
+            if rm_to and not rm_to.get("dangerous") and not rm_to.get("aggro_on_entry"):
+                room_hops.append((1, str(ex["direction"]), str(ex["to_room_key"])))
+
+        offers: list[dict[str, Any]] = []
+        for dist, step_dir, rkey in room_hops:
+            rows = self.db.conn.execute(
+                """
+                SELECT si.item_name, si.price, si.currency
+                FROM shop_items si
+                JOIN shops s ON s.shop_key = si.shop_key
+                WHERE s.room_key = ?
+                ORDER BY si.price ASC
+                """,
+                (rkey,),
+            ).fetchall()
+            for r in rows:
+                iname = str(r["item_name"] or "")
+                low_i = iname.lower()
+                matched_kw = next((kw for fn, kw in known_foods.items() if fn in low_i), None)
+                if not (matched_kw or food_pat.search(low_i)):
+                    continue
+                price_raw = int(r["price"] or 0)
+                cur_unit = str(r["currency"] or "gold").lower()
+                price_cp = normalize_currency_to_copper(price_raw, cur_unit)
+                if price_cp <= 0 or price_cp > FOOD_SPEND or eff_copper < price_cp:
+                    continue
+                offers.append(
+                    {
+                        "dist": dist,
+                        "step_dir": step_dir,
+                        "room_key": rkey,
+                        "item_name": iname,
+                        "keyword": matched_kw or self._derive_keyword(iname),
+                        "price": price_raw,
+                        "currency": cur_unit,
+                        "price_copper": price_cp,
+                    }
+                )
+        offers.sort(key=lambda o: (o["dist"], o["price_copper"], o["item_name"]))
+        return offers
+
     async def satisfy_hunger(
         self,
         *,
@@ -1045,12 +1255,14 @@ class SurvivalPlanner:
         allow_remote_resupply: bool = True,
         mapper: Optional[Any] = None,
     ) -> SurvivalResult:
-        """Satisfy hunger in strict source order without hardcoded 'eat bread' or failed retries:
-        1. Food already in inventory (matched against food_items)
-        2. Food lying in the room (get -> confirm inventory -> eat)
-        3. cast 'create food' (if class has create food skill)
-        4. Ask Avatar of Hilorex 'I need food' (say I need food -> parse OK + '<item> suddenly appears.')
-        5. Cook a dropped body part (cook <part> -> confirm inventory -> eat)
+        """Satisfy hunger in strict priority order:
+        1. Carried inventory food (matched against food_items)
+        2. Safe floor food (room lines excluding NPC presence/speech lines)
+        3. Ask Avatar of Hilorex when present & >=1c
+        4. Nearby/local affordable shop food (capped at FOOD_SPEND=12 cp per stop, via buy_exact)
+        5. cast 'create food'
+        6. Cook a dropped body part
+        7. Safe remote resupply route
         """
         commands_tried: list[str] = []
         inv = list(inventory_lines) if inventory_lines is not None else await self._refresh_inventory_lines()
@@ -1061,7 +1273,7 @@ class SurvivalPlanner:
         if inv_is_blind:
             snap_names = [str(it["name"]) for it in self.db.get_inventory_snapshot() if it.get("name")]
             inv = inv + snap_names
-        inv_matches = self.match_foods_in_lines(inv)
+        inv_matches = self.match_foods_in_lines(inv, exclude_npc_speech=False)
         cand_keywords: set[str] = set()
         for cand_name, cand_kw in extra_eat_candidates or []:
             ck = cand_kw.lower()
@@ -1092,8 +1304,8 @@ class SurvivalPlanner:
             if blind_res.satisfied:
                 return blind_res
 
-        # 2. Food lying in the room
-        room_matches = self.match_foods_in_lines(room)
+        # 2. Safe floor food lying in the room (strictly excludes NPC/speech lines)
+        room_matches = self.match_foods_in_lines(room, exclude_npc_speech=True)
         for food in room_matches:
             kw = food["eat_keyword"]
             get_key = f"food_room_get:{kw}"
@@ -1107,7 +1319,6 @@ class SurvivalPlanner:
                 continue
             if gres.outcome != "ok":
                 continue
-            # Refresh or update inventory to confirm item is carried before eating
             inv = await self._refresh_inventory_lines() or [
                 *inv,
                 *[strip_ansi(l) for l in gres.lines],
@@ -1124,14 +1335,165 @@ class SurvivalPlanner:
                     item_used=food["name"],
                 )
 
-        # 3. cast 'create food' if character has practised skill
+        # 3. Ask Avatar of Hilorex "I need food" when present & >= 1c
+        room_joined = "\n".join(strip_ansi(l) for l in room).lower()
+        hilorex_present = ("hilorex" in room_joined) or ("avatar" in room_joined)
+        if (
+            hilorex_present
+            and self._has_hilorex_copper_or_unobserved()
+            and not self.gate.is_on_cooldown("survival:hilorex_food")
+        ):
+            ask_cmd = "say I need food"
+            commands_tried.append(ask_cmd)
+            try:
+                hres = await self.gate.send(ask_cmd, cooldown_key="survival:hilorex_food")
+            except FailedActionError:
+                hres = None
+            if hres and hres.outcome == "ok":
+                h_joined_low = "\n".join(strip_ansi(l) for l in (hres.lines or [])).lower()
+                if any(
+                    tok in h_joined_low
+                    for tok in ("not enough", "need a copper", "need 1 copper", "cannot afford", "no coins")
+                ):
+                    self.gate.record_failure(ask_cmd, "hilorex_requires_copper", cooldown_key="survival:hilorex_food")
+                    hres = None
+            if hres and hres.outcome == "ok":
+                appeared_item: Optional[str] = None
+                saw_ok = False
+                for raw in hres.lines:
+                    clean = strip_ansi(raw).strip()
+                    if clean.upper() == "OK." or "hilorex says 'ok.'" in clean.lower():
+                        saw_ok = True
+                    m = HILOREX_APPEAR_RE.match(clean)
+                    if m:
+                        appeared_item = m.group(1).strip()
+                if appeared_item or saw_ok:
+                    matched = self.match_foods_in_lines(
+                        [appeared_item] if appeared_item else hres.lines,
+                        exclude_npc_speech=False,
+                    )
+                    if matched:
+                        target_name = matched[0]["name"]
+                        kw = matched[0]["eat_keyword"]
+                    else:
+                        target_name = appeared_item or "ration"
+                        kw = self._derive_keyword(target_name)
+                    inv = await self._refresh_inventory_lines()
+                    if not self._confirm_item_in_inventory(kw, inv) and not self._confirm_item_in_inventory(
+                        target_name, inv
+                    ):
+                        commands_tried.append(f"get {kw}")
+                        try:
+                            gres = await self.gate.send(f"get {kw}", cooldown_key=f"hilorex_get:{kw}")
+                            if gres.outcome == "ok":
+                                inv = await self._refresh_inventory_lines() or [
+                                    *inv,
+                                    *[strip_ansi(l) for l in gres.lines],
+                                    target_name,
+                                ]
+                        except FailedActionError:
+                            pass
+                    ok, _ = await self._try_eat_from_inventory(
+                        kw, target_name, inv, commands_tried, source_label="hilorex"
+                    )
+                    if ok:
+                        return SurvivalResult(
+                            satisfied=True,
+                            source_used="hilorex",
+                            commands_tried=commands_tried,
+                            item_used=target_name,
+                        )
+
+        # 4. Local or 1-step nearby affordable shop food (<= FOOD_SPEND=12 cp per stop)
+        st = self.db.get_character_state()
+        cur_rk = st.get("room_key")
+        eff_mapper = mapper or self.mapper
+        local_offers = self._local_affordable_food_offers(cur_rk)
+        for offer in local_offers:
+            kw = offer["keyword"]
+            buy_cd = f"survival:local_food:{kw}"
+            if self.gate.is_on_cooldown(buy_cd):
+                continue
+            moved_step = False
+            if offer["dist"] > 0 and offer["step_dir"]:
+                if eff_mapper is not None and hasattr(eff_mapper, "step_move"):
+                    ok_m, _ = await eff_mapper.step_move(offer["step_dir"], expected_to_key=offer["room_key"])
+                else:
+                    try:
+                        mres = await self.gate.send(offer["step_dir"], cooldown_key=f"survival:shop_step:{offer['step_dir']}")
+                        ok_m = mres.outcome == "ok"
+                        if ok_m:
+                            rm_to = self.db.get_room(offer["room_key"])
+                            if rm_to:
+                                self.db.update_character_vitals(
+                                    room_key=offer["room_key"],
+                                    room_vnum=rm_to.get("vnum"),
+                                    room_title=rm_to.get("title"),
+                                    room_area=rm_to.get("area"),
+                                )
+                    except FailedActionError:
+                        ok_m = False
+                if not ok_m:
+                    continue
+                commands_tried.append(offer["step_dir"])
+                moved_step = True
+
+            try:
+                bres, bcmd_used, _ = await execute_buy_exact(
+                    self.gate,
+                    offer["item_name"],
+                    kw,
+                    cooldown_key=buy_cd,
+                )
+            except FailedActionError:
+                bres, bcmd_used = None, f"buy {kw}"
+            commands_tried.append(bcmd_used)
+            if bres and bres.outcome == "ok":
+                joined_b = "\n".join(strip_ansi(l) for l in (bres.lines or []))
+                if not SHOP_BUY_REFUSE_RE.search(joined_b):
+                    self._debit_resupply_purchase(offer["price"], offer["currency"])
+                    ecmd = f"eat {kw}"
+                    commands_tried.append(ecmd)
+                    try:
+                        eres = await self.gate.send(ecmd, cooldown_key=f"eat:{kw}")
+                        if eres.outcome == "ok":
+                            e_joined = "\n".join(strip_ansi(l) for l in (eres.lines or [])).lower()
+                            if not any(h in e_joined for h in EAT_FULLNESS_HINTS):
+                                self.learn_food_if_eaten(offer["item_name"], kw, source="local_shop")
+                            return SurvivalResult(
+                                satisfied=True,
+                                source_used="local_shop",
+                                commands_tried=commands_tried,
+                                item_used=offer["item_name"],
+                            )
+                    except FailedActionError:
+                        pass
+            if moved_step and cur_rk:
+                break
+
+        # 5. cast 'create food' if character has practised skill and sufficient mana
         st = self.db.get_character_state()
         char_class = st.get("class_name")
         char_lvl = int(st.get("level") or 1)
         char_name = st.get("char_name")
-        if self.db.character_has_usable_skill(
-            char_class, "create food", char_lvl, char_name=char_name
-        ) and not self.gate.is_on_cooldown("survival:create_food"):
+        res_type = str(st.get("resource_type") or "mana").strip().lower()
+        res_cur = st.get("resource_cur")
+        has_create_food_mana = not (
+            res_type == "mana" and res_cur is not None and int(res_cur) < 5
+        )
+        now_cf = self._clock()
+        cf_recent_guard = (
+            self._last_create_food_cast_ts is not None
+            and (now_cf - self._last_create_food_cast_ts) < 30.0
+        )
+        if (
+            self.db.character_has_usable_skill(
+                char_class, "create food", char_lvl, char_name=char_name
+            )
+            and has_create_food_mana
+            and not cf_recent_guard
+            and not self.gate.is_on_cooldown("survival:create_food")
+        ):
             cast_cmd = "cast 'create food'"
             commands_tried.append(cast_cmd)
             try:
@@ -1144,8 +1506,25 @@ class SurvivalPlanner:
                     cres = await self.gate.send(cast_cmd, cooldown_key="survival:create_food")
                 except FailedActionError:
                     cres = None
+            if cres and cres.lines:
+                cf_low = "\n".join(strip_ansi(l) for l in cres.lines).lower()
+                if any(
+                    tok in cf_low
+                    for tok in (
+                        "don't have enough mana",
+                        "not enough mana",
+                        "you don't know",
+                        "haven't learned",
+                    )
+                ):
+                    self.gate.record_failure(
+                        cast_cmd,
+                        "create_food_insufficient_mana_or_unlearned",
+                        cooldown_key="survival:create_food",
+                    )
+                    cres = None
             if cres and cres.outcome == "ok":
-                # Check spawned item in cast response / room
+                self._last_create_food_cast_ts = self._clock()
                 spawned_lines = list(cres.lines or [])
                 look_lines: list[str] = []
                 look_cmd = "look"
@@ -1158,7 +1537,7 @@ class SurvivalPlanner:
                 except FailedActionError:
                     pass
 
-                created_matches = self.match_foods_in_lines(spawned_lines)
+                created_matches = self.match_foods_in_lines(spawned_lines, exclude_npc_speech=True)
                 if not created_matches:
                     dynamic_candidates: list[str] = []
                     for raw in cres.lines or []:
@@ -1212,63 +1591,7 @@ class SurvivalPlanner:
                                 item_used=food["name"],
                             )
 
-        # 4. Ask Avatar of Hilorex "I need food"
-        room_joined = "\n".join(strip_ansi(l) for l in room).lower()
-        hilorex_present = ("hilorex" in room_joined) or ("avatar" in room_joined)
-        if hilorex_present and not self.gate.is_on_cooldown("survival:hilorex_food"):
-            ask_cmd = "say I need food"
-            commands_tried.append(ask_cmd)
-            try:
-                hres = await self.gate.send(ask_cmd, cooldown_key="survival:hilorex_food")
-            except FailedActionError:
-                hres = None
-            if hres and hres.outcome == "ok":
-                appeared_item: Optional[str] = None
-                saw_ok = False
-                for raw in hres.lines:
-                    clean = strip_ansi(raw).strip()
-                    if clean.upper() == "OK." or "hilorex says 'ok.'" in clean.lower():
-                        saw_ok = True
-                    m = HILOREX_APPEAR_RE.match(clean)
-                    if m:
-                        appeared_item = m.group(1).strip()
-                if appeared_item or saw_ok:
-                    # Try matching against known food or derive keyword
-                    matched = self.match_foods_in_lines([appeared_item] if appeared_item else hres.lines)
-                    if matched:
-                        target_name = matched[0]["name"]
-                        kw = matched[0]["eat_keyword"]
-                    else:
-                        target_name = appeared_item or "ration"
-                        kw = self._derive_keyword(target_name)
-                    # Item may appear in room or directly in inventory — refresh inventory first, else get
-                    inv = await self._refresh_inventory_lines()
-                    if not self._confirm_item_in_inventory(kw, inv) and not self._confirm_item_in_inventory(
-                        target_name, inv
-                    ):
-                        commands_tried.append(f"get {kw}")
-                        try:
-                            gres = await self.gate.send(f"get {kw}", cooldown_key=f"hilorex_get:{kw}")
-                            if gres.outcome == "ok":
-                                inv = await self._refresh_inventory_lines() or [
-                                    *inv,
-                                    *[strip_ansi(l) for l in gres.lines],
-                                    target_name,
-                                ]
-                        except FailedActionError:
-                            pass
-                    ok, _ = await self._try_eat_from_inventory(
-                        kw, target_name, inv, commands_tried, source_label="hilorex"
-                    )
-                    if ok:
-                        return SurvivalResult(
-                            satisfied=True,
-                            source_used="hilorex",
-                            commands_tried=commands_tried,
-                            item_used=target_name,
-                        )
-
-        # 5. Cook a dropped body part
+        # 6. Cook a dropped body part
         body_parts: list[tuple[str, str]] = []
         for raw in room + inv:
             clean = strip_ansi(raw).strip()
@@ -1281,7 +1604,6 @@ class SurvivalPlanner:
             cook_key = f"survival:cook:{part_kw}"
             if self.gate.is_on_cooldown(cook_key):
                 continue
-            # Ensure in inventory if only in room
             if not self._confirm_item_in_inventory(part_kw, inv):
                 commands_tried.append(f"get {part_kw}")
                 try:
@@ -1337,6 +1659,7 @@ class SurvivalPlanner:
                     item_used=cooked_item,
                 )
 
+        # 7. Safe remote resupply route
         if allow_remote_resupply and self.find_nearest_resupply_destination("food") is not None:
             resup = await self.resupply_remote_needs(
                 ["food"],
@@ -1636,7 +1959,7 @@ class SurvivalPlanner:
         copper = int(st.get("total_copper") or 0)
         eff_copper = max(copper, gold * 100) if copper > 0 else gold * 100
         cur = (currency or "gold").strip().lower()
-        mult = 1000 if "plat" in cur else (10 if "silver" in cur else (1 if "copper" in cur else 100))
+        mult = 500 if "plat" in cur else (10 if "silver" in cur else (1 if "copper" in cur else 100))
         return eff_copper >= int(price) * mult
 
     def _debit_resupply_purchase(self, price: Optional[int], currency: str = "gold") -> None:
@@ -1650,7 +1973,7 @@ class SurvivalPlanner:
         gold = int(st.get("gold") or 0)
         eff_copper = max(prev_c, gold * 100) if prev_c > 0 else gold * 100
         cur = (currency or "gold").strip().lower()
-        mult = 1000 if "plat" in cur else (10 if "silver" in cur else (1 if "copper" in cur else 100))
+        mult = 500 if "plat" in cur else (10 if "silver" in cur else (1 if "copper" in cur else 100))
         new_c = max(0, eff_copper - int(price) * mult)
         if prev_c > 0 or (new_c % 100) != 0:
             self.db.update_character_vitals(gold=new_c // 100, total_copper=new_c)
@@ -2071,15 +2394,20 @@ class SurvivalPlanner:
                         failed[need] = h_res.reason or "hilorex_failed"
                 else:
                     kw = dest["keyword"]
-                    bcmd = f"buy {kw}"
-                    commands_tried.append(bcmd)
                     try:
-                        bres = await self.gate.send(bcmd, cooldown_key=f"survival:remote_buy_food:{kw}")
+                        bres, bcmd, _ = await execute_buy_exact(
+                            self.gate,
+                            dest.get("item_name"),
+                            kw,
+                            cooldown_key=f"survival:remote_buy_food:{kw}",
+                        )
                     except FailedActionError as exc:
+                        commands_tried.append(f"buy {kw}")
                         failed[need] = str(exc)
                         continue
-                    if bres.outcome != "ok":
-                        failed[need] = bres.failure_reason or bres.outcome
+                    commands_tried.append(bcmd)
+                    if not bres or bres.outcome != "ok":
+                        failed[need] = (bres.failure_reason or bres.outcome) if bres else "buy_failed"
                         continue
                     self._debit_resupply_purchase(dest.get("price"), str(dest.get("currency") or "gold"))
                     ecmd = f"eat {kw}"
@@ -3630,6 +3958,53 @@ class SurvivalPlanner:
             "reason": "healed" if casts > 0 else "no_heal_cast",
         }
 
+    async def cure_poison(
+        self,
+        *,
+        in_combat: Optional[bool] = None,
+    ) -> dict[str, Any]:
+        """Attempt out-of-combat poison cure via practised `cure poison` spell or verified safe consumable."""
+        st = self.db.get_character_state()
+        combat_flag = bool(st.get("in_combat")) if in_combat is None else bool(in_combat)
+        if combat_flag:
+            return {"cured": False, "reason": "in_combat"}
+
+        cls = st.get("class_name")
+        lvl = int(st.get("level") or 1)
+        char_name = st.get("char_name")
+        res_cur = st.get("resource_cur")
+
+        if (
+            self.db.character_has_usable_skill(cls, "cure poison", lvl, char_name=char_name)
+            and (res_cur is None or int(res_cur) >= 15)
+            and not self.gate.is_on_cooldown("survival:cure_poison")
+        ):
+            cmd = "cast 'cure poison'"
+            try:
+                res = await self.gate.send(cmd, cooldown_key="survival:cure_poison")
+                joined = "\n".join(strip_ansi(l) for l in (res.lines or [])).lower()
+                if res.outcome == "ok" and not any(
+                    tok in joined
+                    for tok in ("don't know", "haven't learned", "not enough mana", "lost your concentration")
+                ):
+                    self.clear_sleep_fever_block()
+                    return {"cured": True, "method": "spell", "command": cmd, "lines": res.lines}
+            except FailedActionError:
+                pass
+
+        if self.supplies is not None and hasattr(self.supplies, "use_consumable"):
+            sup_res = await self.supplies.use_consumable("cure_poison", in_combat=False)
+            if sup_res.get("used"):
+                self.clear_sleep_fever_block()
+                return {
+                    "cured": True,
+                    "method": "consumable",
+                    "command": sup_res.get("command"),
+                    "item_key": sup_res.get("item_key"),
+                }
+
+        return {"cured": False, "reason": "no_viable_cure_poison"}
+
     async def rest_for_next_fight(
         self,
         target_mob: Optional[str] = None,
@@ -3658,6 +4033,16 @@ class SurvivalPlanner:
         plan = self.compute_rest_threshold(target_mob=target_mob)
         if not plan["needs_rest"]:
             return {"rested": False, "reason": "ready_for_next_fight", **plan}
+
+        evac = await self._evacuate_wet_room_for_rest(mapper=mapper)
+        if evac.get("was_wet") and not evac.get("moved"):
+            return {
+                "rested": False,
+                "needs_rest": True,
+                "wet_blocked": True,
+                "reason": "wet_room_unsafe_to_rest",
+                **plan,
+            }
 
         ooc_res = await self.cast_best_out_of_combat_heal(target_hp=plan["target_hp"])
         if ooc_res.get("healed"):

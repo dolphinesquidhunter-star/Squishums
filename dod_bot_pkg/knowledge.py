@@ -3817,13 +3817,12 @@ CARTOBOT_KNOWLEDGE_SEEDS: tuple[dict[str, Any], ...] = (
         "domain": "economy",
         "predicate": "coin_conversion_scale",
         "source_text": (
-            "Cartobot observed Dawn of Demise coinage conversion: 1 gp = 100 cp, 1 sp = 10 cp, "
-            "1 ep = 50 cp, and 1 pp = 500 cp (5 gp). Local DoD baseline assumes platinum=1000 pending live 'worth' verification."
+            "Dawn of Demise coinage conversion reconciled from Cartobot, HELP MONEY ('5 GP = 1 PP'), and HELP EXCHANGE: "
+            "1 gp = 100 cp, 1 sp = 10 cp, 1 ep = 50 cp, and 1 pp = 500 cp (5 gp)."
         ),
-        "effects": {"cp": 1, "sp": 10, "ep": 50, "gp": 100, "cartobot_pp": 500, "local_assumed_pp": 1000},
-        "is_ambiguous": True,
-        "ambiguity_reason": "platinum_ratio_differs_between_cartobot_500_and_local_1000_requires_live_check",
-        "evidence": "[cartobot/dodbot.py COIN_VALUE & worth] Observed coins: CP/SP/EP/GP/PP with ep=50, pp=500.",
+        "effects": {"cp": 1, "sp": 10, "ep": 50, "gp": 100, "pp": 500},
+        "is_ambiguous": False,
+        "evidence": "[egg.txt HELP MONEY/EXCHANGE & cartobot/dodbot.py COIN_VALUE] Verified coins: CP=1, SP=10, EP=50, GP=100, PP=500.",
     },
     {
         "seed_key": "cb_bank_balance_in_the_bank_section",

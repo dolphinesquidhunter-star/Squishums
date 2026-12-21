@@ -1189,6 +1189,8 @@ class BotBrain:
         items = list(self._http_outbound_queue)
         self._http_outbound_queue.clear()
         self._http_outbound_event.clear()
+        if self.kill_switch_active:
+            items = [p for p in items if "cmd" not in p and p.get("type") != "cmd"]
         return items
 
     async def check_idle_keepalive(self) -> bool:
@@ -1484,6 +1486,12 @@ class BotBrain:
 
     def engage_botstop(self, reason: str) -> None:
         self.kill_switch_active = True
+        if self._http_outbound_queue:
+            self._http_outbound_queue = [
+                p for p in self._http_outbound_queue if "cmd" not in p and p.get("type") != "cmd"
+            ]
+            if not self._http_outbound_queue:
+                self._http_outbound_event.clear()
         self.orchestrator.stop(reason, kill_switch=True)
         if getattr(self, "combat", None) is not None and self.combat.active_fight is not None:
             self.combat.finalize_interrupted(f"botstop:{reason}")
@@ -2113,6 +2121,27 @@ class BotBrain:
                     },
                     source="parser",
                 )
+
+        if evt.kind == "slist_entry":
+            if evt.data.get("has_current") and hasattr(self, "skills"):
+                try:
+                    self.skills.ingest_character_slist_entries(
+                        [
+                            {
+                                "type": evt.data.get("entry_type") or "Skill",
+                                "level": evt.data.get("min_level") or 1,
+                                "name": evt.data.get("name") or "",
+                                "adept_pct": evt.data.get("max_pct") or evt.data.get("learned_pct") or 95,
+                                "current_pct": evt.data.get("current_pct") or 0,
+                                "min_pos": evt.data.get("min_pos"),
+                                "required_style": evt.data.get("required_style"),
+                                "has_current": True,
+                            }
+                        ]
+                    )
+                except Exception:
+                    pass
+            return
 
         if evt.kind in ("help_text", "command_output"):
             return

@@ -171,9 +171,9 @@ class TestCartobotSourceBundleImporter(unittest.TestCase):
             self.assertFalse(bool(meta.get("verified_locally")))
             self.assertIn(meta.get("knowledge_origin"), ("cartobot_tested", "documented", "inferred", "unverified"))
 
-        # Check specific ambiguous / inferred / unverified records
+        # Check reconciled currency claim + inferred / unverified records
         coin_claims = query_imported_cartobot_knowledge(self.db, category="currency")
-        self.assertTrue(any(c["is_ambiguous"] and c["effects"].get("coin_value_cp", {}).get("pp") == 500 for c in coin_claims))
+        self.assertTrue(any((not c["is_ambiguous"]) and c["effects"].get("coin_value_cp", {}).get("pp") == 500 for c in coin_claims))
         inferred = query_imported_cartobot_knowledge(self.db, origin="inferred")
         self.assertTrue(any(c["subject"] == "alignment pull estimator" and c["is_ambiguous"] for c in inferred))
         unverified = query_imported_cartobot_knowledge(self.db, origin="unverified")

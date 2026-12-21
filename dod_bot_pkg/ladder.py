@@ -132,13 +132,13 @@ def plan_coin_conversion(
     min_keep_copper: int = 50,
     gold_to_platinum_threshold: int = 100,
 ) -> dict[str, Any]:
-    """Plan upward coin conversions (copper=1, silver=10, electrum=50, gold=100, platinum=1000)."""
+    """Plan upward coin conversions (copper=1, silver=10, electrum=50, gold=100, platinum=500 / 5 gp)."""
     p = max(0, int(platinum))
     e = max(0, int(electrum))
     g = max(0, int(gold))
     s = max(0, int(silver))
     c = max(0, int(copper))
-    before_total = p * 1000 + g * 100 + e * 50 + s * 10 + c
+    before_total = p * 500 + g * 100 + e * 50 + s * 10 + c
     steps: list[dict[str, Any]] = []
 
     excess_c = c - max(0, int(min_keep_copper))
@@ -164,15 +164,15 @@ def plan_coin_conversion(
         g += to_gold_from_e
         steps.append({"from": "electrum", "to": "gold", "spent": spent_e, "gained": to_gold_from_e, "command": f"exchange {spent_e} electrum gold"})
 
-    excess_g = g - max(10, int(gold_to_platinum_threshold))
-    if excess_g >= 10:
-        to_plat = excess_g // 10
-        spent_g = to_plat * 10
+    excess_g = g - max(5, int(gold_to_platinum_threshold))
+    if excess_g >= 5:
+        to_plat = excess_g // 5
+        spent_g = to_plat * 5
         g -= spent_g
         p += to_plat
         steps.append({"from": "gold", "to": "platinum", "spent": spent_g, "gained": to_plat, "command": f"exchange {spent_g} gold platinum"})
 
-    after_total = p * 1000 + g * 100 + e * 50 + s * 10 + c
+    after_total = p * 500 + g * 100 + e * 50 + s * 10 + c
     after_dict: dict[str, int] = {"platinum": p, "gold": g, "silver": s, "copper": c}
     if e > 0 or electrum > 0:
         after_dict["electrum"] = e

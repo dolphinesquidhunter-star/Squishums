@@ -1853,12 +1853,16 @@ class BotOrchestrator:
                     outcome = {"gear_run": False, "reason": "travel_incomplete", "item": item_name}
                 elif src_type == "shop" and item_name:
                     kw = self.equipment.derive_item_keyword(item_name)
-                    try:
-                        bres = await self.gate.send(f"buy {kw}", cooldown_key=f"equipment:buy:{kw}")
-                    except FailedActionError as exc:
-                        bres = None
-                        outcome = {"gear_run": False, "reason": str(exc), "item": item_name}
-                    if bres and bres.outcome == "ok":
+                    shop_key = str(meta.get("shop_key") or f"{dest_room or 'unknown'}::{src_name or 'shop'}")
+                    buy_out = await self.equipment.buy_shop_item_guarded(
+                        shop_key,
+                        item_name,
+                        kw,
+                        expected_price=meta.get("price"),
+                        currency=str(meta.get("currency") or "gold"),
+                        cooldown_key=f"equipment:buy:{kw}",
+                    )
+                    if buy_out.get("bought"):
                         id_res = await self.equipment.identify_item(kw, item_name_hint=item_name)
                         eq_target = id_res.get("item_key") or item_name
                         eq_res = await self.equipment.equip_if_upgrade(
@@ -1866,9 +1870,20 @@ class BotOrchestrator:
                             eq_target,
                             verify_score=(player_state.get("hitroll") is not None),
                         )
-                        outcome = {"gear_run": True, "source_type": "shop", "identify": id_res, "equip": eq_res}
-                    elif bres:
-                        outcome = {"gear_run": False, "reason": bres.outcome, "item": item_name}
+                        outcome = {
+                            "gear_run": True,
+                            "source_type": "shop",
+                            "buy": buy_out,
+                            "identify": id_res,
+                            "equip": eq_res,
+                        }
+                    else:
+                        outcome = {
+                            "gear_run": False,
+                            "reason": str(buy_out.get("reason") or "buy_failed"),
+                            "item": item_name,
+                            "buy": buy_out,
+                        }
                 elif src_type == "mob_drop" and src_name:
                     outcome = await self._run_gear_mob_drop_combat(
                         mob_name=src_name,
@@ -2494,7 +2509,16 @@ class BotOrchestrator:
             out_dict = outcome if isinstance(outcome, dict) else {}
             out_str = str(out_dict.get("outcome") or out_dict.get("reason") or "ok")
             failed_flag = (
-                out_str in ("no_action_available", "blocked", "travel_incomplete", "hub_travel_incomplete", "no_target")
+                out_dict.get("executed") is False
+                or bool(out_dict.get("needs_review"))
+                or out_str in (
+                    "no_action_available",
+                    "blocked",
+                    "travel_incomplete",
+                    "hub_travel_incomplete",
+                    "no_target",
+                    "visit_destination_unreachable",
+                )
                 or (t == "travel" and out_dict.get("steps") == 0)
                 or bool(out_dict.get("skipped"))
             )
@@ -2508,7 +2532,7 @@ class BotOrchestrator:
                 ctx_k,
                 act_k,
                 out_str,
-                success=(bool(after_prog.get("progressed")) or not failed_flag),
+                success=(False if failed_flag else (bool(after_prog.get("progressed")) or True)),
             )
             if failed_flag and out_dict.get("reason"):
                 self.supervisor.lessons.apply_fix(
@@ -2817,7 +2841,16 @@ class BotOrchestrator:
             out_dict_ev = outcome if isinstance(outcome, dict) else {}
             out_str_ev = str(out_dict_ev.get("outcome") or out_dict_ev.get("reason") or "ok")
             step_failed_ev = (
-                out_str_ev in ("no_action_available", "blocked", "travel_incomplete", "hub_travel_incomplete", "no_target")
+                out_dict_ev.get("executed") is False
+                or bool(out_dict_ev.get("needs_review"))
+                or out_str_ev in (
+                    "no_action_available",
+                    "blocked",
+                    "travel_incomplete",
+                    "hub_travel_incomplete",
+                    "no_target",
+                    "visit_destination_unreachable",
+                )
                 or bool(out_dict_ev.get("move_failed"))
             )
             if step_failed_ev:
@@ -2843,7 +2876,8 @@ class BotOrchestrator:
                 source="orchestrator",
             )
 
-        return {"executed": True, "task": t, "reason": plan.reason, "outcome": outcome}
+        step_executed = not bool(isinstance(outcome, dict) and outcome.get("executed") is False)
+        return {"executed": step_executed, "task": t, "reason": plan.reason, "outcome": outcome}
 
     # ------------------------------------------------------------------
     # Background Loops & Display-Only Status Payload

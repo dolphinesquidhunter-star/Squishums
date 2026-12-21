@@ -42,6 +42,20 @@ class MapBuildResult:
     skipped_existing: list[int] = field(default_factory=list)
 
 
+def _is_valid_mudlet_room_title(title: str) -> bool:
+    clean = str(title or "").strip()
+    if not clean or clean == "Unknown Room":
+        return False
+    low = clean.lower()
+    if low.startswith(("you are carrying", "you are wearing")):
+        return False
+    from dod_bot_pkg.mapper import EXITS_LINE_RE, _is_non_room_interleaved_line
+
+    if EXITS_LINE_RE.match(clean) or _is_non_room_interleaved_line(clean):
+        return False
+    return True
+
+
 class MudletMapBuilder:
     """Builds safe, incremental or full display-only Mudlet mapper batches."""
 
@@ -51,9 +65,14 @@ class MudletMapBuilder:
         # vnum -> {"title": Optional[str], "bot_created": bool}
         self.existing_mudlet_rooms: dict[int, dict[str, Any]] = {}
         saved_titles = self.db.get_kv("mudlet_mirrored_titles", {}) or {}
-        self._mirrored_titles: dict[int, str] = {
-            int(k): str(v) for k, v in saved_titles.items()
+        cleaned_titles = {
+            int(k): str(v)
+            for k, v in saved_titles.items()
+            if _is_valid_mudlet_room_title(str(v))
         }
+        self._mirrored_titles: dict[int, str] = cleaned_titles
+        if len(cleaned_titles) != len(saved_titles):
+            self._persist_mirrored_titles()
 
     def register_existing_mudlet_rooms(
         self,
@@ -169,7 +188,7 @@ class MudletMapBuilder:
         for room in rooms:
             vnum = int(room["vnum"])
             title = str(room["title"]).strip()
-            if not title or title == "Unknown Room" or title.lower().startswith(("you are carrying", "you are wearing")):
+            if not _is_valid_mudlet_room_title(title):
                 continue
             area = self.resolve_area_name(room.get("area"))
             room_key = str(room.get("room_key") or f"{vnum}::{title}::{area}")

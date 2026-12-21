@@ -9,6 +9,7 @@ Determines the single highest-priority next action strictly in order:
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
@@ -452,7 +453,7 @@ class TaskPlanner:
         prac = int(player_state.get("practice_points") or 0)
         if prac > 0 and self.skills is not None and hasattr(self.skills, "get_untrained_unlocked_skills"):
             try:
-                if self.skills.get_untrained_unlocked_skills():
+                if self.skills.get_untrained_unlocked_skills(respect_practice_cap=True):
                     lacks.append("pending_training")
             except Exception:
                 pass
@@ -595,19 +596,41 @@ class TaskPlanner:
             return {}
 
     def _quest_reward_goal_matches(self, player_state: dict[str, Any]) -> dict[str, Any]:
-        """Check whether gear wants/wishlist or active hunting goal points to a quest reward or quest mob."""
+        """Check whether gear wants/wishlist or active hunting goal points to an eligible quest reward or quest mob."""
+        char_lvl = int(player_state.get("level") or 1)
+
+        def _is_eligible_reward_quest_source(raw_src: Any) -> Optional[str]:
+            clean_src = re.sub(r"^quest:", "", str(raw_src or "").strip(), flags=re.IGNORECASE).strip()
+            if not clean_src:
+                return None
+            q_rec = self.db.get_quest(clean_src)
+            if q_rec and str(q_rec.get("status") or "").lower() in ("completed", "abandoned", "needs_review"):
+                return None
+            cq = self.db.get_quest_catalog_entry(clean_src)
+            if cq is not None:
+                if not int(cq.get("puzzle_solvable", 1)) or int(cq.get("needs_review") or 0) == 1:
+                    return None
+                m_sug = re.search(r"\d+", str(cq.get("suggested_level") or ""))
+                sug_lvl = int(m_sug.group(0)) if m_sug else None
+                in_prog = bool(q_rec and str(q_rec.get("status") or "").lower() in ("in_progress", "active"))
+                if sug_lvl is not None and sug_lvl > char_lvl and not in_prog:
+                    return None
+            return clean_src
+
         quest_sources: list[str] = []
         for w in self.db.get_gear_want_list():
             if int(w.get("acquired") or 0):
                 continue
             src = w.get("source_name") or w.get("source_detail")
             if str(w.get("source_type") or "").lower() == "quest" and src:
-                quest_sources.append(str(src).strip())
+                valid_src = _is_eligible_reward_quest_source(src)
+                if valid_src and valid_src not in quest_sources:
+                    quest_sources.append(valid_src)
         for w in self.db.get_gear_wishlist(limit=10):
             if str(w.get("source_type") or "").lower() == "quest" and w.get("source_name"):
-                sname = str(w["source_name"]).strip()
-                if sname not in quest_sources:
-                    quest_sources.append(sname)
+                valid_src = _is_eligible_reward_quest_source(w["source_name"])
+                if valid_src and valid_src not in quest_sources:
+                    quest_sources.append(valid_src)
 
         hunt_target = str(self.db.get_kv("active_hunt_target") or "").strip().lower()
         hunt_quest_match: Optional[str] = None
@@ -629,7 +652,7 @@ class TaskPlanner:
                         break
 
         return {
-            "active": bool(quest_sources or hunt_quest_match),
+            "active": bool(quest_sources),
             "quest_gear_sources": quest_sources,
             "hunt_quest_match": hunt_quest_match,
         }
@@ -877,7 +900,7 @@ class TaskPlanner:
             hasattr(self.skills, "is_skill_training_backed_off")
             and self.skills.is_skill_training_backed_off()
         ):
-            untrained = self.skills.get_untrained_unlocked_skills()
+            untrained = self.skills.get_untrained_unlocked_skills(respect_practice_cap=True)
             if untrained:
                 sk_g = self._query_unified(
                     str(untrained[0]["name"]),
@@ -1251,9 +1274,11 @@ class TaskPlanner:
                 hasattr(self.quests, "is_starter_quest")
                 and self.quests.is_starter_quest(eligible_quest)
             )
+            ladder_blocks_direct_quest = False
             if is_starter and self.bosses is not None and hasattr(self.bosses, "select_keep_ladder_target"):
                 ladder = self.bosses.select_keep_ladder_target(player_state)
                 if ladder.get("stage") in ("orc_thief", "gorstal", "level_up_keep"):
+                    ladder_blocks_direct_quest = not high_level_quests
                     if self.hunting is None:
                         return PlannedTask(
                             task_type="hunting",
@@ -1295,7 +1320,7 @@ class TaskPlanner:
                             },
                         )
 
-            if high_level_quests or is_starter:
+            if high_level_quests or (is_starter and not ladder_blocks_direct_quest):
                 return PlannedTask(
                     task_type="quest",
                     category="quest",

@@ -441,6 +441,9 @@ def parse_look_block(lines: list[str], fallback_area: str = "Unknown Area") -> P
             continue
         filtered.append(line)
 
+    while len(filtered) > 1 and EXITS_LINE_RE.match(filtered[0].strip()):
+        filtered.pop(0)
+
     if not filtered:
         return ParsedRoomLook(
             title="Unknown Room",

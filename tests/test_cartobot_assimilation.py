@@ -426,7 +426,7 @@ class TestCartobotAssimilation(unittest.TestCase):
     def test_07_electrum_in_bank_slicing_type_skip_and_night_shop_cooldown(self) -> None:
         self.assertEqual(normalize_currency_to_copper(2, "electrum"), 100)
         self.assertEqual(parse_fare_copper("Toll is 2 ep"), 100)
-        self.assertEqual(parse_fare_copper("Fare is 1 platinum coin"), 1000)
+        self.assertEqual(parse_fare_copper("Fare is 1 platinum coin"), 500)
         m_coin = CORPSE_LOOT_COIN_RE.match("You get 4 electrum pieces from the corpse of a bandit.")
         self.assertIsNotNone(m_coin)
         self.assertEqual(m_coin.group(2).lower(), "electrum")
@@ -598,8 +598,8 @@ class TestCartobotAssimilation(unittest.TestCase):
 
         # SMAUG pcdata->killed FIFO ring size & exhaustion (>=16) vs no permanent noxp conflation
         self.assertEqual(hunting.compute_killtrack_size(1), 2)
-        self.assertEqual(hunting.compute_killtrack_size(40), 21)
-        self.assertEqual(hunting.compute_killtrack_size(50), 25)
+        self.assertEqual(hunting.compute_killtrack_size(40), 10)
+        self.assertEqual(hunting.compute_killtrack_size(50), 13)
         self.db.update_character_vitals(level=50)
         for _ in range(16):
             hunting.record_kill_in_ring("forest rabbit", level=50, xp_gained=10)

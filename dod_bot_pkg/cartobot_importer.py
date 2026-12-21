@@ -30,7 +30,7 @@ from dod_bot_pkg.knowledge import (
     sha256_text,
 )
 
-CARTOBOT_IMPORTER_VERSION = "cartobot_bundle_importer_v2.1"
+CARTOBOT_IMPORTER_VERSION = "cartobot_bundle_importer_v2.2"
 
 DEFAULT_CARTOBOT_ZIP_URL = "https://gangien8000.ngrok.app/cartobot-src.zip"
 
@@ -86,6 +86,15 @@ def resolve_cartobot_bundle_path(bundle_path: Optional[str | Path] = None) -> Pa
     alt = Path("public/assets/aistudio/cartobot_source_bundle_1__4dd07eea.txt")
     if alt.exists():
         return alt
+    root_dir = Path(__file__).resolve().parent.parent
+    for zip_cand in (
+        root_dir / "cartobot-src (3).zip",
+        Path("cartobot-src (3).zip"),
+        root_dir / "cartobot-src.zip",
+        Path("cartobot-src.zip"),
+    ):
+        if zip_cand.exists():
+            return zip_cand
     return DEFAULT_CARTOBOT_BUNDLE_PATH
 
 
@@ -136,6 +145,35 @@ def parse_cartobot_zip_bytes(zip_bytes: bytes) -> dict[str, dict[str, Any]]:
                 "sha256": hashlib.sha256(content.encode("utf-8", errors="replace")).hexdigest(),
             }
     return sections
+
+
+def supplement_sections_from_disk_cartobot(
+    sections: dict[str, dict[str, Any]],
+    repo_root: Optional[str | Path] = None,
+) -> list[str]:
+    """Supplement bundle sections with newer on-disk `/cartobot/` files when more complete than embedded snapshots."""
+    root = Path(repo_root) if repo_root is not None else Path(__file__).resolve().parent.parent
+    updated: list[str] = []
+    for relpath in ("cartobot/dodbot.py", "cartobot/README.md"):
+        disk_file = root / relpath
+        if not disk_file.is_file():
+            continue
+        disk_content = disk_file.read_text(encoding="utf-8", errors="replace")
+        disk_lines = disk_content.count("\n") + (1 if disk_content and not disk_content.endswith("\n") else 0)
+        cur = sections.get(relpath)
+        cur_lines = int(cur.get("line_count") or 0) if isinstance(cur, dict) else 0
+        if disk_lines > cur_lines:
+            sections[relpath] = {
+                "relpath": relpath,
+                "content": disk_content,
+                "start_line": 1,
+                "end_line": max(1, disk_lines),
+                "line_count": disk_lines,
+                "sha256": hashlib.sha256(disk_content.encode("utf-8", errors="replace")).hexdigest(),
+                "disk_path": str(disk_file),
+            }
+            updated.append(relpath)
+    return updated
 
 
 def _safe_eval_expr(
@@ -386,18 +424,18 @@ def _build_extracted_records(
         source_file="cartobot/dodbot.py",
         source_lines=_cline("COIN_VALUE", "L151"),
         source_text=(
-            f"Cartobot DoD coinage table COIN_VALUE: 1 gp={coin_val.get('gp', 100)} cp, "
-            f"1 ep={coin_val.get('ep', 50)} cp, 1 sp={coin_val.get('sp', 10)} cp, "
-            f"1 cp={coin_val.get('cp', 1)} cp, and 1 pp={coin_val.get('pp', 500)} cp (5 gp). "
-            "Conflicts with local assumption pp=1000 pending live 'worth' verification."
+            f"Cartobot DoD coinage table COIN_VALUE (reconciled with HELP MONEY '5 GP = 1 PP' and HELP EXCHANGE): "
+            f"1 gp={coin_val.get('gp', 100)} cp, 1 ep={coin_val.get('ep', 50)} cp, "
+            f"1 sp={coin_val.get('sp', 10)} cp, 1 cp={coin_val.get('cp', 1)} cp, "
+            f"and 1 pp={coin_val.get('pp', 500)} cp (5 gp)."
         ),
         effects={
             "coin_value_cp": {k: v for k, v in coin_val.items() if len(k) <= 10},
             "coin_words": _cval("COIN_WORD", {}),
-            "local_assumed_pp": 1000,
+            "reconciled_pp": 500,
+            "verified_against": ["HELP MONEY", "HELP EXCHANGE"],
         },
-        is_ambiguous=True,
-        ambiguity_reason="cartobot_pp_500_vs_local_1000_requires_live_dod_worth_verification",
+        is_ambiguous=False,
     )
 
     add(
@@ -1233,6 +1271,153 @@ def _build_extracted_records(
                 "no_rest_in_shut_rooms": True,
             },
         },
+        {
+            "key": "cb_ast_no_practice_and_practice_cap",
+            "domain": "skill",
+            "subject": "NO_PRACTICE and PRACTICE_CAP trainer cap",
+            "predicate": "non_trainable_tongues_and_cap",
+            "origin": "cartobot_tested",
+            "lines": f"{_cline('NO_PRACTICE', 'L89')}, {_cline('PRACTICE_CAP', 'L200')}",
+            "text": (
+                f"Exclude racial/spoken tongues in NO_PRACTICE ({sorted(list(_cval('NO_PRACTICE') or ['common', 'elvish']))}) "
+                f"from guildmaster practice loops; trainers cap practical teaching at PRACTICE_CAP={int(_cval('PRACTICE_CAP', 17))}% (adept * 0.2) — "
+                "further skill gains come from combat/ability usage."
+            ),
+            "effects": {
+                "no_practice": sorted(list(_cval("NO_PRACTICE") or [
+                    "common", "drow", "dwarven", "elvish", "gith", "goblin", "halfling", "ogre", "orcish", "pixie"
+                ])),
+                "practice_cap": int(_cval("PRACTICE_CAP", 17)),
+            },
+        },
+        {
+            "key": "cb_ast_weapon_skill_bonus",
+            "domain": "equipment_rule",
+            "subject": "weapon_skill_bonusproficiency scoring",
+            "predicate": "weapon_proficiency_damage_bonus",
+            "origin": "cartobot_tested",
+            "lines": _cline("weapon_skill_bonus", "L4419"),
+            "text": (
+                "SMAUG fight.c weapon_prof_bonus_check gives bonus = (learned - 50) // 10 "
+                "(added to hitroll and bonus // 4 to damroll); weapon scoring adds bonus / 2 + bonus // 4."
+            ),
+            "effects": {
+                "formula": "bonus=(learned-50)//10; score_add=bonus/2 + bonus//4",
+            },
+        },
+        {
+            "key": "cb_ast_buy_exact_and_food_rules",
+            "domain": "command_format",
+            "subject": "buy_exact FOOD_SPEND and FLOOR_FOOD",
+            "predicate": "exact_quoted_buy_and_food_budget",
+            "origin": "cartobot_tested",
+            "lines": f"{_cline('FOOD_SPEND', 'L199')}, {_cline('FLOOR_FOOD', 'L368')}, {_cline('buy_exact', 'L4904')}",
+            "text": (
+                f"Use SMAUG single-quoted multi-word syntax (`buy 'potion cure poison'`) in buy_exact to avoid wrong-item keyword ambiguity; "
+                f"limit routine food-stop spending to FOOD_SPEND={int(_cval('FOOD_SPEND', 12))} cp and ignore NPC/speech lines when matching FLOOR_FOOD."
+            ),
+            "effects": {
+                "food_spend_cp": int(_cval("FOOD_SPEND", 12)),
+                "buy_exact_quoted_syntax": True,
+                "floor_food_npc_exclusion": True,
+                "wet_room_no_sleep": True,
+                "killtrack_size_formula": "max(2, min(25, (level + 3) * 25 // 100))",
+            },
+        },
+        {
+            "key": "cb_disk_wants_poison_light_fly",
+            "domain": "supplies",
+            "subject": "WANTS supply minimums and POISONED_RE cure triggers",
+            "predicate": "poison_cure_lantern_and_fly_stocking",
+            "origin": "cartobot_tested",
+            "lines": f"{_cline('WANTS', 'L164-177')}, {_cline('POISONED_RE', 'L373')}",
+            "text": (
+                "Cartobot 8,545L WANTS requires 1 bag of holding, 4 scrolls of return, 3 scrolls of flying (for air approaches), "
+                "3 scrolls of identify, 2 potions of cure poison (poison quarters HP regen and deals 6 dmg/tick; bought at #17025 for 16 cp), "
+                "and 4 spare lanterns (#16946 for 3 cp). POISONED_RE matches 'You feel very sick' and standalone 'You shiver and suffer'."
+            ),
+            "effects": {
+                "wants": list(_cval("WANTS") or [
+                    ("bag of holding", "bag of holding", 1),
+                    ("scroll of return", "scroll.*\\b(return|recall)\\b|\\b(return|recall)\\b.*scroll", 4),
+                    ("scroll of flying", "scroll.*\\bfly", 3),
+                    ("scroll of identify", "scroll.*\\bidentif", 3),
+                    ("potion of cure poison", "potion of cure poison", 2),
+                    ("lantern", "\\blantern\\b", 4),
+                ]),
+                "poisoned_pattern": _cval("POISONED_RE", {}).get("pattern") if isinstance(_cval("POISONED_RE"), dict) else "You feel very sick|You shiver and suffer",
+            },
+        },
+        {
+            "key": "cb_disk_hit_margin_and_killtrack_100",
+            "domain": "combat_mechanic",
+            "subject": "HIT_MARGIN burst guard and SMAUG killtrack // 100",
+            "predicate": "one_round_burst_safety_and_distinct_killtrack",
+            "origin": "cartobot_tested",
+            "lines": f"{_cline('HIT_MARGIN', 'L341')}, {_cline('Bot.killtrack_size', 'L2382-2400')}",
+            "text": (
+                f"Hold off dangerous rooms/mobs until max HP >= HIT_MARGIN ({float(_cval('HIT_MARGIN', 2.5))}) * recorded opening-round burst. "
+                "SMAUG pcdata->killed stores distinct mob kinds (each repeating up to 50) sized max(2, min(25, (level + 3) * 25 // 100)) "
+                "with LEVEL_AVATAR=100 (e.g. L1=2, L40=10, L50=13, L57=15)."
+            ),
+            "effects": {
+                "hit_margin": float(_cval("HIT_MARGIN", 2.5)),
+                "killtrack_size_formula": "max(2, min(25, (level + 3) * 25 // 100))",
+                "distinct_mob_ring": True,
+            },
+        },
+        {
+            "key": "cb_disk_warmup_and_combat_skills",
+            "domain": "skill",
+            "subject": "warmup pre-fight buff and COMBAT_SKILLS",
+            "predicate": "warmup_cramps_cooldown_and_expiry",
+            "origin": "cartobot_tested",
+            "lines": f"{_cline('COMBAT_SKILLS', 'L79')}, L6264-6278",
+            "text": (
+                f"COMBAT_SKILLS ({list(_cval('COMBAT_SKILLS') or ['critical strike', 'pummel', 'frenzy', 'warmup'])}) include pre-fight `warmup` "
+                "(+level HP, +1 DEX for level*10 ticks): 'rigorous warm-up' sets 4h cooldown cleared early on 'Your muscles have cooled down'; "
+                "'cramps' retries in 60s; other failures retry in 600s."
+            ),
+            "effects": {
+                "combat_skills": list(_cval("COMBAT_SKILLS") or ["critical strike", "pummel", "frenzy", "warmup"]),
+                "warmup_success_cooldown_sec": 14400,
+                "warmup_cramps_retry_sec": 60,
+                "warmup_fail_retry_sec": 600,
+            },
+        },
+        {
+            "key": "cb_disk_align_barred_and_negative_hit_dam",
+            "domain": "equipment_rule",
+            "subject": "align_barred negative hitroll+damroll weapon guard and victim_align",
+            "predicate": "alignment_zap_and_weapon_stat_safety",
+            "origin": "cartobot_tested",
+            "lines": f"{_cline('Bot.align_barred', 'L4635-4645')}, {_cline('Bot.weapon_wanted', 'L4647-4681')}, {_cline('Bot.victim_align', 'L2774-2833')}",
+            "text": (
+                "Skip hunting or equipping items whose anti-evil/anti-good/anti-neutral flags bar current alignment, and reject weapons whose "
+                "hitroll + damroll < 0 in weapon_wanted/id_verdict when already armed. victim_align tracks good-mob kills that swing alignment downward."
+            ),
+            "effects": {
+                "align_barred_check": True,
+                "reject_negative_hit_dam_weapons": True,
+                "victim_align_tracked": True,
+            },
+        },
+        {
+            "key": "cb_disk_worn_pay_stay_rotation",
+            "domain": "progression",
+            "subject": "WORN_PAY and WORN_MIN_CP mainland zone rotation",
+            "predicate": "xp_decay_rotation_threshold",
+            "origin": "cartobot_tested",
+            "lines": f"{_cline('WORN_PAY', 'L287-288')}, {_cline('Bot.stay_worn', 'L2546-2551')}",
+            "text": (
+                f"Rotate off a mainland zone once weighted earners pay below WORN_PAY={float(_cval('WORN_PAY', 0.3))} of fresh XP worth, "
+                f"requiring at least WORN_MIN_CP={int(_cval('WORN_MIN_CP', 120))} copper on hand or in bank for return travel and scrolls."
+            ),
+            "effects": {
+                "worn_pay": float(_cval("WORN_PAY", 0.3)),
+                "worn_min_cp": int(_cval("WORN_MIN_CP", 120)),
+            },
+        },
     ]
     for rec in delta_2026_records:
         add(
@@ -1295,6 +1480,11 @@ def import_cartobot_bundle(
             bundle_text = bpath.read_text(encoding="utf-8", errors="replace")
             bundle_hash = hashlib.sha256(bundle_text.encode("utf-8", errors="replace")).hexdigest()
             sections = split_bundle_sections(bundle_text)
+
+    disk_supplements: list[str] = []
+    if zip_bytes is None and zip_path is None:
+        if bundle_path is None or Path(bundle_path).resolve() == DEFAULT_CARTOBOT_BUNDLE_PATH.resolve():
+            disk_supplements = supplement_sections_from_disk_cartobot(sections)
 
     records = _build_extracted_records(bundle_text, sections)
 
@@ -1408,6 +1598,7 @@ def import_cartobot_bundle(
         "records_extracted": len(records),
         "claims_created_last_run": created,
         "claims_unchanged_last_run": unchanged,
+        "disk_supplements": disk_supplements,
         "by_category": dict(sorted(by_category.items())),
         "by_origin": dict(sorted(by_origin.items())),
     }
@@ -1417,6 +1608,7 @@ def import_cartobot_bundle(
         "importer_version": CARTOBOT_IMPORTER_VERSION,
         "bundle_path": str(bpath),
         "bundle_hash": bundle_hash,
+        "disk_supplements": disk_supplements,
         "records_extracted": len(records),
         "claims_created": created,
         "claims_unchanged": unchanged,

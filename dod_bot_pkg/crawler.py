@@ -660,6 +660,23 @@ class MasterCrawler:
             return
         plain_lines = [strip_ansi(l) for l in lines]
         entries, unknown = parse_slist_block(cls_name, plain_lines)
+        has_personal_current = bool(entries and any(bool(e.get("has_current")) for e in entries))
+        from dod_bot_pkg.skills import split_class_names
+
+        multi_class_char = len(split_class_names(char_class)) > 1
+        if entries and has_personal_current and (not is_own_class or multi_class_char):
+            self.db.set_class_crawl_status(
+                cls_name,
+                "refused_wrong_class",
+                refusal_message="returned_character_slist_for_wrong_or_unknown_class",
+                last_character_class=char_class,
+            )
+            self.db.log_unknown_line(
+                f"slist {cls_name}",
+                f"Refused personal Format-A slist output while crawling class '{cls_name}'",
+                f"crawl_slist_wrong_class_{cls_name}",
+            )
+            return
         if entries:
             for e in entries:
                 self.db.upsert_skill(

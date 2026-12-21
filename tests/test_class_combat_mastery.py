@@ -108,7 +108,7 @@ class TestClassCombatMastery(unittest.TestCase):
             ("Cleric", {"wis": 1, "con": 2, "int": 2}, ["wis", "con"]),
             ("Warrior", {"str": 1, "con": 2, "dex": 2}, ["str", "con"]),
             ("Thief", {"dex": 1, "str": 2, "con": 2}, ["dex", "str"]),
-            ("Vampire", {"str": 1, "con": 1, "dex": 1, "hp": 2}, ["str", "con", "dex"]),
+            ("Vampire", {"dex": 1, "str": 1, "con": 1, "hp": 2}, ["dex", "str", "con"]),
         ]
         for cls, caps, expected_seq in archetypes:
             db_cls = BotDatabase(Path(self.tmp.name) / f"train_{cls.lower()}.db")

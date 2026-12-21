@@ -41,16 +41,19 @@ export function InstallChecklistView() {
           <div>
             <div className="font-semibold text-slate-900 mb-1">1. Start Python Brain</div>
             <p className="text-xs leading-relaxed">
-              Run <code className="bg-slate-100 px-1 rounded">python -m unittest discover -s tests -v</code> from the repo root, then start{' '}
-              <code className="bg-slate-100 px-1 rounded">python -m dod_bot_pkg.brain</code>.
+              Run <code className="bg-slate-100 px-1 rounded">Start_Bot.bat</code> (or{' '}
+              <code className="bg-slate-100 px-1 rounded">python -m dod_bot_pkg.verify_launcher --start-brain</code>) to
+              back up SQLite and start the localhost bridge. Stop safely with{' '}
+              <code className="bg-slate-100 px-1 rounded">Stop_Bot.bat</code>.
             </p>
           </div>
           <div>
             <div className="font-semibold text-slate-900 mb-1">2. Load Mudlet Bridge</div>
             <p className="text-xs leading-relaxed">
-              Open Mudlet 5.0.2 Scripts (<code className="bg-slate-100 px-1 rounded">Alt+I</code>), create a script item,
-              paste <code className="bg-slate-100 px-1 rounded">dod_bot_bridge.lua</code>, and verify{' '}
-              <code className="bg-slate-100 px-1 rounded">require("socket")</code> succeeds.
+              Open Mudlet 5.0.2 Scripts (<code className="bg-slate-100 px-1 rounded">Alt+I</code>), load{' '}
+              <code className="bg-slate-100 px-1 rounded">mudlet/dod_bot_bridge.lua</code>, and connect to{' '}
+              <code className="bg-slate-100 px-1 rounded">tdod.org:4000</code>. Built-in{' '}
+              <code className="bg-slate-100 px-1 rounded">postHTTP/getHTTP</code> fallback works out of the box if LuaSocket is absent.
             </p>
           </div>
           <div>

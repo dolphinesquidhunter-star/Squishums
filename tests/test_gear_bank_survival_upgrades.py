@@ -540,7 +540,7 @@ class TestMultiCurrencyAndBank(unittest.TestCase):
         self.tmp.cleanup()
 
     def test_multi_currency_score_parsing_conversion_and_restock(self) -> None:
-        self.assertEqual(normalize_currency_to_copper(2, "platinum"), 2000)
+        self.assertEqual(normalize_currency_to_copper(2, "platinum"), 1000)
         self.assertEqual(normalize_currency_to_copper(5, "gold"), 500)
         self.assertEqual(normalize_currency_to_copper(3, "silver"), 30)
         self.assertEqual(normalize_currency_to_copper(9, "copper"), 9)
@@ -554,9 +554,9 @@ class TestMultiCurrencyAndBank(unittest.TestCase):
                 "Intelligence: 12   Charisma: 14",
             ]
         )
-        self.assertEqual(parsed["total_copper"], 1245)
-        self.assertEqual(parsed["gold"], 12)
-        self.assertTrue(sup.can_afford(120, "silver"))  # 1200c <= 1245c
+        self.assertEqual(parsed["total_copper"], 745)
+        self.assertEqual(parsed["gold"], 7)
+        self.assertTrue(sup.can_afford(70, "silver"))  # 700c <= 745c
         self.assertTrue(sup.can_afford(1, "platinum"))
         self.assertFalse(sup.can_afford(2, "platinum"))
 
@@ -590,7 +590,7 @@ class TestMultiCurrencyAndBank(unittest.TestCase):
         self.assertIsNotNone(plan)
         res = asyncio.run(sup2.restock_supplies())
         self.assertTrue(res["restocked"])
-        self.assertEqual(self.db.get_character_state()["total_copper"], 745)  # 1245 - 500 = 745
+        self.assertEqual(self.db.get_character_state()["total_copper"], 245)  # 745 - 500 = 245
 
     def test_bank_help_balance_withdraw_and_shopping_auto_withdrawal(self) -> None:
         sk_n = self.db.upsert_shop("Nestor", self.r_shop, 11, "Knat", "list")

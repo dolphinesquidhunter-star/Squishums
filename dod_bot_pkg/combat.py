@@ -57,7 +57,9 @@ _DEBUFF_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         "poison",
         re.compile(
             r"(?:you\s+(?:are|feel)\s+(?:very\s+)?poison(?:ed)?|"
-            r"you\s+shiver\s+(?:and\s+suffer\s+)?from\s+poison|"
+            r"you\s+feel\s+very\s+sick|"
+            r"you\s+shiver\s+and\s+suffer(?:\s+from\s+poison)?|"
+            r"you\s+shiver\s+from\s+poison|"
             r"you\s+are\s+sickened\s+by\s+poison)",
             re.IGNORECASE,
         ),
@@ -183,6 +185,8 @@ class CombatActionSpec:
     requires_out_of_combat: bool = False
     requires_pierce_weapon: bool = False
     skill_name: Optional[str] = None
+    min_pos: Optional[str] = None
+    required_style: Optional[str] = None
 
     def format_cmd(self, target: str) -> str:
         if "{target}" in self.command_template:
@@ -1906,6 +1910,16 @@ class CombatEngine:
         clean = plain_line.strip()
         if not clean:
             return None
+        if "muscles have cooled down" in clean.lower():
+            removed = self._remove_expired_buff("warmup")
+            dur = self._track_affect_duration("removed", removed[0] if removed else "warmup", polarity="buff")
+            self.db.set_kv("skills:warmup_cooldown_until_utc", None)
+            if self.gate is not None and hasattr(self.gate, "clear_cooldown"):
+                try:
+                    self.gate.clear_cooldown("skills:warmup")
+                except Exception:
+                    pass
+            return {"kind": "buff_expired", "hint": "warmup", "removed": removed or ["warmup"], "duration_sec": dur}
         m_wear = _BUFF_WEAR_OFF_RE.match(clean)
         if m_wear:
             hint = (m_wear.group(1) or m_wear.group(2) or "").strip()
@@ -3439,8 +3453,53 @@ class CombatEngine:
             if getattr(spec, "requires_pierce_weapon", False) and eff_weapon_low not in _PIERCE_WEAPON_TYPES:
                 continue
 
-            # Learned mob immunity / resistance gate
+            # MinPos & required combat_style gating (e.g. from `slist`: MinPos: fighting (evasive))
             act_name = getattr(spec, "skill_name", None) or self._extract_action_name(cmd)
+            spec_min_pos = getattr(spec, "min_pos", None)
+            spec_req_style = getattr(spec, "required_style", None)
+            if (spec_min_pos is None or spec_req_style is None) and act_name:
+                try:
+                    cs_meta = self.db.get_character_skill_record(
+                        st_now.get("char_name"),
+                        st_now.get("class_name"),
+                        act_name,
+                    )
+                    if cs_meta:
+                        if spec_min_pos is None:
+                            spec_min_pos = cs_meta.get("min_pos")
+                        if spec_req_style is None:
+                            spec_req_style = cs_meta.get("required_style")
+                except Exception:
+                    pass
+            if spec_min_pos and hasattr(self.db, "is_position_compatible"):
+                cur_pos = st_now.get("position")
+                if not self.db.is_position_compatible(cur_pos, spec_min_pos, in_combat=in_combat_now):
+                    # Try waking/standing once only if out of combat and resting/sleeping/sitting
+                    cur_pos_low = str(cur_pos or "").strip().lower()
+                    if (not in_combat_now) and cur_pos_low in ("sleeping", "resting", "sitting"):
+                        try:
+                            if cur_pos_low == "sleeping":
+                                await self.gate.send("wake", cooldown_key="combat:minpos_wake", respect_cooldown=False)
+                            await self.gate.send("stand", cooldown_key="combat:minpos_stand", respect_cooldown=False)
+                            self.db.update_character_vitals(position="standing")
+                            st_now = self.db.get_character_state()
+                        except FailedActionError:
+                            pass
+                    if not self.db.is_position_compatible(st_now.get("position"), spec_min_pos, in_combat=in_combat_now):
+                        continue
+            if spec_req_style and hasattr(self.db, "is_style_compatible"):
+                cur_style_now = st_now.get("combat_style")
+                if not self.db.is_style_compatible(cur_style_now, spec_req_style):
+                    try:
+                        sw_res = await self.set_combat_style(spec_req_style)
+                        if sw_res.get("changed"):
+                            st_now = self.db.get_character_state()
+                    except Exception:
+                        pass
+                    if not self.db.is_style_compatible(st_now.get("combat_style"), spec_req_style):
+                        continue
+
+            # Learned mob immunity / resistance gate
             if act_name and self.db.is_mob_immune_to(
                 eff_mob_name,
                 act_name,

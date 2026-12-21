@@ -19,16 +19,16 @@ import { SampleRequestsView } from './components/SampleRequestsView';
 type NavSection = 'overview' | 'credentials' | 'tester' | 'files' | 'safety' | 'checklist';
 
 const NAV_ITEMS: Array<{ id: NavSection; label: string; icon: typeof ListChecks }> = [
-  { id: 'overview', label: 'Sample Gate & Spec', icon: ListChecks },
   { id: 'credentials', label: 'Live Ops & Credentials', icon: KeyRound },
   { id: 'tester', label: 'Parser & Log Tester', icon: Terminal },
   { id: 'files', label: 'Deliverable Files', icon: FileCode2 },
   { id: 'safety', label: 'SQLite & Safety Guards', icon: Database },
   { id: 'checklist', label: 'Install & Checklist', icon: CheckSquare },
+  { id: 'overview', label: 'Sample Gate & Spec', icon: ListChecks },
 ];
 
 export default function App() {
-  const [section, setSection] = useState<NavSection>('overview');
+  const [section, setSection] = useState<NavSection>('credentials');
 
   const activeNav = NAV_ITEMS.find((n) => n.id === section) ?? NAV_ITEMS[0];
 

@@ -17,3 +17,13 @@ For every log: record filename/source ID/version/hash, total lines and processed
 Prior project context identified a Dec 5 gameplay log of approximately 9,777 lines and a GPT3 autonomous gameplay log of 112 lines, plus GPTR2 captures and verification reports. These are historical identifiers/counts; confirm current source availability and exact coverage. Do not assume they are the only logs.
 
 A state delta without a correlated command is not proof of causation. A manually performed action is not proof of autonomous capability. A simulated scenario is not live verification.
+
+## Measured Repository Logs & Verified Root-Cause Regressions
+- **Measured Line Counts (`wc -l`)**: `GPT3.txt` (`112` lines), `GPTR.txt` (`242` lines), `GPTR2.txt` (`415` lines), `egg.txt` (`17,082` lines), `2026-12-20#23-05-18.txt` (`1,672` lines).
+- **Lv5 Unreachable `visit_location` False Completion (`dod_bot_pkg/quests.py`, `dod_bot_pkg/orchestrator.py`)**:
+  - *Root Cause*: `QuestEngine._step_visit_location` evaluated `arrived = bool(cur_key and (not dest_keys or cur_key in dest_keys))`, which treated any unmapped quest destination (`dest_keys == set()` despite non-empty `room_hint`/`target_room`/`target_area`) as already arrived and completed!
+  - *Fix*: When `dest_keys` is empty and a destination hint exists, mark the quest `needs_review` and return `outcome="visit_destination_unreachable"`, `executed=False`. `BotOrchestrator` now treats `executed=False`, `needs_review=True`, and `visit_destination_unreachable` as failure outcomes recorded in `ActivePlaySupervisor.lessons`.
+  - *Verification*: Exercised end-to-end through `BotOrchestrator.step_once()` in `tests/test_master_reconciliation_regressions.py` (`OFFLINE_VERIFIED`).
+- **Lv5 Quest Reward Hijack (`dod_bot_pkg/planner.py`, `dod_bot_pkg/equipment.py`)**:
+  - *Fix*: `_quest_reward_goal_matches` and `evaluate_gear_run` exclude quests that are completed, abandoned, unsolvable, `needs_review`, or above the character's level (`suggested_level > char_lvl`). Verified through `TaskPlanner` & `BotOrchestrator` offline regressions.
+

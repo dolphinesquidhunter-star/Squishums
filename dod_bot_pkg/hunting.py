@@ -1029,8 +1029,38 @@ class HuntingManager:
 
     @staticmethod
     def compute_killtrack_size(level: int) -> int:
-        """SMAUG pcdata->killed FIFO ring size: URANGE(2, (level + 3) * 25 / 50, 25)."""
-        return max(2, min(25, (max(1, int(level)) + 3) * 25 // 50))
+        """SMAUG pcdata->killed FIFO ring size: URANGE(2, (level + 3) * 25 / 100, 25)."""
+        return max(2, min(25, (max(1, int(level)) + 3) * 25 // 100))
+
+    @staticmethod
+    def _normalize_killtrack_ring(raw_ring: Any) -> list[dict[str, Any]]:
+        if not isinstance(raw_ring, list):
+            return []
+        merged: list[dict[str, Any]] = []
+        by_mob: dict[str, dict[str, Any]] = {}
+        for item in raw_ring:
+            if not isinstance(item, dict):
+                continue
+            mob = str(item.get("mob") or "").strip().lower()
+            if not mob:
+                continue
+            cnt = max(1, int(item.get("count") or 1))
+            if mob in by_mob:
+                by_mob[mob]["count"] = min(50, int(by_mob[mob]["count"]) + cnt)
+                if item.get("xp") is not None:
+                    by_mob[mob]["xp"] = item.get("xp")
+                if item.get("ts") is not None:
+                    by_mob[mob]["ts"] = item.get("ts")
+            else:
+                entry = {
+                    "mob": mob,
+                    "count": min(50, cnt),
+                    "xp": item.get("xp"),
+                    "ts": item.get("ts"),
+                }
+                by_mob[mob] = entry
+                merged.append(entry)
+        return merged
 
     def record_kill_in_ring(
         self,
@@ -1039,21 +1069,30 @@ class HuntingManager:
         level: Optional[int] = None,
         xp_gained: Optional[int] = None,
     ) -> dict[str, Any]:
-        """Track recent kills in a SMAUG-sized FIFO ring (distinguishing repeat exhaustion from noxp)."""
+        """Track distinct mob kinds in a SMAUG-sized FIFO ring (distinguishing repeat exhaustion from noxp)."""
         clean = clean_mob_name_from_presence(mob_name) or str(mob_name or "").strip()
         if not clean:
             return {"count": 0, "cap": 2, "exhausted": False}
         bare = re.sub(r"^(?:a|an|the)\s+", "", clean, flags=re.IGNORECASE).strip().lower()
         eff_lvl = int(level if level is not None else (self.db.get_character_state().get("level") or 1))
         cap = self.compute_killtrack_size(eff_lvl)
-        ring = self.db.get_kv("killtrack_fifo_ring")
-        if not isinstance(ring, list):
-            ring = []
-        ring.append({"mob": bare, "xp": xp_gained, "ts": self._now_utc()})
+        ring = self._normalize_killtrack_ring(self.db.get_kv("killtrack_fifo_ring"))
+        now_u = self._now_utc()
+        matched: Optional[dict[str, Any]] = None
+        for entry in ring:
+            if entry["mob"] == bare:
+                entry["count"] = min(50, int(entry.get("count") or 1) + 1)
+                entry["xp"] = xp_gained
+                entry["ts"] = now_u
+                matched = entry
+                break
+        if matched is None:
+            matched = {"mob": bare, "count": 1, "xp": xp_gained, "ts": now_u}
+            ring.append(matched)
         if len(ring) > cap:
             ring = ring[-cap:]
         self.db.set_kv("killtrack_fifo_ring", ring)
-        cnt = sum(1 for item in ring if isinstance(item, dict) and item.get("mob") == bare)
+        cnt = int(matched["count"])
         return {"mob": bare, "count": cnt, "cap": cap, "exhausted": cnt >= 16}
 
     def get_repeat_kill_count(self, mob_name: str) -> int:
@@ -1061,10 +1100,8 @@ class HuntingManager:
         bare = re.sub(r"^(?:a|an|the)\s+", "", clean, flags=re.IGNORECASE).strip().lower()
         if not bare:
             return 0
-        ring = self.db.get_kv("killtrack_fifo_ring")
-        if not isinstance(ring, list):
-            return 0
-        return sum(1 for item in ring if isinstance(item, dict) and item.get("mob") == bare)
+        ring = self._normalize_killtrack_ring(self.db.get_kv("killtrack_fifo_ring"))
+        return sum(int(item.get("count") or 1) for item in ring if item.get("mob") == bare)
 
     def is_mob_killtrack_exhausted(self, mob_name: str, *, threshold: int = 16) -> bool:
         """True when a mob hits >= threshold inside the SMAUG pcdata->killed ring without permanent noxp."""

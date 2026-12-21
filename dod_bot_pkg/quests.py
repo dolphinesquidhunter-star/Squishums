@@ -1020,7 +1020,9 @@ class QuestManager:
         name = str(quest.get("name") or "").lower()
         raw = str(quest.get("raw_line") or "").lower()
         mob = str(quest.get("target_mob") or "").lower()
-        src = str(quest.get("source_type") or "").lower()
+        src = str(quest.get("source_type") or "").strip().lower()
+        if src in ("clerk", "questmaster", "catalog", "quest_guide"):
+            return False
         return (
             src == "starter"
             or "yigos" in name
@@ -4110,7 +4112,19 @@ class QuestManager:
 
         # Handle visit_location on arrival
         if qtype == "visit_location":
-            arrived = bool(cur_key and (not dest_keys or cur_key in dest_keys))
+            has_dest_hint = bool(
+                quest.get("room_hint")
+                or req.get("target_room")
+                or quest.get("target_area")
+            )
+            arrived = bool(
+                cur_key
+                and (
+                    (cur_key in dest_keys)
+                    if dest_keys
+                    else (not has_dest_hint)
+                )
+            )
             if arrived:
                 if self._has_pending_turn_in(steps):
                     nxt = self._mark_steps_done_before_turn_in(qname, steps, requirements=req)

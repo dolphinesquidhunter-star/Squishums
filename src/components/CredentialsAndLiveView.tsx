@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -251,6 +251,7 @@ export function CredentialsAndLiveView() {
   const [replayResult, setReplayResult] = useState<ReplaySimPayload | null>(null);
 
   const [selectedCharId, setSelectedCharId] = useState<string>('loriska');
+  const syncedInitialCharRef = useRef(false);
   const [passwordInput, setPasswordInput] = useState<string>('');
   const [savingPassword, setSavingPassword] = useState(false);
   const [saveMessage, setSaveMessage] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
@@ -270,7 +271,8 @@ export function CredentialsAndLiveView() {
       } else {
         setStatus(data);
         const activeId = data.validation?.active_character;
-        if (activeId && !selectedCharId) {
+        if (activeId && !syncedInitialCharRef.current) {
+          syncedInitialCharRef.current = true;
           setSelectedCharId(activeId);
         }
       }
@@ -279,7 +281,7 @@ export function CredentialsAndLiveView() {
     } finally {
       setLoading(false);
     }
-  }, [selectedCharId]);
+  }, []);
 
   useEffect(() => {
     void fetchStatus();
