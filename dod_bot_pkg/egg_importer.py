@@ -172,6 +172,16 @@ def parse_egg_file(egg_text: str) -> dict[str, Any]:
         kw = str(ent["primary_keyword"]).strip().upper()
         if kw and kw not in hlist_by_kw:
             hlist_by_kw[kw] = ent
+    compact_hlist_topics: dict[str, list[str]] = {}
+    for keyword in hlist_by_kw:
+        compact_hlist_topics.setdefault(re.sub(r"\s+", "", keyword), []).append(keyword)
+
+    def _canonical_hlist_topic(topic: str) -> str:
+        normalized = " ".join(topic.split()).upper()
+        if normalized in hlist_by_kw:
+            return normalized
+        matches = compact_hlist_topics.get(re.sub(r"\s+", "", normalized), [])
+        return matches[0] if len(matches) == 1 else normalized
 
     # Parse all help "<TOPIC>" entries from [HELP SWEEPER] session
     help_entries: list[dict[str, Any]] = []
@@ -253,7 +263,7 @@ def parse_egg_file(egg_text: str) -> dict[str, Any]:
             _flush_entry()
             current_req_idx = int(m_req.group(1))
             current_req_total = int(m_req.group(2))
-            current_topic = m_req.group(3).strip().upper()
+            current_topic = _canonical_hlist_topic(m_req.group(3))
             continue
         if current_topic is not None and not collecting_body:
             m_cmd = _SWEEPER_CMD_RE.match(st)
