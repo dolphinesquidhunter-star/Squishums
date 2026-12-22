@@ -293,7 +293,12 @@ class TelnetCaptureRecorder:
 
 def import_raw_telnet_transcript(
     db: BotDatabase,
-    lines_or_chunks: list[str | bytes | tuple[float, str, bool]],
+    lines_or_chunks: list[
+        str
+        | bytes
+        | tuple[float, str, bool]
+        | tuple[float, str, bool, str]
+    ],
     *,
     capture_id: Optional[str] = None,
     label: str = "imported_telnet_transcript",
@@ -304,7 +309,15 @@ def import_raw_telnet_transcript(
     default_step_dt: float = 0.05,
     extra_secrets: Optional[list[str]] = None,
 ) -> str:
-    """Persist raw recorded MUD lines or RFC854 byte chunks for deterministic replay."""
+    """Persist MUD lines or RFC854 chunks; 4-tuples may mark inbound, outbound, or metadata."""
+    for entry in lines_or_chunks:
+        if not isinstance(entry, tuple):
+            continue
+        if len(entry) not in (3, 4):
+            raise ValueError("Transcript tuples must contain 3 or 4 values")
+        if len(entry) == 4 and entry[3] not in {"inbound", "outbound", "metadata"}:
+            raise ValueError(f"Unsupported transcript direction: {entry[3]!r}")
+
     cid = capture_id or f"cap_{uuid.uuid4().hex[:10]}"
     secrets = list(extra_secrets or [])
     db.create_telnet_capture_session(
@@ -339,14 +352,22 @@ def import_raw_telnet_transcript(
                 commit=False,
             )
         elif isinstance(entry, tuple):
-            dt, raw_str, p_hint = entry
+            if len(entry) == 3:
+                dt, raw_str, p_hint = entry
+                direction = "inbound"
+            elif len(entry) == 4:
+                dt, raw_str, p_hint, direction = entry
+                if direction not in {"inbound", "outbound", "metadata"}:
+                    raise ValueError(f"Unsupported transcript direction: {direction!r}")
+            else:
+                raise ValueError("Transcript tuples must contain 3 or 4 values")
             rel_ts = float(dt)
             scrubbed = scrub_log_text(redact_secrets(str(raw_str), secrets), extra_secrets=secrets)
             db.append_telnet_capture_event(
                 cid,
                 seq=idx,
                 rel_ts_sec=round(rel_ts, 4),
-                direction="inbound",
+                direction=direction,
                 raw_ansi=scrubbed,
                 plain_text=strip_ansi(scrubbed),
                 is_prompt_hint=bool(p_hint),
@@ -1440,7 +1461,8 @@ class ReplayRunner:
                         last_rel_ts = ev_ts
 
                     pre_s = _compact_state_snapshot(brain.db)
-                    if ev.get("direction") == "raw_bytes_chunk" and ev.get("raw_b64"):
+                    source_direction = str(ev.get("direction") or "")
+                    if source_direction == "raw_bytes_chunk" and ev.get("raw_b64"):
                         chunk = base64.b64decode(ev["raw_b64"])
                         telnet_decoder._feed_bytes(chunk)
                         if telnet_decoder._line_buf:
@@ -1449,23 +1471,32 @@ class ReplayRunner:
                             )
                             if looks_like_prompt(plain_tail):
                                 telnet_decoder._emit_buffer(is_prompt_hint=True)
-                    else:
+                    elif source_direction == "inbound":
                         brain.on_incoming_line(
                             ev.get("raw_ansi") or "",
                             ev.get("plain_text") or "",
                             is_prompt_hint=bool(ev.get("is_prompt_hint")),
                         )
+                    elif source_direction not in {"outbound", "metadata"}:
+                        raise ValueError(
+                            f"Unsupported Telnet capture direction: {source_direction!r}"
+                        )
                     post_s = _compact_state_snapshot(brain.db)
 
                     dec_task = None
                     dec_reason = None
-                    if evaluate_planner and ev.get("is_prompt_hint"):
+                    if (
+                        evaluate_planner
+                        and source_direction in {"inbound", "raw_bytes_chunk"}
+                        and ev.get("is_prompt_hint")
+                    ):
                         plan = brain.planner.plan_next_task(brain.db.get_character_state())
                         dec_task = plan.task_type
                         dec_reason = plan.reason
 
                     step_rec = {
                         "seq": idx,
+                        "source_direction": source_direction,
                         "sim_ts_sec": fake_clock(),
                         "input_line": ev.get("plain_text"),
                         "decision_task": dec_task,
@@ -1479,6 +1510,12 @@ class ReplayRunner:
                         seq=idx,
                         sim_ts_sec=fake_clock(),
                         input_line=ev.get("plain_text"),
+                        parsed_events=[
+                            {
+                                "source_direction": source_direction,
+                                "capture_seq": int(ev.get("seq") or idx),
+                            }
+                        ],
                         decision_task=dec_task,
                         decision_reason=dec_reason,
                         pre_state=pre_s,
@@ -1530,6 +1567,7 @@ class ReplayRunner:
                     "capture_id": capture_id,
                     "status": status,
                     "steps_executed": len(recorded_steps),
+                    "commands_issued": 0,
                     "checks_passed": checks_passed,
                     "checks_failed": checks_failed,
                     "final_state": final_state,

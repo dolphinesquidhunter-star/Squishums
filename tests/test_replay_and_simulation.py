@@ -146,6 +146,60 @@ class TestTelnetCaptureAndReplay(unittest.TestCase):
         steps = self.db.get_sim_verification_steps(sim_run_id)
         self.assertGreaterEqual(len(steps), 1)
 
+    def test_directional_log_lines_replay_only_server_input(self) -> None:
+        entries: list[
+            str
+            | bytes
+            | tuple[float, str, bool]
+            | tuple[float, str, bool, str]
+        ] = [
+            (0.1, "Log session starting at 12:00", False, "metadata"),
+            (0.2, "slist mage", False, "outbound"),
+            (0.3, "Score for ReplayHero", False, "inbound"),
+            (0.4, "Name: ReplayHero Class: Warrior Race: Human", False, "inbound"),
+            (0.5, "Level: 5 Alignment: 0", False, "inbound"),
+            (0.6, "[BOT|160/200hp 0/0bp 90/100mana 110/120mv 0 500/2000 day Room:3001]>", True, "inbound"),
+        ]
+        capture_id = import_raw_telnet_transcript(
+            self.db,
+            entries,
+            label="directional_log",
+            provenance="captured_raw",
+        )
+
+        events = self.db.get_telnet_capture_events(capture_id)
+        self.assertEqual(
+            [event["direction"] for event in events],
+            ["metadata", "outbound", "inbound", "inbound", "inbound", "inbound"],
+        )
+        result = ReplayRunner.replay_capture(
+            self.db,
+            capture_id,
+            expected={"char_name": "ReplayHero", "level": 5, "hp_cur": 160},
+            allow_unknown_lines=0,
+        )
+
+        self.assertEqual(result["status"], "PASS", result.get("defects"))
+        self.assertEqual(result["steps_executed"], len(entries))
+        self.assertEqual(result["commands_issued"], 0)
+        steps = self.db.get_sim_verification_steps(result["sim_run_id"])
+        self.assertEqual(
+            [step["parsed_events"][0]["source_direction"] for step in steps],
+            [event["direction"] for event in events],
+        )
+        self.assertIsNone(steps[0]["decision_task"])
+        self.assertIsNone(steps[1]["decision_task"])
+
+    def test_import_rejects_invalid_direction_without_partial_capture(self) -> None:
+        capture_id = "invalid_direction"
+        with self.assertRaisesRegex(ValueError, "Unsupported transcript direction"):
+            import_raw_telnet_transcript(
+                self.db,
+                [(0.1, "not a valid event", False, "sideways")],
+                capture_id=capture_id,
+            )
+        self.assertIsNone(self.db.get_telnet_capture_session(capture_id))
+
     def test_provenance_guards_reject_live_and_empirical(self) -> None:
         for forbidden in ("live_mud", "empirical"):
             with self.assertRaises(ValueError):
