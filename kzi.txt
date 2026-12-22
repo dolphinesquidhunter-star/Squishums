@@ -1,0 +1,672 @@
+C:\Users\shotu\Desktop\DodBot>python -m dod_bot_pkg.brain
+2026-12-21 20:15:54,197 [INFO] dod_config: Local credentials file not found (dod_local_credentials.json); running without auto-login secrets.
+2026-12-21 20:15:54,261 [INFO] dod_brain: DoD Python Brain listening on ('127.0.0.1', 4765) (DB: dod_master.db, mode: mudlet)
+2026-12-21 20:16:14,304 [INFO] dod_brain: Mudlet connected via HTTP bridge (session=mudlet-1797905774-4-710528)
+2026-12-21 20:16:14,344 [WARNING] dod_mudlet_map: Vnum #1716 title changed from 'Underground Hideout' to 'Training Room' — flagging in log instead of overwriting.
+2026-12-21 20:16:14,344 [WARNING] dod_mudlet_map: Vnum #1716 title changed from 'Underground Hideout' to 'Hidden Tunnel' — flagging in log instead of overwriting.
+2026-12-21 20:16:14,344 [WARNING] dod_mudlet_map: Vnum #1716 title changed from 'Underground Hideout' to 'Southeast Outer Courtyard' — flagging in log instead of overwriting.
+2026-12-21 20:16:14,344 [WARNING] dod_mudlet_map: Vnum #1716 title changed from 'Underground Hideout' to 'Northeast Outer Courtyard' — flagging in log instead of overwriting.
+2026-12-21 20:16:14,345 [WARNING] dod_mudlet_map: Vnum #1716 title changed from 'Underground Hideout' to 'The Reading Room' — flagging in log instead of overwriting.
+2026-12-21 20:16:14,345 [WARNING] dod_mudlet_map: Vnum #1716 title changed from 'Underground Hideout' to 'A Plain Underground Room, before the Smithy' — flagging in log instead of overwriting.
+2026-12-21 20:16:14,396 [INFO] dod_orchestrator: Orchestrator stopped (Waiting for #botstart)
+2026-12-21 20:16:14,398 [WARNING] dod_brain: KILL SWITCH ENGAGED (Waiting for #botstart) — all bot sending halted.
+2026-12-21 20:16:54,825 [INFO] dod_orchestrator: [STATE] Loriska (Cleric Lv5) | HP 64/64 mana 146/146 MV 240/240 | Room: #1730 Magical Room (Hobgoblin Keep) | Gear=15
+2026-12-21 20:16:54,876 [INFO] dod_orchestrator: [NEEDS] lack=[low_heals, pending_training, corpse_recovery] ok=[weapon, armor, vitals_ok]
+2026-12-21 20:16:54,965 [INFO] dod_orchestrator: [GOAL] Survival -> corpse_recovery(1730::Magical Room::Hobgoblin Keep): Corpse timer active (0s remaining)
+2026-12-21 20:16:56,451 [INFO] dod_brain: Mudlet connected via HTTP bridge (session=mudlet-1797905816-5-343766)
+2026-12-21 20:16:56,465 [WARNING] dod_mudlet_map: Vnum #1716 title changed from 'Underground Hideout' to 'Training Room' — flagging in log instead of overwriting.
+2026-12-21 20:16:56,466 [WARNING] dod_mudlet_map: Vnum #1716 title changed from 'Underground Hideout' to 'Hidden Tunnel' — flagging in log instead of overwriting.
+2026-12-21 20:16:56,466 [WARNING] dod_mudlet_map: Vnum #1716 title changed from 'Underground Hideout' to 'Southeast Outer Courtyard' — flagging in log instead of overwriting.
+2026-12-21 20:16:56,466 [WARNING] dod_mudlet_map: Vnum #1716 title changed from 'Underground Hideout' to 'Northeast Outer Courtyard' — flagging in log instead of overwriting.
+2026-12-21 20:16:56,466 [WARNING] dod_mudlet_map: Vnum #1716 title changed from 'Underground Hideout' to 'The Reading Room' — flagging in log instead of overwriting.
+2026-12-21 20:16:56,466 [WARNING] dod_mudlet_map: Vnum #1716 title changed from 'Underground Hideout' to 'A Plain Underground Room, before the Smithy' — flagging in log instead of overwriting.
+2026-12-21 20:17:10,295 [INFO] dod_orchestrator: [FIX] issue='stalled_objective:corpse_recovery' -> action=alt_recovery:sync_current_room
+2026-12-21 20:17:10,606 [INFO] dod_orchestrator: [FIX] issue='stalled_objective:corpse_recovery' -> action=alt_recovery:explore
+2026-12-21 20:17:12,365 [INFO] dod_orchestrator: [FIX] issue='stalled_objective:corpse_recovery' -> action=alt_recovery:look
+2026-12-21 20:17:14,264 [INFO] dod_orchestrator: [FIX] issue='stalled_objective:corpse_recovery' -> action=alt_recovery:recall
+2026-12-21 20:17:14,543 [INFO] dod_orchestrator: [FIX] issue='stalled_objective:corpse_recovery' -> action=alt_recovery:sync_current_room
+2026-12-21 20:17:14,847 [INFO] dod_orchestrator: [FIX] issue='stalled_objective:corpse_recovery' -> action=alt_recovery:explore
+2026-12-21 20:17:16,069 [INFO] dod_orchestrator: [FIX] issue='stalled_objective:corpse_recovery' -> action=alt_recovery:look
+2026-12-21 20:17:16,783 [INFO] dod_orchestrator: [FIX] issue='stalled_objective:corpse_recovery' -> action=alt_recovery:recall
+2026-12-21 20:17:17,058 [INFO] dod_orchestrator: [FIX] issue='stalled_objective:corpse_recovery' -> action=alt_recovery:sync_current_room
+2026-12-21 20:17:17,365 [INFO] dod_orchestrator: [FIX] issue='stalled_objective:corpse_recovery' -> action=alt_recovery:explore
+2026-12-21 20:17:18,586 [INFO] dod_orchestrator: [FIX] issue='stalled_objective:corpse_recovery' -> action=alt_recovery:look
+2026-12-21 20:17:19,747 [INFO] dod_orchestrator: [FIX] issue='stalled_objective:corpse_recovery' -> action=alt_recovery:recall
+2026-12-21 20:17:20,034 [INFO] dod_orchestrator: [FIX] issue='stalled_objective:corpse_recovery' -> action=alt_recovery:sync_current_room
+2026-12-21 20:17:20,332 [INFO] dod_orchestrator: [FIX] issue='stalled_objective:corpse_recovery' -> action=alt_recovery:explore
+2026-12-21 20:17:21,565 [INFO] dod_orchestrator: [FIX] issue='stalled_objective:corpse_recovery' -> action=alt_recovery:look
+2026-12-21 20:17:21,845 [INFO] dod_orchestrator: [FIX] issue='stalled_objective:corpse_recovery' -> action=alt_recovery:recall
+2026-12-21 20:17:22,122 [INFO] dod_orchestrator: [FIX] issue='stalled_objective:corpse_recovery' -> action=alt_recovery:sync_current_room
+2026-12-21 20:17:22,426 [INFO] dod_orchestrator: [FIX] issue='stalled_objective:corpse_recovery' -> action=alt_recovery:explore
+2026-12-21 20:17:23,650 [INFO] dod_orchestrator: [FIX] issue='stalled_objective:corpse_recovery' -> action=alt_recovery:look
+2026-12-21 20:17:23,928 [INFO] dod_orchestrator: [FIX] issue='stalled_objective:corpse_recovery' -> action=alt_recovery:recall
+2026-12-21 20:17:24,215 [INFO] dod_orchestrator: [FIX] issue='stalled_objective:corpse_recovery' -> action=alt_recovery:sync_current_room
+2026-12-21 20:17:24,530 [INFO] dod_orchestrator: [FIX] issue='stalled_objective:corpse_recovery' -> action=alt_recovery:explore
+2026-12-21 20:17:25,766 [INFO] dod_orchestrator: [FIX] issue='stalled_objective:corpse_recovery' -> action=alt_recovery:look
+2026-12-21 20:17:26,038 [INFO] dod_orchestrator: [FIX] issue='stalled_objective:corpse_recovery' -> action=alt_recovery:recall
+2026-12-21 20:17:26,320 [INFO] dod_orchestrator: [FIX] issue='stalled_objective:corpse_recovery' -> action=alt_recovery:sync_current_room
+2026-12-21 20:17:26,636 [INFO] dod_orchestrator: [FIX] issue='stalled_objective:corpse_recovery' -> action=alt_recovery:explore
+2026-12-21 20:17:27,893 [INFO] dod_orchestrator: [FIX] issue='stalled_objective:corpse_recovery' -> action=alt_recovery:look
+2026-12-21 20:17:28,168 [INFO] dod_orchestrator: [FIX] issue='stalled_objective:corpse_recovery' -> action=alt_recovery:recall
+2026-12-21 20:17:28,443 [INFO] dod_orchestrator: [FIX] issue='stalled_objective:corpse_recovery' -> action=alt_recovery:sync_current_room
+2026-12-21 20:17:28,756 [INFO] dod_orchestrator: [FIX] issue='stalled_objective:corpse_recovery' -> action=alt_recovery:explore
+2026-12-21 20:17:29,996 [INFO] dod_orchestrator: [FIX] issue='stalled_objective:corpse_recovery' -> action=alt_recovery:look
+2026-12-21 20:17:30,265 [INFO] dod_orchestrator: [FIX] issue='stalled_objective:corpse_recovery' -> action=alt_recovery:recall
+2026-12-21 20:17:30,557 [INFO] dod_orchestrator: [FIX] issue='stalled_objective:corpse_recovery' -> action=alt_recovery:sync_current_room
+2026-12-21 20:17:30,857 [INFO] dod_orchestrator: [FIX] issue='stalled_objective:corpse_recovery' -> action=alt_recovery:explore
+2026-12-21 20:17:32,101 [INFO] dod_orchestrator: [FIX] issue='stalled_objective:corpse_recovery' -> action=alt_recovery:look
+2026-12-21 20:17:32,387 [INFO] dod_orchestrator: [FIX] issue='stalled_objective:corpse_recovery' -> action=alt_recovery:recall
+2026-12-21 20:17:32,667 [INFO] dod_orchestrator: [FIX] issue='stalled_objective:corpse_recovery' -> action=alt_recovery:sync_current_room
+2026-12-21 20:17:32,984 [INFO] dod_orchestrator: [FIX] issue='stalled_objective:corpse_recovery' -> action=alt_recovery:explore
+2026-12-21 20:17:34,228 [INFO] dod_orchestrator: [FIX] issue='stalled_objective:corpse_recovery' -> action=alt_recovery:look
+2026-12-21 20:17:34,517 [INFO] dod_orchestrator: [FIX] issue='stalled_objective:corpse_recovery' -> action=alt_recovery:recall
+2026-12-21 20:17:34,787 [INFO] dod_orchestrator: [FIX] issue='stalled_objective:corpse_recovery' -> action=alt_recovery:sync_current_room
+2026-12-21 20:17:35,108 [INFO] dod_orchestrator: [FIX] issue='stalled_objective:corpse_recovery' -> action=alt_recovery:explore
+2026-12-21 20:17:36,352 [INFO] dod_orchestrator: [FIX] issue='stalled_objective:corpse_recovery' -> action=alt_recovery:look
+2026-12-21 20:17:36,643 [INFO] dod_orchestrator: [FIX] issue='stalled_objective:corpse_recovery' -> action=alt_recovery:recall
+2026-12-21 20:17:36,926 [INFO] dod_orchestrator: [FIX] issue='stalled_objective:corpse_recovery' -> action=alt_recovery:sync_current_room
+2026-12-21 20:17:37,244 [INFO] dod_orchestrator: [FIX] issue='stalled_objective:corpse_recovery' -> action=alt_recovery:explore
+2026-12-21 20:17:39,196 [INFO] dod_orchestrator: [FIX] issue='stalled_objective:corpse_recovery' -> action=alt_recovery:look
+2026-12-21 20:17:39,481 [INFO] dod_orchestrator: [FIX] issue='stalled_objective:corpse_recovery' -> action=alt_recovery:recall
+2026-12-21 20:17:39,756 [INFO] dod_orchestrator: [FIX] issue='stalled_objective:corpse_recovery' -> action=alt_recovery:sync_current_room
+2026-12-21 20:17:40,061 [INFO] dod_orchestrator: [FIX] issue='stalled_objective:corpse_recovery' -> action=alt_recovery:explore
+2026-12-21 20:17:41,359 [INFO] dod_orchestrator: Orchestrator stopped (#botstop)
+2026-12-21 20:17:41,362 [WARNING] dod_brain: KILL SWITCH ENGAGED (#botstop) — all bot sending halted.
+Log session starting at 20:09:00 on Monday, 21 December 2026.
+
+[DoD-Bot] Bot sending ENABLED. Type #botstop or click STOP at any moment to halt.
+Name         : Loriska the Missionary.
+Class        : Cleric
+Race         : Drow
+-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-
+Level        : 5          Alignment    : fiendish
+Age          : 135        Played       : 17 hours
+-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-
+Strength     : 16
+Dexterity    : 14
+Constitution : 12         Armor        : hardly equipped
+Intelligence : 17
+Wisdom       : 16         Hitpoints    : 64    /    64
+Charisma     : 12         Mana         : 146   /   146
+Luck         : 15         Move         : 240   /   240
+-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-
+Experience   : 49,237     Total Copper : 2,603      Glory : 0(0)
+-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-
+MDeaths      : 00001
+Mkills       : 00047
+-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-
+Your body is moving at a normal rate.
+You feel great.
+You are standing.
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 day Room:<#1730>  Style:E Flags:] >
+Ok.
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 day Room:<#1730>  Style:E Flags:] >
+Ok.
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 day Room:<#1730>  Style:E Flags:] >
+Ok.
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 day Room:<#1730>  Style:E Flags:] >
+Config which option?
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 day Room:<#1730>  Style:E Flags:] >
+You are using:
+<used as light>     (in superb condition)     The eye of Hilorex
+<worn on finger>    (in superb condition)     an orc's ring
+<worn on finger>    (in superb condition)     an orc's ring
+<worn around neck>  (in superb condition)     a necklace of protection
+<worn around neck>  (in superb condition)     a medallion of defense
+<worn on body>      (in superb condition)     an iron breastplate
+<worn on head>      (in superb condition)     a plain basinet
+<worn on legs>      (in superb condition)     leather leggings
+<worn on feet>      (in superb condition)     a pair of soft leather boots
+<worn on hands>     (in superb condition)     a pair of leather gloves
+<worn about body>   (in superb condition)     a dirty brown tunic
+<worn around wrist> (in superb condition)     an iron bracer
+<worn around wrist> (in superb condition)     an iron bracer
+<wielded>           (in superb condition)     a bone dagger
+<worn on eyes>      (in superb condition)     The Visor of Hilorex
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 day Room:<#1730>  Style:E Flags:] >
+You are carrying(3/5):
+     a wooden buckler
+     an orc's ring (2)
+
+Weight: 00025 (max 0000195)
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 day Room:<#1730>  Style:E Flags:] >
+Magical Room
+This small room appears to be a simple man-made cave.  It is quite cramped.
+The walls, floors, and ceiling are made of rough rock.  There are some 
+cracks and crevices in the rock walls, all very small.  It is very dim in
+here.  The only light source to this area is through an exit to the northeast.
+Some strong form of magic seems to be emanating from this room.  
+Exits: northeast
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 day Room:<#1730>  Style:E Flags:] >
+
+No cantrip or skill affects you.
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 day Room:<#1730>  Style:E Flags:] >
+[SPELLS]
+armor                 0% bless                21% blindness             0% 
+cause light          24% cause serious         0% continual light       0% 
+create food          29% create water         19% cure blindness        0% 
+cure light           21% cure serious         19% detect evil           0% 
+detect invis          0% detect magic          0% detect poison         0% 
+faerie fire          24% know alignment        0% refresh               0% 
+
+[SKILLS]
+aid                   0% cook                  0% defensive style       0% 
+dig                   0% evasive style        19% standard style        0% 
+warmup               21% 
+
+[WEAPONS]
+axes                  0% bludgeons             0% flexible arms         0% 
+long blades           0% piercing arms         0% pugilism              0% 
+short blades         19% talonous arms         0% 
+
+[TRAPS]
+
+[TONGUES]
+common              100% drow                100% dwarven               0% 
+elvish                0% gith                  0% goblin                0% 
+halfling              0% ogre                  0% orcish                0% 
+pixie                 0% 
+
+You have 1 practice sessions left.
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 day Room:<#1730>  Style:E Flags:] >
+
+[DoD-Bot] HTTP bridge session expired or superseded; disconnecting.
+
+[DoD-Bot] LuaSocket unavailable (missing_socket_lua_and_core_dll); switching to built-in Mudlet HTTP
+fallback. Run #botdiag for LuaSocket path details.
+
+[DoD-Bot] Connecting to Python brain via Mudlet HTTP fallback (http://127.0.0.1:4765/bridge/
+connect)...
+
+[DoD-Bot] Connected to Python brain at http://127.0.0.1:4765 (transport: Mudlet HTTP bridge)
+
+[DoD-Bot] MAP TITLE FLAG vnum #1716: existing='Underground Hideout' vs new='Training Room' (not 
+overwriting).
+
+[DoD-Bot] MAP TITLE FLAG vnum #1716: existing='Underground Hideout' vs new='Hidden Tunnel' (not 
+overwriting).
+
+[DoD-Bot] MAP TITLE FLAG vnum #1716: existing='Underground Hideout' vs new='Southeast Outer 
+Courtyard' (not overwriting).
+
+[DoD-Bot] MAP TITLE FLAG vnum #1716: existing='Underground Hideout' vs new='Northeast Outer 
+Courtyard' (not overwriting).
+
+[DoD-Bot] MAP TITLE FLAG vnum #1716: existing='Underground Hideout' vs new='The Reading Room' (not 
+overwriting).
+
+[DoD-Bot] MAP TITLE FLAG vnum #1716: existing='Underground Hideout' vs new='A Plain Underground 
+Room, before the Smithy' (not overwriting).
+Name         : Loriska the Missionary.
+Class        : Cleric
+Race         : Drow
+-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-
+Level        : 5          Alignment    : fiendish
+Age          : 135        Played       : 17 hours
+-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-
+Strength     : 16
+Dexterity    : 14
+Constitution : 12         Armor        : hardly equipped
+Intelligence : 17
+Wisdom       : 16         Hitpoints    : 64    /    64
+Charisma     : 12         Mana         : 146   /   146
+Luck         : 15         Move         : 240   /   240
+-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-
+Experience   : 49,237     Total Copper : 2,603      Glory : 0(0)
+-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-
+MDeaths      : 00001
+Mkills       : 00047
+-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-
+Your body is moving at a normal rate.
+You feel great.
+You are standing.
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 day Room:<#1730>  Style:E Flags:] >
+Ok.
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 day Room:<#1730>  Style:E Flags:] >
+Ok.
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 day Room:<#1730>  Style:E Flags:] >
+Ok.
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 day Room:<#1730>  Style:E Flags:] >
+Magical Room
+This small room appears to be a simple man-made cave.  It is quite cramped.
+The walls, floors, and ceiling are made of rough rock.  There are some 
+cracks and crevices in the rock walls, all very small.  It is very dim in
+here.  The only light source to this area is through an exit to the northeast.
+Some strong form of magic seems to be emanating from this room.  
+Exits: northeast
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 day Room:<#1730>  Style:E Flags:] >
+Config which option?
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 day Room:<#1730>  Style:E Flags:] >
+Magical Room
+This small room appears to be a simple man-made cave.  It is quite cramped.
+The walls, floors, and ceiling are made of rough rock.  There are some 
+cracks and crevices in the rock walls, all very small.  It is very dim in
+here.  The only light source to this area is through an exit to the northeast.
+Some strong form of magic seems to be emanating from this room.  
+Exits: northeast
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 day Room:<#1730>  Style:E Flags:] >
+You are using:
+<used as light>     (in superb condition)     The eye of Hilorex
+<worn on finger>    (in superb condition)     an orc's ring
+<worn on finger>    (in superb condition)     an orc's ring
+<worn around neck>  (in superb condition)     a necklace of protection
+<worn around neck>  (in superb condition)     a medallion of defense
+<worn on body>      (in superb condition)     an iron breastplate
+<worn on head>      (in superb condition)     a plain basinet
+<worn on legs>      (in superb condition)     leather leggings
+<worn on feet>      (in superb condition)     a pair of soft leather boots
+<worn on hands>     (in superb condition)     a pair of leather gloves
+<worn about body>   (in superb condition)     a dirty brown tunic
+<worn around wrist> (in superb condition)     an iron bracer
+<worn around wrist> (in superb condition)     an iron bracer
+<wielded>           (in superb condition)     a bone dagger
+<worn on eyes>      (in superb condition)     The Visor of Hilorex
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 day Room:<#1730>  Style:E Flags:] >
+Possible recall locations:
+  1 -- Hilorex
+  2 -- Blackmoor Square
+
+Recall point set to: Hilorex
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 day Room:<#1730>  Style:E Flags:] >
+You are carrying(3/5):
+     a wooden buckler
+     an orc's ring (2)
+
+Weight: 00025 (max 0000195)
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 day Room:<#1730>  Style:E Flags:] >
+Magical Room
+This small room appears to be a simple man-made cave.  It is quite cramped.
+The walls, floors, and ceiling are made of rough rock.  There are some 
+cracks and crevices in the rock walls, all very small.  It is very dim in
+here.  The only light source to this area is through an exit to the northeast.
+Some strong form of magic seems to be emanating from this room.  
+Exits: northeast
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 day Room:<#1730>  Style:E Flags:] >
+
+No cantrip or skill affects you.
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 day Room:<#1730>  Style:E Flags:] >
+[SPELLS]
+armor                 0% bless                21% blindness             0% 
+cause light          24% cause serious         0% continual light       0% 
+create food          29% create water         19% cure blindness        0% 
+cure light           21% cure serious         19% detect evil           0% 
+detect invis          0% detect magic          0% detect poison         0% 
+faerie fire          24% know alignment        0% refresh               0% 
+
+[SKILLS]
+aid                   0% cook                  0% defensive style       0% 
+dig                   0% evasive style        19% standard style        0% 
+warmup               21% 
+
+[WEAPONS]
+axes                  0% bludgeons             0% flexible arms         0% 
+long blades           0% piercing arms         0% pugilism              0% 
+short blades         19% talonous arms         0% 
+
+[TRAPS]
+
+[TONGUES]
+common              100% drow                100% dwarven               0% 
+elvish                0% gith                  0% goblin                0% 
+halfling              0% ogre                  0% orcish                0% 
+pixie                 0% 
+
+You have 1 practice sessions left.
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 day Room:<#1730>  Style:E Flags:] >
+Possible recall locations:
+  1 -- Hilorex
+  2 -- Blackmoor Square
+
+Recall point set to: Hilorex
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 day Room:<#1730>  Style:E Flags:] >
+Possible recall locations:
+  1 -- Hilorex
+  2 -- Blackmoor Square
+
+Recall point set to: Hilorex
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 day Room:<#1730>  Style:E Flags:] >
+Magical Room
+This small room appears to be a simple man-made cave.  It is quite cramped.
+The walls, floors, and ceiling are made of rough rock.  There are some 
+cracks and crevices in the rock walls, all very small.  It is very dim in
+here.  The only light source to this area is through an exit to the northeast.
+Some strong form of magic seems to be emanating from this room.  
+Exits: northeast
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 day Room:<#1730>  Style:E Flags:] >
+
+The clash of steel can be heard in the distance.
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 day Room:<#1730>  Style:E Flags:] >Magical 
+Room
+This small room appears to be a simple man-made cave.  It is quite cramped.
+The walls, floors, and ceiling are made of rough rock.  There are some 
+cracks and crevices in the rock walls, all very small.  It is very dim in
+here.  The only light source to this area is through an exit to the northeast.
+Some strong form of magic seems to be emanating from this room.  
+Exits: northeast
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 day Room:<#1730>  Style:E Flags:] >
+Possible recall locations:
+  1 -- Hilorex
+  2 -- Blackmoor Square
+
+Recall point set to: Hilorex
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 day Room:<#1730>  Style:E Flags:] >
+Magical Room
+This small room appears to be a simple man-made cave.  It is quite cramped.
+The walls, floors, and ceiling are made of rough rock.  There are some 
+cracks and crevices in the rock walls, all very small.  It is very dim in
+here.  The only light source to this area is through an exit to the northeast.
+Some strong form of magic seems to be emanating from this room.  
+Exits: northeast
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 day Room:<#1730>  Style:E Flags:] >
+Possible recall locations:
+  1 -- Hilorex
+  2 -- Blackmoor Square
+
+Recall point set to: Hilorex
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 day Room:<#1730>  Style:E Flags:] >
+Possible recall locations:
+  1 -- Hilorex
+  2 -- Blackmoor Square
+
+Recall point set to: Hilorex
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 day Room:<#1730>  Style:E Flags:] >
+Magical Room
+This small room appears to be a simple man-made cave.  It is quite cramped.
+The walls, floors, and ceiling are made of rough rock.  There are some 
+cracks and crevices in the rock walls, all very small.  It is very dim in
+here.  The only light source to this area is through an exit to the northeast.
+Some strong form of magic seems to be emanating from this room.  
+Exits: northeast
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 day Room:<#1730>  Style:E Flags:] >
+Magical Room
+This small room appears to be a simple man-made cave.  It is quite cramped.
+The walls, floors, and ceiling are made of rough rock.  There are some 
+cracks and crevices in the rock walls, all very small.  It is very dim in
+here.  The only light source to this area is through an exit to the northeast.
+Some strong form of magic seems to be emanating from this room.  
+Exits: northeast
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 day Room:<#1730>  Style:E Flags:] >
+Possible recall locations:
+  1 -- Hilorex
+  2 -- Blackmoor Square
+
+Recall point set to: Hilorex
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 day Room:<#1730>  Style:E Flags:] >
+Magical Room
+This small room appears to be a simple man-made cave.  It is quite cramped.
+The walls, floors, and ceiling are made of rough rock.  There are some 
+cracks and crevices in the rock walls, all very small.  It is very dim in
+here.  The only light source to this area is through an exit to the northeast.
+Some strong form of magic seems to be emanating from this room.  
+Exits: northeast
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 day Room:<#1730>  Style:E Flags:] >
+Possible recall locations:
+  1 -- Hilorex
+  2 -- Blackmoor Square
+
+Recall point set to: Hilorex
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 day Room:<#1730>  Style:E Flags:] >
+Possible recall locations:
+  1 -- Hilorex
+  2 -- Blackmoor Square
+
+Recall point set to: Hilorex
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 day Room:<#1730>  Style:E Flags:] >
+Magical Room
+This small room appears to be a simple man-made cave.  It is quite cramped.
+The walls, floors, and ceiling are made of rough rock.  There are some 
+cracks and crevices in the rock walls, all very small.  It is very dim in
+here.  The only light source to this area is through an exit to the northeast.
+Some strong form of magic seems to be emanating from this room.  
+Exits: northeast
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 day Room:<#1730>  Style:E Flags:] >
+Magical Room
+This small room appears to be a simple man-made cave.  It is quite cramped.
+The walls, floors, and ceiling are made of rough rock.  There are some 
+cracks and crevices in the rock walls, all very small.  It is very dim in
+here.  The only light source to this area is through an exit to the northeast.
+Some strong form of magic seems to be emanating from this room.  
+Exits: northeast
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 day Room:<#1730>  Style:E Flags:] >
+Possible recall locations:
+  1 -- Hilorex
+  2 -- Blackmoor Square
+
+Recall point set to: Hilorex
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 day Room:<#1730>  Style:E Flags:] >
+Magical Room
+This small room appears to be a simple man-made cave.  It is quite cramped.
+The walls, floors, and ceiling are made of rough rock.  There are some 
+cracks and crevices in the rock walls, all very small.  It is very dim in
+here.  The only light source to this area is through an exit to the northeast.
+Some strong form of magic seems to be emanating from this room.  
+Exits: northeast
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 day Room:<#1730>  Style:E Flags:] >
+Possible recall locations:
+  1 -- Hilorex
+  2 -- Blackmoor Square
+
+Recall point set to: Hilorex
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 day Room:<#1730>  Style:E Flags:] >
+Possible recall locations:
+  1 -- Hilorex
+  2 -- Blackmoor Square
+
+Recall point set to: Hilorex
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 day Room:<#1730>  Style:E Flags:] >
+
+[DoD-Bot] Bridge=http | State=RUNNING | Mode=ACTIVE | Activity=travelling | ProgressAge=110.6s | 
+Ladder=L0 | Task=corpse_recovery (Corpse timer active (0s remaining)) | Needs=lack=[low_heals, 
+pending_training, corpse_recovery] ok=[weapon, armor, vitals_ok] | 
+Lesson=corpse_recovery:1730::Magical Room::Hobgoblin Keep: expired (ok, s=183/f=0) | LastFix=none | 
+HP=64/64 | Res=146/146 mana | Area=Hobgoblin Keep (Unknown) | XP/hr=92723 | Deaths=0 | Unknown=5000 
+| LastCmd=look
+Magical Room
+This small room appears to be a simple man-made cave.  It is quite cramped.
+The walls, floors, and ceiling are made of rough rock.  There are some 
+cracks and crevices in the rock walls, all very small.  It is very dim in
+here.  The only light source to this area is through an exit to the northeast.
+Some strong form of magic seems to be emanating from this room.  
+Exits: northeast
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 dusk Room:<#1730>  Style:E Flags:] >
+
+[DoD-Bot] KILL SWITCH ENGAGED (#botstop). All bot sending HALTED.
+
+[DoD-Bot] Bot sending ENABLED. Type #botstop or click STOP at any moment to halt.
+Name         : Loriska the Missionary.
+Class        : Cleric
+Race         : Drow
+-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-
+Level        : 5          Alignment    : fiendish
+Age          : 135        Played       : 17 hours
+-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-
+Strength     : 16
+Dexterity    : 14
+Constitution : 12         Armor        : hardly equipped
+Intelligence : 17
+Wisdom       : 16         Hitpoints    : 64    /    64
+Charisma     : 12         Mana         : 146   /   146
+Luck         : 15         Move         : 240   /   240
+-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-
+Experience   : 49,237     Total Copper : 2,603      Glory : 0(0)
+-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-
+MDeaths      : 00001
+Mkills       : 00047
+-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-
+Your body is moving at a normal rate.
+You feel great.
+You are standing.
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 dusk Room:<#1730>  Style:E Flags:] >
+Ok.
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 dusk Room:<#1730>  Style:E Flags:] >
+Ok.
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 dusk Room:<#1730>  Style:E Flags:] >
+Ok.
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 dusk Room:<#1730>  Style:E Flags:] >
+Config which option?
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 dusk Room:<#1730>  Style:E Flags:] >
+You are using:
+<used as light>     (in superb condition)     The eye of Hilorex
+<worn on finger>    (in superb condition)     an orc's ring
+<worn on finger>    (in superb condition)     an orc's ring
+<worn around neck>  (in superb condition)     a necklace of protection
+<worn around neck>  (in superb condition)     a medallion of defense
+<worn on body>      (in superb condition)     an iron breastplate
+<worn on head>      (in superb condition)     a plain basinet
+<worn on legs>      (in superb condition)     leather leggings
+<worn on feet>      (in superb condition)     a pair of soft leather boots
+<worn on hands>     (in superb condition)     a pair of leather gloves
+<worn about body>   (in superb condition)     a dirty brown tunic
+<worn around wrist> (in superb condition)     an iron bracer
+<worn around wrist> (in superb condition)     an iron bracer
+<wielded>           (in superb condition)     a bone dagger
+<worn on eyes>      (in superb condition)     The Visor of Hilorex
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 dusk Room:<#1730>  Style:E Flags:] >
+You are carrying(3/5):
+     a wooden buckler
+     an orc's ring (2)
+
+Weight: 00025 (max 0000195)
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 dusk Room:<#1730>  Style:E Flags:] >
+
+No cantrip or skill affects you.
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 dusk Room:<#1730>  Style:E Flags:] >
+[SPELLS]
+armor                 0% bless                21% blindness             0% 
+cause light          24% cause serious         0% continual light       0% 
+create food          29% create water         19% cure blindness        0% 
+cure light           21% cure serious         19% detect evil           0% 
+detect invis          0% detect magic          0% detect poison         0% 
+faerie fire          24% know alignment        0% refresh               0% 
+
+[SKILLS]
+aid                   0% cook                  0% defensive style       0% 
+dig                   0% evasive style        19% standard style        0% 
+warmup               21% 
+
+[WEAPONS]
+axes                  0% bludgeons             0% flexible arms         0% 
+long blades           0% piercing arms         0% pugilism              0% 
+short blades         19% talonous arms         0% 
+
+[TRAPS]
+
+[TONGUES]
+common              100% drow                100% dwarven               0% 
+elvish                0% gith                  0% goblin                0% 
+halfling              0% ogre                  0% orcish                0% 
+pixie                 0% 
+
+You have 1 practice sessions left.
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 dusk Room:<#1730>  Style:E Flags:] >
+Magical Room
+This small room appears to be a simple man-made cave.  It is quite cramped.
+The walls, floors, and ceiling are made of rough rock.  There are some 
+cracks and crevices in the rock walls, all very small.  It is very dim in
+here.  The only light source to this area is through an exit to the northeast.
+Some strong form of magic seems to be emanating from this room.  
+Exits: northeast
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 dusk Room:<#1730>  Style:E Flags:] >
+Possible recall locations:
+  1 -- Hilorex
+  2 -- Blackmoor Square
+
+Recall point set to: Hilorex
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 dusk Room:<#1730>  Style:E Flags:] >
+Magical Room
+This small room appears to be a simple man-made cave.  It is quite cramped.
+The walls, floors, and ceiling are made of rough rock.  There are some 
+cracks and crevices in the rock walls, all very small.  It is very dim in
+here.  The only light source to this area is through an exit to the northeast.
+Some strong form of magic seems to be emanating from this room.  
+Exits: northeast
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 dusk Room:<#1730>  Style:E Flags:] >
+Possible recall locations:
+  1 -- Hilorex
+  2 -- Blackmoor Square
+
+Recall point set to: Hilorex
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 dusk Room:<#1730>  Style:E Flags:] >
+Magical Room
+This small room appears to be a simple man-made cave.  It is quite cramped.
+The walls, floors, and ceiling are made of rough rock.  There are some 
+cracks and crevices in the rock walls, all very small.  It is very dim in
+here.  The only light source to this area is through an exit to the northeast.
+Some strong form of magic seems to be emanating from this room.  
+Exits: northeast
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 dusk Room:<#1730>  Style:E Flags:] >
+Possible recall locations:
+  1 -- Hilorex
+  2 -- Blackmoor Square
+
+Recall point set to: Hilorex
+
+[BOT|64/64hp 146/146m 0/15bp 240/240mv evil 49237/44513 dusk Room:<#1730>  Style:E Flags:] >
+
+[DoD-Bot] KILL SWITCH ENGAGED (#botstop). All bot sending HALTED.
+
+[DoD-Bot] Python brain HTTP bridge timed out (Connection refused). Disconnecting.
+System Message: Replay recording has started. File: C:/Users/shotu/.config/mudlet/profiles/Loriska/
+log/2026-12-21#20-13-23.dat
+System Message: Replay recording has been stopped. File: C:/Users/shotu/.config/mudlet/profiles/
+Loriska/log/2026-12-21#20-13-23.dat
+Log session ending at 20:16:12 on Monday, 21 December 2026.
