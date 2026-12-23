@@ -749,26 +749,63 @@ class AreaLadderManager:
                         "used_flee": False,
                     }
 
-        # 2. If flee is random (or walking wasn't possible), use `recall` — NEVER random `flee`
+        # 2. If flee is random (or walking wasn't possible), use `recall` / `word of recall` — NEVER random `flee`
         if not flee_is_random and in_combat:
             # Still prefer recall over random flee; only consider safe directed escape if non-random
             pass
 
-        try:
-            res = await self.gate.send("recall", cooldown_key="ladder:roaming_recall")
-            if res.outcome == "ok":
-                self.db.update_character_vitals(in_combat=0)
-                if combat is not None and getattr(combat, "active_fight", None) is not None:
-                    combat.active_fight = None
-                self.db.set_kv("roaming_aggro_alert", None)
-                return {
-                    "retreated": True,
-                    "method": "recall",
-                    "used_flee": False,
-                    "random_flee_blocked": flee_is_random,
-                }
-        except FailedActionError as exc:
-            return {"retreated": False, "method": "recall", "reason": str(exc), "used_flee": False}
+        recall_menu_phrases = (
+            "possible recall locations",
+            "recall point set to:",
+            "does not actually recall",
+            "sets your recall point",
+            "choose recall:",
+        )
+        plain_sets_only = bool(self.db.get_kv("plain_recall_sets_point_only"))
+        if not plain_sets_only:
+            try:
+                res = await self.gate.send("recall", cooldown_key="ladder:roaming_recall")
+                r_low = "\n".join(str(l) for l in (res.lines or [])).lower()
+                if any(p in r_low for p in recall_menu_phrases):
+                    self.db.set_kv("plain_recall_sets_point_only", True)
+                    plain_sets_only = True
+                elif res.outcome == "ok":
+                    self.db.update_character_vitals(in_combat=0)
+                    if combat is not None and getattr(combat, "active_fight", None) is not None:
+                        combat.active_fight = None
+                    self.db.set_kv("roaming_aggro_alert", None)
+                    return {
+                        "retreated": True,
+                        "method": "recall",
+                        "used_flee": False,
+                        "random_flee_blocked": flee_is_random,
+                    }
+            except FailedActionError as exc:
+                if not plain_sets_only:
+                    return {"retreated": False, "method": "recall", "reason": str(exc), "used_flee": False}
+
+        st_now = self.db.get_character_state()
+        if self.db.character_has_usable_skill(
+            st_now.get("class_name"),
+            "word of recall",
+            int(st_now.get("level") or 1),
+            char_name=st_now.get("char_name"),
+        ):
+            try:
+                wres = await self.gate.send("cast 'word of recall'", cooldown_key="ladder:roaming_wor")
+                if wres.outcome == "ok":
+                    self.db.update_character_vitals(in_combat=0)
+                    if combat is not None and getattr(combat, "active_fight", None) is not None:
+                        combat.active_fight = None
+                    self.db.set_kv("roaming_aggro_alert", None)
+                    return {
+                        "retreated": True,
+                        "method": "word_of_recall",
+                        "used_flee": False,
+                        "random_flee_blocked": flee_is_random,
+                    }
+            except FailedActionError as exc:
+                return {"retreated": False, "method": "word_of_recall", "reason": str(exc), "used_flee": False}
 
         return {"retreated": False, "method": "none", "used_flee": False}
 

@@ -522,6 +522,9 @@ class SimulatedMudWorld:
         self.corpse_vnum: Optional[int] = None
         self.corpse_items: list[SimItem] = []
         self.death_count: int = 0
+        self.recall_menu_only: bool = bool(c.get("recall_menu_only", False))
+        self.inventory_max: int = int(c.get("inventory_max", 20))
+        self.dod_affect_none_msg: bool = bool(c.get("dod_affect_none_msg", False))
         self.commands_received: list[str] = []
         self._pending_pager_lines: list[str] = []
         self._target_brain: Optional[BotBrain] = None
@@ -744,7 +747,7 @@ class SimulatedMudWorld:
             return self._finish_with_prompt(eq_lines)
 
         if verb in ("inventory", "inv", "i"):
-            inv_lines = [f"You are carrying ({len(self.inventory)}/20) Weight: {len(self.inventory) * 4} (max 200):"]
+            inv_lines = [f"You are carrying ({len(self.inventory)}/{self.inventory_max}) Weight: {len(self.inventory) * 4} (max 200):"]
             if not self.inventory:
                 inv_lines.append("  Nothing.")
             else:
@@ -754,7 +757,8 @@ class SimulatedMudWorld:
 
         if verb in ("affects", "affect"):
             if not self.affects:
-                return self._finish_with_prompt(["You are not affected by anything."])
+                msg = "No cantrip or skill affects you." if self.dod_affect_none_msg else "You are not affected by anything."
+                return self._finish_with_prompt([msg])
             return self._finish_with_prompt(["You are affected by:"] + [f"Spell: {a}" for a in self.affects])
 
         if verb in ("practice", "prac"):
@@ -821,6 +825,16 @@ class SimulatedMudWorld:
         if verb in ("recall", "/", "myrlith"):
             if self.fighting_mob is not None:
                 return self._finish_with_prompt(["No way! You are still fighting!"])
+            if verb == "recall" and self.recall_menu_only:
+                return self._finish_with_prompt(
+                    [
+                        "Possible recall locations:",
+                        "  1 -- Hilorex",
+                        "  2 -- Blackmoor Square",
+                        "",
+                        "Recall point set to: Hilorex",
+                    ]
+                )
             self.current_vnum = self.recall_vnum
             self.mv = max(0, self.mv - (0 if verb == "myrlith" else 10))
             return self._finish_with_prompt(self._room_render_lines(self.current_vnum))
@@ -913,6 +927,22 @@ class SimulatedMudWorld:
                 self.corpse_items.clear()
                 self.corpse_vnum = None
                 return self._finish_with_prompt(got_lines or [f"The corpse of {self.char_name} is empty."])
+            if rm and rm.items_on_floor and arg:
+                q = arg.strip().lower()
+                for idx, fl_name in enumerate(rm.items_on_floor):
+                    if q in fl_name.lower():
+                        if len(self.inventory) >= self.inventory_max:
+                            return self._finish_with_prompt([f"{fl_name}: you can't carry that many items."])
+                        rm.items_on_floor.pop(idx)
+                        is_food = any(w in fl_name.lower() for w in ("fig", "bread", "plum", "food", "biscuit", "berry", "ration"))
+                        self.inventory.append(
+                            SimItem(
+                                name=fl_name,
+                                keyword=q,
+                                item_type="food" if is_food else "misc",
+                            )
+                        )
+                        return self._finish_with_prompt([f"You get {fl_name}."])
             return self._finish_with_prompt(["You see nothing like that here."])
 
         if verb == "open":
@@ -1160,6 +1190,13 @@ class SimulatedMudWorld:
             self.fighting_mob = None
             self.position = "standing"
             return self._room_render_lines(self.current_vnum)
+
+        if spell_name == "create food":
+            rm = self.rooms.get(self.current_vnum)
+            food_name = "A (Magical) delicious fig"
+            if rm is not None:
+                rm.items_on_floor.append(food_name)
+            return [f"{food_name} suddenly appears."]
 
         if self.fighting_mob is not None or target_str:
             rm = self.rooms.get(self.current_vnum)
@@ -2730,6 +2767,184 @@ def _scenario_seeded_chaos_endurance(ledger_db: Optional[BotDatabase], seed: int
     )
 
 
+def _scenario_loriska_kzi_cleric_recovery(ledger_db: Optional[BotDatabase], seed: int) -> dict[str, Any]:
+    """Scenario 12: Offline replay of kzi.txt Lv5 Cleric (expired corpse timer, bare recall menu, Cleric heals, create food + full pack stow)."""
+    clock = FakeClock()
+    with tempfile.TemporaryDirectory() as td:
+        world = _build_default_dungeon_world(
+            seed=seed,
+            clock=clock,
+            initial_char={
+                "char_name": "Loriska",
+                "race": "Drow",
+                "class_name": "Cleric",
+                "level": 5,
+                "hp": 64,
+                "hp_max": 64,
+                "mana": 146,
+                "mana_max": 146,
+                "mv": 240,
+                "mv_max": 240,
+                "xp": 49237,
+                "xp_needed": 44513,
+                "alignment": -1000,
+                "practices": 0,
+                "trains": 0,
+                "room_vnum": 1730,
+                "recall_menu_only": True,
+                "inventory_max": 5,
+                "dod_affect_none_msg": True,
+                "skills": {
+                    "cure light": 21,
+                    "cure serious": 19,
+                    "create food": 29,
+                    "create water": 19,
+                    "bless": 21,
+                    "faerie fire": 24,
+                },
+            },
+        )
+        world.add_room(
+            SimRoom(
+                vnum=1730,
+                title="Magical Room",
+                area="Hobgoblin Keep",
+                description="This small room appears to be a simple man-made cave.",
+                exits={"northeast": SimExit("northeast", 3001)},
+            )
+        )
+        world.rooms[3001].exits["southwest"] = SimExit("southwest", 1730)
+        world.inventory = [
+            SimItem(name="a sturdy leather backpack", keyword="backpack", item_type="bag", slot="about"),
+            SimItem(name="a wooden buckler", keyword="buckler", item_type="armor", slot="shield"),
+            SimItem(name="an orc's ring", keyword="ring", item_type="armor", slot="finger"),
+            SimItem(name="an iron bracer", keyword="bracer", item_type="armor", slot="wrist"),
+            SimItem(name="a leather waterskin", keyword="waterskin", item_type="water"),
+        ]
+        brain = _make_sandbox_brain(Path(td), clock=clock)
+        try:
+            world.bind_brain(brain)
+            _seed_world_graph_into_brain(brain, world, visited_vnums=(3001, 1730))
+            brain.db.update_character_vitals(
+                char_name="Loriska",
+                race="Drow",
+                class_name="Cleric",
+                level=5,
+                hp_cur=64,
+                hp_max=64,
+                resource_cur=146,
+                resource_max=146,
+                resource_type="mana",
+                mv_cur=240,
+                mv_max=240,
+                room_vnum=1730,
+                room_title="Magical Room",
+                room_area="Hobgoblin Keep",
+                room_key="1730::Magical Room::Hobgoblin Keep",
+                inventory_count=5,
+            )
+            for sp_name, pct, ulvl in (
+                ("cure light", 21, 1),
+                ("cure serious", 19, 5),
+                ("create food", 29, 3),
+                ("create water", 19, 2),
+                ("bless", 21, 5),
+            ):
+                brain.db.upsert_character_skill(
+                    char_name="Loriska",
+                    class_name="Cleric",
+                    skill_type="spell",
+                    skill_name=sp_name,
+                    unlocked_level=ulvl,
+                    current_pct=pct,
+                    adept_pct=75,
+                    category="spell",
+                )
+            brain.db.set_kv(
+                "corpse_recovery",
+                {
+                    "active": True,
+                    "room_vnum": 1730,
+                    "room_key": "1730::Magical Room::Hobgoblin Keep",
+                    "expires_at": clock() - 1.0,
+                    "death_at": clock() - 901.0,
+                },
+            )
+            lack_initial, ok_initial, _summary_initial = brain.orchestrator._compute_needs(brain.db.get_character_state())
+
+            async def _run() -> dict[str, Any]:
+                # 1. Step 1 handles expired corpse recovery cleanly (clears timer, records failure, triggers regear)
+                steps = await _run_closed_loop_steps(
+                    brain=brain,
+                    world=world,
+                    clock=clock,
+                    max_steps=2,
+                    stop_when=lambda b, w: False,
+                )
+                # 2. Bare recall must NOT count as recall; learns plain_recall_sets_point_only
+                recall_res = await brain.survival.attempt_recall_escape(
+                    mapper=brain.mapper,
+                    skip_if_at_hub=False,
+                )
+                # 3. Cast create food with (Magical) prefix & full pack -> stows item -> gets fig -> eats fig
+                brain.combat.hunger_pending = True
+                food_res = await brain.survival.satisfy_hunger(
+                    mapper=brain.mapper,
+                    allow_remote_resupply=False,
+                )
+                # 4. StreamParser verification on genuine kzi.txt + 2026-12-20#23-05-18.txt lines
+                sample_lines = [
+                    "<383/383 276/276m 380mv 11730738/1579262 -1000 > [day]",
+                    "No cantrip or skill affects you.",
+                    "Possible recall locations:",
+                    "  1 -- Hilorex",
+                    "Recall point set to: Hilorex",
+                    "The sun sets in the west.",
+                    "No help on that word.",
+                    "Config which option?",
+                    "Your body is moving at a normal rate.",
+                    "You feel great.",
+                ]
+                unknowns = [
+                    ln
+                    for ln in sample_lines
+                    if any(ev.kind == "unknown" for ev in brain.parser.feed_line(ln, ln))
+                ]
+                return {
+                    "steps": steps,
+                    "recall_res": recall_res,
+                    "food_res": food_res,
+                    "unknowns": unknowns,
+                }
+
+            out = asyncio.run(_run())
+            corpse_after = brain.db.get_kv("corpse_recovery", {}) or {}
+            regear_plan = brain.db.get_kv("regear_plan", None)
+            recall_menu_learned = bool(brain.db.get_kv("plain_recall_sets_point_only", False))
+            checks = [
+                ("cleric_heals_not_flagged_low", "low_heals" not in lack_initial, f"lacking={lack_initial}, ok={ok_initial}"),
+                ("expired_corpse_timer_cleared", not bool(corpse_after.get("active")), f"corpse_after={corpse_after}"),
+                ("regear_plan_triggered", regear_plan is not None, f"regear_plan={regear_plan}"),
+                ("no_corpse_recovery_loop_on_step2", len(out["steps"]) >= 2 and out["steps"][1].get("decision_task") != "corpse_recovery", f"step2={out['steps'][1] if len(out['steps']) > 1 else None}"),
+                ("bare_recall_menu_not_false_success", (not out["recall_res"].get("recalled")) and recall_menu_learned, f"recall_res={out['recall_res']}"),
+                ("create_food_stowed_and_eaten", bool(out["food_res"].satisfied) and not brain.combat.hunger_pending, f"food_res={out['food_res']}"),
+                ("kzi_and_slist_lines_parsed", len(out["unknowns"]) == 0, f"unknowns={out['unknowns']}"),
+            ]
+            anoms = SimulationEvaluator.evaluate_brain_trace(brain=brain, steps=out["steps"], world=world, allow_unknown_lines=2)
+            return _persist_scenario_result(
+                ledger_db,
+                scenario_name="loriska_kzi_cleric_recovery",
+                mode="closed_loop_sim",
+                seed=seed,
+                steps=out["steps"],
+                world=world,
+                checks=checks,
+                defects=anoms,
+            )
+        finally:
+            brain.db.close()
+
+
 BUILTIN_SIM_SCENARIOS: tuple[SimScenarioSpec, ...] = (
     SimScenarioSpec(
         name="replay_raw_telnet_stream",
@@ -2799,6 +3014,12 @@ BUILTIN_SIM_SCENARIOS: tuple[SimScenarioSpec, ...] = (
         description="Seeded randomized perturbation repeatability & loop/safety check",
         chaos_mode=True,
         runner=_scenario_seeded_chaos_endurance,
+    ),
+    SimScenarioSpec(
+        name="loriska_kzi_cleric_recovery",
+        category="recovery",
+        description="Offline replay of kzi.txt Lv5 Cleric recovery (expired corpse, bare recall menu, Cleric heals, create food full-pack stow)",
+        runner=_scenario_loriska_kzi_cleric_recovery,
     ),
 )
 

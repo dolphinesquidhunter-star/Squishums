@@ -22,7 +22,8 @@ import logging
 import re
 import time
 from dataclasses import dataclass, field
-from typing import Any, Optional
+from pathlib import Path
+from typing import Any, Callable, Optional
 
 from dod_bot_pkg.combat import CombatActionSpec
 from dod_bot_pkg.command_gate import CommandGate, FailedActionError
@@ -256,7 +257,7 @@ PRACTICE_PAIR_RE = re.compile(
     r"([A-Za-z][A-Za-z0-9' -]{1,26}?)\s+\(?(\d{1,3})%\)?"
 )
 PRACTICE_GAIN_RE = re.compile(
-    r"^You practice ([^.!]+?)(?:\s*\((\d+)%\))?[.!]?$", re.IGNORECASE | re.MULTILINE
+    r"^You practice ([^.!]+?)(?:[.!]?\s*\((\d+)%\))?[.!]?$", re.IGNORECASE | re.MULTILINE
 )
 PRACTICE_NO_TRAINER_RE = re.compile(
     r"you can't do that here|you cannot do that here|you can't practice here|you cannot practice here|"
@@ -430,6 +431,8 @@ class SkillsManager:
         return float(time.time())
 
     def is_stat_training_backed_off(self) -> bool:
+        if bool(self.db.get_kv("stat_training_disabled", False)):
+            return True
         clk = getattr(self.gate, "_clock", None)
         now = clk() if clk is not None else time.monotonic()
         return now < self._train_stats_backoff_until
@@ -1519,9 +1522,16 @@ class SkillsManager:
             if cap:
                 body = cap.get("plain_text")
         if not body or not body.strip() or "no help on that word" in body.lower():
-            return {"verified": False, "stats": []}
+            return {"verified": False, "disabled": False, "stats": []}
 
         plain = strip_ansi(body)
+        if re.search(
+            r"\b(?:no\s+longer\s+functional|not\s+functional|must\s+keep\s+your\s+assigned\s+attributes)\b",
+            plain,
+            re.IGNORECASE,
+        ):
+            return {"verified": False, "disabled": True, "stats": []}
+
         found: list[str] = []
 
         def _add_tok(tok: str) -> None:
@@ -1539,7 +1549,7 @@ class SkillsManager:
             if re.search(rf"\b{re.escape(alias)}\b", plain, re.IGNORECASE):
                 _add_tok(alias)
 
-        return {"verified": bool(found), "stats": found}
+        return {"verified": bool(found), "disabled": False, "stats": found}
 
     async def train_stats_at_trainer(
         self,
@@ -1561,6 +1571,15 @@ class SkillsManager:
         verified_stats: list[str] = list(parsed_help.get("stats") or [])
         clk = getattr(self.gate, "_clock", None)
         now_t = clk() if clk is not None else time.monotonic()
+        if parsed_help.get("disabled"):
+            self.db.set_kv("stat_training_disabled", True)
+            self._train_stats_backoff_until = now_t + 31_536_000.0
+            return {
+                "trained": [],
+                "train_points": train_pts,
+                "disabled": True,
+                "reason": "help_train_disabled",
+            }
         if not parsed_help.get("verified") or not verified_stats:
             self._train_stats_backoff_until = now_t + 120.0
             return {"trained": [], "train_points": train_pts, "reason": "help_train_unverified"}
@@ -2769,3 +2788,80 @@ class SkillsManager:
             "xp_penalty_detected": xp_penalty_detected,
             "rotation_head": plan.combat_actions[0].command_template if plan.combat_actions else None,
         }
+
+
+VALID_DOD_SLIST_CLASSES: frozenset[str] = frozenset(
+    {
+        "mage",
+        "cleric",
+        "thief",
+        "warrior",
+        "vampire",
+        "druid",
+        "ranger",
+        "augurer",
+        "paladin",
+        "assassin",
+        "demon",
+        "angel",
+        "psionicist",
+    }
+)
+
+
+def import_slist_capture(
+    db: BotDatabase,
+    *,
+    capture_path: Optional[str | Path] = None,
+) -> dict[str, Any]:
+    """Idempotently import all valid class slist tables from `2026-12-20#23-05-18.txt`."""
+    path = (
+        Path(capture_path)
+        if capture_path is not None
+        else Path(__file__).resolve().parent.parent / "2026-12-20#23-05-18.txt"
+    )
+    if not path.is_file():
+        return {"imported": False, "reason": "file_missing", "path": str(path), "classes": {}}
+
+    lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    cmd_re = re.compile(r"^\s*slist\s+([A-Za-z]+)\s*$", re.IGNORECASE)
+    sections: list[tuple[str, int, int]] = []
+    starts: list[tuple[str, int]] = []
+    for i, ln in enumerate(lines):
+        m = cmd_re.match(strip_ansi(ln))
+        if m:
+            starts.append((m.group(1).strip().lower(), i + 1))
+    for idx, (cls_raw, s_line) in enumerate(starts):
+        e_line = (starts[idx + 1][1] - 1) if (idx + 1 < len(starts)) else len(lines)
+        sections.append((cls_raw, s_line, e_line))
+
+    imported_counts: dict[str, int] = {}
+    skipped_typos: list[str] = []
+    total_entries = 0
+    for cls_raw, s_i, e_i in sections:
+        if cls_raw not in VALID_DOD_SLIST_CLASSES:
+            skipped_typos.append(cls_raw)
+            continue
+        cls_canon = cls_raw.title()
+        entries, _unknown = parse_slist_block(cls_canon, lines[s_i:e_i])
+        for ent in entries:
+            db.upsert_skill(
+                cls_canon,
+                str(ent["type"]),
+                int(ent["level"]),
+                str(ent["name"]),
+                int(ent["adept_pct"]),
+            )
+            total_entries += 1
+        imported_counts[cls_canon] = len(entries)
+        db.set_kv(f"slist_captured:{cls_raw}", True)
+
+    db.conn.commit()
+    return {
+        "imported": True,
+        "path": str(path),
+        "classes": imported_counts,
+        "total_entries": total_entries,
+        "skipped_typos": skipped_typos,
+    }
+

@@ -13,11 +13,13 @@ from dod_bot_pkg.crawler import MasterCrawler
 from dod_bot_pkg.db import BotDatabase
 from dod_bot_pkg.equipment import EquipmentManager
 from dod_bot_pkg.hunting import HuntingManager
-from dod_bot_pkg.ladder import plan_coin_conversion
+from dod_bot_pkg.area_readiness import AreaReadinessManager
+from dod_bot_pkg.ladder import AreaLadderManager, plan_coin_conversion
 from dod_bot_pkg.learning import LearningEngine
 from dod_bot_pkg.mapper import WorldMapper
+from dod_bot_pkg.mudlet_map import MudletMapBuilder
 from dod_bot_pkg.orchestrator import BotOrchestrator
-from dod_bot_pkg.parser import parse_slist_block
+from dod_bot_pkg.parser import StreamParser, parse_slist_block
 from dod_bot_pkg.planner import PlannedTask, TaskPlanner
 from dod_bot_pkg.quest_catalog import QuestCatalogManager
 from dod_bot_pkg.quests import QuestManager
@@ -634,6 +636,254 @@ class TestMasterReconciliationRegressions(unittest.TestCase):
             "SELECT outcome, success_count, fail_count FROM lessons"
         ).fetchall()
         self.assertTrue(any(r["outcome"] == "visit_destination_unreachable" and int(r["fail_count"]) >= 1 and int(r["success_count"]) == 0 for r in lesson_rows))
+
+    def test_kzi_expired_corpse_recovery_clears_records_failure_and_regears(self) -> None:
+        r_keep = self.db.upsert_room(1730, "Magical Room", "Hobgoblin Keep", visited=True)
+        self.db.update_character_vitals(
+            char_name="Loriska",
+            race="Drow",
+            class_name="Cleric",
+            level=5,
+            hp_cur=64,
+            hp_max=64,
+            resource_type="mana",
+            resource_cur=146,
+            resource_max=146,
+            mv_cur=240,
+            mv_max=240,
+            room_vnum=1730,
+            room_title="Magical Room",
+            room_area="Hobgoblin Keep",
+            room_key=r_keep,
+        )
+        self.db.set_kv(
+            "corpse_recovery",
+            {
+                "active": True,
+                "room_vnum": 1730,
+                "room_key": r_keep,
+                "deadline_utc": self.clock() - 1.0,
+                "death_utc": self.clock() - 901.0,
+            },
+        )
+        gate = CommandGate(self.db, lambda _c: asyncio.sleep(0, result=["Ok."]), clock=self.clock)
+        surv = SurvivalPlanner(self.db, gate, clock=self.clock, wall_clock=self.clock)
+        comb = CombatEngine(self.db, gate, surv, clock=self.clock)
+        skills = SkillsManager(self.db, gate, surv, wall_clock=self.clock)
+        equip = EquipmentManager(self.db, gate, surv)
+        mapper = WorldMapper(self.db, gate, mirror_to_mudlet=False, clock=self.clock)
+        ar = AreaReadinessManager(self.db)
+        planner = TaskPlanner(self.db, surv, comb, skills, equip, mapper=mapper, area_readiness=ar)
+        sup = ActivePlaySupervisor(self.db, gate, clock=self.clock)
+        orch = BotOrchestrator(
+            db=self.db, gate=gate, survival=surv, combat=comb, skills=skills,
+            equipment=equip, mapper=mapper, catalogue=None, planner=planner, supervisor=sup, clock=self.clock,
+        )
+        orch.start("#botstart")
+        res1 = asyncio.run(orch.step_once())
+        self.assertEqual(res1.get("task"), "corpse_recovery")
+        self.assertFalse((res1.get("outcome") or {}).get("recovered"))
+        self.assertEqual((res1.get("outcome") or {}).get("outcome"), "expired")
+        self.assertFalse((self.db.get_kv("corpse_recovery", {}) or {}).get("active", False))
+        self.assertIsNotNone(self.db.get_kv("regear_plan", None))
+        lesson_rows = self.db.conn.execute("SELECT outcome, success_count, fail_count FROM lessons").fetchall()
+        self.assertTrue(any(r["outcome"] == "expired" and int(r["fail_count"]) >= 1 and int(r["success_count"]) == 0 for r in lesson_rows))
+
+        # Backoff suppresses active corpse_recovery loop when failed without clearing
+        self.db.set_kv(
+            "corpse_recovery",
+            {"active": True, "room_vnum": 9999, "room_key": "9999::Far::Nowhere", "deadline_utc": self.clock() + 300.0},
+        )
+        gate.record_failure("recover_corpse", "no_path", cooldown_key="survival:corpse_recovery_backoff")
+        next_t = planner.plan_next_task(self.db.get_character_state())
+        self.assertNotEqual(next_t.task_type, "corpse_recovery")
+
+    def test_kzi_bare_recall_menu_learns_flag_and_falls_through(self) -> None:
+        r_keep = self.db.upsert_room(1730, "Magical Room", "Hobgoblin Keep", visited=True)
+        self.db.update_character_vitals(
+            char_name="Loriska",
+            race="Drow",
+            class_name="Cleric",
+            level=13,
+            hp_cur=100,
+            hp_max=100,
+            resource_type="mana",
+            resource_cur=200,
+            resource_max=200,
+            mv_cur=240,
+            mv_max=240,
+            room_vnum=1730,
+            room_key=r_keep,
+        )
+        self.db.upsert_skill("Cleric", "Spell", 13, "word of recall", 95)
+        self.db.upsert_character_skill(
+            char_name="Loriska", class_name="Cleric", skill_type="spell",
+            skill_name="word of recall", unlocked_level=13, current_pct=80, adept_pct=95, category="spell",
+        )
+        sent: list[str] = []
+
+        async def _transport(cmd: str) -> list[str]:
+            sent.append(cmd)
+            if cmd == "recall":
+                return ["Possible recall locations:", "  1 -- Hilorex", "Recall point set to: Hilorex"]
+            if "word of recall" in cmd:
+                return ["Recall Altar", "You stand before an ornate altar.", "[Exits: north south]"]
+            return ["Ok."]
+
+        gate = CommandGate(self.db, _transport, clock=self.clock)
+        surv = SurvivalPlanner(self.db, gate, clock=self.clock, wall_clock=self.clock)
+        mapper = WorldMapper(self.db, gate, mirror_to_mudlet=False, clock=self.clock)
+        res = asyncio.run(surv.attempt_recall_escape(mapper=mapper, skip_if_at_hub=False))
+        self.assertTrue(res["recalled"])
+        self.assertEqual(res["method"], "word_of_recall")
+        self.assertTrue(bool(self.db.get_kv("plain_recall_sets_point_only", False)))
+        self.assertIn("recall", sent)
+        self.assertIn("cast 'word of recall'", sent)
+
+        # AreaLadderManager also learns and falls through when bare recall returns menu
+        self.db.set_kv("plain_recall_sets_point_only", False)
+        ladder = AreaLadderManager(self.db, gate, clock=self.clock)
+        ret = asyncio.run(ladder.retreat_from_roaming_aggro(mapper=mapper))
+        self.assertTrue(ret["retreated"])
+        self.assertTrue(bool(self.db.get_kv("plain_recall_sets_point_only", False)))
+
+        # BotOrchestrator._run_no_task_recovery skips bare "recall" once plain_recall_sets_point_only is True
+        sent.clear()
+        comb = CombatEngine(self.db, gate, surv, clock=self.clock)
+        skills = SkillsManager(self.db, gate, surv, wall_clock=self.clock)
+        equip = EquipmentManager(self.db, gate, surv)
+        planner = TaskPlanner(self.db, surv, comb, skills, equip, mapper=mapper)
+        orch = BotOrchestrator(
+            db=self.db, gate=gate, survival=surv, combat=comb,
+            skills=skills, equipment=equip, mapper=mapper, catalogue=None, planner=planner, clock=self.clock,
+        )
+        orch._no_task_recovery_count = 3  # index 3 normally maps to "recall"
+        asyncio.run(orch._run_no_task_recovery())
+        self.assertNotIn("recall", sent)
+
+    def test_kzi_mudlet_map_conflict_warning_deduplicated_on_reconnect(self) -> None:
+        rooms = [
+            {"room_key": "1716::Underground Hideout::Hobgoblin Keep", "vnum": 1716, "title": "Underground Hideout", "area": "Hobgoblin Keep", "dangerous": 0},
+            {"room_key": "1716::Training Room::Hobgoblin Keep", "vnum": 1716, "title": "Training Room", "area": "Hobgoblin Keep", "dangerous": 0},
+        ]
+        builder = MudletMapBuilder(self.db)
+        with self.assertLogs("dod_mudlet_map", level="WARNING") as cm1:
+            built1 = builder.build_operations(rooms=rooms)
+        self.assertTrue(any("#1716" in msg for msg in cm1.output))
+        self.assertTrue(any(op.get("op") == "flag_title_change" and op.get("vnum") == 1716 for op in built1.ops))
+
+        # Second reconnect sync on same builder must NOT re-emit duplicate #1716 warnings/flags
+        with self.assertNoLogs("dod_mudlet_map", level="WARNING"):
+            built2 = builder.build_operations(rooms=rooms)
+        self.assertFalse(any(op.get("op") == "flag_title_change" and op.get("vnum") == 1716 for op in built2.ops))
+
+    def test_kzi_cleric_heals_create_food_magical_and_stream_parser(self) -> None:
+        r_keep = self.db.upsert_room(1730, "Magical Room", "Hobgoblin Keep", visited=True)
+        self.db.update_character_vitals(
+            char_name="Loriska",
+            race="Drow",
+            class_name="Cleric",
+            level=5,
+            hp_cur=64,
+            hp_max=64,
+            resource_type="mana",
+            resource_cur=146,
+            resource_max=146,
+            mv_cur=240,
+            mv_max=240,
+            room_vnum=1730,
+            room_key=r_keep,
+        )
+        for sp_name, pct, ulvl in (("cure light", 21, 1), ("cure serious", 19, 5), ("create food", 29, 3)):
+            self.db.upsert_character_skill(
+                char_name="Loriska", class_name="Cleric", skill_type="spell",
+                skill_name=sp_name, unlocked_level=ulvl, current_pct=pct, adept_pct=75, category="spell",
+            )
+
+        # Full-pack create food with (Magical) prefix -> stow non-food item into backpack -> get fig -> eat fig
+        inv_items = [
+            "a sturdy leather backpack",
+            "a wooden buckler",
+            "an orc's ring",
+            "an iron bracer",
+            "a leather waterskin",
+        ]
+        floor_items: list[str] = []
+        cmds: list[str] = []
+
+        async def _food_transport(cmd: str) -> list[str]:
+            cmds.append(cmd)
+            low = cmd.lower()
+            if low == "cast 'create food'":
+                floor_items.append("A (Magical) delicious fig")
+                return ["A (Magical) delicious fig suddenly appears."]
+            if low.startswith("get "):
+                if len(inv_items) >= 5:
+                    return ["A (Magical) delicious fig: you can't carry that many items."]
+                if floor_items:
+                    got = floor_items.pop(0)
+                    inv_items.append(got)
+                    return [f"You get {got}."]
+                return ["You see nothing like that here."]
+            if low.startswith("inventory"):
+                return [f"You are carrying ({len(inv_items)}/5):"] + [f"  {x}" for x in inv_items]
+            if low.startswith("put "):
+                toks = low.split()
+                for idx, x in enumerate(inv_items):
+                    if toks[1] in x.lower():
+                        inv_items.pop(idx)
+                        return [f"You put {x} in a sturdy leather backpack."]
+                return ["Put what in where?"]
+            if low.startswith("eat "):
+                return ["You eat A (Magical) delicious fig.", "You are full."]
+            return ["Ok."]
+
+        gate = CommandGate(self.db, _food_transport, clock=self.clock)
+        surv = SurvivalPlanner(self.db, gate, clock=self.clock, wall_clock=self.clock)
+        comb = CombatEngine(self.db, gate, surv, clock=self.clock)
+        skills = SkillsManager(self.db, gate, surv, wall_clock=self.clock)
+        equip = EquipmentManager(self.db, gate, surv)
+        mapper = WorldMapper(self.db, gate, mirror_to_mudlet=False, clock=self.clock)
+        ar = AreaReadinessManager(self.db)
+        planner = TaskPlanner(self.db, surv, comb, skills, equip, mapper=mapper, area_readiness=ar)
+        orch = BotOrchestrator(
+            db=self.db, gate=gate, survival=surv, combat=comb,
+            skills=skills, equipment=equip, mapper=mapper, catalogue=None, planner=planner, clock=self.clock,
+        )
+
+        st = self.db.get_character_state()
+        needs = planner.assess_needs(st)
+        self.assertNotIn("low_heals", needs["lacks"])
+        self.assertIn("heals", needs["satisfied"])
+        lacks_o, ok_o, _ = orch._compute_needs(st)
+        self.assertNotIn("low_heals", lacks_o)
+        self.assertIn("heals", ok_o)
+
+        food_res = asyncio.run(surv.satisfy_hunger(mapper=mapper, allow_remote_resupply=False))
+        self.assertTrue(food_res.satisfied)
+        self.assertTrue(any(c.startswith("put ") and ("backpack" in c or "pack" in c) for c in cmds))
+        self.assertTrue(any(c.startswith("eat ") for c in cmds))
+
+        # StreamParser coverage of real kzi.txt + 2026-12-20#23-05-18.txt lines
+        sp = StreamParser()
+        p_ev = sp.feed_line("<383/383 276/276m 380mv 11730738/1579262 -1000 > [day]", "<383/383 276/276m 380mv 11730738/1579262 -1000 > [day]")
+        self.assertEqual(p_ev[0].kind, "prompt_standard")
+        self.assertEqual(p_ev[0].data["hp_cur"], 383)
+        self.assertEqual(p_ev[0].data["resource_cur"], 276)
+        for sample in (
+            "No cantrip or skill affects you.",
+            "Possible recall locations:",
+            "  1 -- Hilorex",
+            "Recall point set to: Hilorex",
+            "The sun sets in the west.",
+            "No help on that word.",
+            "Config which option?",
+            "You have 1 practice sessions left.",
+            "Your body is moving at a normal rate.",
+            "You feel great.",
+        ):
+            evs = sp.feed_line(sample, sample)
+            self.assertNotEqual(evs[0].kind, "unknown", msg=f"Unexpected unknown for {sample!r}")
 
 
 if __name__ == "__main__":

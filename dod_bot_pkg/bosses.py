@@ -814,7 +814,11 @@ class BossEngine:
             + len(special_attacks) * 1.2
             + loss_score
         )
-        burst_hard = (max_burst >= int(hp_scale * 0.20)) if hp_scale else (max_burst >= 15)
+        if hp_scale:
+            burst_frac = 0.35 if (hp_scale < 100 and deaths == 0 and flees == 0 and not special_attacks) else 0.20
+            burst_hard = max_burst >= max(1, int(hp_scale * burst_frac))
+        else:
+            burst_hard = max_burst >= 15
         is_boss_or_hard = bool(
             far_stronger
             or loss_hard

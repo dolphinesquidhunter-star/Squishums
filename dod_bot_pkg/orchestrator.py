@@ -343,7 +343,13 @@ class BotOrchestrator:
             heal_charges = sum(max(1, int(h.get("charges") or 1)) for h in heals)
         except Exception:
             heal_charges = 0
-        if heal_charges < 3:
+        spell_heal_casts = 0
+        if self.planner is not None and getattr(self.planner, "area_readiness", None) is not None:
+            try:
+                spell_heal_casts, _ = self.planner.area_readiness._available_heal_spell_casts(player_state)
+            except Exception:
+                spell_heal_casts = 0
+        if (heal_charges + spell_heal_casts) < 3:
             lacks.append("low_heals")
         else:
             satisfied.append("heals")
@@ -672,13 +678,16 @@ class BotOrchestrator:
     async def _run_no_task_recovery(
         self, *, exclude: tuple[str, ...] = ()
     ) -> str:
+        eff_exclude = set(exclude)
+        if bool(self.db.get_kv("plain_recall_sets_point_only")):
+            eff_exclude.add("recall")
         base = ("sync_current_room", "explore", "look", "recall")
-        available = [a for a in base if a not in exclude] or ["look"]
+        available = [a for a in base if a not in eff_exclude] or ["look"]
         act = available[0]
         for _ in range(len(base)):
             cand = base[self._no_task_recovery_idx % len(base)]
             self._no_task_recovery_idx += 1
-            if cand not in exclude:
+            if cand not in eff_exclude:
                 act = cand
                 break
         try:
@@ -689,7 +698,19 @@ class BotOrchestrator:
             elif act == "look":
                 await self.gate.send("look", cooldown_key="orchestrator:no_task_look", respect_cooldown=False)
             elif act == "recall":
-                await self.gate.send("recall", cooldown_key="orchestrator:no_task_recall", respect_cooldown=False)
+                rres = await self.gate.send("recall", cooldown_key="orchestrator:no_task_recall", respect_cooldown=False)
+                r_low = "\n".join(str(l) for l in (getattr(rres, "lines", None) or [])).lower()
+                if any(
+                    p in r_low
+                    for p in (
+                        "possible recall locations",
+                        "recall point set to:",
+                        "does not actually recall",
+                        "sets your recall point",
+                        "choose recall:",
+                    )
+                ):
+                    self.db.set_kv("plain_recall_sets_point_only", True)
         except Exception as exc:
             logger.debug("No-task recovery '%s' failed: %s", act, exc)
         return act
@@ -1637,14 +1658,30 @@ class BotOrchestrator:
             death_key = plan.target or player_state.get("room_key") or "unknown"
             recall_key = str(self.db.get_kv("recall_room_key") or player_state.get("room_key") or death_key)
             outcome = await self.survival.recover_corpse(death_key, recall_key, mapper=self.mapper)
-            if (
-                isinstance(outcome, dict)
-                and not outcome.get("recovered")
-                and (outcome.get("unrecoverable") or outcome.get("reason") in ("unrecoverable", "expired", "failed"))
-                and self.equipment is not None
-                and hasattr(self.equipment, "plan_lost_corpse_regear")
-            ):
-                outcome["regear_plan"] = self.equipment.plan_lost_corpse_regear(player_state)
+            if isinstance(outcome, dict) and not outcome.get("recovered"):
+                out_code = outcome.get("outcome")
+                out_why = outcome.get("reason")
+                if out_code == "failed":
+                    self.gate.record_failure(
+                        "recover_corpse",
+                        str(out_why or "corpse_recovery_failed"),
+                        cooldown_key="survival:corpse_recovery_backoff",
+                    )
+                if (
+                    (
+                        outcome.get("unrecoverable")
+                        or out_code in ("unrecoverable", "expired", "failed")
+                        or out_why in ("unrecoverable", "expired", "failed")
+                    )
+                    and self.equipment is not None
+                    and hasattr(self.equipment, "plan_lost_corpse_regear")
+                ):
+                    regear_plan = self.equipment.plan_lost_corpse_regear(player_state)
+                    outcome["regear_plan"] = regear_plan
+                    try:
+                        self.db.set_kv("regear_plan", regear_plan)
+                    except Exception:
+                        pass
 
         elif t == "roaming_retreat" and self.ladder is not None:
             outcome = await self.ladder.retreat_from_roaming_aggro(
@@ -2510,6 +2547,7 @@ class BotOrchestrator:
             out_str = str(out_dict.get("outcome") or out_dict.get("reason") or "ok")
             failed_flag = (
                 out_dict.get("executed") is False
+                or out_dict.get("recovered") is False
                 or bool(out_dict.get("needs_review"))
                 or out_str in (
                     "no_action_available",
@@ -2518,6 +2556,9 @@ class BotOrchestrator:
                     "hub_travel_incomplete",
                     "no_target",
                     "visit_destination_unreachable",
+                    "expired",
+                    "unrecoverable",
+                    "failed",
                 )
                 or (t == "travel" and out_dict.get("steps") == 0)
                 or bool(out_dict.get("skipped"))
@@ -2842,6 +2883,7 @@ class BotOrchestrator:
             out_str_ev = str(out_dict_ev.get("outcome") or out_dict_ev.get("reason") or "ok")
             step_failed_ev = (
                 out_dict_ev.get("executed") is False
+                or out_dict_ev.get("recovered") is False
                 or bool(out_dict_ev.get("needs_review"))
                 or out_str_ev in (
                     "no_action_available",
@@ -2850,6 +2892,9 @@ class BotOrchestrator:
                     "hub_travel_incomplete",
                     "no_target",
                     "visit_destination_unreachable",
+                    "expired",
+                    "unrecoverable",
+                    "failed",
                 )
                 or bool(out_dict_ev.get("move_failed"))
             )

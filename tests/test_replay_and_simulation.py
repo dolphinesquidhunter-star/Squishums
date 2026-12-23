@@ -293,13 +293,13 @@ class TestBuiltinScenariosAndIntegration(unittest.TestCase):
         try:
             summary = run_all_simulation_scenarios(ledger_db, seed=4242)
             self.assertEqual(summary["total_scenarios"], len(BUILTIN_SIM_SCENARIOS))
-            self.assertEqual(summary["total_scenarios"], 11)
+            self.assertEqual(summary["total_scenarios"], 12)
             self.assertTrue(summary["all_passed"], summary["defects"])
             self.assertEqual(summary["checks_failed"], 0)
             self.assertEqual(summary["defects"], [])
 
             rows = ledger_db.list_sim_verification_runs(limit=50)
-            self.assertEqual(len(rows), 11)
+            self.assertEqual(len(rows), len(BUILTIN_SIM_SCENARIOS))
             for row in rows:
                 self.assertIn(row["provenance"], {"replay", "simulated"})
                 self.assertEqual(row["status"], "PASS")
@@ -390,7 +390,7 @@ class TestBuiltinScenariosAndIntegration(unittest.TestCase):
         content = latest.read_text(encoding="utf-8")
         self.assertIn("Execution Mode    : replay_sim", content)
         self.assertIn("NEVER counts as live MUD verification", content)
-        self.assertIn("11/11 PASS", content)
+        self.assertIn(f"{len(BUILTIN_SIM_SCENARIOS)}/{len(BUILTIN_SIM_SCENARIOS)} PASS", content)
 
         cli_dir = self.tmp_dir / "cli_out"
         cli_dir.mkdir(parents=True, exist_ok=True)

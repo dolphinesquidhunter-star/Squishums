@@ -374,9 +374,15 @@ class CatalogueManager:
         clean_name, flags = strip_item_flags(item_name)
         if not clean_name or is_coin_text(clean_name):
             return None
+        from dod_bot_pkg.parser import is_non_mob_entity
+
+        if is_non_mob_entity(clean_name):
+            return None
 
         st = self.db.get_character_state()
         kw = (keywords or self._derive_keyword(clean_name)).strip()
+        if kw.lower() in {"", "here", "there", "ground", "floor", "wall", "none"}:
+            return None
         props = special_properties
         if flags:
             flag_str = " ".join(f.lower() for f in flags)
@@ -1262,6 +1268,8 @@ class CatalogueManager:
                 if rm and rm.get("area"):
                     danger_areas.add(str(rm["area"]).lower())
 
+        no_combat_kv = self.db.get_kv("no_combat_rooms") or {}
+        no_combat_keys = {str(k) for k, v in no_combat_kv.items() if v} if isinstance(no_combat_kv, dict) else set()
         out: list[dict[str, Any]] = []
         for row in summary["areas"]:
             a_name = str(row["area"])
@@ -1269,16 +1277,19 @@ class CatalogueManager:
                 continue
             # Also skip areas with rooms flagged dangerous ONLY (if all known rooms in area are dangerous)
             if exclude_danger:
-                non_danger = self.db.conn.execute(
-                    "SELECT COUNT(*) AS c FROM rooms WHERE LOWER(area) = LOWER(?) AND dangerous = 0 AND aggro_on_entry = 0",
+                non_danger_rows = self.db.conn.execute(
+                    "SELECT room_key FROM rooms WHERE LOWER(area) = LOWER(?) AND dangerous = 0 AND aggro_on_entry = 0",
                     (a_name,),
-                ).fetchone()
+                ).fetchall()
                 total_r = self.db.conn.execute(
                     "SELECT COUNT(*) AS c FROM rooms WHERE LOWER(area) = LOWER(?)",
                     (a_name,),
                 ).fetchone()
-                if total_r and int(total_r["c"] or 0) > 0 and int((non_danger or {"c": 0})["c"] or 0) == 0:
+                if total_r and int(total_r["c"] or 0) > 0 and len(non_danger_rows) == 0:
                     continue
+                if total_r and int(total_r["c"] or 0) > 0 and int(row.get("mobs_known") or 0) == 0:
+                    if non_danger_rows and all(str(nr["room_key"]) in no_combat_keys for nr in non_danger_rows):
+                        continue
             out.append(row)
 
         out.sort(key=lambda r: (r["kills_logged"], r["mobs_with_drops_logged"], r["items_known"], r["area"]))

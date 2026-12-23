@@ -26,11 +26,13 @@ Prior handovers reported 443, 453, and later 454 Python unittest passes at diffe
 Attach exact commit SHA, test commands, pass/fail totals, and evidence references to each update. Separate manual live actions from autonomous live behavior. Offline success never implies live success. Do not claim level-100 capability without demonstrated evidence.
 
 ## Current Verification Snapshot (Non-Git Container Workspace)
-- **Live Gameplay Blocker (`UNKNOWN / BLOCKED`)**: Although TCP reachability to `tdod.org:4000` succeeds (`~57ms` via Workbench Diagnostics), autonomous live progression cannot execute in this container because user `dod_local_credentials.json` secrets are absent (and never fabricated) and no local Mudlet 5.0.2 client is running here. Live gameplay, live death/corpse recovery, and full Lv1→Lv100→remort progression remain unverified live.
-- **Verified Capabilities (Offline & Operational Workbench)**:
-  - **Slist / MinPos & Class Isolation**: `OFFLINE_VERIFIED` via `tests/test_parser.py`, `tests/test_crawler.py`, and `tests/test_master_reconciliation_regressions.py` (`Class:` isolation + wrapped multi-class `slist` parsing).
-  - **Food / Survival & Poison Wake**: `OFFLINE_VERIFIED` via `tests/test_survival.py` and `tests/test_master_reconciliation_regressions.py` (Avatar/food priority + poison tick wake from sleep + `"fig"` recognition).
-  - **Cartobot 8,544L Delta & Killtrack Parity**: `OFFLINE_VERIFIED` via `tests/test_cartobot_importer.py`, `tests/test_cartobot_assimilation.py`, and `tests/test_master_reconciliation_regressions.py`.
-  - **Quest Priority, Negative Weapon Filter & Unreachable Visit Guard**: `OFFLINE_VERIFIED` through `BotOrchestrator.step_once()` & `TaskPlanner` in `tests/test_quest_solver.py`, `tests/test_quest_unification.py`, and `tests/test_master_reconciliation_regressions.py`.
-  - **Operational Workbench, Launchers & Optional `DOD_BRIDGE_TOKEN`**: `OFFLINE_VERIFIED` via `npx --yes tsx --test tests/serverOps.test.ts`, `npm run build` + `npm run lint`, and headless Chromium Playwright inspection (`http://localhost:3000`).
-
+- **Live Server Connection Audit (`PARTIAL / BLOCKED`)**:
+  - Passive read-only Telnet check (`capture_passive_telnet_banner("tdod.org", 4000, db=brain.db)`) **succeeded** (`1,716` bytes / `30` lines captured, `commands_sent=0`).
+  - Live `BotBrain` login & `CommandGate` command/response cycle (`check_dev_research_readiness(BotBrain(cfg))`) is **blocked** with `ready=False, reason='missing_credentials'` because `dod_local_credentials.json` is intentionally absent (and never fabricated), and no local Mudlet 5.0.2 runtime exists in this Linux container. Live gameplay, live death/corpse recovery, and full Lv1→Lv100→remort progression remain unverified live.
+- **Verified Capabilities (Offline Test Suites & Replay Sandbox — 2026-12-22)**:
+  - **Full Python Test Suite**: `487` `unittest` tests passed (`0` failures) across all `79` `tests/test_*.py` files.
+  - **Offline Telnet Replay & Closed-Loop Simulation (`python3 -m dod_bot_pkg.replay_sim`)**: `12/12` scenarios PASS (`50` checks pass, `0` fail; includes Scenario 12 `loriska_kzi_cleric_recovery`).
+  - **Operational Workbench & Launcher API (`npx --yes tsx --test tests/serverOps.test.ts`)**: `3/3` tests pass (`DOD_BRIDGE_TOKEN` optional, CSRF, non-mutating DB/process checks, secret redaction), plus `npm run build` & `npm run lint`.
+  - **Slist / MinPos & Class Isolation**: `OFFLINE_VERIFIED` via `tests/test_parser.py`, `tests/test_crawler.py`, and `tests/test_master_reconciliation_regressions.py`.
+  - **Food / Survival, Poison Wake, Corpse Recovery, Recall Menu & Cleric Heals**: `OFFLINE_VERIFIED` via `tests/test_survival.py`, `replay_sim.py` (`loriska_kzi_cleric_recovery`), and `tests/test_master_reconciliation_regressions.py`.
+  - **Cartobot 8,544L Delta, Killtrack Parity, Quest Priority & Negative Weapon Filter**: `OFFLINE_VERIFIED` via `tests/test_cartobot_importer.py`, `tests/test_cartobot_assimilation.py`, `tests/test_quest_solver.py`, `tests/test_quest_unification.py`, and `tests/test_master_reconciliation_regressions.py`.

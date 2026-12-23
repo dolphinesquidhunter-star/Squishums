@@ -128,6 +128,7 @@ class BootstrapManager:
         *,
         login: Optional[Any] = None,
         bosses: Optional[Any] = None,
+        quests: Optional[Any] = None,
         config: Optional[BotConfig] = None,
         clock: Optional[Callable[[], float]] = None,
         sleep_fn: Optional[Callable[[float], Awaitable[None]]] = None,
@@ -144,6 +145,7 @@ class BootstrapManager:
         self.survival = survival
         self.login = login
         self.bosses = bosses
+        self.quests = quests
         self.config = config
         self.knowledge = knowledge
         self.world_intel = world_intel
@@ -1143,6 +1145,11 @@ class BootstrapManager:
         return {"step": "practice_skills", "status": "skipped", "reason": reason}
 
     async def _step_finalize(self) -> dict[str, Any]:
+        if self.quests is not None and hasattr(self.quests, "refresh_quests") and not self.db.get_quests():
+            try:
+                await self.quests.refresh_quests()
+            except Exception:
+                pass
         self.db.set_kv("bootstrap_done", True)
         self.db.upsert_bootstrap_step(
             "finalize", "done", reason="Bootstrap complete; transitioning to safe levelling."

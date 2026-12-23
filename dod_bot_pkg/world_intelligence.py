@@ -1275,21 +1275,32 @@ class WorldIntelligenceEngine:
         is_race = kw_low in _KNOWN_RACES_LOWER or bool(
             re.search(r"\b(?:is\s+a\s+(?:playable\s+)?race|racial\s+(?:ability|abilities|bonus|resist|stat))\b", plain_low)
         )
-        is_command = is_registered_cmd or (bool(syntaxes) and not is_spell and not is_skill)
-        is_area = is_known_area or bool(author) or bool(
+        plain_orig_low = plain.lower()
+        is_chronicle_area = bool(
+            "chronicles of the dod" in plain_orig_low
+            or "chronicles of the dawn of demise" in plain_orig_low
+        )
+        is_command = (is_registered_cmd or (bool(syntaxes) and not is_spell and not is_skill)) and not is_chronicle_area
+        is_area = is_known_area or is_chronicle_area or bool(author) or bool(
             level_range and (location_hints or re.search(r"\b(?:area|zone|region|city|town|dungeon|forest|valley|island|castle|tower|keep|plains|swamp|cavern)\b", plain_low))
         )
-        is_quest = bool(quest_givers or quest_rewards) or bool(
-            "quest" in kw_low or re.search(r"\b(?:quest\s+objective|complete\s+this\s+quest|quest\s+master|quest\s+line)\b", plain_low)
+        is_quest = bool(quest_givers or quest_rewards) or (
+            not is_chronicle_area
+            and bool(
+                "quest" in kw_low or re.search(r"\b(?:quest\s+objective|complete\s+this\s+quest|quest\s+master|quest\s+line)\b", plain_low)
+            )
         )
-        is_shop = bool(shop_goods or sold_by) or bool(
-            re.search(r"\b(?:shopkeeper|general\s+store|armory|weapon\s+shop|magic\s+shop|merchant|buy\s+and\s+sell|appraise)\b", plain_low)
+        is_shop = bool(shop_goods or sold_by) or (
+            not is_chronicle_area
+            and bool(
+                re.search(r"\b(?:shopkeeper|general\s+store|armory|weapon\s+shop|magic\s+shop|merchant|buy\s+and\s+sell|appraise)\b", plain_low)
+            )
         )
         is_item = bool(wear_slots or (item_stats and (item_flags or dropped_by or sold_by))) or bool(
             re.search(r"\b(?:artifact|weapon\s+damage|damage\s+dice|item\s+flags|worn\s+on|this\s+item|this\s+potion|this\s+scroll)\b", plain_low)
         )
-        is_mob = bool(mob_drops or immunities or vulnerabilities or resistances) and not is_spell and not is_race and not is_class
-        if not is_mob and re.search(r"\b(?:this\s+mob|this\s+monster|boss\s+mob|aggressive\s+mob|guards?\s+the|inhabits?\s+the|spawns?\s+in)\b", plain_low):
+        is_mob = bool(mob_drops or immunities or vulnerabilities or resistances) and not is_spell and not is_race and not is_class and not is_chronicle_area
+        if not is_mob and not is_chronicle_area and re.search(r"\b(?:this\s+mob|this\s+monster|boss\s+mob|aggressive\s+mob|guards?\s+the|inhabits?\s+the|spawns?\s+in)\b", plain_low):
             is_mob = True
         is_rule = bool(_RULE_HEADER_RE.search(kw_low)) or len(_RULE_HEADER_RE.findall(plain_low)) >= 2
         is_travel = bool(travel_instructions) or bool(

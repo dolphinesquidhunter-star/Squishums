@@ -19,7 +19,7 @@ from typing import Any, Callable, Optional
 from dod_bot_pkg.command_gate import CommandGate, FailedActionError, GateResult
 from dod_bot_pkg.db import BotDatabase, valid_utc_epoch as _valid_utc_epoch
 from dod_bot_pkg.mapper import find_shortest_path
-from dod_bot_pkg.parser import FUMBLE_RE, STUN_HOLD_SEC, StreamParser, strip_ansi
+from dod_bot_pkg.parser import FUMBLE_RE, STUN_HOLD_SEC, StreamParser, strip_ansi, strip_item_flags
 from dod_bot_pkg.supplies import (
     SHOP_BUY_REFUSE_RE,
     execute_buy_exact,
@@ -117,6 +117,14 @@ DRINK_SUCCESS_HINTS: tuple[str, ...] = (
     "no longer thirsty",
     "cannot drink more",
     "can't drink any more",
+)
+
+RECALL_MENU_ONLY_PHRASES: tuple[str, ...] = (
+    "possible recall locations",
+    "recall point set to:",
+    "does not actually recall",
+    "sets your recall point",
+    "choose recall:",
 )
 
 BP_CLASSES = {"vampire", "demon"}
@@ -1537,17 +1545,18 @@ class SurvivalPlanner:
                 except FailedActionError:
                     pass
 
-                created_matches = self.match_foods_in_lines(spawned_lines, exclude_npc_speech=True)
+                cleaned_spawned = [strip_item_flags(strip_ansi(l))[0].strip() for l in spawned_lines if strip_ansi(l).strip()]
+                created_matches = self.match_foods_in_lines(cleaned_spawned, exclude_npc_speech=True)
                 if not created_matches:
                     dynamic_candidates: list[str] = []
                     for raw in cres.lines or []:
-                        clean = strip_ansi(raw).strip()
+                        clean = strip_item_flags(strip_ansi(raw))[0].strip()
                         m_app = HILOREX_APPEAR_RE.match(clean)
                         if m_app:
                             dynamic_candidates.append(m_app.group(1).strip())
                     if not dynamic_candidates:
                         for raw in look_lines:
-                            clean = strip_ansi(raw).strip()
+                            clean = strip_item_flags(strip_ansi(raw))[0].strip()
                             m_room = re.match(
                                 r"^(?:A|An|Some)\s+([A-Za-z][A-Za-z' -]{1,40})\s+(?:is|lies|sits)\s+here\.?$",
                                 clean,
@@ -1573,8 +1582,51 @@ class SurvivalPlanner:
                     try:
                         gres = await self.gate.send(f"get {kw}", cooldown_key=f"food_get:{kw}")
                     except FailedActionError:
-                        continue
-                    if gres.outcome == "ok":
+                        gres = None
+                    g_low = "\n".join(strip_ansi(l) for l in (gres.lines if gres else [])).lower()
+                    if gres is None or gres.outcome != "ok" or any(
+                        p in g_low for p in ("can't carry that many", "cannot carry that many", "too many items")
+                    ):
+                        # Try stowing one spare non-food inventory item into a carried bag and retry `get`
+                        bag_map = self.db.get_kv("carried_bag_contents", {}) or {}
+                        bag_kws = [str(bk) for bk in bag_map.keys() if bk] if isinstance(bag_map, dict) else []
+                        if not bag_kws:
+                            bag_kws = ["pack", "bag", "sack"]
+                        stow_kw: Optional[str] = None
+                        for raw_i in inv:
+                            ci = strip_item_flags(strip_ansi(raw_i))[0].strip()
+                            ci_low = ci.lower()
+                            if (
+                                not ci
+                                or ci_low.startswith(("you are carrying", "weight:", "nothing", "you aren't", "you are not"))
+                                or any(b in ci_low for b in ("backpack", "pack", "sack", "bag"))
+                                or kw in ci_low
+                            ):
+                                continue
+                            cand_kw = self._derive_keyword(ci)
+                            if cand_kw and cand_kw != kw:
+                                stow_kw = cand_kw
+                                break
+                        if stow_kw:
+                            stowed = False
+                            for bkw in bag_kws:
+                                stow_cmd = f"put {stow_kw} {bkw}"
+                                commands_tried.append(stow_cmd)
+                                try:
+                                    pres = await self.gate.send(stow_cmd, cooldown_key=f"food_stow:{stow_kw}:{bkw}", respect_cooldown=False)
+                                    p_low = "\n".join(strip_ansi(l) for l in (pres.lines or [])).lower()
+                                    if pres.outcome == "ok" and "put" in p_low:
+                                        stowed = True
+                                        break
+                                except FailedActionError:
+                                    continue
+                            if stowed:
+                                commands_tried.append(f"get {kw}")
+                                try:
+                                    gres = await self.gate.send(f"get {kw}", cooldown_key=f"food_get_retry:{kw}", respect_cooldown=False)
+                                except FailedActionError:
+                                    gres = None
+                    if gres and gres.outcome == "ok":
                         inv = await self._refresh_inventory_lines() or [
                             *inv,
                             *[strip_ansi(l) for l in gres.lines],
@@ -3040,14 +3092,35 @@ class SurvivalPlanner:
                 return res_after
 
         norecall_hit = False
+        plain_recall_sets_only = bool(self.db.get_kv("plain_recall_sets_point_only"))
 
-        if allow_plain_recall and not self.gate.is_on_cooldown(cooldown_key):
+        if allow_plain_recall and not plain_recall_sets_only and not self.gate.is_on_cooldown(cooldown_key):
             try:
                 rres = await self.gate.send("recall", cooldown_key=cooldown_key)
-                joined = "\n".join(strip_ansi(l) for l in rres.lines).lower()
+                plain_lines = [strip_ansi(l) for l in (rres.lines or [])]
+                joined = "\n".join(plain_lines).lower()
                 if any(p in joined for p in norecall_phrases):
                     norecall_hit = True
                     last_reason = "norecall_area"
+                elif any(p in joined for p in RECALL_MENU_ONLY_PHRASES):
+                    self.db.set_kv("plain_recall_sets_point_only", True)
+                    for pl in plain_lines:
+                        m_set = re.search(r"Recall point set to:\s*(.+?)\.?\s*$", pl, re.IGNORECASE)
+                        if m_set and not self.db.get_kv("recall_choice"):
+                            self.db.set_kv(
+                                "recall_choice",
+                                {"option": m_set.group(1).strip(), "command": "recall"},
+                            )
+                    self.db.upsert_process_lesson(
+                        domain="survival",
+                        scope="global",
+                        lesson_key="plain_recall_sets_point_only",
+                        trigger_condition="bare_recall_prints_location_menu_without_teleport",
+                        action={"type": "use_word_of_recall_or_recall_book"},
+                        wins_delta=1,
+                        evidence={"room_key": cur_key, "area": cur_area},
+                    )
+                    last_reason = "recall_sets_point_only"
                 elif rres.outcome == "ok" and not any(p in joined for p in failure_phrases):
                     self._record_recall_escape_with_readiness(cur_area)
                     return {
@@ -3242,6 +3315,7 @@ class SurvivalPlanner:
         death_vnum = death_room["vnum"] if death_room else st.get("room_vnum")
 
         if remaining is not None and remaining <= 0.0:
+            self.clear_corpse_timer()
             self.db.record_corpse_recovery_log(
                 death_room_vnum=death_vnum,
                 death_room_key=death_room_key,
@@ -3252,7 +3326,13 @@ class SurvivalPlanner:
                 outcome="expired",
                 notes="Corpse timer already expired before recovery started.",
             )
-            return {"outcome": "expired", "method": "none", "steps": 0}
+            return {
+                "outcome": "expired",
+                "recovered": False,
+                "method": "none",
+                "steps": 0,
+                "reason": "expired",
+            }
 
         # Select nearest recall point if multiple are supported by `help recall`
         selected_recall_tag: Optional[str] = None
@@ -3320,6 +3400,7 @@ class SurvivalPlanner:
 
         if unrec:
             elapsed = max(0.0, self._clock() - start_clock)
+            self.clear_corpse_timer()
             self.db.record_corpse_recovery_log(
                 death_room_vnum=death_vnum,
                 death_room_key=death_room_key,
@@ -3332,6 +3413,8 @@ class SurvivalPlanner:
             )
             return {
                 "outcome": "unrecoverable",
+                "recovered": False,
+                "unrecoverable": True,
                 "method": "none",
                 "steps": 0,
                 "reason": unrec_reason,

@@ -33,6 +33,8 @@ MAX_EXPLORATION_BONUS = 120.0
 EXCLUDED_NPC_ROLE_RE = re.compile(
     r"\b(?:shopkeepers?|merchant|grocer|armourer|armorer|weaponsmith|blacksmith|"
     r"vendor|barkeep|innkeeper|bartender|tanner|jeweler|apothecary|healers?|"
+    r"provisioner|bookseller|lamplighter|outfitter|scribe|town\s+elder|city\s+clerk|"
+    r"bouncer|drarec|brilath|nestor|laris|gwiadith|elder\s+lara|avatar\s+of\s+hilorex|"
     r"guildmasters?|guild\s+masters?|skills?\s+masters?|trainer|adept|gurg|hilorex|oleidon|"
     r"bankers?|postmaster|postman)\b",
     re.IGNORECASE,

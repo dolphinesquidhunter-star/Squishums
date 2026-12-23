@@ -39,6 +39,7 @@ from dod_bot_pkg.parser import (
     COMMAND_FAILURE_LINE_RE,
     HUNGER_LINES,
     HUNGER_RE,
+    LIGHT_OUT_RE,
     MOB_ARRIVAL_RE,
     MOB_BENIGN_PRESENCE_RE,
     MOB_DEAD_RE,
@@ -379,6 +380,19 @@ _UTTERANCE_NOISE_RE = re.compile(
 )
 
 
+_INTERLEAVED_HAZARD_RE = re.compile(
+    r"^(?:"
+    r"The corpse of .+ decays into dust\.?|"
+    r"You shiver and suffer\.?|"
+    r"You feel very sick\.?|"
+    r"You catch a burning fever!?|"
+    r"A warm feeling runs through your body\.?|"
+    r"You feel better!\s*The poison leaves your veins\.?"
+    r")$",
+    re.IGNORECASE,
+)
+
+
 def _is_non_room_interleaved_line(line: str) -> bool:
     s = line.strip()
     if not s:
@@ -387,6 +401,8 @@ def _is_non_room_interleaved_line(line: str) -> bool:
         looks_like_prompt(s)
         or _INVENTORY_HEADER_OR_NOISE_RE.match(s)
         or _INTERLEAVED_EMOTE_RE.match(s)
+        or _INTERLEAVED_HAZARD_RE.match(s)
+        or LIGHT_OUT_RE.search(s)
         or _UTTERANCE_NOISE_RE.match(s)
         or PLAYER_DEATH_RE.match(s)
         or MOB_ARRIVAL_RE.match(s)
@@ -1083,20 +1099,23 @@ class WorldMapper:
             return
         for raw_line in items_seen:
             clean = strip_ansi(raw_line).strip()
-            # Extract item name from common ground descriptions
+            # Extract item name from common ground descriptions, skipping room fixtures/corpses
             name = re.sub(
-                r"\s+(?:lies here|is here on the ground|is floating here|glows here).*$",
+                r"\s+(?:lies here|stands here|rests against [^.]*|is here on the ground|is floating here|glows here|burns brightly|is here).*$",
                 "",
                 clean,
                 flags=re.IGNORECASE,
             ).strip(" .")
-            if name:
-                self.catalogue.log_item_encounter(
-                    name,
-                    source="floor",
-                    origin_room_key=room_key,
-                    enqueue_identify=True,
-                )
+            if not name or is_non_mob_entity(name):
+                continue
+            if re.match(r"^(?:the\s+)?corpse of\b", name, re.IGNORECASE):
+                continue
+            self.catalogue.log_item_encounter(
+                name,
+                source="floor",
+                origin_room_key=room_key,
+                enqueue_identify=True,
+            )
 
     def _is_room_enterable(self, room_key: str) -> bool:
         if self.db.is_room_quarantined(room_key, now_utc=self._now_utc()):

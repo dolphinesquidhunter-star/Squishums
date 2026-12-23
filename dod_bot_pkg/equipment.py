@@ -1147,25 +1147,77 @@ class EquipmentManager:
                 "flagged_unidentified": True,
             }
 
+        kw_clean = str(item_keyword or "").strip()
+        if kw_clean.lower() in {"", "here", "there", "ground", "floor", "wall", "none"}:
+            flagged_set = [
+                x for x in (self.db.get_kv("unidentified_items_flagged", []) or [])
+                if str(x).strip().lower() != kw_clean.lower()
+            ]
+            self.db.set_kv("unidentified_items_flagged", flagged_set)
+            return {
+                "method": "skipped_invalid_keyword",
+                "identified": False,
+                "flagged_unidentified": False,
+            }
+
         res = await self.catalogue.identify_or_inspect_item(
             item_keyword, item_name_hint=item_name_hint
         )
         item = self.db.get_item_with_stats(res["item_key"])
         identified = bool(item and self.is_item_identified(item))
-        if not identified:
-            # Flag in DB & queue for later identification so we never guess stats
+        if identified:
+            self.db.mark_identify_queue_done(res["item_key"], status="done")
+            flagged_set = self.db.get_kv("unidentified_items_flagged", []) or []
+            new_flagged = [
+                x for x in flagged_set
+                if str(x).strip().lower() not in {
+                    kw_clean.lower(),
+                    str(item_name_hint or "").strip().lower(),
+                    str((item or {}).get("name") or "").strip().lower(),
+                }
+            ]
+            if len(new_flagged) != len(flagged_set):
+                self.db.set_kv("unidentified_items_flagged", new_flagged)
+            deferred = dict(self.db.get_kv("unidentified_items_deferred", {}) or {})
+            if deferred.pop(kw_clean.lower(), None) is not None:
+                self.db.set_kv("unidentified_items_deferred", deferred)
+        else:
+            raw_fb = str((item or {}).get("raw_identify_text") or "").lower()
+            missing_held = any(
+                p in raw_fb
+                for p in (
+                    "you do not have that item",
+                    "you don't see",
+                    "see nothing like that",
+                    "you are not carrying",
+                )
+            )
+            if missing_held:
+                flagged_set = [
+                    x for x in (self.db.get_kv("unidentified_items_flagged", []) or [])
+                    if str(x).strip().lower() != kw_clean.lower()
+                ]
+                self.db.set_kv("unidentified_items_flagged", flagged_set)
+                self.db.mark_identify_queue_done(res["item_key"], status="not_held")
+                return {
+                    **res,
+                    "identified": False,
+                    "flagged_unidentified": False,
+                }
+            # Flag in DB & defer briefly so planner won't spin infinitely on unidentifiable targets
             flagged_set = self.db.get_kv("unidentified_items_flagged", [])
             if item_keyword not in flagged_set:
                 flagged_set.append(item_keyword)
                 self.db.set_kv("unidentified_items_flagged", flagged_set)
+            deferred = dict(self.db.get_kv("unidentified_items_deferred", {}) or {})
+            deferred[kw_clean.lower()] = float(self._clock()) + 60.0
+            self.db.set_kv("unidentified_items_deferred", deferred)
             self.db.enqueue_identify_item(
                 res["item_key"],
                 item_name_hint or item_keyword,
                 item_keyword,
                 source=str(res.get("reason") or "unidentified"),
             )
-        else:
-            self.db.mark_identify_queue_done(res["item_key"], status="done")
         return {
             **res,
             "identified": identified,
@@ -2512,6 +2564,7 @@ class EquipmentManager:
                         it["name"],
                         it["keyword"],
                         item_type=inferred_type,
+                        max_copies=10,
                     )
                     if s_out.get("sold"):
                         sold.append(it["name"])
@@ -2519,16 +2572,47 @@ class EquipmentManager:
                     elif s_out.get("reason") == "merchant_low_cash":
                         break
 
+        # If carry is STILL full/over weight and no bag/shop could clear unprotected items (e.g. duplicate loot before Knat shops are mapped), drop excess duplicate copies only
+        dropped: list[str] = []
+        if snap.carrying_count >= eff_trigger or over_weight:
+            name_counts: dict[str, int] = {}
+            for it in snap.items:
+                low_nm = it["name"].lower()
+                name_counts[low_nm] = name_counts.get(low_nm, 0) + 1
+            for it in list(snap.items):
+                if snap.carrying_count <= eff_target_after and not over_weight:
+                    break
+                if it["name"] in stowed or it["name"] in sold or (bag_item and it["name"] == bag_item["name"]):
+                    continue
+                if self._is_protected_item(it["name"]) or it["name"].lower() in equipped_names:
+                    continue
+                low_nm = it["name"].lower()
+                if name_counts.get(low_nm, 0) < 2:
+                    continue
+                try:
+                    dres = await self.gate.send(
+                        f"drop {it['keyword']}",
+                        cooldown_key=f"equipment:drop:{it['keyword']}",
+                    )
+                    if dres.outcome == "ok":
+                        dropped.append(it["name"])
+                        name_counts[low_nm] -= 1
+                        snap.carrying_count = max(0, snap.carrying_count - 1)
+                        over_weight = False
+                except FailedActionError:
+                    pass
+
         self.db.update_character_vitals(inventory_count=min(snap.carrying_count, snap.carrying_max))
-        if not stowed and not sold and not bought_bag:
+        if not stowed and not sold and not bought_bag and not dropped:
             self._carry_noop_backoff_until = self._clock() + 120.0
         else:
             self._carry_noop_backoff_until = 0.0
         return {
-            "action_taken": bool(bought_bag or stowed or sold),
+            "action_taken": bool(bought_bag or stowed or sold or dropped),
             "bought_bag": bought_bag,
             "stowed": stowed,
             "sold": sold,
+            "dropped": dropped,
             "carrying_after": min(snap.carrying_count, snap.carrying_max),
             "carrying_max": snap.carrying_max,
         }

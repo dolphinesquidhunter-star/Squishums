@@ -71,6 +71,7 @@ class MudletMapBuilder:
             if _is_valid_mudlet_room_title(str(v))
         }
         self._mirrored_titles: dict[int, str] = cleaned_titles
+        self._reported_title_conflicts: set[tuple[int, str, str]] = set()
         if len(cleaned_titles) != len(saved_titles):
             self._persist_mirrored_titles()
 
@@ -212,17 +213,52 @@ class MudletMapBuilder:
                 result.skipped_existing.append(vnum)
                 ext_title = existing.get("title")
                 if ext_title and ext_title != title:
+                    conflict_key = (vnum, str(ext_title), str(title))
+                    if conflict_key not in self._reported_title_conflicts:
+                        self._reported_title_conflicts.add(conflict_key)
+                        flag = {
+                            "vnum": vnum,
+                            "old_title": ext_title,
+                            "new_title": title,
+                            "reason": "existing_non_bot_room_title_mismatch",
+                        }
+                        result.title_flags.append(flag)
+                        logger.warning(
+                            "Mudlet map conflict on existing vnum #%d: Mudlet='%s', DB='%s' (keeping Mudlet room untouched).",
+                            vnum,
+                            ext_title,
+                            title,
+                        )
+                        result.ops.append(
+                            {
+                                "op": "flag_title_change",
+                                "display_only": True,
+                                "vnum": vnum,
+                                "old_title": ext_title,
+                                "new_title": title,
+                                "bot_created": False,
+                            }
+                        )
+                continue
+
+            known_title = (
+                existing.get("title") if (existing and existing.get("title")) else seen_titles.get(vnum)
+            )
+            if known_title is not None and known_title != title:
+                conflict_key = (vnum, str(known_title), str(title))
+                if conflict_key not in self._reported_title_conflicts:
+                    self._reported_title_conflicts.add(conflict_key)
                     flag = {
                         "vnum": vnum,
-                        "old_title": ext_title,
+                        "old_title": known_title,
                         "new_title": title,
-                        "reason": "existing_non_bot_room_title_mismatch",
+                        "reason": "vnum_title_changed",
                     }
                     result.title_flags.append(flag)
                     logger.warning(
-                        "Mudlet map conflict on existing vnum #%d: Mudlet='%s', DB='%s' (keeping Mudlet room untouched).",
+                        "Vnum #%d title changed from '%s' to '%s' — flagging in log instead of overwriting.",
                         vnum,
-                        ext_title,
+                        known_title,
                         title,
                     )
                     result.ops.append(
@@ -230,40 +266,11 @@ class MudletMapBuilder:
                             "op": "flag_title_change",
                             "display_only": True,
                             "vnum": vnum,
-                            "old_title": ext_title,
+                            "old_title": known_title,
                             "new_title": title,
-                            "bot_created": False,
+                            "bot_created": bool(existing and existing.get("bot_created")),
                         }
                     )
-                continue
-
-            known_title = (
-                existing.get("title") if (existing and existing.get("title")) else seen_titles.get(vnum)
-            )
-            if known_title is not None and known_title != title:
-                flag = {
-                    "vnum": vnum,
-                    "old_title": known_title,
-                    "new_title": title,
-                    "reason": "vnum_title_changed",
-                }
-                result.title_flags.append(flag)
-                logger.warning(
-                    "Vnum #%d title changed from '%s' to '%s' — flagging in log instead of overwriting.",
-                    vnum,
-                    known_title,
-                    title,
-                )
-                result.ops.append(
-                    {
-                        "op": "flag_title_change",
-                        "display_only": True,
-                        "vnum": vnum,
-                        "old_title": known_title,
-                        "new_title": title,
-                        "bot_created": bool(existing and existing.get("bot_created")),
-                    }
-                )
                 continue
 
             unexplored_exits = [

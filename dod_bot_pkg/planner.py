@@ -401,7 +401,25 @@ class TaskPlanner:
             elif "recall" in role or "recall" in cname:
                 recall_scroll_count += charges
 
-        if heal_charges < 3:
+        spell_heal_casts = 0
+        if self.area_readiness is not None and hasattr(self.area_readiness, "_available_heal_spell_casts"):
+            try:
+                spell_heal_casts, _ = self.area_readiness._available_heal_spell_casts(player_state)
+            except Exception:
+                spell_heal_casts = 0
+        else:
+            cls_h = player_state.get("class_name")
+            lvl_h = int(player_state.get("level") or 1)
+            res_cur_h = player_state.get("resource_cur")
+            res_type_h = str(player_state.get("resource_type") or "mana").lower()
+            if cls_h and res_type_h != "bp":
+                for sp_nm, sp_cost in (("cure light", 10), ("cure serious", 15), ("cure critical", 20), ("heal", 50)):
+                    if self.db.character_has_usable_skill(cls_h, sp_nm, lvl_h, char_name=player_state.get("char_name")):
+                        casts = 2 if res_cur_h is None else max(0, int(res_cur_h) // sp_cost)
+                        spell_heal_casts = max(spell_heal_casts, casts)
+
+        effective_heals = heal_charges + spell_heal_casts
+        if effective_heals < 3:
             lacks.append("low_heals")
         else:
             satisfied.append("heals")
@@ -549,6 +567,7 @@ class TaskPlanner:
             "gear_candidate": gear_candidate,
             "survival_basics": {
                 "heal_charges": heal_charges,
+                "heal_spell_casts": spell_heal_casts,
                 "food_count": food_count,
                 "water_count": water_count,
                 "recall_available": recall_available,
@@ -731,8 +750,15 @@ class TaskPlanner:
         k_ctx: dict[str, Any],
     ) -> PlannedTask:
         # 1. SURVIVAL & RECOVERY (highest priority)
+        gate = getattr(self.survival, "gate", None)
         corpse_rem = self.survival.corpse_time_remaining()
-        if corpse_rem is not None:
+        corpse_backed_off = bool(
+            corpse_rem is not None
+            and corpse_rem > 0.0
+            and gate is not None
+            and gate.is_on_cooldown("survival:corpse_recovery_backoff")
+        )
+        if corpse_rem is not None and not corpse_backed_off:
             info = self.db.get_kv("corpse_recovery") or {}
             return PlannedTask(
                 task_type="corpse_recovery",
@@ -769,7 +795,6 @@ class TaskPlanner:
                 metadata=bp_meta,
             )
 
-        gate = getattr(self.survival, "gate", None)
         if getattr(self.combat, "hunger_pending", False) and not (
             gate is not None and gate.is_on_cooldown("survival:hunger_backoff")
         ):
@@ -1120,7 +1145,14 @@ class TaskPlanner:
                         )
 
         # 3b. EQUIPMENT & SUPPLIES (pending unidentified items, bag/shop upgrades, restock, hub services)
-        flagged_unid = self.db.get_kv("unidentified_items_flagged", []) or []
+        flagged_unid_raw = self.db.get_kv("unidentified_items_flagged", []) or []
+        deferred_map = self.db.get_kv("unidentified_items_deferred", {}) or {}
+        now_mono = float(self.equipment._clock()) if hasattr(self.equipment, "_clock") else 0.0
+        flagged_unid = [
+            x for x in flagged_unid_raw
+            if str(x).strip().lower() not in {"", "here", "there", "ground", "floor", "wall", "none"}
+            and float(deferred_map.get(str(x).strip().lower(), 0.0) or 0.0) <= now_mono
+        ]
         if flagged_unid and (
             not hasattr(self.equipment, "is_identify_capable")
             or self.equipment.is_identify_capable()
@@ -1618,7 +1650,26 @@ class TaskPlanner:
                         target_room_key=player_state.get("room_key"),
                     )
                     if not rd["ready"]:
+                        failed_c = list(rd.get("failed_checks") or [])
                         goal = rd.get("recommended_goal") or "gear"
+                        if "no_healing_available" in failed_c and goal != "gear":
+                            if self.supplies is not None:
+                                r_plan = self.supplies.needs_restock()
+                                if r_plan is not None:
+                                    return PlannedTask(
+                                        task_type="supplies_restock",
+                                        category="equipment",
+                                        reason=f"Boss '{hunt_target}' needs healing supplies ({', '.join(r_plan['deficits'].keys())}); restocking",
+                                        metadata=r_plan,
+                                    )
+                            if self.knat_survey is not None and self.knat_survey.needs_survey(player_state):
+                                return PlannedTask(
+                                    task_type="survey",
+                                    category="equipment",
+                                    reason=f"Boss '{hunt_target}' needs healing supplies; surveying Knat shops (Nestor/Provisioner)",
+                                    target="Knat",
+                                    metadata={"action": "knat_survey"},
+                                )
                         if goal == "gear" and cat_phase != "learning":
                             return PlannedTask(
                                 task_type="equipment",

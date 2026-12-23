@@ -24,6 +24,10 @@ COMBAT_PROMPT_RE = re.compile(
     r"^<(-?\d+)/(\d+)hp\s+(\d+)/(\d+)([A-Za-z]+)\s+(\d+)mv\s+(\d+)/(\d+)\s+([^\s>]+)\s*>\[([^\]]+)\]\s*$",
     re.IGNORECASE,
 )
+STD_NUMERIC_PROMPT_RE = re.compile(
+    r"^<(-?\d+)/(\d+)\s+(\d+)/(\d+)([A-Za-z]+)\s+(\d+)(?:/(\d+))?mv\s+(-?\d+)/(-?\d+)(?:\s+(-?\d+|[A-Za-z-]+))?\s*>\s*(?:\[([^\]]+)\])?\s*$",
+    re.IGNORECASE,
+)
 BOT_PROMPT_RE = re.compile(
     r"^\[BOT\|(-?\d+)/(\d+)hp\s+(\d+)/(\d+)([A-Za-z]+)\s+(\d+)/(\d+)([A-Za-z]+)\s+(\d+)/(\d+)mv\s+([^\s\]]+)\s+(\d+)/(\d+)\s+([^\s\]]+)(?:\s+(.*?))?\s*\]\s*>\s*$",
     re.IGNORECASE,
@@ -313,6 +317,10 @@ CORPSE_LOOT_COIN_RE = re.compile(
 CORPSE_LOOT_ITEM_RE = re.compile(
     r"^You get (.+?) from the corpse of (.+?)\.$"
 )
+CORPSE_DROP_GROUND_RE = re.compile(
+    r"^(.+?)\s+falls to the ground from the corpse of\s+(.+?)\.?$",
+    re.IGNORECASE,
+)
 CORPSE_HEADER_ONLY_RE = re.compile(r"^the corpse of (.+?) holds:\s*$", re.IGNORECASE)
 CORPSE_HOLDS_RE = re.compile(r"^the corpse of (.+?) holds:\s*(.+?)\.?$", re.IGNORECASE)
 BODY_PART_RE = re.compile(
@@ -364,6 +372,9 @@ AMBIENT_ROOM_RE = re.compile(
     r"A strong magical force pulls you into one direction\.|"
     r"However,\s+before your deity comes to collect your soul,.*|"
     r"You feel yourself leaving your body\.\.\..*|"
+    r"The snow flurries are gradually replaced by .+?\."
+    r"|(?:It starts|It stops) (?:to )?(?:rain|raining|snow|snowing)\.?|"
+    r"The (?:sun rises in the east|sun (?:sets|slowly disappears) in the west|clouds disappear|lightning has stopped|day has begun|night has begun)\.?|"
     r"(?:You hear|A faint) .+ in the distance[.!]?"
     r")$",
     re.IGNORECASE,
@@ -425,6 +436,7 @@ SPELL_AFFECT_RE = re.compile(
     r"Spell:\s*['\"].+?['\"].*|"
     r"You are affected by:\s*$|"
     r"No affects\.|"
+    r"No cantrip or skill affects you\.?|"
     r"Affected:\s+.+|"
     r"You glow with a .+ light\.|"
     r"Your skin turns (?:to stone|hard as bark)\.|"
@@ -440,11 +452,41 @@ HELP_TEXT_RE = re.compile(
     r"^(?:"
     r"Syntax:\s*.+|"
     r"See also:\s*.+|"
+    r"Help for '[^']+':.*|"
     r"[-=+*~]{5,}|"
     r"\+[-=]{4,}\+|"
     r"No help on ['\"].+?['\"]\.?|"
+    r"No help on that (?:word|topic)\.?|"
     r"Related(?:\s+topics)?:\s*.+"
     r")$",
+    re.IGNORECASE,
+)
+RECALL_MENU_LINE_RE = re.compile(
+    r"^(?:"
+    r"Possible recall locations:\s*$|"
+    r"\d+\s+--\s+.+$|"
+    r"Recall point set to:\s+.+$"
+    r")",
+    re.IGNORECASE,
+)
+SKILL_PRACTICE_RE = re.compile(
+    r"^You practice ([^.!]+?)(?:[.!]?\s*\((\d+)%\))?[.!]?$",
+    re.IGNORECASE,
+)
+STATUS_OUTPUT_LINE_RE = re.compile(
+    r"^(?:"
+    r"Your body is moving at .+ rate\.?$|"
+    r"You feel great\.?$|"
+    r"You are (?:standing|sitting|resting|sleeping|fighting)\.?$|"
+    r"You have \d+ practice sessions? left\.?$|"
+    r"Weight:\s*\d+\s*\(max\s*\d+\).*$|"
+    r"a chest of armor is empty\.?$|"
+    r"You put .+ in .+\.?$|"
+    r"You drop .+\.?$|"
+    r"Quest\s+Name\s*\|\s*Area(?:\s*\|\s*Complete(?:d)?)?$|"
+    r"[-+]+\+[-+]+\+[-+]+$|"
+    r"Ok\.?$"
+    r")",
     re.IGNORECASE,
 )
 COMMAND_FAILURE_LINE_RE = re.compile(
@@ -471,6 +513,7 @@ COMMAND_FAILURE_LINE_RE = re.compile(
     r"The wall is made of .+ and seems to be quite Impenetrable\.|"
     r"Nah\.\.\.\s+You feel too relaxed\.\.\.|"
     r"Nothing happens\.|"
+    r"Config which option\?|"
     r"Huh\?"
     r")$",
     re.IGNORECASE,
@@ -935,6 +978,11 @@ _NON_MOB_PREFIX_RE = re.compile(
     re.IGNORECASE,
 )
 
+_NON_MOB_FIXTURE_SUFFIX_RE = re.compile(
+    r"(?:^|\b)(?:fountain|chest|altar|shrine|statue|brazier|fireplace|hearth|pedestal|bench|signpost)$",
+    re.IGNORECASE,
+)
+
 _NON_MOB_TAG_PREFIX_RE = re.compile(r"^(?:\([^)]+\)\s*)+")
 
 
@@ -955,6 +1003,8 @@ def is_non_mob_entity(
     if low in _NON_MOB_ENTITY_EXACT or low_no_art in _NON_MOB_ENTITY_EXACT:
         return True
     if _NON_MOB_PREFIX_RE.match(cleaned) or _NON_MOB_PREFIX_RE.match(cleaned_no_art):
+        return True
+    if _NON_MOB_FIXTURE_SUFFIX_RE.search(low_no_art):
         return True
     if "message board" in low or "suddenly" in low_no_art.split()[-1:]:
         return True
@@ -1015,6 +1065,8 @@ def looks_like_prompt(text: str) -> bool:
     if "%" in clean:
         return False
     if TYPE_HELP_START_PROMPT_RE.match(clean):
+        return True
+    if STD_NUMERIC_PROMPT_RE.match(clean) or COMBAT_PROMPT_RE.match(clean):
         return True
     if not (clean.startswith("[") or clean.startswith("<")):
         return False
@@ -1414,7 +1466,7 @@ def parse_commands_output(lines: list[str]) -> list[dict[str, Any]]:
 
 
 def parse_container_contents(lines: list[str]) -> dict[str, Any]:
-    """Parse `look in <container>` output (`a chest of armor contains:` + `(N) item`)."""
+    """Parse `look in <container>` output (`a chest of armor contains:` + `(N) item` or plain lines)."""
     container_name: Optional[str] = None
     items: list[dict[str, Any]] = []
     unknown: list[str] = []
@@ -1430,7 +1482,10 @@ def parse_container_contents(lines: list[str]) -> dict[str, Any]:
         if m_item:
             items.append({"count": int(m_item.group(1)), "name": m_item.group(2).strip()})
             continue
-        if s.lower() == "nothing.":
+        if s.lower().rstrip(".") == "nothing":
+            continue
+        if container_name is not None and not looks_like_prompt(s) and not s.lower().endswith("is empty."):
+            items.append({"count": 1, "name": s})
             continue
         unknown.append(s)
     return {"container": container_name, "items": items, "unknown": unknown}
@@ -1874,6 +1929,37 @@ class StreamParser:
                 data=data_c,
             )
 
+        m = STD_NUMERIC_PROMPT_RE.match(s)
+        if m:
+            data_sn: dict[str, Any] = {
+                "format": "standard_numeric",
+                "in_combat": False,
+                "hp_cur": int(m.group(1)),
+                "hp_max": int(m.group(2)),
+                "resource_cur": int(m.group(3)),
+                "resource_max": int(m.group(4)),
+                "resource_type": normalize_resource_label(m.group(5)),
+                "mv_cur": int(m.group(6)),
+                "xp_cur": int(m.group(8)),
+                "xp_needed": int(m.group(9)),
+            }
+            if m.group(7) is not None:
+                data_sn["mv_max"] = int(m.group(7))
+            raw_align_sn = (m.group(10) or "").strip()
+            if raw_align_sn:
+                if re.fullmatch(r"-?\d+", raw_align_sn):
+                    data_sn["alignment"] = int(raw_align_sn)
+                else:
+                    data_sn["alignment_label"] = raw_align_sn.lower()
+            if m.group(11) is not None:
+                data_sn["time_of_day"] = m.group(11).strip()
+            return ParsedEvent(
+                kind="prompt_standard",
+                plain=s,
+                raw_ansi=raw_ansi,
+                data=data_sn,
+            )
+
         m = STARTER_PROMPT_RE.match(s)
         if m:
             data: dict[str, Any] = {
@@ -2195,6 +2281,15 @@ class StreamParser:
         if m:
             return ParsedEvent(
                 kind="combat_loot_item",
+                plain=s,
+                raw_ansi=raw_ansi,
+                data={"item_name": m.group(1).strip(), "corpse_of": m.group(2).strip()},
+            )
+
+        m = CORPSE_DROP_GROUND_RE.match(s)
+        if m:
+            return ParsedEvent(
+                kind="combat_loot_drop_ground",
                 plain=s,
                 raw_ansi=raw_ansi,
                 data={"item_name": m.group(1).strip(), "corpse_of": m.group(2).strip()},
@@ -2572,6 +2667,34 @@ class StreamParser:
                 data={},
             )
 
+        if RECALL_MENU_LINE_RE.match(s):
+            return ParsedEvent(
+                kind="command_output",
+                plain=s,
+                raw_ansi=raw_ansi,
+                data={"category": "recall_menu"},
+            )
+
+        m_prac = SKILL_PRACTICE_RE.match(s)
+        if m_prac:
+            return ParsedEvent(
+                kind="skill_practice",
+                plain=s,
+                raw_ansi=raw_ansi,
+                data={
+                    "skill": m_prac.group(1).strip().lower(),
+                    "pct": int(m_prac.group(2)) if m_prac.group(2) else None,
+                },
+            )
+
+        if STATUS_OUTPUT_LINE_RE.match(s) or parse_mental_state_line(s) is not None:
+            return ParsedEvent(
+                kind="command_output",
+                plain=s,
+                raw_ansi=raw_ansi,
+                data={"category": "status_output"},
+            )
+
         if AMBIENT_ROOM_RE.match(s):
             return ParsedEvent(
                 kind="room_ambient",
@@ -2811,6 +2934,47 @@ class StreamParser:
                     "amount": amt,
                     "amount_known": amt is not None,
                 },
+            )
+
+        m_give = re.match(
+            r"^(.+?)\s+(?:gives|hands|forges)\s+you\s+(.+?)(?:\s+for\s+.+?)?[.!]?$",
+            s,
+            re.IGNORECASE,
+        )
+        if m_give:
+            return ParsedEvent(
+                kind="item_received",
+                plain=s,
+                raw_ansi=raw_ansi,
+                data={"giver": m_give.group(1).strip(), "item": m_give.group(2).strip()},
+            )
+
+        if re.match(r"^You say\s+['\"].+['\"][.!]?$", s, re.IGNORECASE):
+            return ParsedEvent(
+                kind="social_speech",
+                plain=s,
+                raw_ansi=raw_ansi,
+                data={"speaker": "player"},
+            )
+
+        if re.match(r"^You bow\b.*[.!]?$", s, re.IGNORECASE):
+            return ParsedEvent(
+                kind="social_action",
+                plain=s,
+                raw_ansi=raw_ansi,
+                data={"action": "bow"},
+            )
+
+        if re.match(
+            r"^(?:Hilorex smiles warmly.*|.+?\s+grunts and hammers out a blade\.)$",
+            s,
+            re.IGNORECASE,
+        ):
+            return ParsedEvent(
+                kind="npc_interaction",
+                plain=s,
+                raw_ansi=raw_ansi,
+                data={},
             )
 
         return None
