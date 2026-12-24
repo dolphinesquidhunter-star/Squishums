@@ -281,3 +281,109 @@ export function verifySameOriginHeader(req: Request, res: Response, next: NextFu
   }
   next();
 }
+
+const UNBUNDLED_ASSET_REF_RE = /\/src\/assets\/([^\s"'`<>\\)]+)/g;
+
+function walkFilesRecursively(dirPath: string): string[] {
+  if (!fs.existsSync(dirPath)) {
+    return [];
+  }
+  const out: string[] = [];
+  for (const entry of fs.readdirSync(dirPath, { withFileTypes: true })) {
+    const full = path.join(dirPath, entry.name);
+    if (entry.isDirectory()) {
+      out.push(...walkFilesRecursively(full));
+    } else if (entry.isFile()) {
+      out.push(full);
+    }
+  }
+  return out;
+}
+
+export function collectUnbundledAssetRefs(distDir: string): string[] {
+  const refs = new Set<string>();
+  const textExts = new Set(['.html', '.js', '.mjs', '.css', '.json']);
+  for (const filePath of walkFilesRecursively(distDir)) {
+    if (!textExts.has(path.extname(filePath).toLowerCase())) {
+      continue;
+    }
+    const content = fs.readFileSync(filePath, 'utf8');
+    let match: RegExpExecArray | null;
+    UNBUNDLED_ASSET_REF_RE.lastIndex = 0;
+    while ((match = UNBUNDLED_ASSET_REF_RE.exec(content)) !== null) {
+      const cleanRel = match[1].replace(/[?#].*$/, '').trim();
+      if (cleanRel) {
+        refs.add(cleanRel);
+      }
+    }
+  }
+  return Array.from(refs).sort();
+}
+
+export function syncAndValidateUnbundledAssets(
+  rootDir: string,
+  distDir: string,
+  options?: { warn?: (msg: string) => void }
+): {
+  srcAssetsExists: boolean;
+  copiedCount: number;
+  referencedAssets: string[];
+  missingAssets: string[];
+  warning?: string;
+} {
+  const warnFn = options?.warn ?? ((msg: string) => console.warn(msg));
+  const srcAssets = path.resolve(rootDir, 'src', 'assets');
+  const distAssets = path.resolve(distDir, 'src', 'assets');
+  const distExists = fs.existsSync(distDir);
+  const srcAssetsExists = fs.existsSync(srcAssets);
+  let copiedCount = 0;
+  let warning: string | undefined;
+
+  if (!distExists) {
+    throw new Error(`[copy-unbundled-src-assets] Build output directory missing: ${distDir}`);
+  }
+
+  if (srcAssetsExists) {
+    const srcFiles = walkFilesRecursively(srcAssets);
+    fs.cpSync(srcAssets, distAssets, { recursive: true, force: true });
+    for (const srcFile of srcFiles) {
+      const rel = path.relative(srcAssets, srcFile);
+      const dstFile = path.join(distAssets, rel);
+      if (!fs.existsSync(dstFile) || !fs.statSync(dstFile).isFile()) {
+        throw new Error(`[copy-unbundled-src-assets] Incomplete asset copy: missing ${dstFile}`);
+      }
+      copiedCount += 1;
+    }
+  } else {
+    warning = `[copy-unbundled-src-assets] Optional asset directory absent at ${srcAssets}; skipping copy.`;
+    warnFn(warning);
+  }
+
+  const referencedAssets = collectUnbundledAssetRefs(distDir);
+  const missingAssets: string[] = [];
+  for (const rel of referencedAssets) {
+    const expectedPath = path.resolve(distAssets, rel);
+    if (!expectedPath.startsWith(distAssets + path.sep) && expectedPath !== distAssets) {
+      missingAssets.push(rel);
+      continue;
+    }
+    if (!fs.existsSync(expectedPath) || !fs.statSync(expectedPath).isFile()) {
+      missingAssets.push(rel);
+    }
+  }
+
+  if (missingAssets.length > 0) {
+    throw new Error(
+      `[copy-unbundled-src-assets] Missing referenced production assets under /src/assets/: ${missingAssets.join(', ')}`
+    );
+  }
+
+  return {
+    srcAssetsExists,
+    copiedCount,
+    referencedAssets,
+    missingAssets,
+    warning,
+  };
+}
+

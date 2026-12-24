@@ -872,8 +872,33 @@ class SimulatedMudWorld:
             self.hp = min(self.hp_max, self.hp + 50)
             return self._finish_with_prompt([f"You recite {item.name}.", "A warm feeling fills your body."])
 
+        if verb == "wear" and arg.strip().lower() == "all":
+            worn_msgs: list[str] = []
+            remaining_inv: list[SimItem] = []
+            for item in self.inventory:
+                if item.item_type not in ("weapon", "armor", "light"):
+                    remaining_inv.append(item)
+                    continue
+                slot = item.slot or ("wield" if item.item_type == "weapon" else ("light" if item.item_type == "light" else "body"))
+                if item.item_type == "light":
+                    slot = "light"
+                if slot in self.equipped:
+                    remaining_inv.append(item)
+                    continue
+                self.equipped[slot] = item
+                if slot == "wield":
+                    worn_msgs.append(f"You wield {item.name}.")
+                elif slot == "light":
+                    worn_msgs.append(f"You hold {item.name} as a light.")
+                else:
+                    worn_msgs.append(f"You wear {item.name} on your {slot}.")
+            self.inventory = remaining_inv
+            if not worn_msgs:
+                worn_msgs.append("You aren't carrying anything you can wear.")
+            return self._finish_with_prompt(worn_msgs)
+
         if verb in ("wear", "wield", "hold"):
-            item = self._pop_inventory_match(arg)
+            item = self._pop_inventory_match(arg.strip().strip("'\""))
             if item is None:
                 return self._finish_with_prompt(["You do not have that item."])
             slot = item.slot or ("wield" if verb == "wield" else ("hold" if verb == "hold" else "body"))

@@ -220,6 +220,13 @@ class BootstrapManager:
     def should_run(self, player_state: Optional[dict[str, Any]] = None) -> bool:
         if bool(self.db.get_kv("bootstrap_done")):
             return False
+        fin_row = self.db.get_bootstrap_step("finalize")
+        if (
+            fin_row
+            and str(fin_row.get("status") or "").lower() == "blocked"
+            and self.next_pending_step() is None
+        ):
+            return False
         st = player_state or self.db.get_character_state()
         if bool(st.get("in_combat")):
             return False
@@ -305,14 +312,79 @@ class BootstrapManager:
             self.db.set_kv("bootstrap_done", False)
         return healed
 
+    def _finalize_prereqs_ok(self) -> tuple[bool, list[str]]:
+        """Check whether all critical bootstrap prerequisites actually succeeded."""
+        reasons: list[str] = []
+        steps_by_name = {r["step_name"]: r for r in self.db.get_bootstrap_steps()}
+        equipped = self.db.get_equipped_gear()
+        has_wield = any(str(g.get("slot") or "").lower() == "wield" for g in equipped)
+        has_chest_or_gear = self._has_baseline_gear() or bool(self.db.get_kv("starter_chest_empty_verified"))
+
+        for sname in self.ORDERED_STEPS[:-1]:
+            row = steps_by_name.get(sname)
+            if row is None:
+                reasons.append(f"{sname}:missing")
+                continue
+            st_val = str(row.get("status") or "").lower()
+            if st_val == "failed":
+                reasons.append(f"{sname}:failed:{row.get('reason') or ''}".rstrip(":"))
+            elif st_val == "skipped":
+                if sname in ("route_to_chest", "starter_chest") and not has_chest_or_gear:
+                    reasons.append(f"{sname}:skipped_without_gear")
+                elif sname in ("move_to_smithy", "starter_smithy") and not has_wield:
+                    reasons.append(f"{sname}:skipped_without_weapon")
+            elif st_val != "done":
+                reasons.append(f"{sname}:incomplete:{st_val}")
+
+        if not has_wield:
+            reasons.append("weapon_not_wielded")
+        smithy_row = steps_by_name.get("starter_smithy")
+        if smithy_row and str(smithy_row.get("status") or "").lower() == "done":
+            try:
+                det = json.loads(smithy_row.get("detail_json") or "{}")
+            except Exception:
+                det = {}
+            if not det.get("wielded"):
+                reasons.append("starter_smithy_not_wielded")
+
+        return len(reasons) == 0, reasons
+
     def next_pending_step(self) -> Optional[str]:
         self.heal_false_bootstrap_steps()
+        fin_row = self.db.get_bootstrap_step("finalize")
+        if fin_row and str(fin_row.get("status") or "").lower() == "done":
+            ok_pre, _ = self._finalize_prereqs_ok()
+            if not ok_pre:
+                self.db.conn.execute("DELETE FROM bootstrap_steps WHERE step_name = 'finalize'")
+                self.db.conn.commit()
+                self.db.set_kv("bootstrap_done", False)
+
+        has_wield = any(str(g.get("slot") or "").lower() == "wield" for g in self.db.get_equipped_gear())
+        has_chest_or_gear = self._has_baseline_gear() or bool(self.db.get_kv("starter_chest_empty_verified"))
+
         for name in self.ORDERED_STEPS:
             row = self.db.get_bootstrap_step(name)
             if row is None:
                 return name
-            if str(row.get("status") or "").lower() not in ("done", "skipped", "failed"):
+            st_val = str(row.get("status") or "").lower()
+            if name == "finalize":
+                if st_val not in ("done", "blocked"):
+                    return name
+                continue
+            if st_val == "done":
+                continue
+            if st_val == "skipped":
+                if name in ("starter_guide", "set_recall", "practice_skills"):
+                    continue
+                if name in ("route_to_chest", "starter_chest") and has_chest_or_gear:
+                    continue
+                if name in ("move_to_smithy", "starter_smithy") and has_wield:
+                    continue
                 return name
+            if st_val == "failed":
+                # Allow finalize to record blocked status rather than returning None on unmet failures
+                continue
+            return name
         return None
 
     # ------------------------------------------------------------------
@@ -897,8 +969,9 @@ class BootstrapManager:
                     after_counts = Counter(it["name"] for it in snap1.items)
                     delta = after_counts - before_counts
                     if delta:
-                        gained_weapon = next(iter(delta.elements()))
-                        break
+                        gained_weapon = self._select_weapon_from_delta(delta)
+                        if gained_weapon:
+                            break
             except FailedActionError:
                 pass
 
@@ -953,15 +1026,16 @@ class BootstrapManager:
                             after_counts2 = Counter(it["name"] for it in snap2.items)
                             delta2 = after_counts2 - before_counts
                             if delta2:
-                                gained_weapon = next(iter(delta2.elements()))
-                                self.db.mark_npc_instruction_outcome(
-                                    npc=npc_name,
-                                    phrase=phrase,
-                                    context="starter_flow",
-                                    used=True,
-                                    outcome="weapon_granted",
-                                )
-                                break
+                                gained_weapon = self._select_weapon_from_delta(delta2)
+                                if gained_weapon:
+                                    self.db.mark_npc_instruction_outcome(
+                                        npc=npc_name,
+                                        phrase=phrase,
+                                        context="starter_flow",
+                                        used=True,
+                                        outcome="weapon_granted",
+                                    )
+                                    break
                             self.db.mark_npc_instruction_outcome(
                                 npc=npc_name,
                                 phrase=phrase,
@@ -984,30 +1058,58 @@ class BootstrapManager:
 
         # Wield and verify via `equipment`
         cands = self.equipment.derive_keyword_candidates(gained_weapon, max_candidates=3)
-        wielded = False
+        wielded_msg_ok = False
+        wield_replies: list[str] = []
         exam_lines: list[str] = []
+        wield_refusal_tokens = (
+            "cannot wield",
+            "can't wield",
+            "do not have",
+            "don't have",
+            "too heavy",
+            "wrong class",
+            "not a weapon",
+            "you can't",
+            "cannot",
+            "huh?",
+        )
         for kw in cands:
             try:
                 wres = await self.gate.send(
                     f"wield {kw}", cooldown_key=f"bootstrap:smithy:wield:{kw}", respect_cooldown=False
                 )
-                if wres.outcome == "ok":
-                    wielded = True
+                w_plain = "\n".join(strip_ansi(l).strip() for l in (wres.lines or []) if strip_ansi(l).strip())
+                if w_plain:
+                    wield_replies.append(w_plain)
+                w_low = w_plain.lower()
+                if (
+                    wres.outcome == "ok"
+                    and w_low
+                    and not any(tok in w_low for tok in wield_refusal_tokens)
+                    and ("wield" in w_low or "hold" in w_low or "grab" in w_low)
+                ):
+                    wielded_msg_ok = True
                     break
             except FailedActionError:
                 continue
 
         eq_verified = False
+        eq_output_seen = False
         try:
             eqres = await self.gate.send("equipment", cooldown_key="bootstrap:smithy:equip", respect_cooldown=False)
             if eqres.outcome == "ok" and eqres.lines:
+                eq_output_seen = True
                 worn_map = self.equipment.parse_equipment_output(eqres.lines)
-                wielded_name = worn_map.get("wield") or ""
-                if gained_weapon.lower() in wielded_name.lower() or wielded_name.lower() in gained_weapon.lower():
+                wielded_name = (worn_map.get("wield") or "").strip()
+                if wielded_name and (
+                    gained_weapon.lower() in wielded_name.lower()
+                    or wielded_name.lower() in gained_weapon.lower()
+                ):
                     eq_verified = True
-                    wielded = True
         except FailedActionError:
             pass
+
+        wielded = bool(eq_verified or (wielded_msg_ok and not eq_output_seen))
 
         # Inspect weapon for type before checking `help` for skill
         try:
@@ -1053,6 +1155,23 @@ class BootstrapManager:
             f"Received '{gained_weapon}' (type={w_type or 'unknown'}, "
             f"skill={w_skill or 'unconfirmed'}, wielded={wielded}, eq_verified={eq_verified})."
         )
+        if not wielded:
+            reason = "weapon_not_wielded"
+            self.db.upsert_bootstrap_step(
+                "starter_smithy",
+                "failed",
+                reason=reason,
+                reply_text="\n".join(all_replies + wield_replies)[:600],
+                detail={
+                    "weapon_name": gained_weapon,
+                    "weapon_type": w_type,
+                    "weapon_skill": w_skill,
+                    "wielded": False,
+                    "eq_verified": eq_verified,
+                },
+            )
+            return {"step": "starter_smithy", "status": "failed", "reason": reason}
+
         self.db.upsert_bootstrap_step(
             "starter_smithy",
             "done",
@@ -1067,6 +1186,46 @@ class BootstrapManager:
             },
         )
         return {"step": "starter_smithy", "status": "done", "summary": summary}
+
+    @staticmethod
+    def _select_weapon_from_delta(delta: Counter[str]) -> Optional[str]:
+        """Select a newly acquired weapon from inventory delta, ignoring non-weapon items."""
+        non_weapon_tokens = (
+            "bread",
+            "ration",
+            "pie",
+            "apple",
+            "pear",
+            "fig",
+            "herring",
+            "steak",
+            "waterskin",
+            "flask",
+            "canteen",
+            "bottle",
+            "torch",
+            "lantern",
+            "scroll",
+            "potion",
+            "bag",
+            "sack",
+            "pack",
+            "backpack",
+            "coins",
+            "copper",
+            "gold",
+            "silver",
+            "key",
+        )
+        candidates = list(dict.fromkeys(delta.elements()))
+        for cand in candidates:
+            if detect_weapon_type(cand) is not None:
+                return cand
+        for cand in candidates:
+            low = cand.lower()
+            if not any(re.search(rf"\b{re.escape(tok)}\b", low) for tok in non_weapon_tokens):
+                return cand
+        return None
 
     async def _step_set_recall(self) -> dict[str, Any]:
         # Check `help recall` first (never guess)
@@ -1093,6 +1252,18 @@ class BootstrapManager:
             replies.append(help_recall[:300])
 
         chosen_cmd: Optional[str] = None
+        probe_attempted = False
+        probe_err: Optional[str] = None
+        bad_recall_tokens = (
+            "invalid",
+            "huh?",
+            "cannot",
+            "can't",
+            "failed",
+            "not set",
+            "no such",
+            "unknown",
+        )
         if help_recall:
             m_cmd = re.search(
                 r"\b(recall\s+set|setrecall|home\s+set|recall\s+1)\b",
@@ -1100,21 +1271,40 @@ class BootstrapManager:
                 re.IGNORECASE,
             )
             if m_cmd:
+                probe_attempted = True
                 probe_cmd = m_cmd.group(1).strip().lower()
                 try:
                     rres = await self.gate.send(probe_cmd, cooldown_key="bootstrap:recall:probe", respect_cooldown=False)
-                    r_plain = "\n".join(strip_ansi(l) for l in (rres.lines or []))
+                    r_plain = "\n".join(strip_ansi(l) for l in (rres.lines or [])).strip()
                     replies.append(r_plain)
-                    if "1 -- hilorex" in r_plain.lower() or "hilorex" in r_plain.lower():
+                    r_low = r_plain.lower()
+                    if rres.outcome != "ok" or not r_low or any(tok in r_low for tok in bad_recall_tokens):
+                        probe_err = rres.failure_reason or "recall_probe_refused"
+                    elif "1 -- hilorex" in r_low or "hilorex" in r_low:
                         if probe_cmd.endswith(" 1"):
-                            chosen_cmd = probe_cmd
+                            if ("recall point set" in r_low or "set to" in r_low or "hilorex" in r_low) and "choose recall" not in r_low:
+                                chosen_cmd = probe_cmd
+                            else:
+                                probe_err = "recall_1_unconfirmed"
                         else:
                             sel_res = await self.gate.send("1", cooldown_key="bootstrap:recall:select1", respect_cooldown=False)
-                            sel_plain = "\n".join(strip_ansi(l) for l in (sel_res.lines or []))
+                            sel_plain = "\n".join(strip_ansi(l) for l in (sel_res.lines or [])).strip()
                             replies.append(sel_plain)
-                            chosen_cmd = f"{probe_cmd} -> 1"
+                            sel_low = sel_plain.lower()
+                            if (
+                                sel_res.outcome == "ok"
+                                and sel_low
+                                and not any(tok in sel_low for tok in bad_recall_tokens)
+                                and ("recall" in sel_low or "hilorex" in sel_low or "set" in sel_low)
+                            ):
+                                chosen_cmd = f"{probe_cmd} -> 1"
+                            else:
+                                probe_err = sel_res.failure_reason or "recall_selection_unconfirmed"
+                    else:
+                        probe_err = "hilorex_not_in_recall_menu"
                 except FailedActionError as exc:
                     replies.append(f"failed:{exc}")
+                    probe_err = str(exc)
 
         if chosen_cmd:
             self.db.set_kv("recall_choice", {"option": "1 -- Hilorex", "command": chosen_cmd})
@@ -1123,6 +1313,13 @@ class BootstrapManager:
                 "set_recall", "done", reason=summary, reply_text="\n".join(replies)[:500], detail={"command": chosen_cmd}
             )
             return {"step": "set_recall", "status": "done", "summary": summary, "command": chosen_cmd}
+
+        if probe_attempted:
+            reason = probe_err or "recall_set_unconfirmed"
+            self.db.upsert_bootstrap_step(
+                "set_recall", "failed", reason=reason, reply_text="\n".join(replies)[:500]
+            )
+            return {"step": "set_recall", "status": "failed", "reason": reason}
 
         reason = "no_recall_menu_command_confirmed_in_help"
         self.db.upsert_bootstrap_step(
@@ -1150,6 +1347,26 @@ class BootstrapManager:
                 await self.quests.refresh_quests()
             except Exception:
                 pass
+        ok_pre, blocked_reasons = self._finalize_prereqs_ok()
+        if not ok_pre:
+            self.db.set_kv("bootstrap_done", False)
+            self.db.set_kv("bootstrap_blocked_reasons", blocked_reasons)
+            reason = "; ".join(blocked_reasons)[:500]
+            self.db.upsert_bootstrap_step(
+                "finalize",
+                "blocked",
+                reason=reason,
+                detail={"blocked_reasons": blocked_reasons},
+            )
+            self.write_bootstrap_report()
+            return {
+                "step": "finalize",
+                "status": "blocked",
+                "blocked_reasons": blocked_reasons,
+                "summary": f"Starter bootstrap blocked: {reason}",
+            }
+
+        self.db.set_kv("bootstrap_blocked_reasons", [])
         self.db.set_kv("bootstrap_done", True)
         self.db.upsert_bootstrap_step(
             "finalize", "done", reason="Bootstrap complete; transitioning to safe levelling."

@@ -2813,24 +2813,34 @@ class StreamParser:
             )
 
         m = OUTGOING_HIT_RE.match(s)
-        if m and m.group(2).strip("_").strip().lower() not in _NON_COMBAT_COPULAS:
-            verb = m.group(2).strip("_").strip()
+        if m:
+            raw_v = m.group(2)
+            verb = raw_v.strip("_").strip()
+            verb_low = verb.lower()
             amt = self._opt_int_from_groups(m.group(4), m.group(5))
-            return ParsedEvent(
-                kind="combat_outgoing",
-                plain=s,
-                raw_ansi=raw_ansi,
-                data={
-                    "category": "player_damage_dealt",
-                    "actor": "player",
-                    "attack": m.group(1).strip(),
-                    "verb": verb,
-                    "target": m.group(3).strip(),
-                    "severity_tier": self._verb_severity_tier(verb),
-                    "amount": amt,
-                    "amount_known": amt is not None,
-                },
+            sev = self._verb_severity_tier(verb)
+            has_combat_cue = (
+                sev is not None
+                or amt is not None
+                or (raw_v.startswith("_") and raw_v.endswith("_"))
+                or (verb.isupper() and len(verb) >= 3)
             )
+            if has_combat_cue and verb_low not in _NON_COMBAT_COPULAS:
+                return ParsedEvent(
+                    kind="combat_outgoing",
+                    plain=s,
+                    raw_ansi=raw_ansi,
+                    data={
+                        "category": "player_damage_dealt",
+                        "actor": "player",
+                        "attack": m.group(1).strip(),
+                        "verb": verb,
+                        "target": m.group(3).strip(),
+                        "severity_tier": sev,
+                        "amount": amt,
+                        "amount_known": amt is not None,
+                    },
+                )
 
         m = OUTGOING_DIRECT_HIT_RE.match(s)
         if m:
@@ -2895,25 +2905,35 @@ class StreamParser:
             )
 
         m = INCOMING_HIT_RE.match(s)
-        if m and m.group(3).strip("_").strip().lower() not in _NON_COMBAT_COPULAS:
-            verb = m.group(3).strip("_").strip()
+        if m:
+            raw_v = m.group(3)
+            verb = raw_v.strip("_").strip()
+            verb_low = verb.lower()
             amt = self._opt_int_from_groups(m.group(4), m.group(5))
-            return ParsedEvent(
-                kind="combat_incoming",
-                plain=s,
-                raw_ansi=raw_ansi,
-                data={
-                    "category": "player_damage_received",
-                    "attacker": m.group(1).strip(),
-                    "actor": m.group(1).strip(),
-                    "target": "player",
-                    "attack": m.group(2).strip(),
-                    "verb": verb,
-                    "severity_tier": self._verb_severity_tier(verb),
-                    "amount": amt,
-                    "amount_known": amt is not None,
-                },
+            sev = self._verb_severity_tier(verb)
+            has_combat_cue = (
+                sev is not None
+                or amt is not None
+                or (raw_v.startswith("_") and raw_v.endswith("_"))
+                or (verb.isupper() and len(verb) >= 3)
             )
+            if has_combat_cue and verb_low not in _NON_COMBAT_COPULAS:
+                return ParsedEvent(
+                    kind="combat_incoming",
+                    plain=s,
+                    raw_ansi=raw_ansi,
+                    data={
+                        "category": "player_damage_received",
+                        "attacker": m.group(1).strip(),
+                        "actor": m.group(1).strip(),
+                        "target": "player",
+                        "attack": m.group(2).strip(),
+                        "verb": verb,
+                        "severity_tier": sev,
+                        "amount": amt,
+                        "amount_known": amt is not None,
+                    },
+                )
 
         m = INCOMING_DIRECT_HIT_RE.match(s)
         if m:

@@ -993,17 +993,33 @@ def score_ability_roll(
     class_name: str = "Ranger",
 ) -> dict[str, Any]:
     """Score a starting stat roll according to target class attribute priorities."""
+    canon_cls = _canonical_class_name(class_name)
+    if canon_cls is None or canon_cls not in CLASS_PROFILES:
+        raise ValueError(f"Unknown class profile for ability scoring: {class_name!r}")
     stats = dict(roll.get("stats") or {})
-    c_prof = CLASS_PROFILES.get(class_name, CLASS_PROFILES["Ranger"])
+    required_stats = (
+        "strength",
+        "intelligence",
+        "wisdom",
+        "dexterity",
+        "constitution",
+        "charisma",
+        "luck",
+    )
+    missing = [k for k in required_stats if k not in stats or stats.get(k) is None]
+    if missing:
+        raise ValueError(f"Incomplete stats for ability scoring (missing: {', '.join(missing)})")
+
+    c_prof = CLASS_PROFILES[canon_cls]
     weights: dict[str, float] = dict(c_prof["stat_weights"])
     prime_stats: tuple[str, ...] = tuple(c_prof["prime_stats"])
 
-    weighted_avg = sum(float(stats.get(k, 10)) * w for k, w in weights.items())
-    prime_sum = sum(int(stats.get(k, 10)) for k in prime_stats[:3])
-    total = int(roll.get("total_stats") or sum(int(v) for v in stats.values()))
-    min_stat = int(roll.get("min_stat") or min(int(v) for v in stats.values()))
-    top_prime = int(stats.get(prime_stats[0], 10))
-    second_prime = int(stats.get(prime_stats[1], 10))
+    weighted_avg = sum(float(stats[k]) * w for k, w in weights.items())
+    prime_sum = sum(int(stats[k]) for k in prime_stats[:3])
+    total = int(roll.get("total_stats") or sum(int(stats[k]) for k in required_stats))
+    min_stat = int(roll.get("min_stat") or min(int(stats[k]) for k in required_stats))
+    top_prime = int(stats[prime_stats[0]])
+    second_prime = int(stats[prime_stats[1]])
 
     # Composite quality metric centered around ~80-115 scale
     composite = weighted_avg * 4.5 + float(total) * 0.35 + (top_prime * 1.1) + (second_prime * 0.8)
@@ -1105,7 +1121,7 @@ def classify_creation_prompt(
             return "ask_rip"
         if "ansi" in ctx or "color" in ctx:
             return "ask_ansi"
-        return "ask_pkill"
+        return "ask_ambiguous_yn"
     if PKILL_PROMPT_RE.search(s) and "(y/n)" in s.lower():
         return "ask_pkill"
     if RIP_PROMPT_RE.search(s):
@@ -1259,8 +1275,11 @@ class ResearchCharacterCreator:
         self.brain.login.prepare_for_character_creation()
         self.brain.attach_dev_research_telnet(client, research_session=None)
         self.brain.attach_char_creation_handler(self._handle_creation_line)
-        if not getattr(self.brain, "_user_botstop_tripped", False):
-            self.brain.kill_switch_active = False
+        gate_locked = bool(getattr(self.brain, "gate", None) and self.brain.gate.is_locked_out())
+        db_ks = bool(self.brain.db.get_kv("kill_switch_active", False))
+        if getattr(self.brain, "_user_botstop_tripped", False) or db_ks or gate_locked:
+            raise FailedActionError("failed_action: kill switch (#botstop) or CommandGate lockout active")
+        self.brain.kill_switch_active = False
         self.brain.ensure_live_capture_started(
             label="dev_char_creation",
             source="dev_telnet_research",
@@ -1325,11 +1344,17 @@ class ResearchCharacterCreator:
         # Refresh score once prompt is verified so live vitals/vnum are captured too
         await self.brain._inspect_score_step()
         st = dict(self.brain.db.get_character_state() or {})
+        obs_name = str(st.get("char_name") or "").strip()
+        obs_cls = str(st.get("class_name") or "").strip()
+        if obs_name and obs_name.lower() != char_name.lower():
+            raise RuntimeError(f"entered_character_name_mismatch:{obs_name}!={char_name}")
+        if obs_cls and chosen_class.lower() not in obs_cls.lower():
+            raise RuntimeError(f"entered_character_class_mismatch:{obs_cls}!={chosen_class}")
 
         verified_score = {
-            "char_name": st.get("char_name") or char_name,
+            "char_name": obs_name or char_name,
             "level": int(st.get("level") or 1),
-            "class_name": st.get("class_name") or chosen_class,
+            "class_name": obs_cls or chosen_class,
             "race": st.get("race") or chosen_race,
             "alignment": st.get("alignment"),
             "alignment_label": st.get("alignment_label"),
@@ -1451,7 +1476,9 @@ class ResearchCharacterCreator:
     ) -> dict[str, Any]:
         """Ensure an autonomous dedicated research character exists, recovering interrupted attempts or creating a new one."""
         self._assert_allowed()
-        if getattr(self.brain, "_user_botstop_tripped", False):
+        gate_locked = bool(getattr(self.brain, "gate", None) and self.brain.gate.is_locked_out())
+        db_ks = bool(self.brain.db.get_kv("kill_switch_active", False))
+        if getattr(self.brain, "_user_botstop_tripped", False) or db_ks or gate_locked:
             raise FailedActionError("failed_action: kill switch (#botstop) active")
 
         sex_clean = "F" if str(sex or "M").strip().upper().startswith("F") else "M"
@@ -1575,6 +1602,7 @@ class ResearchCharacterCreator:
             seen_roll_scores: list[float] = []
             accepted_stats: dict[str, Any] = {}
             rerolls_done = 0
+            unparsed_rolls = 0
 
             self.brain.db.upsert_character_creation(
                 creation_id,
@@ -1892,9 +1920,10 @@ class ResearchCharacterCreator:
                     if kind == "roll_stats":
                         parsed_roll = parse_ability_roll(lines)
                         keep = False
-                        reason = "unparsed_roll_accept_on_budget"
+                        reason = "unparsed_roll_reroll"
                         scored_info: dict[str, Any] = {}
                         if parsed_roll is not None:
+                            unparsed_rolls = 0
                             scored_info = score_ability_roll(parsed_roll, class_name=chosen_class)
                             keep, reason = should_keep_ability_roll(
                                 parsed_roll,
@@ -1916,7 +1945,10 @@ class ResearchCharacterCreator:
                                 }
                             )
                         else:
-                            keep = rerolls_done >= 2
+                            unparsed_rolls += 1
+                            if unparsed_rolls >= 5:
+                                raise RuntimeError(f"unparsed_ability_roll_limit:{line}")
+                            keep = False
 
                         if keep:
                             accepted_stats = stat_rolls[-1] if stat_rolls else {"decision": "keep", "reason": reason}
@@ -1955,6 +1987,9 @@ class ResearchCharacterCreator:
                                 allow_repeat=True,
                             )
                         continue
+
+                    if kind == "ask_ambiguous_yn":
+                        raise RuntimeError(f"ambiguous_creation_yn_prompt:{line}")
 
                     if kind == "ask_pkill":
                         await self._send_creation_cmd(

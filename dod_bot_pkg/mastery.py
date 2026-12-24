@@ -355,20 +355,50 @@ class MasteryCoordinator:
             else 0.0
         )
 
-        # 6) helps_and_commands (% of hlist / help_topics + command_registry verified)
-        ht_total_row = self.db.conn.execute("SELECT COUNT(*) AS c FROM help_topics").fetchone()
-        ht_ver_row = self.db.conn.execute(
-            "SELECT COUNT(*) AS c FROM help_topics WHERE body_plain IS NOT NULL AND TRIM(body_plain) != ''"
-        ).fetchone()
+        # 6) helps_and_commands (% of verifiable hlist/help_topics + command_registry verified)
+        manifest_status_by_kw: dict[str, str] = {}
+        for mr in self.db.conn.execute("SELECT primary_keyword, status FROM hlist_manifest").fetchall():
+            manifest_status_by_kw[str(mr["primary_keyword"] or "").strip().upper()] = str(mr["status"] or "").strip().lower()
+        ht_rows = self.db.conn.execute(
+            "SELECT primary_keyword, body_plain FROM help_topics"
+        ).fetchall()
+        help_topics_total = len(ht_rows)
+        help_topics_excluded = 0
+        help_topics_verified = 0
+        refusal_tokens = (
+            "no help on",
+            "no help found",
+            "no such help",
+            "sorry, no help",
+            "immortal only",
+            "for immortals only",
+            "that is an immortal",
+            "only immortals may",
+            "you aren't high enough level",
+            "you are not high enough level",
+            "permission denied",
+            "huh?",
+        )
+        for htr in ht_rows:
+            pkw = str(htr["primary_keyword"] or "").strip().upper()
+            mstatus = manifest_status_by_kw.get(pkw)
+            plain = strip_ansi(str(htr["body_plain"] or "")).strip()
+            low = plain.lower()
+            is_refusal = (mstatus in ("immortal_only", "refused")) or (
+                bool(low) and len(low) <= 240 and any(tok in low for tok in refusal_tokens)
+            )
+            if is_refusal:
+                help_topics_excluded += 1
+            elif plain:
+                help_topics_verified += 1
+        help_topics_effective_total = max(0, help_topics_total - help_topics_excluded)
         cmd_total_row = self.db.conn.execute("SELECT COUNT(*) AS c FROM command_registry").fetchone()
         cmd_ver_row = self.db.conn.execute(
             "SELECT COUNT(*) AS c FROM command_registry WHERE help_verified = 1"
         ).fetchone()
-        help_topics_total = int(ht_total_row["c"]) if ht_total_row else 0
-        help_topics_verified = int(ht_ver_row["c"]) if ht_ver_row else 0
         commands_total = int(cmd_total_row["c"]) if cmd_total_row else 0
         commands_verified = int(cmd_ver_row["c"]) if cmd_ver_row else 0
-        helps_commands_total = help_topics_total + commands_total
+        helps_commands_total = help_topics_effective_total + commands_total
         helps_commands_verified = help_topics_verified + commands_verified
         helps_and_commands_pct = (
             round((100.0 * helps_commands_verified / helps_commands_total), 2)
@@ -429,6 +459,8 @@ class MasteryCoordinator:
             "quests_needs_review": quests_needs_review,
             "quests_completed_pct": quests_completed_pct,
             "help_topics_total": help_topics_total,
+            "help_topics_effective_total": help_topics_effective_total,
+            "help_topics_excluded": help_topics_excluded,
             "help_topics_verified": help_topics_verified,
             "commands_total": commands_total,
             "commands_verified": commands_verified,
@@ -470,7 +502,7 @@ class MasteryCoordinator:
                 f"  items_catalogued: {m['items_catalogued_pct']:.2f}% ({m['items_catalogued']}/{m['items_total']} in item_stats; identify_queue_pending={m['identify_queue_pending']})",
                 f"  shops_catalogued: {m['shops_catalogued_pct']:.2f}% ({m['shops_catalogued']}/{m['shops_total']} shops with live list prices)",
                 f"  quests_completed: {m['quests_completed_pct']:.2f}% ({m['quests_completed']}/{m['quests_solvable_total']} solvable completed; needs_review_or_unsolvable={m['quests_needs_review']})",
-                f"  helps_and_commands: {m['helps_and_commands_pct']:.2f}% ({m['helps_commands_verified']}/{m['helps_commands_total']} verified; helps={m['help_topics_verified']}/{m['help_topics_total']}, commands={m['commands_verified']}/{m['commands_total']})",
+                f"  helps_and_commands: {m['helps_and_commands_pct']:.2f}% ({m['helps_commands_verified']}/{m['helps_commands_total']} verified; helps={m['help_topics_verified']}/{m.get('help_topics_effective_total', m['help_topics_total'])}, excluded_refused_or_imm={m.get('help_topics_excluded', 0)}, commands={m['commands_verified']}/{m['commands_total']})",
             ]
         )
         return "\n".join(lines) + "\n"

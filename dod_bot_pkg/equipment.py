@@ -1677,9 +1677,26 @@ class EquipmentManager:
                 not too_heavy
                 and restriction_reason is None
                 and eres.outcome == "ok"
-                and (any(h in joined for h in EQUIP_SUCCESS_HINTS) or not joined.strip())
             ):
-                confirmed_worn = True
+                if any(h in joined for h in EQUIP_SUCCESS_HINTS):
+                    confirmed_worn = True
+                elif not joined.strip():
+                    # Silent/empty wear reply: verify actual equipment readback before trusting equip state
+                    try:
+                        qres = await self.gate.send(
+                            "equipment",
+                            cooldown_key=f"equipment:verify_wear:{chosen_slot}",
+                            respect_cooldown=False,
+                        )
+                        q_low = "\n".join(strip_ansi(l) for l in (qres.lines or [])).lower()
+                        ev_low = str(ev.name or "").strip().lower()
+                        kw_low = item_keyword.strip().lower()
+                        if qres.outcome == "ok" and q_low and (
+                            (ev_low and ev_low in q_low) or (kw_low and kw_low in q_low)
+                        ):
+                            confirmed_worn = True
+                    except FailedActionError:
+                        confirmed_worn = False
         except FailedActionError as exc:
             raw_lines_text = str(exc)
             if _TOO_HEAVY_RE.search(raw_lines_text):

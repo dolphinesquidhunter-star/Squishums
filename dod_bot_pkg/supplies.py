@@ -1676,6 +1676,14 @@ class SuppliesManager:
         if res.outcome != "ok":
             return {"used": False, "reason": res.failure_reason or res.outcome}
 
+        if not joined.strip():
+            return {
+                "used": False,
+                "reason": "unconfirmed_empty_response",
+                "item_key": item["item_key"],
+                "lines": res.lines,
+            }
+
         rem_uses = max(0, int(item.get("uses") or 1) - 1)
         if rem_uses > 0 and int(item.get("uses") or 1) > 1:
             self.db.conn.execute(
@@ -1758,8 +1766,20 @@ class SuppliesManager:
             self.gate.record_failure(cmd, joined, cooldown_key=cd_key)
             return {"used": False, "reason": "too_complex", "lines": res.lines}
 
+        if CONSUMABLE_PERM_REJECT_RE.search(joined) or CONSUMABLE_NOEFFECT_RE.search(joined):
+            return {"used": False, "reason": "book_use_refused", "lines": res.lines}
+
+        if CONSUMABLE_PERM_REJECT_RE.search(joined) or CONSUMABLE_NOEFFECT_RE.search(joined):
+            return {"used": False, "reason": "book_use_refused", "lines": res.lines}
+
         if res.outcome != "ok":
             return {"used": False, "reason": res.failure_reason or res.outcome, "lines": res.lines}
+
+        if not joined.strip():
+            return {"used": False, "reason": "unconfirmed_empty_response", "lines": res.lines}
+
+        if not joined.strip():
+            return {"used": False, "reason": "unconfirmed_empty_response", "lines": res.lines}
 
         rem_uses = max(0, int(book.get("uses") or 1) - 1)
         if rem_uses > 0 and int(book.get("uses") or 1) > 1:

@@ -246,8 +246,17 @@ class MasterCrawler:
             return "skipped"
 
         manifest_row = self.db.get_hlist_manifest_entry(kw)
-        if not force_retry and manifest_row and manifest_row["status"] in {"captured", "immortal_only", "refused"}:
-            return "skipped"
+        if manifest_row:
+            m_status = str(manifest_row.get("status") or "")
+            if m_status in {"captured", "immortal_only", "refused", "failed"} and not force_retry:
+                return "skipped"
+            if m_status == "retry_scheduled" and not force_retry:
+                next_retry_at = manifest_row.get("next_retry_at")
+                if next_retry_at is not None and float(next_retry_at) > float(self._wall_clock()):
+                    return "skipped"
+                # Respect active CommandGate cooldown without churning
+                if self.gate.is_on_cooldown(f"crawl:help:{kw.lower()}"):
+                    return "skipped"
 
         if self.is_stopped():
             return "interrupted"
@@ -294,22 +303,32 @@ class MasterCrawler:
         return outcome
 
     def _schedule_help_retry(self, primary_keyword: str, error_reason: str) -> str:
-        row = self.db.get_hlist_manifest_entry(primary_keyword)
+        kw = primary_keyword.strip().upper()
+        row = self.db.get_hlist_manifest_entry(kw)
+        if row is None:
+            self.db.upsert_hlist_manifest_entry(
+                kw,
+                min_level=0,
+                aliases=[kw],
+                keywords_raw=kw,
+                max_attempts=self.max_help_attempts,
+            )
+            row = self.db.get_hlist_manifest_entry(kw)
         prev_attempts = int(row["attempts"]) if row else 0
         max_att = int(row["max_attempts"]) if row else self.max_help_attempts
         next_attempts = prev_attempts + 1
         if next_attempts >= max_att:
             self.db.update_hlist_manifest_status(
-                primary_keyword,
+                kw,
                 "failed",
                 last_error=error_reason,
                 increment_attempt=True,
             )
             return "failed"
-        delay = self.retry_backoff_base_sec * (2 ** prev_attempts)
+        delay = max(1.0, self.retry_backoff_base_sec * (2 ** prev_attempts))
         next_at = float(self._wall_clock()) + delay
         self.db.update_hlist_manifest_status(
-            primary_keyword,
+            kw,
             "retry_scheduled",
             last_error=error_reason,
             next_retry_at=next_at,
@@ -330,7 +349,7 @@ class MasterCrawler:
                 )
             return False
         outcome = await self._fetch_and_store_help_topic(kw, min_level=min_level)
-        return outcome in {"captured", "immortal_only", "refused"}
+        return outcome == "captured"
 
     async def _crawl_commands(self) -> int:
         if self.db.has_command_capture("commands") or self.is_stopped():
@@ -415,10 +434,13 @@ class MasterCrawler:
                 self.db.ensure_class_crawl_entry(cls_name, idx)
 
             # 1. `commands` (and `help class` only when char_class is unknown)
+            commands_ok = True
             if not char_class and not self.is_stopped() and not self.db.has_command_capture("help class"):
                 await self._crawl_help_class()
             if not self.is_stopped() and not self.db.has_command_capture("commands"):
-                await self._crawl_commands()
+                cmd_count = await self._crawl_commands()
+                if cmd_count == 0 and not self.db.has_command_capture("commands"):
+                    commands_ok = False
 
             # 2. Current character class skills FIRST (`slist <char_class>`)
             if not self.is_stopped():
@@ -434,13 +456,22 @@ class MasterCrawler:
 
                 learn_quest_patterns_from_help(self.db)
                 self.knowledge.extract_from_all_help_topics()
+                slist_ok = True
+                if char_class:
+                    cls_row = self.db.conn.execute(
+                        "SELECT status FROM class_crawl_status WHERE LOWER(class_name) = LOWER(?)",
+                        (char_class,),
+                    ).fetchone()
+                    if cls_row and str(cls_row["status"] or "") == "error":
+                        slist_ok = False
+                essential_ok = bool(commands_ok and slist_ok)
                 self.db.set_crawl_coverage(
                     "essential",
-                    "done",
+                    "done" if essential_ok else "incomplete",
                     max_level_covered=char_level,
-                    notes=f"Essential crawl done for class={char_class or 'unknown'}",
+                    notes=f"Essential crawl {'done' if essential_ok else 'incomplete'} for class={char_class or 'unknown'}",
                 )
-                self.db.set_kv("essential_crawl_done", True)
+                self.db.set_kv("essential_crawl_done", essential_ok)
 
             report = self.db.get_table_counts_report()
             self.db.set_kv("last_essential_crawl_report", report)
@@ -478,7 +509,11 @@ class MasterCrawler:
         ]
         for name in list(KNOWN_RACES) + own_cls_names:
             cmd = _format_help_cmd(name)
-            if not (self.db.has_command_capture(cmd) and self.db.has_help_topic_body(name.upper())):
+            kw_up = name.upper()
+            mrow = self.db.get_hlist_manifest_entry(kw_up)
+            if mrow and str(mrow.get("status") or "") in {"captured", "immortal_only", "refused", "failed"}:
+                continue
+            if not (self.db.has_command_capture(cmd) and self.db.has_help_topic_body(kw_up)):
                 return True
         for cmd in (*ESSENTIAL_INDEX_COMMANDS, *REMAINING_INDEX_COMMANDS):
             if not self.db.has_command_capture(cmd):
@@ -569,31 +604,27 @@ class MasterCrawler:
                     cmd = _format_help_cmd(name)
                     if self.db.has_command_capture(cmd) and self.db.has_help_topic_body(name.upper()):
                         continue
-                    lines = await self._send_gate(cmd, f"crawl:help:{name.lower()}")
-                    advanced += 1
-                    if lines is None:
-                        continue
-                    raw_block = "\n".join(lines)
-                    plain_block = "\n".join(strip_ansi(l) for l in lines)
-                    self.db.save_command_capture(cmd, raw_block, plain_block)
-                    self.db.upsert_help_topic(
-                        primary_keyword=name.upper(),
+                    outcome = await self._fetch_and_store_help_topic(
+                        name,
                         min_level=0,
-                        aliases=[name.upper()],
-                        keywords_raw=name.upper(),
-                        body_raw_ansi=raw_block,
-                        body_plain=plain_block,
+                        char_name=state.get("char_name"),
+                        index_immediately=True,
                     )
+                    if outcome == "interrupted":
+                        return {"advanced": advanced, "done": False}
+                    if outcome in ("captured", "immortal_only", "refused"):
+                        advanced += 1
 
             # 5. Remaining world indexes (`clans`, `socials`, plus any uncaptured essentials)
             if not self.is_stopped() and advanced < max_items:
                 for cmd in (*ESSENTIAL_INDEX_COMMANDS, *REMAINING_INDEX_COMMANDS):
                     if advanced >= max_items or self.is_stopped():
                         return {"advanced": advanced, "done": False}
-                    if self.db.has_command_capture(cmd):
+                    if self.db.has_command_capture(cmd) or self.gate.is_on_cooldown(f"crawl:idx:{cmd}"):
                         continue
                     await self._crawl_world_indexes(commands=(cmd,))
-                    advanced += 1
+                    if self.db.has_command_capture(cmd):
+                        advanced += 1
 
             done = not self.has_pending_background_crawl()
             if done and not self.is_stopped():
@@ -614,10 +645,24 @@ class MasterCrawler:
             self._running = False
 
     async def run_remaining_crawl(self) -> dict[str, int]:
+        did_finalize = False
         while self.has_pending_background_crawl() and not self.is_stopped():
             res = await self.crawl_remaining_step(max_items=50)
-            if res.get("done") or res.get("advanced", 0) == 0:
+            if res.get("done"):
+                did_finalize = True
                 break
+            if res.get("advanced", 0) == 0:
+                break
+        if not did_finalize and not self.is_stopped():
+            from dod_bot_pkg.quests import learn_quest_patterns_from_help
+
+            learn_quest_patterns_from_help(self.db)
+            self.quest_catalog.scan_help_topics()
+            self.knowledge.extract_from_all_help_topics()
+            self.world_intel.index_all_help_topics(incremental=True)
+            self.world_intel.ingest_structured_tables()
+            if self.quest_report_path is not None:
+                self.quest_catalog.write_quest_report(self.quest_report_path)
         report = self.db.get_table_counts_report()
         self.db.set_kv("last_crawl_report", report)
         return report
@@ -1110,26 +1155,21 @@ class MasterCrawler:
 
     async def _crawl_race_and_class_helps(self) -> None:
         targets = list(KNOWN_RACES) + list(KNOWN_CLASSES)
+        char_name = self.db.get_character_state().get("char_name")
         for name in targets:
             if self.is_stopped():
                 return
             cmd = _format_help_cmd(name)
             if self.db.has_command_capture(cmd) and self.db.has_help_topic_body(name.upper()):
                 continue
-            lines = await self._send_gate(cmd, f"crawl:help:{name.lower()}")
-            if lines is None:
-                continue
-            raw_block = "\n".join(lines)
-            plain_block = "\n".join(strip_ansi(l) for l in lines)
-            self.db.save_command_capture(cmd, raw_block, plain_block)
-            self.db.upsert_help_topic(
-                primary_keyword=name.upper(),
+            outcome = await self._fetch_and_store_help_topic(
+                name,
                 min_level=0,
-                aliases=[name.upper()],
-                keywords_raw=name.upper(),
-                body_raw_ansi=raw_block,
-                body_plain=plain_block,
+                char_name=char_name,
+                index_immediately=True,
             )
+            if outcome == "interrupted":
+                return
 
     async def _crawl_world_indexes(
         self, commands: tuple[str, ...] = ("areas", "deities", "quests", "clans", "socials")

@@ -1491,8 +1491,25 @@ def import_cartobot_bundle(
     now_f = km._now_epoch(observed_at_utc)
     if now_f is None:
         now_f = time.time()
+    prev_ledger = km.db.get_kv("cartobot_bundle_import_ledger")
+    prior_hash = prev_ledger.get("bundle_hash") if isinstance(prev_ledger, dict) else None
+    existing_cb_by_import_key: dict[str, list[dict[str, Any]]] = {}
+    for row in km.db.conn.execute(
+        "SELECT id, claim_key, metadata_json FROM knowledge_claims WHERE active = 1 AND source_table = 'cartobot_source_bundle'"
+    ).fetchall():
+        try:
+            rmeta = json.loads(row["metadata_json"] or "{}")
+        except Exception:
+            rmeta = {}
+        ikey = str(rmeta.get("import_key") or "").strip()
+        if ikey:
+            existing_cb_by_import_key.setdefault(ikey, []).append(
+                {"id": int(row["id"]), "claim_key": str(row["claim_key"])}
+            )
+
     created = 0
     unchanged = 0
+    superseded = 0
     claim_ids: list[int] = []
     by_category: dict[str, int] = {}
     by_origin: dict[str, int] = {}
@@ -1569,6 +1586,15 @@ def import_cartobot_bundle(
             supersede_same_topic_revisions=False,
         )
         cid = int(claim["id"])
+        # If an updated bundle revision changed this import_key's claim_key, supersede older bundle-only rows
+        for prev_row in existing_cb_by_import_key.get(str(rec["import_key"]), []):
+            if prev_row["id"] != cid and prev_row["claim_key"] != ckey:
+                km.db.conn.execute(
+                    "UPDATE knowledge_claims SET active = 0, verification_status = 'superseded', superseded_by_claim_id = ? "
+                    "WHERE id = ? AND active = 1 AND source_table = 'cartobot_source_bundle' AND source_type != 'empirical'",
+                    (cid, int(prev_row["id"])),
+                )
+                superseded += 1
         if claim.get("action") == "created":
             created += 1
             km._link_conflicts_for_claim(claim, observed_at_utc=now_f)
@@ -1578,12 +1604,15 @@ def import_cartobot_bundle(
         by_category[clean_dom] = by_category.get(clean_dom, 0) + 1
         by_origin[origin] = by_origin.get(origin, 0) + 1
         by_import_key[rec["import_key"]] = cid
+    if superseded > 0:
+        km.db.conn.commit()
 
     ledger = {
         "importer_version": CARTOBOT_IMPORTER_VERSION,
         "bundle_path": str(bpath),
         "bundle_name": bpath.name,
         "bundle_hash": bundle_hash,
+        "previous_bundle_hash": prior_hash if prior_hash and prior_hash != bundle_hash else None,
         "imported_at_utc": now_f,
         "embedded_files": {
             k: {
@@ -1598,6 +1627,7 @@ def import_cartobot_bundle(
         "records_extracted": len(records),
         "claims_created_last_run": created,
         "claims_unchanged_last_run": unchanged,
+        "claims_superseded_last_run": superseded,
         "disk_supplements": disk_supplements,
         "by_category": dict(sorted(by_category.items())),
         "by_origin": dict(sorted(by_origin.items())),
@@ -1608,10 +1638,12 @@ def import_cartobot_bundle(
         "importer_version": CARTOBOT_IMPORTER_VERSION,
         "bundle_path": str(bpath),
         "bundle_hash": bundle_hash,
+        "previous_bundle_hash": prior_hash if prior_hash and prior_hash != bundle_hash else None,
         "disk_supplements": disk_supplements,
         "records_extracted": len(records),
         "claims_created": created,
         "claims_unchanged": unchanged,
+        "claims_superseded": superseded,
         "claim_ids": claim_ids,
         "by_category": dict(sorted(by_category.items())),
         "by_origin": dict(sorted(by_origin.items())),

@@ -40,6 +40,22 @@ class MapBuildResult:
     ops: list[dict[str, Any]] = field(default_factory=list)
     title_flags: list[dict[str, Any]] = field(default_factory=list)
     skipped_existing: list[int] = field(default_factory=list)
+    pending_mirrored_titles: dict[int, str] = field(default_factory=dict)
+
+
+def _parse_bool(val: Any, default: bool = False) -> bool:
+    if val is None:
+        return default
+    if isinstance(val, bool):
+        return val
+    if isinstance(val, (int, float)):
+        return bool(val)
+    s = str(val).strip().lower()
+    if s in ("", "0", "false", "no", "off", "none", "null"):
+        return False
+    if s in ("1", "true", "yes", "on"):
+        return True
+    return default
 
 
 def _is_valid_mudlet_room_title(title: str) -> bool:
@@ -86,7 +102,7 @@ class MudletMapBuilder:
                 if isinstance(meta, dict):
                     self.existing_mudlet_rooms[iv] = {
                         "title": meta.get("title"),
-                        "bot_created": bool(meta.get("bot_created", False)),
+                        "bot_created": _parse_bool(meta.get("bot_created"), False),
                     }
                 else:
                     self.existing_mudlet_rooms[iv] = {
@@ -131,7 +147,7 @@ class MudletMapBuilder:
                     if isinstance(meta, dict):
                         merged[iv] = {
                             "title": meta.get("title"),
-                            "bot_created": bool(meta.get("bot_created", False)),
+                            "bot_created": _parse_bool(meta.get("bot_created"), False),
                         }
                     else:
                         merged[iv] = {"title": str(meta) if meta else None, "bot_created": False}
@@ -149,7 +165,7 @@ class MudletMapBuilder:
         existing_mudlet_rooms: Optional[dict[int, dict[str, Any]] | Iterable[int]] = None,
         secret_room_keys: Optional[set[str]] = None,
         current_vnum: Optional[int] = None,
-        persist_titles: bool = True,
+        persist_titles: bool = False,
     ) -> MapBuildResult:
         """Build safe Mudlet map operations from DB or saved room/exit lists."""
         if rooms is None:
@@ -194,12 +210,18 @@ class MudletMapBuilder:
             area = self.resolve_area_name(room.get("area"))
             room_key = str(room.get("room_key") or f"{vnum}::{title}::{area}")
 
-            room_exits = exits_by_room_key.get(room_key) or exits_by_vnum.get(vnum, [])
-            is_dangerous = bool(room.get("dangerous"))
+            room_exits = exits_by_room_key.get(room_key)
+            if room_exits is None:
+                room_exits = [
+                    e
+                    for e in exits_by_vnum.get(vnum, [])
+                    if not e.get("from_room_key") or str(e.get("from_room_key")) == room_key
+                ]
+            is_dangerous = _parse_bool(room.get("dangerous"), False)
             has_secret = (
-                bool(room.get("has_secret"))
+                _parse_bool(room.get("has_secret"), False)
                 or (room_key in secret_room_keys)
-                or any(bool(e.get("is_secret")) for e in room_exits)
+                or any(_parse_bool(e.get("is_secret"), False) for e in room_exits)
             )
 
             color_spec = (
@@ -305,11 +327,13 @@ class MudletMapBuilder:
             )
             seen_titles[vnum] = title
             if self._mirrored_titles.get(vnum) != title:
-                self._mirrored_titles[vnum] = title
-                titles_updated = True
+                result.pending_mirrored_titles[vnum] = title
+                if persist_titles:
+                    self._mirrored_titles[vnum] = title
+                    titles_updated = True
 
             for e in room_exits:
-                if e.get("verified") and e.get("to_vnum") is not None:
+                if _parse_bool(e.get("verified"), False) and e.get("to_vnum") is not None:
                     dest_vnum = int(e["to_vnum"])
                     result.ops.append(
                         {
@@ -318,10 +342,10 @@ class MudletMapBuilder:
                             "from_vnum": vnum,
                             "direction": str(e["direction"]).lower(),
                             "to_vnum": dest_vnum,
-                            "is_secret": bool(e.get("is_secret")),
-                            "is_closed": bool(e.get("is_closed")),
-                            "is_locked": bool(e.get("is_locked")),
-                            "color": "magenta" if e.get("is_secret") else "default",
+                            "is_secret": _parse_bool(e.get("is_secret"), False),
+                            "is_closed": _parse_bool(e.get("is_closed"), False),
+                            "is_locked": _parse_bool(e.get("is_locked"), False),
+                            "color": "magenta" if _parse_bool(e.get("is_secret"), False) else "default",
                         }
                     )
 
@@ -348,7 +372,7 @@ class MudletMapBuilder:
         secret_room_keys: Optional[set[str]] = None,
         current_vnum: Optional[int] = None,
         batch_size: Optional[int] = None,
-        persist_titles: bool = True,
+        persist_titles: bool = False,
     ) -> list[dict[str, Any]]:
         built = self.build_operations(
             rooms=rooms,
@@ -368,7 +392,8 @@ class MudletMapBuilder:
     ) -> list[dict[str, Any]]:
         if not ops:
             return []
-        size = max(1, int(batch_size or self.batch_size))
+        eff_bs = self.batch_size if batch_size is None else batch_size
+        size = max(1, int(eff_bs))
         chunks = [ops[i : i + size] for i in range(0, len(ops), size)]
         total = len(chunks)
         return [
@@ -389,7 +414,7 @@ class MudletMapBuilder:
             return []
         exits = self.db.get_room_exits(room_key)
         cur_vnum = int(room["vnum"]) if include_center else None
-        return self.build_batches(rooms=[room], exits=exits, current_vnum=cur_vnum)
+        return self.build_batches(rooms=[room], exits=exits, current_vnum=cur_vnum, persist_titles=False)
 
     async def send_map_batches(
         self,
@@ -401,9 +426,19 @@ class MudletMapBuilder:
         if emit_mudlet is None or not batches:
             return 0
         sent_count = 0
+        titles_updated = False
         for idx, batch in enumerate(batches):
             await emit_mudlet(batch)
             sent_count += 1
+            for op in batch.get("ops") or []:
+                if op.get("op") in ("add_room", "update_room") and op.get("vnum") is not None and op.get("title"):
+                    vnum = int(op["vnum"])
+                    title = str(op["title"]).strip()
+                    if _is_valid_mudlet_room_title(title) and self._mirrored_titles.get(vnum) != title:
+                        self._mirrored_titles[vnum] = title
+                        titles_updated = True
             if idx + 1 < len(batches) and delay_between_batches > 0:
                 await asyncio.sleep(delay_between_batches)
+        if titles_updated:
+            self._persist_mirrored_titles()
         return sent_count

@@ -2106,7 +2106,7 @@ class SkillsManager:
                         unlocked_level=int(sk["level"]),
                         adept_pct=adept,
                         category=sk["category"],
-                        practiced_now=True,
+                        practiced_now=False,
                     )
                     failed_skills.append({"skill": sk_name, "reason": "practice_pct_unverified_or_no_gain"})
                     break

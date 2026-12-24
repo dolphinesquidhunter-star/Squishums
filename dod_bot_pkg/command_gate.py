@@ -222,16 +222,46 @@ class CommandGate:
         # Optional LiveIntelligenceEngine for semantic anti-loop & decision tracing
         self.live_intel: Optional[Any] = None
         self.integration: Optional[Any] = None
+        self._sync_lockout_from_db()
 
     def set_live_intelligence(self, live_intel: Optional[Any]) -> None:
         self.live_intel = live_intel
 
+    def _sync_lockout_from_db(self) -> None:
+        """Reconcile in-memory spam lockout with persisted UTC expiry in DB."""
+        now_clk = float(self._clock())
+        now_utc = self._now_utc()
+        until_utc_raw = self.db.get_kv("command_gate_lockout_until_utc")
+        active_flag = bool(self.db.get_kv("command_gate_lockout_active"))
+        if until_utc_raw is not None:
+            try:
+                until_utc = float(until_utc_raw)
+            except (TypeError, ValueError):
+                until_utc = 0.0
+            remaining = until_utc - now_utc
+            if remaining > 0.0:
+                self._lockout_until = max(self._lockout_until, now_clk + remaining)
+                if not active_flag:
+                    self.db.set_kv("command_gate_lockout_active", True)
+            else:
+                if now_clk >= self._lockout_until:
+                    self._lockout_until = 0.0
+                if active_flag or until_utc_raw is not None:
+                    self.db.set_kv("command_gate_lockout_active", False)
+                    self.db.set_kv("command_gate_lockout_until_utc", None)
+        elif active_flag and now_clk >= self._lockout_until:
+            # Legacy flag with no expiry timestamp: enforce fail-closed bounded lockout window once
+            bounded_until_utc = now_utc + LOCKOUT_SECONDS
+            self.db.set_kv("command_gate_lockout_until_utc", bounded_until_utc)
+            self._lockout_until = now_clk + LOCKOUT_SECONDS
+
     def reset_transient_state(self) -> None:
-        """Reset transient anti-spam/cooldown state safely when switching character profiles."""
+        """Reset transient per-profile state while preserving active global spam lockouts."""
         self._recent_sends.clear()
         self._transient_pops.clear()
         self._cooldowns.clear()
-        self._lockout_until = 0.0
+        if not self.is_locked_out():
+            self._lockout_until = 0.0
 
     def _emit_live_trace(
         self,
@@ -297,8 +327,10 @@ class CommandGate:
         """Watch asynchronous MUD lines for spam lockout warnings."""
         if SPAM_WARNING_TEXT.lower() in strip_ansi(plain_line).lower():
             now = self._clock()
+            now_utc = self._now_utc()
             self._lockout_until = now + LOCKOUT_SECONDS
             self.db.set_kv("command_gate_lockout_active", True)
+            self.db.set_kv("command_gate_lockout_until_utc", now_utc + LOCKOUT_SECONDS)
             logger.critical(
                 "SPAM WARNING RECEIVED (%s) — engaging 5-minute CommandGate lockout.",
                 SPAM_WARNING_TEXT,
@@ -308,6 +340,7 @@ class CommandGate:
         return bool(self._is_stopped())
 
     def is_locked_out(self) -> bool:
+        self._sync_lockout_from_db()
         return self._clock() < self._lockout_until
 
     def is_on_cooldown(self, key: str) -> bool:

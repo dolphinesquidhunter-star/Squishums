@@ -1143,19 +1143,6 @@ class BossEngine:
             return True, "no_prior_loss"
 
         now_utc = self._now_utc()
-        loss_utc = _valid_utc_epoch(loss.get("clock_ts"))
-        if loss_utc is None or loss_utc > now_utc + 300.0:
-            iso_utc = _parse_utc_iso(loss.get("ts"))
-            if iso_utc is not None and _UTC_EPOCH_FLOOR <= iso_utc <= now_utc + 300.0:
-                loss_utc = iso_utc
-            else:
-                return True, "legacy_or_ambiguous_loss_timestamp_expired"
-
-        elapsed = max(0.0, now_utc - loss_utc)
-        if elapsed < self.POST_LOSS_LOCKOUT_SEC:
-            rem = int(self.POST_LOSS_LOCKOUT_SEC - elapsed)
-            return False, f"post_loss_15m_lockout:{rem}s_remaining"
-
         st = self.db.get_character_state()
         cur_lvl = int(st.get("level") or 0)
         cur_hp_max = int(st.get("hp_max") or 0)
@@ -1164,14 +1151,58 @@ class BossEngine:
         old_lvl = int(loss.get("player_level") or 0)
         old_hp_max = int(loss.get("player_max_hp") or 0)
         old_gear = float(loss.get("gear_score") or 0.0)
+        readiness_improved = (
+            cur_lvl > old_lvl or cur_hp_max > old_hp_max or cur_gear > old_gear
+        )
 
-        if cur_lvl > old_lvl or cur_hp_max > old_hp_max or cur_gear > old_gear:
+        loss_utc = _valid_utc_epoch(loss.get("clock_ts"))
+        if loss_utc is None or loss_utc > now_utc + 300.0:
+            iso_utc = _parse_utc_iso(loss.get("ts"))
+            if iso_utc is not None and _UTC_EPOCH_FLOOR <= iso_utc <= now_utc + 300.0:
+                loss_utc = iso_utc
+            else:
+                if readiness_improved:
+                    return True, "readiness_improved_after_ambiguous_loss_ts"
+                return True, "legacy_unparseable_loss_ts_ignored"
+
+        elapsed = max(0.0, now_utc - loss_utc)
+        if elapsed < self.POST_LOSS_LOCKOUT_SEC:
+            rem = int(self.POST_LOSS_LOCKOUT_SEC - elapsed)
+            return False, f"post_loss_15m_lockout:{rem}s_remaining"
+
+        if readiness_improved:
             return True, "readiness_improved_after_lockout"
 
         if elapsed >= float(cooldown_hours) * 3600.0:
             return True, f"cooldown_{cooldown_hours}h_elapsed"
 
         return False, "awaiting_readiness_improvement_or_cooldown"
+
+    @staticmethod
+    def _normalize_buff_name(raw: str) -> str:
+        s = str(raw or "").strip().lower()
+        m = re.match(r"^(?:cast|c)\s+['\"]?([^'\"]+?)['\"]?\s*$", s)
+        if m:
+            s = m.group(1).strip()
+        return s
+
+    @classmethod
+    def _missing_required_buffs(
+        cls, required_buffs: list[str], active_buffs: set[str]
+    ) -> list[str]:
+        if not required_buffs:
+            return []
+        norm_active = {cls._normalize_buff_name(b) for b in active_buffs if str(b).strip()}
+        missing: list[str] = []
+        for req in required_buffs:
+            norm_req = cls._normalize_buff_name(req)
+            if not norm_req:
+                continue
+            if norm_req not in norm_active and not any(
+                norm_req in ab or ab in norm_req for ab in norm_active if ab
+            ):
+                missing.append(req)
+        return missing
 
     def is_identify_capable(self) -> bool:
         st = self.db.get_character_state()
@@ -1300,17 +1331,18 @@ class BossEngine:
                 failed_checks.append("low_mana")
                 reasons.append(f"res_cur={res_cur}<35%_of_{res_max}")
 
-        # 3. Buffs applied
+        # 3. Buffs applied (every required pre-combat buff must be active)
         buffs_ok = True
-        active_buffs = set(b.lower() for b in (self.db.get_kv("active_buffs", []) or []))
+        active_buffs = set(str(b).lower() for b in (self.db.get_kv("active_buffs", []) or []))
         required_buffs: list[str] = []
         if self.skills is not None and hasattr(self.skills, "build_combat_rotation"):
             rot = self.skills.build_combat_rotation()
             required_buffs = list(getattr(rot, "pre_combat_buffs", []) or [])
-        if required_buffs and not active_buffs:
+        missing_buffs = self._missing_required_buffs(required_buffs, active_buffs)
+        if missing_buffs:
             buffs_ok = False
             failed_checks.append("buffs_not_applied")
-            reasons.append(f"missing_buffs:{','.join(required_buffs[:3])}")
+            reasons.append(f"missing_buffs:{','.join(missing_buffs[:3])}")
 
         # 4. Healing available (spell or identified heal consumable)
         heal_opt = self._find_available_heal_option()
@@ -1321,6 +1353,7 @@ class BossEngine:
 
         # 5. Known flee path from room
         flee_path_ok = True
+        exits: list[dict[str, Any]] = []
         if room_key:
             exits = self.db.get_room_exits(room_key)
             unblocked = [e for e in exits if e.get("verified") and not e.get("is_locked") and not e.get("blocked_reason")]
@@ -1345,7 +1378,7 @@ class BossEngine:
                     corpse_run_ok = False
                     failed_checks.append("corpse_run_too_far")
                     reasons.append(f"corpse_run_est={corpse_run_sec:.0f}s>720s")
-        elif room_key and not exits if room_key else False:
+        elif room_key and not exits:
             corpse_run_ok = False
             failed_checks.append("corpse_run_unknown")
             reasons.append("unmapped_room_for_corpse_run")
@@ -1878,11 +1911,11 @@ class BossEngine:
         if res_max > 0 and res_cur < res_max:
             failed.append(f"resource_{res_cur}_below_full_{res_max}")
 
-        active_buffs = list(self.db.get_kv("active_buffs", []) or [])
+        active_buffs = {str(b).lower() for b in (self.db.get_kv("active_buffs", []) or [])}
         if self.skills is not None and hasattr(self.skills, "build_combat_rotation"):
             rot = self.skills.build_combat_rotation()
             req_buffs = list(getattr(rot, "pre_combat_buffs", []) or [])
-            if req_buffs and not active_buffs:
+            if self._missing_required_buffs(req_buffs, active_buffs):
                 failed.append("buffs_not_applied")
 
         if heals_carried < req_heals:
@@ -1890,6 +1923,14 @@ class BossEngine:
 
         if not corpse_ok:
             failed.append("corpse_risk_not_accepted")
+
+        if target_room_key:
+            t_exits = self.db.get_room_exits(target_room_key)
+            if not any(
+                e.get("verified") and not e.get("is_locked") and not e.get("blocked_reason")
+                for e in t_exits
+            ):
+                failed.append("no_verified_exit")
 
         latest = self.db.conn.execute(
             "SELECT xp_gained FROM kill_history WHERE LOWER(mob_name) = 'ankheg' ORDER BY id DESC LIMIT 1"
@@ -1942,6 +1983,16 @@ class BossEngine:
                 "readiness": readiness,
             }
 
+        if combat_fn is None:
+            return {
+                "ran": False,
+                "kills": 0,
+                "xp_gained": 0,
+                "outcome": "failed",
+                "stop_reason": "missing_combat_callback",
+                "readiness": readiness,
+            }
+
         start_ts = self._clock()
         kills = 0
         total_xp = 0
@@ -1952,8 +2003,16 @@ class BossEngine:
         variety_needed = False
 
         for _ in range(max_kills):
-            if self.count_carried_heals() < req_heals:
-                stop_reason = f"heals_below_{req_heals}"
+            iter_readiness = self.evaluate_ankheg_farm_readiness(
+                min_heals=req_heals,
+                accept_corpse_risk=accept_corpse_risk,
+                player_state=self.db.get_character_state(),
+            )
+            if not iter_readiness["ready"]:
+                if any(c.startswith("heals_") for c in iter_readiness["failed_checks"]):
+                    stop_reason = f"heals_below_{req_heals}"
+                else:
+                    stop_reason = ",".join(iter_readiness["failed_checks"])
                 break
 
             # Enter Ankheg room
@@ -1972,35 +2031,40 @@ class BossEngine:
                     stop_reason = "enter_failed"
                     break
 
-            fight_res: dict[str, Any]
-            if combat_fn is not None:
-                maybe_coro = combat_fn()
-                if hasattr(maybe_coro, "__await__"):
-                    fight_res = await maybe_coro
-                else:
-                    fight_res = maybe_coro
+            maybe_coro = combat_fn()
+            if hasattr(maybe_coro, "__await__"):
+                fight_res = await maybe_coro
             else:
-                fight_res = {"outcome": "victory", "xp": 0, "hp_lost": 0, "heals_used": 0}
+                fight_res = maybe_coro
+            if not isinstance(fight_res, dict):
+                outcome = "invalid_combat_result"
+                stop_reason = "invalid_combat_result"
+                break
 
             # Enforce survival heal if combat callback didn't heal yet and HP dropped
             surv = self.decide_survival_action(mob_name="Ankheg", allow_flee=False)
             if surv["action"] == "heal" and surv.get("heal_option"):
                 try:
-                    await self.gate.send(
+                    hres = await self.gate.send(
                         surv["heal_option"]["command"],
                         cooldown_key="farm:ankheg:heal",
                     )
-                    heals_used += 1
-                    if surv["heal_option"].get("item_key"):
-                        self.db.decrement_consumable(surv["heal_option"]["item_key"], 1)
+                    if hres.outcome == "ok":
+                        heals_used += 1
+                        if surv["heal_option"].get("item_key"):
+                            self.db.decrement_consumable(surv["heal_option"]["item_key"], 1)
                 except FailedActionError:
                     pass
 
-            f_out = str(fight_res.get("outcome") or "victory").lower()
+            f_out = str(fight_res.get("outcome") or "").strip().lower()
             total_xp += int(fight_res.get("xp") or 0)
             total_hp_lost += int(fight_res.get("hp_lost") or 0)
             heals_used += int(fight_res.get("heals_used") or 0)
 
+            if not f_out:
+                outcome = "unconfirmed"
+                stop_reason = "fight_unconfirmed"
+                break
             if f_out == "death":
                 outcome = "death"
                 stop_reason = "character_died"
@@ -2013,13 +2077,19 @@ class BossEngine:
             kills += 1
 
             # Exit Ankheg room safely after each kill
+            exit_ok = False
             if mapper is not None:
-                await mapper.step_move(exit_cmd)
+                exit_ok, _ = await mapper.step_move(exit_cmd)
             else:
                 try:
-                    await self.gate.send(exit_cmd, cooldown_key="farm:ankheg:exit")
+                    res_out = await self.gate.send(exit_cmd, cooldown_key="farm:ankheg:exit")
+                    exit_ok = res_out.outcome == "ok"
                 except FailedActionError:
-                    pass
+                    exit_ok = False
+            if not exit_ok:
+                outcome = "exit_failed"
+                stop_reason = "exit_failed"
+                break
 
             # Check repeat-kill XP collapse
             base = self.db.conn.execute(

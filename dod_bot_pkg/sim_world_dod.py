@@ -1017,14 +1017,17 @@ class DawnOfDemiseWorld(SimulatedMudWorld):
             sk = next((m for m in (rm.mobs if rm else []) if m.is_shopkeeper), None)
             if sk is None:
                 return self._finish_with_prompt(tick_msgs + ["You can't do that here."])
+            q_buy = arg.strip().strip("'\"").lower()
             for entry in sk.shop_inventory:
-                if arg.lower() in entry["name"].lower() or arg.lower() == str(entry.get("keyword", "")).lower():
+                e_name = entry["name"].lower()
+                e_kw = str(entry.get("keyword", "")).lower()
+                if q_buy and (q_buy in e_name or q_buy == e_kw or any(tok in e_name for tok in q_buy.split() if len(tok) >= 3)):
                     p_cp = int(entry.get("price_copper") or int(entry.get("price", 50)) * 100)
                     if not self.deduct_copper_flexible(p_cp):
                         return self._finish_with_prompt(tick_msgs + ["You can't afford it."])
                     new_it = SimItem(
                         name=entry["name"],
-                        keyword=entry.get("keyword", arg),
+                        keyword=entry.get("keyword", q_buy),
                         item_type=entry.get("item_type", "potion"),
                         slot=entry.get("slot", "hold"),
                         level=int(entry.get("level", 1)),
@@ -1046,7 +1049,7 @@ class DawnOfDemiseWorld(SimulatedMudWorld):
             sk = next((m for m in (rm.mobs if rm else []) if m.is_shopkeeper), None)
             if sk is None:
                 return self._finish_with_prompt(tick_msgs + ["You can't do that here."])
-            it = self._pop_inventory_match(arg)
+            it = self._pop_inventory_match(arg.strip().strip("'\""))
             if it is None:
                 return self._finish_with_prompt(tick_msgs + ["You don't have that item."])
             payout = max(5, it.price_copper // 2)

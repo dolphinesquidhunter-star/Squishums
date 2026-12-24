@@ -9,6 +9,7 @@ import {
   buildLocalBrainUrl,
   normalizeOperationalState,
   resolveBridgeSettings,
+  syncAndValidateUnbundledAssets,
   validateControlPayload,
 } from '../serverOps';
 import { createWorkbenchApp } from '../server';
@@ -194,3 +195,47 @@ test('Express workbench API enforces CSRF, distinguishes missing DB, switches ch
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('syncAndValidateUnbundledAssets warns on absent src/assets, throws on missing referenced assets, and verifies copied assets (#31, #32)', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dod-assets-'));
+  try {
+    const distDir = path.join(dir, 'dist');
+    fs.mkdirSync(distDir, { recursive: true });
+    fs.writeFileSync(path.join(distDir, 'index.html'), '<html><body><p>No assets</p></body></html>', 'utf8');
+
+    // 1. Missing src/assets with zero references warns explicitly instead of silent skip
+    const warnings: string[] = [];
+    const noSrcRes = syncAndValidateUnbundledAssets(dir, distDir, { warn: (m) => warnings.push(m) });
+    assert.equal(noSrcRes.srcAssetsExists, false);
+    assert.equal(noSrcRes.copiedCount, 0);
+    assert.equal(warnings.length, 1);
+    assert.match(warnings[0], /skipping copy/i);
+
+    // 2. Built HTML/JS referencing /src/assets/images/banner.png fails when missing
+    fs.writeFileSync(
+      path.join(distDir, 'index.html'),
+      '<html><body><img src="/src/assets/images/banner.png" /></body></html>',
+      'utf8'
+    );
+    assert.throws(
+      () => syncAndValidateUnbundledAssets(dir, distDir, { warn: () => {} }),
+      /Missing referenced production assets/
+    );
+
+    // 3. Providing src/assets/images/banner.png copies & validates cleanly
+    fs.mkdirSync(path.join(dir, 'src', 'assets', 'images'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'src', 'assets', 'images', 'banner.png'), 'PNGDATA', 'utf8');
+    const okRes = syncAndValidateUnbundledAssets(dir, distDir, { warn: () => {} });
+    assert.equal(okRes.srcAssetsExists, true);
+    assert.equal(okRes.copiedCount, 1);
+    assert.deepEqual(okRes.referencedAssets, ['images/banner.png']);
+    assert.deepEqual(okRes.missingAssets, []);
+    assert.equal(
+      fs.readFileSync(path.join(distDir, 'src', 'assets', 'images', 'banner.png'), 'utf8'),
+      'PNGDATA'
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+

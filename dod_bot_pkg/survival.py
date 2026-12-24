@@ -234,6 +234,7 @@ class SurvivalPlanner:
         self.area_readiness = area_readiness
         self.world_intel = world_intel
         self._last_create_food_cast_ts: Optional[float] = None
+        self._last_inventory_refresh_ok: bool = True
 
     def _now_utc(self) -> float:
         if self._wall_clock is not None:
@@ -359,16 +360,76 @@ class SurvivalPlanner:
                 return True
         return False
 
+    @staticmethod
+    def _eat_confirmed(lines: Optional[list[str]]) -> bool:
+        joined = "\n".join(strip_ansi(l) for l in (lines or [])).lower()
+        return bool(joined.strip()) and any(h in joined for h in EAT_SUCCESS_HINTS)
+
+    @staticmethod
+    def _drink_confirmed(lines: Optional[list[str]]) -> bool:
+        joined = "\n".join(strip_ansi(l) for l in (lines or [])).lower()
+        return bool(joined.strip()) and any(h in joined for h in DRINK_SUCCESS_HINTS)
+
+    @staticmethod
+    def _wake_or_stand_confirmed(lines: Optional[list[str]]) -> bool:
+        cleaned = [strip_ansi(l).strip() for l in (lines or []) if strip_ansi(l).strip()]
+        if not cleaned:
+            return False
+        joined = "\n".join(cleaned).lower()
+        refusal = (
+            "in your dreams",
+            "too stunned",
+            "hurt far too bad",
+            "you can't",
+            "you cannot",
+            "huh?",
+        )
+        return not any(tok in joined for tok in refusal)
+
+    @staticmethod
+    def _move_lines_confirmed(lines: Optional[list[str]]) -> bool:
+        cleaned = [strip_ansi(l).strip() for l in (lines or []) if strip_ansi(l).strip()]
+        if not cleaned:
+            return False
+        joined = "\n".join(cleaned).lower()
+        blocked = (
+            "alas, you cannot go",
+            "you can't go",
+            "you cannot go",
+            "no exit",
+            "is closed",
+            "is locked",
+            "in your dreams",
+            "too exhausted",
+            "you are fighting",
+            "no way! you are fighting",
+            "huh?",
+        )
+        return not any(tok in joined for tok in blocked)
+
+    @staticmethod
+    def _get_item_confirmed(lines: Optional[list[str]]) -> bool:
+        for raw in (lines or []):
+            clean = strip_ansi(raw).strip()
+            if not clean:
+                continue
+            if GET_ITEM_RE.match(clean) or "you get " in clean.lower():
+                return True
+        return False
+
     async def _refresh_inventory_lines(self) -> list[str]:
+        self._last_inventory_refresh_ok = False
         prior_snap = self.db.get_inventory_snapshot()
         try:
             res = await self.gate.send("inventory", cooldown_key="survival:inventory")
             if res.outcome == "ok" and res.lines:
-                if not self.is_false_empty_inventory_sync(res.lines, prior_snapshot=prior_snap):
-                    return res.lines
+                self._last_inventory_refresh_ok = True
+                if self.is_false_empty_inventory_sync(res.lines, prior_snapshot=prior_snap):
+                    return [str(it["name"]) for it in prior_snap if it.get("name")]
+                return res.lines
         except FailedActionError:
             pass
-        return [str(it["name"]) for it in prior_snap if it.get("name")]
+        return []
 
     def _confirm_item_in_inventory(
         self, item_name_or_kw: str, inv_lines: list[str]
@@ -423,8 +484,8 @@ class SurvivalPlanner:
         joined = "\n".join(strip_ansi(l) for l in res.lines).lower()
         if any(h in joined for h in EAT_FULLNESS_HINTS):
             return True, None
-        # Verify eat did not fail silently
-        if any(h in joined for h in EAT_SUCCESS_HINTS) or not joined.strip():
+        # Verify eat returned a genuine consumption message (never accept empty output)
+        if any(h in joined for h in EAT_SUCCESS_HINTS):
             self.learn_food_if_eaten(item_name, keyword, source=source_label)
             return True, None
         return False, f"unexpected_eat_response:{joined[:120]}"
@@ -584,10 +645,13 @@ class SurvivalPlanner:
             woke = False
             if str(st.get("position") or "").lower() == "sleeping" or "sleep" in clean.lower():
                 try:
-                    await self.gate.send("wake", cooldown_key="survival:hazard_wake", respect_cooldown=False)
-                    await self.gate.send("stand", cooldown_key="survival:hazard_stand", respect_cooldown=False)
-                    self.db.update_character_vitals(position="standing")
-                    woke = True
+                    wres = await self.gate.send("wake", cooldown_key="survival:hazard_wake", respect_cooldown=False)
+                    sres = await self.gate.send("stand", cooldown_key="survival:hazard_stand", respect_cooldown=False)
+                    wake_ok = wres.outcome == "ok" and self._wake_or_stand_confirmed(wres.lines)
+                    stand_ok = sres.outcome == "ok" and self._wake_or_stand_confirmed(sres.lines)
+                    if wake_ok and stand_ok:
+                        self.db.update_character_vitals(position="standing")
+                        woke = True
                 except FailedActionError:
                     pass
             self.db.upsert_process_lesson(
@@ -714,7 +778,7 @@ class SurvivalPlanner:
             else:
                 try:
                     mres = await self.gate.send(direction, cooldown_key=f"survival:dry_move:{direction}")
-                    ok_m = mres.outcome == "ok"
+                    ok_m = mres.outcome == "ok" and self._move_lines_confirmed(mres.lines)
                     if ok_m:
                         self.db.update_character_vitals(
                             room_key=nxt_rk,
@@ -928,11 +992,14 @@ class SurvivalPlanner:
             self.db.set_kv("tend_mind_start_utc", None)
             try:
                 pos_now = str(self.db.get_character_state().get("position") or "").lower()
+                wake_ok = True
                 if pos_now == "sleeping":
-                    await self.gate.send("wake", cooldown_key="survival:tend_mind_wake", respect_cooldown=False)
-                if pos_now in ("sleeping", "resting", "sitting"):
-                    await self.gate.send("stand", cooldown_key="survival:tend_mind_stand", respect_cooldown=False)
-                    self.db.update_character_vitals(position="standing")
+                    wres = await self.gate.send("wake", cooldown_key="survival:tend_mind_wake", respect_cooldown=False)
+                    wake_ok = wres.outcome == "ok" and self._wake_or_stand_confirmed(wres.lines)
+                if wake_ok and pos_now in ("sleeping", "resting", "sitting"):
+                    sres = await self.gate.send("stand", cooldown_key="survival:tend_mind_stand", respect_cooldown=False)
+                    if sres.outcome == "ok" and self._wake_or_stand_confirmed(sres.lines):
+                        self.db.update_character_vitals(position="standing")
             except FailedActionError:
                 pass
 
@@ -1047,7 +1114,11 @@ class SurvivalPlanner:
 
         cmd = f"eat {kw}"
         res = await self.gate.send(cmd, cooldown_key=f"eat:{kw}")
-        if res.outcome == "ok":
+        if res.outcome != "ok" or not self._eat_confirmed(res.lines):
+            self.gate.record_failure(cmd, "eat_unconfirmed", cooldown_key=f"eat:{kw}")
+            raise FailedActionError(f"failed_action: eat not confirmed for '{kw}'")
+        joined = "\n".join(strip_ansi(l) for l in (res.lines or [])).lower()
+        if not any(h in joined for h in EAT_FULLNESS_HINTS):
             self.learn_food_if_eaten(item_name or kw, kw, source="auto_learned")
         return res
 
@@ -1327,11 +1398,15 @@ class SurvivalPlanner:
                 continue
             if gres.outcome != "ok":
                 continue
-            inv = await self._refresh_inventory_lines() or [
-                *inv,
-                *[strip_ansi(l) for l in gres.lines],
-                food["name"],
-            ]
+            refreshed = await self._refresh_inventory_lines()
+            if refreshed:
+                inv = refreshed
+            elif self._get_item_confirmed(gres.lines):
+                inv = [
+                    *inv,
+                    *[strip_ansi(l) for l in gres.lines],
+                    food["name"],
+                ]
             ok, _ = await self._try_eat_from_inventory(
                 kw, food["name"], inv, commands_tried, source_label="room"
             )
@@ -1394,11 +1469,15 @@ class SurvivalPlanner:
                         try:
                             gres = await self.gate.send(f"get {kw}", cooldown_key=f"hilorex_get:{kw}")
                             if gres.outcome == "ok":
-                                inv = await self._refresh_inventory_lines() or [
-                                    *inv,
-                                    *[strip_ansi(l) for l in gres.lines],
-                                    target_name,
-                                ]
+                                refreshed = await self._refresh_inventory_lines()
+                                if refreshed:
+                                    inv = refreshed
+                                elif self._get_item_confirmed(gres.lines):
+                                    inv = [
+                                        *inv,
+                                        *[strip_ansi(l) for l in gres.lines],
+                                        target_name,
+                                    ]
                         except FailedActionError:
                             pass
                     ok, _ = await self._try_eat_from_inventory(
@@ -1429,7 +1508,7 @@ class SurvivalPlanner:
                 else:
                     try:
                         mres = await self.gate.send(offer["step_dir"], cooldown_key=f"survival:shop_step:{offer['step_dir']}")
-                        ok_m = mres.outcome == "ok"
+                        ok_m = mres.outcome == "ok" and self._move_lines_confirmed(mres.lines)
                         if ok_m:
                             rm_to = self.db.get_room(offer["room_key"])
                             if rm_to:
@@ -1464,7 +1543,7 @@ class SurvivalPlanner:
                     commands_tried.append(ecmd)
                     try:
                         eres = await self.gate.send(ecmd, cooldown_key=f"eat:{kw}")
-                        if eres.outcome == "ok":
+                        if eres.outcome == "ok" and self._eat_confirmed(eres.lines):
                             e_joined = "\n".join(strip_ansi(l) for l in (eres.lines or [])).lower()
                             if not any(h in e_joined for h in EAT_FULLNESS_HINTS):
                                 self.learn_food_if_eaten(offer["item_name"], kw, source="local_shop")
@@ -1627,11 +1706,15 @@ class SurvivalPlanner:
                                 except FailedActionError:
                                     gres = None
                     if gres and gres.outcome == "ok":
-                        inv = await self._refresh_inventory_lines() or [
-                            *inv,
-                            *[strip_ansi(l) for l in gres.lines],
-                            food["name"],
-                        ]
+                        refreshed = await self._refresh_inventory_lines()
+                        if refreshed:
+                            inv = refreshed
+                        elif self._get_item_confirmed(gres.lines):
+                            inv = [
+                                *inv,
+                                *[strip_ansi(l) for l in gres.lines],
+                                food["name"],
+                            ]
                         ok, _ = await self._try_eat_from_inventory(
                             kw, food["name"], inv, commands_tried, source_label="create_food"
                         )
@@ -1662,7 +1745,11 @@ class SurvivalPlanner:
                     gres = await self.gate.send(f"get {part_kw}", cooldown_key=f"get_bodypart:{part_kw}")
                     if gres.outcome != "ok":
                         continue
-                    inv = await self._refresh_inventory_lines() or [*inv, part_line]
+                    refreshed = await self._refresh_inventory_lines()
+                    if refreshed:
+                        inv = refreshed
+                    elif self._get_item_confirmed(gres.lines):
+                        inv = [*inv, part_line]
                 except FailedActionError:
                     continue
             cook_cmd = f"cook {part_kw}"
@@ -1676,17 +1763,24 @@ class SurvivalPlanner:
 
             cooked_item = part_line
             cooked_fire = False
+            cook_confirmed = False
             for raw in ck_res.lines:
                 clean_ck = strip_ansi(raw).strip()
                 m = COOK_ITEM_RE.match(clean_ck)
                 if m:
                     cooked_item = m.group(1).strip()
+                    cook_confirmed = True
                     break
                 if re.search(r"\bcatches\s+on\s+fire\b.*\bburning\b", clean_ck, re.IGNORECASE):
                     cooked_fire = True
                     cooked_item = f"burnt {part_kw}"
+                    cook_confirmed = True
                     break
-            inv = await self._refresh_inventory_lines() or [*inv, cooked_item]
+            refreshed = await self._refresh_inventory_lines()
+            if refreshed:
+                inv = refreshed
+            elif cook_confirmed:
+                inv = [*inv, cooked_item]
             matched_inv_name: Optional[str] = None
             for inv_raw in inv:
                 inv_clean = strip_ansi(inv_raw).strip()
@@ -1886,7 +1980,7 @@ class SurvivalPlanner:
             commands_tried.append(cmd)
             try:
                 res = await self.gate.send(cmd, cooldown_key=f"water:fountain:{fountain_kw}")
-                if res.outcome == "ok":
+                if res.outcome == "ok" and self._drink_confirmed(res.lines):
                     filled = await self._fill_water_container_from_fountain(
                         fountain_kw, inv, commands_tried
                     )
@@ -1917,7 +2011,7 @@ class SurvivalPlanner:
                     dcmd = "drink spring"
                     commands_tried.append(dcmd)
                     dres = await self.gate.send(dcmd, cooldown_key="water:drink_spring")
-                    if dres.outcome == "ok":
+                    if dres.outcome == "ok" and self._drink_confirmed(dres.lines):
                         filled = await self._fill_water_container_from_fountain(
                             "spring", inv, commands_tried
                         )
@@ -1948,7 +2042,7 @@ class SurvivalPlanner:
                     dcmd = f"drink {container}"
                     commands_tried.append(dcmd)
                     dres = await self.gate.send(dcmd, cooldown_key=f"water:drink:{container}")
-                    if dres.outcome == "ok":
+                    if dres.outcome == "ok" and self._drink_confirmed(dres.lines):
                         return SurvivalResult(
                             satisfied=True,
                             source_used="create_water",
@@ -1964,7 +2058,7 @@ class SurvivalPlanner:
             commands_tried.append(dcmd)
             try:
                 dres = await self.gate.send(dcmd, cooldown_key=f"water:container:{container}")
-                if dres.outcome == "ok":
+                if dres.outcome == "ok" and self._drink_confirmed(dres.lines):
                     return SurvivalResult(
                         satisfied=True,
                         source_used="inventory_container",
@@ -2330,7 +2424,7 @@ class SurvivalPlanner:
                     mres = await self.gate.send(direction, cooldown_key=f"survival:route:{direction}:{idx}")
                 except FailedActionError:
                     return False, used_recall
-                if mres.outcome != "ok":
+                if mres.outcome != "ok" or not self._move_lines_confirmed(mres.lines):
                     return False, used_recall
                 nxt_rm = self.db.get_room(next_key)
                 if nxt_rm:
@@ -2395,8 +2489,8 @@ class SurvivalPlanner:
                     except FailedActionError as exc:
                         failed[need] = str(exc)
                         continue
-                    if dres.outcome != "ok":
-                        failed[need] = dres.failure_reason or dres.outcome
+                    if dres.outcome != "ok" or not self._drink_confirmed(dres.lines):
+                        failed[need] = dres.failure_reason or dres.outcome or "drink_unconfirmed"
                         continue
                     inv_now = await self._refresh_inventory_lines()
                     filled = await self._fill_water_container_from_fountain(fkw, inv_now, commands_tried)
@@ -2422,12 +2516,12 @@ class SurvivalPlanner:
                     commands_tried.append(dcmd)
                     try:
                         dres = await self.gate.send(dcmd, cooldown_key=f"survival:remote_drink:{kw}")
-                        if dres.outcome == "ok":
+                        if dres.outcome == "ok" and self._drink_confirmed(dres.lines):
                             satisfied.append("water")
                             out_meta["water_source"] = "remote_shop"
                             out_meta["water_item"] = dest["item_name"]
                         else:
-                            failed[need] = dres.failure_reason or dres.outcome
+                            failed[need] = dres.failure_reason or dres.outcome or "drink_unconfirmed"
                     except FailedActionError as exc:
                         failed[need] = str(exc)
 
@@ -2466,7 +2560,7 @@ class SurvivalPlanner:
                     commands_tried.append(ecmd)
                     try:
                         eres = await self.gate.send(ecmd, cooldown_key=f"survival:remote_eat:{kw}")
-                        if eres.outcome == "ok":
+                        if eres.outcome == "ok" and self._eat_confirmed(eres.lines):
                             e_joined = "\n".join(strip_ansi(l) for l in eres.lines).lower()
                             if not any(h in e_joined for h in EAT_FULLNESS_HINTS):
                                 self.learn_food_if_eaten(dest["item_name"], kw, source="remote_shop")
@@ -2474,7 +2568,7 @@ class SurvivalPlanner:
                             out_meta["food_source"] = "remote_shop_via_recall" if used_recall else "remote_shop"
                             out_meta["food_item"] = dest["item_name"]
                         else:
-                            failed[need] = eres.failure_reason or eres.outcome
+                            failed[need] = eres.failure_reason or eres.outcome or "eat_unconfirmed"
                     except FailedActionError as exc:
                         failed[need] = str(exc)
 
@@ -2524,7 +2618,11 @@ class SurvivalPlanner:
                 commands_tried.append(hcmd)
                 try:
                     hres = await self.gate.send(hcmd, cooldown_key=f"survival:remote_hold_light:{kw}")
-                    if hres.outcome == "ok":
+                    h_low = "\n".join(strip_ansi(l) for l in (hres.lines or [])).lower()
+                    hold_refused = not h_low.strip() or any(
+                        tok in h_low for tok in ("don't have", "do not have", "you can't", "you cannot", "in your dreams", "huh?")
+                    )
+                    if hres.outcome == "ok" and not hold_refused:
                         self.db.upsert_equipped_gear(
                             slot="light",
                             item_key=None,
@@ -2536,7 +2634,7 @@ class SurvivalPlanner:
                         satisfied.append("light")
                         out_meta["light_item"] = dest["item_name"]
                     else:
-                        failed[need] = hres.failure_reason or hres.outcome
+                        failed[need] = hres.failure_reason or hres.outcome or "hold_unconfirmed"
                 except FailedActionError as exc:
                     failed[need] = str(exc)
 
@@ -4158,8 +4256,10 @@ class SurvivalPlanner:
         commands_sent: list[str] = []
         if not self.gate.is_on_cooldown("survival:rest"):
             try:
-                await self.gate.send("rest", cooldown_key="survival:rest")
-                commands_sent.append("rest")
+                rres = await self.gate.send("rest", cooldown_key="survival:rest")
+                if rres.outcome == "ok" and self._wake_or_stand_confirmed(rres.lines):
+                    commands_sent.append("rest")
+                    self.db.update_character_vitals(position="resting")
             except FailedActionError:
                 pass
 
@@ -4205,8 +4305,10 @@ class SurvivalPlanner:
 
         if not after["needs_rest"] and commands_sent:
             try:
-                await self.gate.send("stand", cooldown_key="survival:stand")
-                commands_sent.append("stand")
+                sres = await self.gate.send("stand", cooldown_key="survival:stand")
+                if sres.outcome == "ok" and self._wake_or_stand_confirmed(sres.lines):
+                    commands_sent.append("stand")
+                    self.db.update_character_vitals(position="standing")
             except FailedActionError:
                 pass
 

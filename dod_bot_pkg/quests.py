@@ -1137,6 +1137,13 @@ class QuestManager:
             "status": "proposed",
         }
 
+    _NEGATIVE_SAMPLE_RE = re.compile(
+        r"^\s*(?:huh\?|what\?|invalid command|nothing happens|"
+        r"you (?:can't|cannot|don't|do not|aren't|haven't|must be)|"
+        r"nobody here|they aren't here|there is no|no quest|not enough)\b",
+        re.IGNORECASE,
+    )
+
     def record_and_learn_from_sample(
         self,
         text: str,
@@ -1148,6 +1155,22 @@ class QuestManager:
     ) -> dict[str, Any]:
         """Store raw sample in `quest_samples`, match against active/verified patterns, else propose new."""
         clean = strip_ansi(text).strip()
+        if (
+            not clean
+            or len(clean) < 8
+            or self._NEGATIVE_SAMPLE_RE.search(clean)
+            or outcome in ("failed", "refused", "rejected", "error")
+        ):
+            return {
+                "sample_id": None,
+                "matched": False,
+                "pattern_id": None,
+                "proposed_pattern_id": None,
+                "quest_type": "other",
+                "entities": {},
+                "needs_review": False,
+                "rejected_negative": True,
+            }
         classified = self.classify_and_extract_quest(clean)
         pattern_id = classified.get("pattern_id")
         if pattern_id is not None and classified.get("quest_type") != "other":
@@ -4154,7 +4177,10 @@ class QuestManager:
             if NON_PROGRESS_ERROR_RE.search(joined_s):
                 self._record_cmd_failure(qname, cmd_say, "npc_not_responding")
                 return {"executed": False, "quest": qname, "reason": "npc_not_responding"}
-            if QUEST_COMPLETE_RE.search(joined_s) or "nods" in joined_s.lower() or "thanks" in joined_s.lower() or "quest" in joined_s.lower():
+            low_s = joined_s.lower()
+            if QUEST_COMPLETE_RE.search(joined_s) or any(
+                tok in low_s for tok in ("nods", "thanks", "thank you", "smiles", "very well", "good job", "takes note")
+            ):
                 if self._has_pending_turn_in(steps) and not QUEST_COMPLETE_RE.search(joined_s):
                     nxt = self._mark_steps_done_before_turn_in(qname, steps, requirements=req)
                     return {"executed": True, "quest": qname, "completed": False, "step": "speak_phrase", "next_step": "turn_in", "current_step_index": nxt, "command": cmd_say}
@@ -4218,14 +4244,17 @@ class QuestManager:
                 ok_get, get_lines, err_get = await self._send_quest_command(qname, cmd_get)
                 if ok_get:
                     joined_get = "\n".join(strip_ansi(l) for l in get_lines)
-                    if NON_PROGRESS_ERROR_RE.search(joined_get):
+                    low_get = joined_get.lower()
+                    if NON_PROGRESS_ERROR_RE.search(joined_get) or any(
+                        tok in low_get for tok in ("there is no ", "see nothing", "cannot carry", "can't carry", "is not here", "aren't any")
+                    ):
                         self._record_cmd_failure(qname, cmd_get, "item_not_found")
                         return {"executed": False, "quest": qname, "reason": "item_not_found"}
                     if QUEST_COMPLETE_RE.search(joined_get):
                         rew = self._extract_reward_from_text(joined_get, quest.get("rewards_text"))
                         self._complete_quest(quest, rewards_text=rew)
                         return {"executed": True, "quest": qname, "completed": True, "rewards": rew}
-                    if "you get " in joined_get.lower() or kw in joined_get.lower():
+                    if "you get " in low_get or "you pick up " in low_get:
                         progress_count += 1
                         req["progress_count"] = progress_count
                         self.db.update_quest_status(qname, "in_progress", requirements=req)

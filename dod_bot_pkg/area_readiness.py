@@ -165,7 +165,7 @@ class AreaReadinessManager:
             ):
                 continue
             if res_cur is None:
-                casts = 2
+                casts = 0
             else:
                 casts = max(0, int(res_cur) // mana_cost)
             if casts > best_casts:
@@ -177,18 +177,21 @@ class AreaReadinessManager:
         rows = self.db.get_consumables(identified_only=True)
         total_uses = 0
         for r in rows:
+            cnt = int(r.get("count") or 0)
+            if cnt <= 0:
+                continue
             role = str(r.get("role") or "").lower()
             kind = str(r.get("kind") or "").lower()
             eff = str(r.get("effect_text") or "").lower()
             name = str(r.get("item_name") or "").lower()
             is_heal = (
-                role in ("heal", "healing", "potion", "cure")
+                role in ("heal", "healing", "cure")
                 or kind in ("heal", "healing", "cure")
                 or any(tok in eff for tok in ("heal", "cure critical", "cure serious", "cure light", "restoration", "hit point"))
                 or any(tok in name for tok in ("healing", "cure critical", "cure serious", "cure light"))
             )
             if is_heal:
-                total_uses += int(r.get("count") or 0) * max(1, int(r.get("uses") or 1))
+                total_uses += cnt * max(1, int(r.get("uses") or 1))
         return total_uses
 
     def _has_recall_capability(self, state: dict[str, Any]) -> bool:
@@ -199,9 +202,11 @@ class AreaReadinessManager:
                 cls, "word of recall", lvl, char_name=state.get("char_name")
             ):
                 res_cur = state.get("resource_cur")
-                if res_cur is None or int(res_cur) >= 5:
+                if res_cur is not None and int(res_cur) >= 5:
                     return True
         for r in self.db.get_consumables(identified_only=True):
+            if int(r.get("count") or 0) <= 0:
+                continue
             role = str(r.get("role") or "").lower()
             kind = str(r.get("kind") or "").lower()
             eff = str(r.get("effect_text") or "").lower()
@@ -597,7 +602,11 @@ class AreaReadinessManager:
             safe = False
             reasons.append(f"recent_deaths_in_area:{recent_deaths['c']}")
 
-        safety_policy = self.evaluate_area_safety(area, char_level=char_level, allow_unverified_escape=True)
+        safety_policy = self.evaluate_area_safety(
+            area,
+            char_level=char_level,
+            allow_unverified_escape=(dang_rooms == 0 and aggro_rooms == 0),
+        )
         if not safety_policy.allowed:
             safe = False
             for r in safety_policy.reasons:
@@ -683,12 +692,18 @@ class AreaReadinessManager:
 
         low_bp = False
         low_hp = False
-        if hp_cur is not None and hp_max and int(hp_max) > 0:
-            if (int(hp_cur) / int(hp_max)) < 0.70:
-                resources_ok = False
-                low_hp = True
-                reasons.append(f"low_hp:{hp_cur}/{hp_max}")
-        if mv_cur is not None and int(mv_cur) < 25:
+        if hp_cur is None or hp_max is None or int(hp_max) <= 0:
+            resources_ok = False
+            low_hp = True
+            reasons.append("hp_unknown")
+        elif (int(hp_cur) / int(hp_max)) < 0.70:
+            resources_ok = False
+            low_hp = True
+            reasons.append(f"low_hp:{hp_cur}/{hp_max}")
+        if mv_cur is None:
+            resources_ok = False
+            reasons.append("mv_unknown")
+        elif int(mv_cur) < 25:
             resources_ok = False
             reasons.append(f"low_mv:{mv_cur}<25")
         if uses_bp and res_cur is not None:
@@ -907,15 +922,20 @@ class AreaReadinessManager:
         low_mv = False
         low_heals = False
 
-        if hp_cur is not None and (hp_max_known or (has_any_samples and max_dmg > 0)):
-            if hp_cur <= max_dmg and (not hp_max_known or hp_cur < int(hp_max or 0)):
-                low_hp = True
-                reasons.append(f"hp_below_single_burst:{hp_cur}<={max_dmg}")
-            elif hp_cur < needed_hp:
-                low_hp = True
-                reasons.append(f"hp_below_two_pulls:{hp_cur}<{needed_hp}")
+        if hp_cur is None or not hp_max_known:
+            low_hp = True
+            reasons.append("hp_unknown")
+        elif hp_cur <= max_dmg and (not hp_max_known or hp_cur < int(hp_max or 0)):
+            low_hp = True
+            reasons.append(f"hp_below_single_burst:{hp_cur}<={max_dmg}")
+        elif hp_cur < needed_hp:
+            low_hp = True
+            reasons.append(f"hp_below_two_pulls:{hp_cur}<{needed_hp}")
 
-        if mv_cur is not None and mv_cur < 15:
+        if mv_cur is None:
+            low_mv = True
+            reasons.append("mv_unknown")
+        elif mv_cur < 15:
             low_mv = True
             reasons.append(f"low_mv:{mv_cur}<15")
 

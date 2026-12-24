@@ -3634,12 +3634,20 @@ class CombatEngine:
 
                 # Sleeping ("In your dreams...") -> wake, stand, retry same command ONCE
                 if "in your dreams" in joined_res:
+                    woke_ok = False
                     try:
-                        await self.gate.send("wake", cooldown_key="combat:wake", respect_cooldown=False)
-                        await self.gate.send("stand", cooldown_key="combat:stand", respect_cooldown=False)
+                        wres = await self.gate.send("wake", cooldown_key="combat:wake", respect_cooldown=False)
+                        sres = await self.gate.send("stand", cooldown_key="combat:stand", respect_cooldown=False)
+                        woke_ok = (wres.outcome == "ok" and sres.outcome == "ok")
                     except FailedActionError:
-                        pass
-                    if hasattr(self.gate, "_cooldowns"):
+                        woke_ok = False
+                    if not woke_ok:
+                        if fight:
+                            fight.failed_actions.add(cd_key)
+                        continue
+                    if hasattr(self.gate, "clear_cooldown"):
+                        self.gate.clear_cooldown(cd_key)
+                    elif hasattr(self.gate, "_cooldowns"):
                         self.gate._cooldowns.pop(cd_key, None)
                     try:
                         retry_res = await self.gate.send(cmd, cooldown_key=cd_key, respect_cooldown=False)
@@ -3733,7 +3741,10 @@ class CombatEngine:
                     "lines": res.lines,
                 }
 
+            has_non_empty_line = any(strip_ansi(l).strip() for l in (res.lines or []))
             if self.active_fight is None and not saw_terminal and self.last_victory_info is None:
+                if not has_non_empty_line:
+                    return {"action": cmd, "outcome": "unconfirmed", "reason": "empty_combat_response", "lines": res.lines}
                 self._ensure_fight(target_keyword, target_keyword)
             fight = self.active_fight
             if fight is not None:
@@ -4140,7 +4151,11 @@ class CombatEngine:
         if res.outcome != "ok":
             return {"synced": False, "reason": res.failure_reason or res.outcome}
         has_content = any(strip_ansi(l).strip() for l in (res.lines or []))
-        parsed = self.parse_affects_output(res.lines or [], reconcile=has_content)
+        if not has_content:
+            return {"synced": False, "reason": "empty_affects_output", "buffs": [], "debuffs": [], "no_affects": False, "unknown_count": 0}
+        parsed = self.parse_affects_output(res.lines or [], reconcile=True)
+        if not (parsed["buffs"] or parsed["debuffs"] or parsed["no_affects"]):
+            return {"synced": False, "reason": "unrecognized_affects_output", **parsed}
         return {"synced": True, **parsed}
 
     async def _ensure_skill_help_verified(self, skill_name: str) -> bool:
@@ -4240,9 +4255,18 @@ class CombatEngine:
             return {"attempted": True, "rescued": False, "command": cmd, "ally": candidate, "reason": str(exc)}
         for line in res.lines:
             self.feed_line(line)
+        joined_rescue = " ".join(strip_ansi(l).strip().lower() for l in (res.lines or []) if strip_ansi(l).strip())
+        rescued_ok = (
+            res.outcome == "ok"
+            and bool(joined_rescue)
+            and not any(
+                tok in joined_rescue
+                for tok in ("fail", "don't need", "do not need", "aren't", "nobody here", "can't", "cannot")
+            )
+        )
         return {
             "attempted": True,
-            "rescued": res.outcome == "ok",
+            "rescued": rescued_ok,
             "command": cmd,
             "ally": candidate,
             "lines": res.lines,
@@ -4293,9 +4317,18 @@ class CombatEngine:
             return {"attempted": True, "stolen": False, "command": cmd, "reason": str(exc)}
         for line in res.lines:
             self.feed_line(line)
+        joined_steal = " ".join(strip_ansi(l).strip().lower() for l in (res.lines or []) if strip_ansi(l).strip())
+        stolen_ok = (
+            res.outcome == "ok"
+            and bool(joined_steal)
+            and not any(
+                tok in joined_steal
+                for tok in ("oops", "caught", "nothing", "don't see", "can't", "cannot", "failed", "wouldn't like")
+            )
+        )
         return {
             "attempted": True,
-            "stolen": res.outcome == "ok",
+            "stolen": stolen_ok,
             "command": cmd,
             "lines": res.lines,
             "failure_reason": res.failure_reason,
@@ -4406,10 +4439,19 @@ class CombatEngine:
                     break
                 continue
 
-            consecutive_failures = 0
+            saw_kill = False
             for line in res.lines:
-                self.feed_line(line)
-            killed_names.append(mob["name"])
+                evts = self.feed_line(line)
+                if any(e.get("kind") in ("combat_kill", "combat_xp") for e in evts):
+                    saw_kill = True
+            joined_v = " ".join(strip_ansi(l).strip().lower() for l in (res.lines or []) if strip_ansi(l).strip())
+            if saw_kill or "is dead" in joined_v or "receive " in joined_v and "experience" in joined_v:
+                consecutive_failures = 0
+                killed_names.append(mob["name"])
+            else:
+                consecutive_failures += 1
+                if consecutive_failures >= max(3, len(safe_candidates)):
+                    break
 
         post_xp: Optional[int] = None
         if retest_target_fn is not None:

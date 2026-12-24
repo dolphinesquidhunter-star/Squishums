@@ -1966,10 +1966,24 @@ class WorldMapper:
                     cooldown_key=f"mapper:open2:{room_key}:{target_cmd_token}",
                 )
                 open_text2 = " ".join(strip_ansi(l) for l in open_lines2).lower()
-                if ok_o2 and (
+                _open_fail_tokens = (
+                    "locked",
+                    "cannot",
+                    "can't",
+                    "you see no",
+                    "don't see",
+                    "do not see",
+                    "isn't closed",
+                    "nothing happens",
+                    "huh?",
+                )
+                if ok_o2 and open_text2.strip() and not any(tok in open_text2 for tok in _open_fail_tokens) and (
                     "you open" in open_text2
-                    or "open" in open_text2
-                    or not open_text2
+                    or "already open" in open_text2
+                    or "unlocked" in open_text2
+                    or "creaks open" in open_text2
+                    or "swings open" in open_text2
+                    or open_text2.strip() in ("ok.", "ok")
                 ):
                     self.db.upsert_room_exit(
                         from_room_key=room_key,
@@ -1994,11 +2008,27 @@ class WorldMapper:
             )
             return False
 
+        _open_fail_tokens_main = (
+            "locked",
+            "cannot",
+            "can't",
+            "you see no",
+            "don't see",
+            "do not see",
+            "nothing happens",
+            "huh?",
+        )
         if (
-            "you open the door" in open_text
-            or "you open" in open_text
-            or "already open" in open_text
-            or not open_text
+            ok_open
+            and open_text.strip()
+            and not any(tok in open_text for tok in _open_fail_tokens_main)
+            and (
+                "you open the door" in open_text
+                or "you open" in open_text
+                or "already open" in open_text
+                or "creaks open" in open_text
+                or "swings open" in open_text
+            )
         ):
             self.db.upsert_room_exit(
                 from_room_key=room_key,
