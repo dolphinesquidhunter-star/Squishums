@@ -33,7 +33,7 @@ from typing import Any, Callable, Optional
 from dod_bot_pkg.command_gate import CommandGate, FailedActionError
 from dod_bot_pkg.config import BotConfig
 from dod_bot_pkg.db import BotDatabase, utc_now_iso
-from dod_bot_pkg.mapper import STANDARD_DIRS, detect_quest_clerk_info, find_shortest_path
+from dod_bot_pkg.mapper import STANDARD_DIRS, detect_quest_clerk_info, find_shortest_path, normalize_area_name
 from dod_bot_pkg.parser import IN_BANK_RE, strip_ansi
 from dod_bot_pkg.supplies import normalize_currency_to_copper
 
@@ -213,11 +213,16 @@ class AreaLadderManager:
         """Populate/extend area_ladder across Lv 1..100 using persisted areas & world knowledge."""
         existing_rows = {r["area"].strip().lower(): r for r in self.db.get_area_ladder()}
         candidates: dict[str, dict[str, Any]] = {}
+        quest_names_low: set[str] = {
+            str(qe.get("name") or "").strip().lower()
+            for qe in self.db.get_world_knowledge_entries(category="quest", limit=400)
+            if str(qe.get("name") or "").strip()
+        }
 
         for row in self.db.conn.execute(
             "SELECT name, rec_min_level, rec_max_level, avg_mob_level FROM areas"
         ).fetchall():
-            name = str(row["name"] or "").strip()
+            name = normalize_area_name(str(row["name"] or "").strip())
             if not name:
                 continue
             mn = row["rec_min_level"]
@@ -235,7 +240,7 @@ class AreaLadderManager:
             }
 
         for ae in self.db.get_world_knowledge_entries(category="area", limit=400):
-            name = str(ae.get("name") or "").strip()
+            name = normalize_area_name(str(ae.get("name") or "").strip())
             if not name:
                 continue
             st = ae.get("structured") or {}
@@ -263,13 +268,19 @@ class AreaLadderManager:
             "guild",
             "clan",
             "cq",
+            "unknown",
         )
         added = 0
         for kl, info in candidates.items():
             if kl in existing_rows and str(existing_rows[kl].get("source") or "") == "user_seed":
                 continue
+            if kl in quest_names_low or kl in ("test", "kill yigos", "quest", "quests") or kl.startswith("kill "):
+                continue
             lo = int(info["min_level"])
             hi = int(info["max_level"])
+            if "becklineon" in kl:
+                lo = max(lo, 35)
+                hi = max(hi, 45)
             if lo > max_target_level + 5:
                 continue
             # Skip ultra-wide catch-alls (e.g. 0-115 global towns) unless already seeded

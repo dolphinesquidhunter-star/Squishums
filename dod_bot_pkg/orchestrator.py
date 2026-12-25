@@ -681,6 +681,17 @@ class BotOrchestrator:
         eff_exclude = set(exclude)
         if bool(self.db.get_kv("plain_recall_sets_point_only")):
             eff_exclude.add("recall")
+        st_rec = self.db.get_character_state()
+        hp_c_r = st_rec.get("hp_cur")
+        hp_m_r = st_rec.get("hp_max")
+        if (
+            hp_m_r is not None
+            and int(hp_m_r) > 0
+            and hp_c_r is not None
+            and int(hp_c_r) < (int(hp_m_r) * 0.5)
+        ):
+            eff_exclude.add("explore")
+            eff_exclude.add("recall")
         base = ("sync_current_room", "explore", "look", "recall")
         available = [a for a in base if a not in eff_exclude] or ["look"]
         act = available[0]
@@ -2388,6 +2399,27 @@ class BotOrchestrator:
                                 goal_area_opt=str(plan.target),
                             )
                             break
+                cur_area_tr = str(player_state.get("room_area") or "").strip().lower()
+                tgt_area_tr = str(plan.target or "").strip().lower()
+                if (
+                    steps == 0
+                    and not move_failed
+                    and not self.is_stopped()
+                    and tgt_area_tr
+                    and cur_area_tr != tgt_area_tr
+                ):
+                    try:
+                        t_dest_res = await self.mapper.travel_to_destination(
+                            destination_area=str(plan.target),
+                            ladder=self.ladder,
+                            world_intel=self.world_intel,
+                        )
+                        if isinstance(t_dest_res, dict):
+                            t_steps = int(t_dest_res.get("steps") or 0)
+                            if t_steps > 0:
+                                steps += t_steps
+                    except Exception as exc:
+                        logger.debug("relocate_zone travel_to_destination fallback failed: %s", exc)
             if (
                 steps == 0
                 and not move_failed
@@ -2866,9 +2898,19 @@ class BotOrchestrator:
                     pre_state=_pre_step_intel_state,
                     post_state=self.live_intel.snapshot_state(),
                 )
+                hp_cur_s = after_state.get("hp_cur")
+                hp_max_s = after_state.get("hp_max")
+                low_hp_stall_guard = bool(
+                    hp_max_s is not None
+                    and int(hp_max_s) > 0
+                    and hp_cur_s is not None
+                    and int(hp_cur_s) < (int(hp_max_s) * 0.5)
+                )
                 if (
                     stall_diag is not None
                     and stall_diag.get("category") == "stalled_objective"
+                    and str(t) not in ("rest", "cast_heal", "recovery")
+                    and not low_hp_stall_guard
                     and not after_state.get("in_combat")
                     and not self.is_stopped()
                 ):

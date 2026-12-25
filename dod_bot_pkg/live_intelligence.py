@@ -1050,7 +1050,7 @@ class LiveIntelligenceEngine:
         """Detect stalled or recurring objectives that execute repeatedly without state progress."""
         now = float(self._clock())
         t_norm = str(task_type or "idle").strip().lower()
-        if t_norm in ("idle", "wait", "login_recovery", "blocked"):
+        if t_norm in ("idle", "wait", "login_recovery", "blocked", "rest", "sleep", "meditate", "recover"):
             return None
         obj_key = f"{t_norm}:{str(target or '').strip().lower()}:{str(pre_state.get('room_key') or '')}"
         prog_sig = (
@@ -1061,6 +1061,10 @@ class LiveIntelligenceEngine:
             bool(post_state.get("in_combat")),
             int(post_state.get("inventory_count") or 0),
             post_state.get("total_copper"),
+            post_state.get("hp_cur"),
+            post_state.get("resource_cur"),
+            post_state.get("mv_cur"),
+            post_state.get("position"),
         )
         self._objective_history.append((obj_key, prog_sig, now))
 

@@ -1,14 +1,14 @@
 === Dawn of Demise Bot — Completionist Mastery Report ===
-Timestamp: 2026-12-22T16:14:28.003885+00:00
-Character: Loriska (Vampire)
-Level: 5 / 100 (5.0% max mortal) | Max Mortal Reached: False
+Timestamp: 2026-12-25T14:03:14.437965+00:00
+Character: Ariela (Mage)
+Level: 2 / 100 (2.0% max mortal) | Max Mortal Reached: False
 Glory Balance: 0
 Glory Rules (`help glory`): (not yet captured)
 
-Overall Mastery Coverage: 21.43%
-  areas_explored: 50.00% (1/2 known areas reached) | rooms_frontier_clear: 0.00% (0/6 rooms with 0 unverified safe frontiers; pending_safe_frontiers=8)
-  mobs_catalogued: 0.00% (0/0 full; consider=0, mob_level=0, look_eq=0, 3plus_kills=0)
-  items_catalogued: 0.00% (0/0 in item_stats; identify_queue_pending=0)
+Overall Mastery Coverage: 23.81%
+  areas_explored: 100.00% (1/1 known areas reached) | rooms_frontier_clear: 66.67% (2/3 rooms with 0 unverified safe frontiers; pending_safe_frontiers=1)
+  mobs_catalogued: 0.00% (0/2 full; consider=1, mob_level=0, look_eq=0, 3plus_kills=0)
+  items_catalogued: 0.00% (0/1 in item_stats; identify_queue_pending=1)
   shops_catalogued: 0.00% (0/0 shops with live list prices)
-  quests_completed: 0.00% (0/0 solvable completed; needs_review_or_unsolvable=0)
-  helps_and_commands: 100.00% (4/4 verified; helps=4/4, commands=0/0)
+  quests_completed: 0.00% (0/1 solvable completed; needs_review_or_unsolvable=0)
+  helps_and_commands: 0.00% (0/0 verified; helps=0/0, excluded_refused_or_imm=0, commands=0/0)

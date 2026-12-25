@@ -521,6 +521,9 @@ class AreaReadinessManager:
         if "ankheg" in area.lower() and char_level < self.ankheg_min_level:
             safe = False
             reasons.append(f"ankheg_level_gate:{char_level}<{self.ankheg_min_level}")
+        if "becklineon" in area.lower() and char_level < 35:
+            safe = False
+            reasons.append(f"becklineon_guard_level_gate:{char_level}<35")
 
         cat_rows = self.db.conn.execute(
             """
@@ -602,10 +605,13 @@ class AreaReadinessManager:
             safe = False
             reasons.append(f"recent_deaths_in_area:{recent_deaths['c']}")
 
+        all_unsafe_rooms = total_rooms > 0 and (dang_rooms + aggro_rooms) >= total_rooms
+        majority_aggro = aggro_rooms >= 2 and total_rooms > 0 and aggro_rooms > (total_rooms / 2.0)
+        in_area_now = str(st.get("room_area") or "").strip().lower() == area.lower()
         safety_policy = self.evaluate_area_safety(
             area,
             char_level=char_level,
-            allow_unverified_escape=(dang_rooms == 0 and aggro_rooms == 0),
+            allow_unverified_escape=(in_area_now or not (all_unsafe_rooms or majority_aggro)),
         )
         if not safety_policy.allowed:
             safe = False
@@ -922,7 +928,7 @@ class AreaReadinessManager:
         low_mv = False
         low_heals = False
 
-        if hp_cur is None or not hp_max_known:
+        if hp_cur is None or (not hp_max_known and has_any_samples):
             low_hp = True
             reasons.append("hp_unknown")
         elif hp_cur <= max_dmg and (not hp_max_known or hp_cur < int(hp_max or 0)):

@@ -1281,13 +1281,22 @@ class WorldIntelligenceEngine:
             or "chronicles of the dawn of demise" in plain_orig_low
         )
         is_command = (is_registered_cmd or (bool(syntaxes) and not is_spell and not is_skill)) and not is_chronicle_area
-        is_area = is_known_area or is_chronicle_area or bool(author) or bool(
-            level_range and (location_hints or re.search(r"\b(?:area|zone|region|city|town|dungeon|forest|valley|island|castle|tower|keep|plains|swamp|cavern)\b", plain_low))
-        )
         is_quest = bool(quest_givers or quest_rewards) or (
             not is_chronicle_area
             and bool(
-                "quest" in kw_low or re.search(r"\b(?:quest\s+objective|complete\s+this\s+quest|quest\s+master|quest\s+line)\b", plain_low)
+                "quest" in kw_low
+                or kw_low == "test"
+                or kw_low.startswith("kill ")
+                or re.search(r"\b(?:quest\s+objective|complete\s+this\s+quest|quest\s+master|quest\s+line)\b", plain_low)
+            )
+        )
+        is_area = is_known_area or is_chronicle_area or (
+            not is_quest
+            and (
+                bool(author)
+                or bool(
+                    level_range and (location_hints or re.search(r"\b(?:area|zone|region|city|town|dungeon|forest|valley|island|castle|tower|keep|plains|swamp|cavern)\b", plain_low))
+                )
             )
         )
         is_shop = bool(shop_goods or sold_by) or (
@@ -1464,6 +1473,8 @@ class WorldIntelligenceEngine:
         area_name_resolved: Optional[str] = None
         if is_area:
             area_name_resolved = kw.title()
+            area_min_lvl: Optional[int] = level_range[0] if level_range else (int(m_min.group(1)) if m_min else None)
+            area_max_lvl: Optional[int] = level_range[1] if level_range else None
             self._record_entry(
                 category="area",
                 name=area_name_resolved,
@@ -1473,8 +1484,8 @@ class WorldIntelligenceEngine:
                 structured={
                     "area_name": area_name_resolved,
                     "author": author,
-                    "min_level": level_range[0] if level_range else min_level,
-                    "max_level": level_range[1] if level_range else None,
+                    "min_level": area_min_lvl,
+                    "max_level": area_max_lvl,
                     "directions": location_hints,
                     "travel_methods": travel_methods_found,
                     "restrictions": restrictions,

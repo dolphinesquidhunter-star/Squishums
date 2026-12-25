@@ -1972,6 +1972,21 @@ class BotBrain:
                     updates[k] = d[k]
             if "room_vnum" in d:
                 updates["prompt_has_vnum"] = 1
+                new_vn = int(d["room_vnum"])
+                if new_vn < 1_000_000_000 and room_key:
+                    m_rk_p = re.match(r"^(-?\d+)::", str(room_key))
+                    if m_rk_p and int(m_rk_p.group(1)) != new_vn:
+                        rm_res = self.db.resolve_room_for_vnum(new_vn)
+                        if rm_res:
+                            room_key = str(rm_res["room_key"])
+                            updates["room_key"] = room_key
+                            updates["room_title"] = rm_res.get("title")
+                            updates["room_area"] = rm_res.get("area")
+                        else:
+                            room_area_cur = state.get("room_area") or "Unknown Area"
+                            room_key = f"{new_vn}::Unknown::{room_area_cur}"
+                            updates["room_key"] = room_key
+                            updates["room_title"] = "Unknown"
             if d.get("hp_cur") is not None:
                 self._incapacitated_paused = int(d["hp_cur"]) <= 0
             self.db.update_character_vitals(**updates)
@@ -2557,6 +2572,7 @@ class BotBrain:
                     "you stop sleeping, and rest.",
                     "you wake and sit up.",
                     "you are already resting.",
+                    "you sprawl out haphazardly.",
                 ):
                     self.db.update_character_vitals(position="resting")
                     _passive_output_recognized = True
@@ -2576,6 +2592,9 @@ class BotBrain:
                     _passive_output_recognized = True
                 elif (
                     low_clean.startswith("nah... you feel too relaxed")
+                    or "you're too relaxed" in low_clean
+                    or "you feel too relaxed" in low_clean
+                    or "too relaxed to cast" in low_clean
                     or "you must be standing" in low_clean
                     or "better stand up" in low_clean
                 ):

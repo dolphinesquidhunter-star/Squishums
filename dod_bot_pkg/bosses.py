@@ -1390,7 +1390,17 @@ class BossEngine:
                 recommended_goal = "gear"
             else:
                 recommended_goal = "levelling"
-            logger.warning("Boss readiness FAILED for '%s': %s", mob_name, "; ".join(reasons))
+            warn_cache = getattr(self, "_readiness_warn_ts", None)
+            if warn_cache is None:
+                warn_cache = {}
+                setattr(self, "_readiness_warn_ts", warn_cache)
+            warn_key = (mob_name.lower(), tuple(reasons))
+            now_w = self._clock() if hasattr(self, "_clock") else time.monotonic()
+            if (now_w - float(warn_cache.get(warn_key, -999999.0))) >= 60.0:
+                warn_cache[warn_key] = now_w
+                logger.warning("Boss readiness FAILED for '%s': %s", mob_name, "; ".join(reasons))
+            else:
+                logger.debug("Boss readiness FAILED for '%s': %s", mob_name, "; ".join(reasons))
             self.db.set_kv(
                 "boss_readiness_blocked",
                 {

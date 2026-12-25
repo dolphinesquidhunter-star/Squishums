@@ -2186,6 +2186,19 @@ class CombatEngine:
                         updates[k] = d[k]
                 if "room_vnum" in d:
                     updates["prompt_has_vnum"] = 1
+                    new_vn = int(d["room_vnum"])
+                    cur_rk = st_before.get("room_key")
+                    if new_vn < 1_000_000_000 and cur_rk:
+                        m_rk_c = re.match(r"^(-?\d+)::", str(cur_rk))
+                        if m_rk_c and int(m_rk_c.group(1)) != new_vn:
+                            rm_res = self.db.resolve_room_for_vnum(new_vn)
+                            if rm_res:
+                                updates["room_key"] = str(rm_res["room_key"])
+                                updates["room_title"] = rm_res.get("title")
+                                updates["room_area"] = rm_res.get("area")
+                            else:
+                                updates["room_key"] = f"{new_vn}::Unknown::{(st_before.get('room_area') or 'Unknown Area')}"
+                                updates["room_title"] = "Unknown"
 
                 self.db.update_character_vitals(**updates)
                 if "xp_needed" in d and st_before.get("level") is not None:
@@ -2271,9 +2284,10 @@ class CombatEngine:
 
                 if d.get("hp_cur") is not None and int(d["hp_cur"]) <= 0 and self.active_fight is not None:
                     fight_snap = self.active_fight
-                    rk_death = st_before.get("room_key")
+                    death_vn = d.get("room_vnum") or fight_snap.room_vnum or st_before.get("room_vnum")
+                    rk_death = fight_snap.room_key or st_before.get("room_key")
                     self.survival.start_corpse_timer(
-                        room_vnum=st_before.get("room_vnum"),
+                        room_vnum=death_vn,
                         room_key=rk_death,
                     )
                     if rk_death and hasattr(self.survival, "is_corpse_unrecoverable"):
@@ -2500,11 +2514,15 @@ class CombatEngine:
                         post_kill_override=bool(fight_snap.kill_seen),
                     )
                 st = self.db.get_character_state()
-                rk_death = st.get("room_key")
-                self.survival.start_corpse_timer(
-                    room_vnum=st.get("room_vnum"),
-                    room_key=rk_death,
-                )
+                existing_cr = self.db.get_kv("corpse_recovery") or {}
+                if not (isinstance(existing_cr, dict) and existing_cr.get("active") and existing_cr.get("room_vnum") is not None):
+                    rk_death = st.get("room_key")
+                    self.survival.start_corpse_timer(
+                        room_vnum=st.get("room_vnum"),
+                        room_key=rk_death,
+                    )
+                else:
+                    rk_death = existing_cr.get("room_key") or st.get("room_key")
                 if rk_death:
                     self.db.flag_room_dangerous(rk_death, "character_death")
                 if rk_death and hasattr(self.survival, "is_corpse_unrecoverable"):
@@ -2834,11 +2852,15 @@ class CombatEngine:
                             post_kill_override=bool(fight_snap.kill_seen),
                         )
                     st = self.db.get_character_state()
-                    rk_death = st.get("room_key")
-                    self.survival.start_corpse_timer(
-                        room_vnum=st.get("room_vnum"),
-                        room_key=rk_death,
-                    )
+                    existing_cr = self.db.get_kv("corpse_recovery") or {}
+                    if not (isinstance(existing_cr, dict) and existing_cr.get("active") and existing_cr.get("room_vnum") is not None):
+                        rk_death = st.get("room_key")
+                        self.survival.start_corpse_timer(
+                            room_vnum=st.get("room_vnum"),
+                            room_key=rk_death,
+                        )
+                    else:
+                        rk_death = existing_cr.get("room_key") or st.get("room_key")
                     if rk_death:
                         self.db.flag_room_dangerous(rk_death, "character_death")
                     if rk_death and hasattr(self.survival, "is_corpse_unrecoverable"):
@@ -4041,7 +4063,10 @@ class CombatEngine:
             if (
                 low.startswith("---")
                 or low.startswith("===")
-                or low.startswith("you are affected by")
+                or re.match(
+                    r"^you\s+are\s+affected\s+by(?:\s+the\s+following(?:\s+spells)?)?\s*:?\s*$",
+                    low,
+                )
                 or low in ("affects:", "spells:", "skills:")
             ):
                 continue
@@ -4059,12 +4084,14 @@ class CombatEngine:
                     buffs.append(canon)
                 continue
 
-            m_aff = re.match(r"^Affected(?:\s+by)?\s*:\s*(.+)$", clean, re.IGNORECASE)
+            m_aff = re.match(r"^(?:You\s+are\s+)?Affected(?:\s+by)?\s*:\s*(.+)$", clean, re.IGNORECASE)
             if m_aff:
                 parts = re.split(r"[,;]+|\s{2,}", m_aff.group(1).strip())
                 for part in parts:
                     p_clean = part.strip(" .")
-                    if not p_clean or p_clean.lower() == "none":
+                    if not p_clean or p_clean.lower() in ("none", "nothing"):
+                        if p_clean.lower() in ("none", "nothing") and not buffs and not debuffs:
+                            saw_no_affects = True
                         continue
                     kind, canon = self._classify_affect_name(p_clean)
                     if kind == "debuff" and canon not in debuffs:

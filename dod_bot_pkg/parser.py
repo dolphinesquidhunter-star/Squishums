@@ -231,7 +231,11 @@ COMBAT_SKILL_FAIL_RE = re.compile(
     r"You fumble(?:\s+(?:your\s+)?(.+?))?[.!]?|"
     r"You\s+(?:don't|do not)\s+have\s+enough\s+(?:mana|blood|bp|psi|movement)[.!]?|"
     r"Not enough\s+(?:mana|blood|bp|psi)(?:\s+to\s+cast.*)?[.!]?|"
-    r"Your\s+(.+?)\s+fails\s+against\s+(.+?)[.!]?"
+    r"Your\s+(.+?)\s+fails\s+against\s+(.+?)[.!]?|"
+    r"You(?:'re|\s+feel)\s+too\s+relaxed\s+to\s+cast\s+that\s+spell[.!]?|"
+    r"You\s+must\s+be\s+standing(?:\s+to\s+do\s+that)?[.!]?|"
+    r"You(?:'d)?\s+better\s+stand\s+up(?:\s+first)?[.!]?|"
+    r"You\s+can(?:'t|not)\s+do\s+that\s+while\s+(?:resting|sitting|sleeping)[.!]?"
     r")$",
     re.IGNORECASE,
 )
@@ -262,7 +266,10 @@ COMBAT_DOT_RE = re.compile(
     r"You burn from\s+(.+?)(?:\s+for\s+(\d+)\s+(?:points?\s+of\s+)?damage)?[.!]?|"
     r"You take\s+(\d+)\s+(?:points?\s+of\s+)?(?:([A-Za-z]+)\s+)?damage\s+from\s+(?:the\s+)?(.+?)[.!]?|"
     r"You suffer\s+(\d+)\s+(?:points?\s+of\s+)?(poison|acid|fire|cold|bleeding|disease|plague|necrotic)\s+damage[.!]?|"
-    r"(Your bleeding wounds|Poison|The poison|Acid|Fire|Flames|Plague)\s+(?:hurt|burn|burns|ravage|ravages|sicken|sickens|damage|damages)\s+(?:you|in your veins|through your veins|your veins|your flesh|your body)(?:\s+for\s+(\d+)\s+(?:points?\s+of\s+)?damage)?[.!]?"
+    r"(Your bleeding wounds|Poison|The poison|Acid|Fire|Flames|Plague)\s+(?:hurt|burn|burns|ravage|ravages|sicken|sickens|damage|damages)\s+(?:you|in your veins|through your veins|your veins|your flesh|your body)(?:\s+for\s+(\d+)\s+(?:points?\s+of\s+)?damage)?[.!]?|"
+    r"You wish that your wounds would stop (?:bleeding)\s+so\s+much!?|"
+    r"You've been hit!|"
+    r"You are already (?:resting|standing|sitting|sleeping)\.?"
     r")$",
     re.IGNORECASE,
 )
@@ -1007,6 +1014,15 @@ def is_non_mob_entity(
     if _NON_MOB_FIXTURE_SUFFIX_RE.search(low_no_art):
         return True
     if "message board" in low or "suddenly" in low_no_art.split()[-1:]:
+        return True
+    if len(cleaned) > 75 or len(cleaned.split()) >= 10:
+        return True
+    if ". " in cleaned or "you are carrying" in low or "you kill" in low or "are recorded" in low:
+        return True
+    if re.match(
+        r"^(?:to|is|are|was|were|when|where|while|each|with|from|into|until|however|moreover|if|since|because|although|unless)\s+",
+        low,
+    ):
         return True
     if low_no_art in KNOWN_PLAYER_NAMES or low in KNOWN_PLAYER_NAMES:
         return True
@@ -2390,6 +2406,30 @@ class StreamParser:
                 plain=s,
                 raw_ansi=raw_ansi,
                 data={"category": "miss", "actor": actor, "target": "player", "attack": atk, "direction": "incoming"},
+            )
+
+        m_flee_acid = re.match(
+            r"^In an attempt to flee,\s+(.+?)\s+squirts\s+a\s+blast\s+of\s+(acid|fire|poison|frost|lightning)[.!]?$",
+            s,
+            re.IGNORECASE,
+        )
+        if m_flee_acid:
+            atk_mob = m_flee_acid.group(1).strip()
+            elem = m_flee_acid.group(2).strip().lower()
+            return ParsedEvent(
+                kind="combat_incoming",
+                plain=s,
+                raw_ansi=raw_ansi,
+                data={
+                    "category": "incoming_hit",
+                    "attacker": atk_mob,
+                    "target": "player",
+                    "attack": f"{elem} blast",
+                    "verb": "squirts",
+                    "amount": None,
+                    "amount_known": False,
+                    "special_attack": elem,
+                },
             )
 
         m = FLEE_SUCCESS_RE.match(s)

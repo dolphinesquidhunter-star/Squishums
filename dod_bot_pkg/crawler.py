@@ -223,10 +223,11 @@ class MasterCrawler:
         non-destructive overwrite protection, retry scheduling, and structured indexing.
         Returns one of: 'skipped', 'captured', 'immortal_only', 'refused',
         'retry_scheduled', 'failed', 'interrupted'."""
-        kw = keyword.strip().upper()
+        raw_kw = keyword.strip()
+        kw = raw_kw.upper()
         if not kw:
             return "skipped"
-        cmd = _format_help_cmd(kw)
+        cmd = _format_help_cmd(raw_kw)
         existing_row = self.db.conn.execute(
             "SELECT body_raw_ansi, body_plain FROM help_topics WHERE primary_keyword = ?",
             (kw,),

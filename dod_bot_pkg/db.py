@@ -360,6 +360,7 @@ def classify_exit_failure(
         "you must be standing",
         "must be standing",
         "feel too relaxed",
+        "too relaxed",
         "better stand up",
         "in your dreams",
         "while sleeping",
@@ -3550,6 +3551,7 @@ class BotDatabase:
         self._seed_process_lessons()
         if pre_existing_tables and not had_mob_encounters:
             self._migrate_legacy_combat_to_encounters()
+        self.cleanup_polluted_records()
         self.conn.commit()
 
     def record_damage_verb_observation(
@@ -5588,6 +5590,69 @@ class BotDatabase:
         )
         self.conn.commit()
         return True
+
+    def resolve_room_for_vnum(self, vnum: int) -> Optional[dict[str, Any]]:
+        """Return canonical room row matching *vnum*, preferring visited non-polluted entries."""
+        rows = self.conn.execute(
+            """
+            SELECT * FROM rooms
+            WHERE vnum = ?
+            ORDER BY visited DESC, last_seen DESC, room_key ASC
+            """,
+            (int(vnum),),
+        ).fetchall()
+        if not rows:
+            return None
+        for r in rows:
+            ttl = str(r["title"] or "").strip()
+            if ttl and not ttl.lower().startswith(("you are ", "ok.", "coins:", "hp ")):
+                return dict(r)
+        return dict(rows[0])
+
+    def cleanup_polluted_records(self) -> dict[str, int]:
+        """Remove known non-mob prose artifacts, bogus quest/test ladder rows, and polluted room titles safely."""
+        counts = {"mobs": 0, "ladder": 0, "rooms": 0}
+        try:
+            cur = self.conn.execute(
+                """
+                DELETE FROM mobs
+                WHERE LENGTH(name) > 75
+                   OR name LIKE '%. %'
+                   OR LOWER(name) LIKE 'to %'
+                   OR LOWER(name) LIKE '%you are carrying%'
+                   OR LOWER(name) LIKE '%are recorded%'
+                   OR LOWER(name) LIKE '%each time you kill%'
+                """
+            )
+            counts["mobs"] = int(cur.rowcount or 0)
+        except sqlite3.Error:
+            pass
+        try:
+            cur = self.conn.execute(
+                """
+                DELETE FROM area_ladder
+                WHERE LOWER(area) IN ('test', 'kill yigos', 'unknown', 'unknown area')
+                   OR LOWER(area) LIKE 'kill %'
+                """
+            )
+            counts["ladder"] = int(cur.rowcount or 0)
+        except sqlite3.Error:
+            pass
+        try:
+            cur = self.conn.execute(
+                """
+                DELETE FROM rooms
+                WHERE LOWER(title) LIKE 'you are carrying%'
+                   OR LOWER(title) LIKE 'you take a long thirst%'
+                   OR LOWER(title) IN ('ok.', 'ok')
+                """
+            )
+            counts["rooms"] = int(cur.rowcount or 0)
+        except sqlite3.Error:
+            pass
+        self.invalidate_edges_cache()
+        self.conn.commit()
+        return counts
 
     def record_mob_flee_avoid(self, mob_name: str, flee_level: Optional[int]) -> None:
         key = self._norm_avoid_mob_name(mob_name)

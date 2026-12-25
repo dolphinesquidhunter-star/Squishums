@@ -1864,10 +1864,10 @@ class WorldMapper:
         preferred_noun = str(exit_row.get("door_name") or "").strip().lower() or None
         target_cmd_token = direction
 
-        ok, _, open_lines, _ = await self._run_via_gate(
+        ok_open, _, open_lines, _ = await self._run_via_gate(
             f"open {target_cmd_token}", cooldown_key=f"mapper:open:{room_key}:{target_cmd_token}"
         )
-        if not ok:
+        if not ok_open:
             return False
         open_text = " ".join(strip_ansi(l) for l in open_lines).lower()
         if "alas, you cannot go that way" in open_text or "you cannot go that way" in open_text:

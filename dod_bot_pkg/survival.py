@@ -1884,13 +1884,39 @@ class SurvivalPlanner:
                 return "fountain"
         return None
 
-    def _find_water_container_in_inventory(self, inv_lines: list[str]) -> Optional[str]:
+    def _find_water_container_candidates(self, inv_lines: list[str]) -> list[str]:
+        candidates: list[str] = []
+        seen: set[str] = set()
+        water_rows = [
+            r
+            for r in self.db.get_consumables(identified_only=False)
+            if str(r.get("role") or "").strip().lower() == "water"
+            and int(r.get("count") or 0) > 0
+        ]
         for raw in inv_lines:
             low = strip_ansi(raw).strip().lower()
+            if not low:
+                continue
+            for row in water_rows:
+                kw = str(row.get("keyword") or "").strip().lower()
+                nm = str(row.get("item_name") or "").strip().lower()
+                if kw and (
+                    (nm and nm in low)
+                    or re.search(rf"\b{re.escape(kw)}\b", low)
+                    or kw in low
+                ):
+                    if kw not in seen:
+                        seen.add(kw)
+                        candidates.append(kw)
             for c in WATER_CONTAINERS:
-                if re.search(rf"\b{re.escape(c)}\b", low):
-                    return c
-        return None
+                if re.search(rf"\b{re.escape(c)}\b", low) and c not in seen:
+                    seen.add(c)
+                    candidates.append(c)
+        return candidates
+
+    def _find_water_container_in_inventory(self, inv_lines: list[str]) -> Optional[str]:
+        cands = self._find_water_container_candidates(inv_lines)
+        return cands[0] if cands else None
 
     async def _ensure_help_topic_verified(self, topic: str) -> Optional[str]:
         t_low = topic.strip().lower()
@@ -2053,18 +2079,25 @@ class SurvivalPlanner:
                 pass
 
         # 4. Existing water container in inventory (only specific named container, never bare 'drink')
-        if container and not self.gate.is_on_cooldown(f"water:container:{container}"):
-            dcmd = f"drink {container}"
+        for cand_container in self._find_water_container_candidates(inv):
+            if self.gate.is_on_cooldown(f"water:container:{cand_container}"):
+                continue
+            dcmd = f"drink {cand_container}"
             commands_tried.append(dcmd)
             try:
-                dres = await self.gate.send(dcmd, cooldown_key=f"water:container:{container}")
+                dres = await self.gate.send(dcmd, cooldown_key=f"water:container:{cand_container}")
                 if dres.outcome == "ok" and self._drink_confirmed(dres.lines):
                     return SurvivalResult(
                         satisfied=True,
                         source_used="inventory_container",
                         commands_tried=commands_tried,
-                        item_used=container,
+                        item_used=cand_container,
                     )
+                self.gate.record_failure(
+                    f"drink_{cand_container}",
+                    "drink_unconfirmed",
+                    cooldown_key=f"water:container:{cand_container}",
+                )
             except FailedActionError:
                 pass
 
@@ -2868,6 +2901,16 @@ class SurvivalPlanner:
         """Rule 5: Start 15-minute corpse decay deadline."""
         now_utc = self._now_utc()
         deadline_utc = now_utc + CORPSE_RECOVERY_SECONDS
+        resolved_key = room_key
+        if room_vnum is not None and int(room_vnum) < 1_000_000_000:
+            m_rk = re.match(r"^(-?\d+)::", str(room_key or ""))
+            if (not room_key) or (m_rk and int(m_rk.group(1)) != int(room_vnum)):
+                rm_row = self.db.resolve_room_for_vnum(int(room_vnum)) if hasattr(self.db, "resolve_room_for_vnum") else None
+                if rm_row:
+                    resolved_key = str(rm_row["room_key"])
+                else:
+                    area_cur = (self.db.get_character_state() or {}).get("room_area") or "Unknown Area"
+                    resolved_key = f"{int(room_vnum)}::Unknown::{area_cur}"
         self.db.set_kv(
             "corpse_recovery",
             {
@@ -2875,7 +2918,7 @@ class SurvivalPlanner:
                 "death_utc": now_utc,
                 "deadline_utc": deadline_utc,
                 "room_vnum": room_vnum,
-                "room_key": room_key,
+                "room_key": resolved_key,
             },
         )
         return deadline_utc
@@ -4055,6 +4098,18 @@ class SurvivalPlanner:
         commands: list[str] = []
         failed_spells: set[str] = set()
         casts = 0
+        stood_once = False
+        cur_pos = str(st.get("position") or "").strip().lower()
+        if cur_pos in ("resting", "sitting", "sleeping"):
+            try:
+                if cur_pos == "sleeping":
+                    await self.gate.send("wake", cooldown_key="survival:ooc_wake", respect_cooldown=False)
+                await self.gate.send("stand", cooldown_key="survival:ooc_stand", respect_cooldown=False)
+                self.db.update_character_vitals(position="standing")
+                commands.append("stand")
+                stood_once = True
+            except FailedActionError:
+                pass
 
         for _ in range(max(1, int(max_casts))):
             cur_st = self.db.get_character_state()
@@ -4096,20 +4151,57 @@ class SurvivalPlanner:
                 failed_spells.add(sp_name)
                 break
 
-            joined_low = "\n".join(strip_ansi(l) for l in res.lines).lower()
-            for raw_l in res.lines:
-                clean_l = strip_ansi(raw_l).strip()
-                pevt = parser.try_parse_prompt(clean_l, raw_l)
-                if pevt is not None:
-                    d = pevt.data
-                    upd: dict[str, Any] = {"hp_cur": d["hp_cur"], "in_combat": 1 if d["in_combat"] else 0}
-                    if "hp_max" in d:
-                        upd["hp_max"] = d["hp_max"]
-                    if "resource_cur" in d:
-                        upd["resource_cur"] = d["resource_cur"]
-                    if "resource_max" in d:
-                        upd["resource_max"] = d["resource_max"]
-                    self.db.update_character_vitals(**upd)
+            def _parse_cast_prompts(lines_in: list[str]) -> str:
+                for raw_l in lines_in or []:
+                    clean_l = strip_ansi(raw_l).strip()
+                    pevt = parser.try_parse_prompt(clean_l, raw_l)
+                    if pevt is not None:
+                        d = pevt.data
+                        upd: dict[str, Any] = {"hp_cur": d["hp_cur"], "in_combat": 1 if d["in_combat"] else 0}
+                        if "hp_max" in d:
+                            upd["hp_max"] = d["hp_max"]
+                        if "resource_cur" in d:
+                            upd["resource_cur"] = d["resource_cur"]
+                        if "resource_max" in d:
+                            upd["resource_max"] = d["resource_max"]
+                        self.db.update_character_vitals(**upd)
+                return "\n".join(strip_ansi(l) for l in (lines_in or [])).lower()
+
+            joined_low = _parse_cast_prompts(res.lines)
+
+            if any(
+                ptok in joined_low
+                for ptok in (
+                    "too relaxed",
+                    "must be standing",
+                    "better stand up",
+                    "while resting",
+                    "while sitting",
+                    "while sleeping",
+                )
+            ):
+                if not stood_once:
+                    stood_once = True
+                    try:
+                        if "sleeping" in joined_low:
+                            await self.gate.send("wake", cooldown_key="survival:ooc_wake_retry", respect_cooldown=False)
+                            commands.append("wake")
+                        await self.gate.send("stand", cooldown_key="survival:ooc_stand_retry", respect_cooldown=False)
+                        self.db.update_character_vitals(position="standing")
+                        commands.append("stand")
+                        res = await self.gate.send(
+                            cmd,
+                            cooldown_key=f"survival:ooc_heal:{sp_name}",
+                            respect_cooldown=False,
+                        )
+                        joined_low = _parse_cast_prompts(res.lines)
+                    except FailedActionError:
+                        failed_spells.add(sp_name)
+                        continue
+                else:
+                    self.db.update_character_vitals(position="resting")
+                    failed_spells.add(sp_name)
+                    continue
 
             refusal_tokens = (
                 "don't have enough mana",
@@ -4119,6 +4211,9 @@ class SurvivalPlanner:
                 "you can't",
                 "you cannot",
                 "lost your concentration",
+                "too relaxed",
+                "must be standing",
+                "better stand up",
             )
             if res.outcome != "ok" or any(tok in joined_low for tok in refusal_tokens):
                 failed_spells.add(sp_name)
