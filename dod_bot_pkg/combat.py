@@ -3296,6 +3296,7 @@ class CombatEngine:
                         }
                     # Fight on rather than risking random flee into Ankheg
                 else:
+                    pre_flee_room_key = st_now.get("room_key")
                     try:
                         if self.active_fight is not None:
                             self.active_fight.flee_attempted = True
@@ -3315,19 +3316,29 @@ class CombatEngine:
                                 "lines": fres.lines,
                             }
                         if fres.outcome == "ok":
+                            if pre_flee_room_key:
+                                self.db.set_kv("last_fled_from_room_key", pre_flee_room_key)
                             esc_area = st_now.get("room_area") or (self.active_fight.area if self.active_fight else None)
                             if self.area_readiness is not None and esc_area and hasattr(self.area_readiness, "record_verified_area_escape"):
                                 self.area_readiness.record_verified_area_escape(str(esc_area), method="flee")
                             if self.active_fight is not None:
                                 self.active_fight.actions.append("flee")
                                 self._finalize_fight("fled", notes=flee_reason)
-                            return {"action": "flee", "outcome": "fled", "reason": flee_reason}
+                            return {
+                                "action": "flee",
+                                "outcome": "fled",
+                                "reason": flee_reason,
+                                "fled_from_room_key": pre_flee_room_key,
+                            }
                     except FailedActionError as exc:
                         if self.active_fight is not None:
                             self.active_fight.failed_flees += 1
                         if self.survival.supplies is None and self.supplies is not None:
                             self.survival.supplies = self.supplies
-                        rec_res = await self.survival.attempt_recall_escape(cooldown_key="combat:flee_recall")
+                        rec_res = await self.survival.attempt_recall_escape(
+                            cooldown_key="combat:flee_recall",
+                            fled_from_room_key=pre_flee_room_key,
+                        )
                         if rec_res.get("recalled"):
                             for line in rec_res.get("lines") or []:
                                 self.feed_line(line)
@@ -3347,7 +3358,10 @@ class CombatEngine:
                         return {"action": "flee", "outcome": "blocked", "reason": str(exc)}
                     if self.survival.supplies is None and self.supplies is not None:
                         self.survival.supplies = self.supplies
-                    rec_res = await self.survival.attempt_recall_escape(cooldown_key="combat:flee_recall")
+                    rec_res = await self.survival.attempt_recall_escape(
+                        cooldown_key="combat:flee_recall",
+                        fled_from_room_key=pre_flee_room_key,
+                    )
                     if rec_res.get("recalled"):
                         for line in rec_res.get("lines") or []:
                             self.feed_line(line)
@@ -4379,10 +4393,14 @@ class CombatEngine:
         return penalized, baseline
 
     def is_mob_alignment_safe(self, mob_alignment: Optional[str]) -> bool:
-        """Rule 3: Avoid killing mobs that would push character alignment outside race/class bounds."""
+        """Rule 3: Avoid killing mobs that would push character alignment outside race/class bounds or Cartobot soft/max caps."""
         ok_now, _ = self.survival.check_alignment_in_range()
         if not ok_now:
             return False
+        if hasattr(self.survival, "check_alignment_drift_safety"):
+            ok_drift, _ = self.survival.check_alignment_drift_safety(mob_alignment=mob_alignment)
+            if not ok_drift:
+                return False
         if not mob_alignment:
             return True
 

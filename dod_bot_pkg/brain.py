@@ -1748,79 +1748,123 @@ class BotBrain:
                 and not self.kill_switch_active
                 and self.consecutive_capture_timeouts == 0
             ):
-                self.empirical_knowledge_seed_summary = seed_empirical_log_knowledge(self.knowledge)
-                if not self.db.conn.execute(
-                    "SELECT 1 FROM knowledge_claims WHERE source_table = 'cartobot_source_bundle' LIMIT 1"
-                ).fetchone():
-                    self.cartobot_knowledge_seed_summary = seed_cartobot_knowledge(self.knowledge)
-                _synced_new_knowledge = False
-                try:
-                    import hashlib as _hashlib
-                    from dod_bot_pkg.egg_importer import (
-                        EGG_IMPORTER_VERSION,
-                        import_egg_knowledge,
-                        resolve_egg_path,
-                    )
-
-                    _egg_ledger = self.db.get_kv("egg_import_ledger")
-                    _epath = resolve_egg_path()
-                    if _epath.exists():
-                        _egg_hash = _hashlib.sha256(_epath.read_bytes()).hexdigest()
-                        if (
-                            not isinstance(_egg_ledger, dict)
-                            or _egg_ledger.get("importer_version") != EGG_IMPORTER_VERSION
-                            or _egg_ledger.get("file_hash") != _egg_hash
-                        ):
-                            self.egg_import_summary = import_egg_knowledge(
-                                self.knowledge,
-                                egg_path=_epath,
-                                run_indexers=True,
-                                world_intel=self.world_intel,
-                            )
-                            _synced_new_knowledge = True
-                except Exception as exc:
-                    logger.debug("Skipping egg.txt import (%s)", exc)
-                try:
-                    import hashlib as _hashlib
-                    from dod_bot_pkg.cartobot_importer import (
-                        CARTOBOT_IMPORTER_VERSION,
-                        import_cartobot_bundle,
-                        resolve_cartobot_bundle_path,
-                    )
-
-                    _ledger = self.db.get_kv("cartobot_bundle_import_ledger")
-                    _bpath = resolve_cartobot_bundle_path()
-                    if _bpath.exists():
-                        _bhash = _hashlib.sha256(_bpath.read_bytes()).hexdigest()
-                        if (
-                            not isinstance(_ledger, dict)
-                            or _ledger.get("importer_version") != CARTOBOT_IMPORTER_VERSION
-                            or _ledger.get("bundle_hash") != _bhash
-                        ):
-                            self.cartobot_bundle_import_summary = import_cartobot_bundle(
-                                self.knowledge,
-                                bundle_path=_bpath,
-                            )
-                            _synced_new_knowledge = True
-                except Exception as exc:
-                    logger.debug("Skipping Cartobot bundle import (%s)", exc)
-                try:
-                    self.cartobot_web_sync_summary = self.cartobot_sync.sync_if_due()
-                except Exception as exc:
-                    logger.debug("Skipping Cartobot web sync (%s)", exc)
-                try:
-                    if _synced_new_knowledge or not self.db.get_kv("knowledge_world_intel_synced_v1"):
-                        self.world_intel.sync_to_knowledge_manager(self.knowledge)
-                        self.db.set_kv("knowledge_world_intel_synced_v1", True)
-                except Exception as exc:
-                    logger.debug("Skipping WorldIntel->Knowledge sync (%s)", exc)
-                self.survival.learn_regen_rooms_from_help()
+                self.assimilate_repository_knowledge()
                 self.self_improver.recheck_blocked_goals()
             if self.login.is_logged_in and not self.kill_switch_active:
                 self.orchestrator.start("#botstart")
                 self.orchestrator.start_background_tasks()
         except asyncio.CancelledError:
             pass
+
+    def assimilate_repository_knowledge(self) -> dict[str, Any]:
+        """Idempotently assimilate empirical logs, egg.txt, Cartobot bundle/disk sources, and all 13-class slist Lv1-100 unlocks."""
+        import hashlib as _hashlib
+        from pathlib import Path as _Path
+
+        self.empirical_knowledge_seed_summary = seed_empirical_log_knowledge(self.knowledge)
+        if not self.db.conn.execute(
+            "SELECT 1 FROM knowledge_claims WHERE source_table = 'cartobot_source_bundle' LIMIT 1"
+        ).fetchone():
+            self.cartobot_knowledge_seed_summary = seed_cartobot_knowledge(self.knowledge)
+        _synced_new_knowledge = False
+        _slist_summary: Optional[dict[str, Any]] = None
+
+        # Preload full Lv1-100 slist unlocks for all 13 DoD classes (idempotent by file hash)
+        try:
+            from dod_bot_pkg.skills import import_slist_capture
+
+            _slist_path = _Path(__file__).resolve().parent.parent / "2026-12-20#23-05-18.txt"
+            if _slist_path.is_file():
+                _shash = _hashlib.sha256(_slist_path.read_bytes()).hexdigest()
+                _sledger = self.db.get_kv("slist_capture_import_ledger")
+                if not isinstance(_sledger, dict) or _sledger.get("file_hash") != _shash:
+                    _slist_summary = import_slist_capture(self.db, capture_path=_slist_path)
+                    if _slist_summary.get("imported"):
+                        self.db.set_kv(
+                            "slist_capture_import_ledger",
+                            {
+                                "file_hash": _shash,
+                                "path": str(_slist_path),
+                                "classes": _slist_summary.get("classes"),
+                                "total_entries": _slist_summary.get("total_entries"),
+                            },
+                        )
+                        _synced_new_knowledge = True
+                else:
+                    _slist_summary = {"imported": False, "reason": "already_up_to_date", "file_hash": _shash}
+        except Exception as exc:
+            logger.debug("Skipping startup slist capture import (%s)", exc)
+        self.slist_import_summary = _slist_summary
+
+        try:
+            from dod_bot_pkg.egg_importer import (
+                EGG_IMPORTER_VERSION,
+                import_egg_knowledge,
+                resolve_egg_path,
+            )
+
+            _egg_ledger = self.db.get_kv("egg_import_ledger")
+            _epath = resolve_egg_path()
+            if _epath.exists():
+                _egg_hash = _hashlib.sha256(_epath.read_bytes()).hexdigest()
+                if (
+                    not isinstance(_egg_ledger, dict)
+                    or _egg_ledger.get("importer_version") != EGG_IMPORTER_VERSION
+                    or _egg_ledger.get("file_hash") != _egg_hash
+                ):
+                    self.egg_import_summary = import_egg_knowledge(
+                        self.knowledge,
+                        egg_path=_epath,
+                        run_indexers=True,
+                        world_intel=self.world_intel,
+                    )
+                    _synced_new_knowledge = True
+        except Exception as exc:
+            logger.debug("Skipping egg.txt import (%s)", exc)
+
+        try:
+            from dod_bot_pkg.cartobot_importer import (
+                CARTOBOT_IMPORTER_VERSION,
+                compute_cartobot_effective_source_hash,
+                import_cartobot_bundle,
+                resolve_cartobot_bundle_path,
+            )
+
+            _ledger = self.db.get_kv("cartobot_bundle_import_ledger")
+            _bpath = resolve_cartobot_bundle_path()
+            if _bpath.exists():
+                _bhash = _hashlib.sha256(_bpath.read_bytes()).hexdigest()
+                _eff_hash = compute_cartobot_effective_source_hash(_bpath, _bhash)
+                if (
+                    not isinstance(_ledger, dict)
+                    or _ledger.get("importer_version") != CARTOBOT_IMPORTER_VERSION
+                    or _ledger.get("bundle_hash") != _bhash
+                    or _ledger.get("effective_source_hash") != _eff_hash
+                ):
+                    self.cartobot_bundle_import_summary = import_cartobot_bundle(
+                        self.knowledge,
+                        bundle_path=_bpath,
+                    )
+                    _synced_new_knowledge = True
+        except Exception as exc:
+            logger.debug("Skipping Cartobot bundle import (%s)", exc)
+
+        try:
+            self.cartobot_web_sync_summary = self.cartobot_sync.sync_if_due()
+        except Exception as exc:
+            logger.debug("Skipping Cartobot web sync (%s)", exc)
+        try:
+            if _synced_new_knowledge or not self.db.get_kv("knowledge_world_intel_synced_v1"):
+                self.world_intel.sync_to_knowledge_manager(self.knowledge)
+                self.db.set_kv("knowledge_world_intel_synced_v1", True)
+        except Exception as exc:
+            logger.debug("Skipping WorldIntel->Knowledge sync (%s)", exc)
+        self.survival.learn_regen_rooms_from_help()
+        return {
+            "slist": self.slist_import_summary,
+            "egg": getattr(self, "egg_import_summary", None),
+            "cartobot": getattr(self, "cartobot_bundle_import_summary", None),
+        }
 
     async def _reconnect_and_sync_affects(self) -> dict[str, Any]:
         ok = await self.login.ensure_logged_in()

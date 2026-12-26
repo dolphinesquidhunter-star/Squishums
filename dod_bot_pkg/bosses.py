@@ -45,6 +45,7 @@ logger = logging.getLogger("dod_bosses")
 
 _UTC_EPOCH_FLOOR: float = 1_000_000_000.0
 _FAKE_UTC_OFFSET: float = 1_700_000_000.0
+HIT_MARGIN: float = 2.5  # Cartobot one-round lethal burst margin (avoid_hit * 2.5)
 
 # Consider tiers ordered from weakest to deadliest
 CONSIDER_TIERS: tuple[tuple[str, float, bool, tuple[str, ...]], ...] = (
@@ -817,6 +818,9 @@ class BossEngine:
         if hp_scale:
             burst_frac = 0.35 if (hp_scale < 100 and deaths == 0 and flees == 0 and not special_attacks) else 0.20
             burst_hard = max_burst >= max(1, int(hp_scale * burst_frac))
+            if max_burst > 0 and float(hp_scale) < HIT_MARGIN * float(max_burst):
+                reasons.append(f"hit_margin_exceeded:{hp_scale}<{HIT_MARGIN}x{max_burst}")
+                burst_hard = True
         else:
             burst_hard = max_burst >= 15
         is_boss_or_hard = bool(
@@ -1282,7 +1286,7 @@ class BossEngine:
             )
         )
 
-        # 1. HP >= 3 * expected_burst (4 * expected_burst for Yigos low-level / hazard-adjacent)
+        # 1. HP >= 3 * expected_burst (4 * for Yigos strict) AND max_hp >= HIT_MARGIN (2.5) * expected_burst
         if yigos_strict:
             min_hp_req = max(1, 4 * max(1, int(danger.expected_burst or 10)))
             hp_ok = hp_cur >= min_hp_req
@@ -1295,6 +1299,17 @@ class BossEngine:
             if not hp_ok:
                 failed_checks.append("hp_below_3x_burst")
                 reasons.append(f"hp_cur={hp_cur}<3*expected_burst({min_hp_req})")
+        if int(danger.expected_burst or 0) > 0 and hp_max is not None and float(hp_max) < HIT_MARGIN * float(danger.expected_burst):
+            if "hp_below_3x_burst" not in failed_checks and "hp_below_4x_burst" not in failed_checks:
+                failed_checks.append("hp_max_below_hit_margin")
+            reasons.append(f"hp_max={hp_max}<{HIT_MARGIN}*expected_burst({int(math.ceil(HIT_MARGIN * danger.expected_burst))})")
+
+        # 1b. Cartobot favor hysteresis gate on risky/boss fights
+        if hasattr(self.survival, "evaluate_favor_hysteresis"):
+            fav_chk = self.survival.evaluate_favor_hysteresis()
+            if fav_chk.get("needs_favor_recovery"):
+                failed_checks.append("favor_below_floor")
+                reasons.append(f"favor={fav_chk.get('rank')}({fav_chk.get('favor')})<target:{fav_chk.get('target')}")
 
         # 2. Resource / bp buffer & target_bp boss gate (full resource required for Yigos)
         resource_ok = True

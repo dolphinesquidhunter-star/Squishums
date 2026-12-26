@@ -396,9 +396,9 @@ class HuntingManager:
             mlvl = mob_row["mob_level"]
             if mlvl is not None and int(mlvl) >= lvl + 4:
                 return True, f"mob_level_{mlvl}_too_high_for_{lvl}"
-            if self.combat is not None and mob_row["mob_alignment"]:
-                if not self.combat.is_mob_alignment_safe(mob_row["mob_alignment"]):
-                    return True, "alignment_unsafe"
+        if self.combat is not None and hasattr(self.combat, "is_mob_alignment_safe"):
+            if not self.combat.is_mob_alignment_safe(mob_row["mob_alignment"] if mob_row else None):
+                return True, "alignment_unsafe"
 
         # Check corroborated empirical knowledge hazard guidance
         if self.knowledge is not None:
@@ -1849,6 +1849,8 @@ class HuntingManager:
         self,
         player_state: dict[str, Any],
         target_mob: Optional[str] = None,
+        *,
+        prefer_easy: bool = False,
     ) -> Optional[dict[str, Any]]:
         """Find nearest reachable safe room containing huntable mobs (honoring respawn & circuit efficiency)."""
         cur_key = player_state.get("room_key")
@@ -1912,7 +1914,30 @@ class HuntingManager:
             for mname, pres_bonus in mob_list:
                 excl, _ = self.is_excluded_mob(mname, player_state, room_key=rk_cand)
                 if not excl:
-                    safe_mobs.append((self.score_mob_xp_per_min(mname, player_state) + pres_bonus, mname))
+                    if prefer_easy:
+                        ev = self.evaluate_mob_value(mname, player_state, room_key=rk_cand)
+                        surv = float(ev.get("survival_prob") or 0.9)
+                        dur = float(ev.get("avg_duration_sec") or 8.0)
+                        bare = re.sub(r"^(?:a|an|the)\s+", "", mname, flags=re.IGNORECASE).strip()
+                        mrow = self.db.conn.execute(
+                            "SELECT mob_level, kill_level FROM mobs WHERE LOWER(name) IN (LOWER(?), LOWER(?)) LIMIT 1",
+                            (mname, bare),
+                        ).fetchone()
+                        mlvl = None
+                        if mrow:
+                            mlvl = mrow["mob_level"] if mrow["mob_level"] is not None else mrow["kill_level"]
+                        level_margin = (lvl - int(mlvl)) if mlvl is not None else 0
+                        # Reward easy lower/equal-level fast high-survival prey; penalize boss/hard targets
+                        easy_score = (surv * 200.0) + max(-60.0, min(80.0, level_margin * 18.0)) - min(60.0, dur * 1.5)
+                        if self.bosses is not None:
+                            danger = self.bosses.compute_mob_danger(
+                                bare or mname, area=r_data.get("area"), room_key=rk_cand
+                            )
+                            if danger.is_boss_or_hard:
+                                easy_score -= 300.0
+                        safe_mobs.append((easy_score + pres_bonus, mname))
+                    else:
+                        safe_mobs.append((self.score_mob_xp_per_min(mname, player_state) + pres_bonus, mname))
             if not safe_mobs:
                 continue
 
@@ -1941,6 +1966,8 @@ class HuntingManager:
             band_bonus = self._score_area_level_fit(area_cand, lvl)
             if band_bonus <= -400.0:
                 continue
+            if prefer_easy:
+                band_bonus = max(-50.0, band_bonus * 0.25)
             leave_keep_lvl = (
                 self.ladder.get_leave_keep_level()
                 if (self.ladder is not None and hasattr(self.ladder, "get_leave_keep_level"))
@@ -1952,7 +1979,8 @@ class HuntingManager:
                 if (lvl <= leave_keep_lvl and self.is_keep_western_wing_room(r_data))
                 else 0.0
             )
-            score = top_combined + same_area_bonus + keep_west_bonus + band_bonus - (len(path) * 15.0)
+            step_penalty = len(path) * (20.0 if prefer_easy else 15.0)
+            score = top_combined + same_area_bonus + keep_west_bonus + band_bonus - step_penalty
             if score > best_score:
                 best_score = score
                 best_choice = {

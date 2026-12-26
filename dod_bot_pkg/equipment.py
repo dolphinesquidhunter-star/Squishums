@@ -36,7 +36,11 @@ from dod_bot_pkg.supplies import (
     execute_buy_exact,
     normalize_currency_to_copper,
 )
-from dod_bot_pkg.survival import SurvivalPlanner
+from dod_bot_pkg.survival import (
+    SurvivalPlanner,
+    is_burnable_light_name,
+    is_permanent_light_name,
+)
 
 logger = logging.getLogger("dod_equipment")
 
@@ -1555,6 +1559,17 @@ class EquipmentManager:
                     conflict_reason = f"{chosen_slot}_conflict_with_two_handed"
             else:
                 cur_gear = equipped_by_slot.get(chosen_slot)
+
+        if chosen_slot == "light" and cur_gear is not None:
+            cur_l_name = str(cur_gear.get("item_name") or "").strip()
+            if cur_l_name and is_permanent_light_name(cur_l_name) and is_burnable_light_name(ev.name):
+                return {
+                    "equipped": False,
+                    "reason": "permanent_light_protected",
+                    "target_slot": chosen_slot,
+                    "protected_item": cur_l_name,
+                    "evaluation": ev,
+                }
 
         slots_to_remove: list[tuple[str, dict[str, Any]]] = []
         if cur_gear is not None:

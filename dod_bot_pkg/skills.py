@@ -433,6 +433,10 @@ class SkillsManager:
     def is_stat_training_backed_off(self) -> bool:
         if bool(self.db.get_kv("stat_training_disabled", False)):
             return True
+        parsed_train = self.parse_help_train()
+        if parsed_train.get("disabled"):
+            self.db.set_kv("stat_training_disabled", True)
+            return True
         clk = getattr(self.gate, "_clock", None)
         now = clk() if clk is not None else time.monotonic()
         return now < self._train_stats_backoff_until

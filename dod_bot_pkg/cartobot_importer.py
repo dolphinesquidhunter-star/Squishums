@@ -81,21 +81,83 @@ EXCLUDED_SCAFFOLDING_FILES: tuple[dict[str, str], ...] = (
 def resolve_cartobot_bundle_path(bundle_path: Optional[str | Path] = None) -> Path:
     if bundle_path is not None:
         return Path(bundle_path)
+    root_dir = Path(__file__).resolve().parent.parent
+    # Prefer newest comprehensive Cartobot (3) archive whenever present on disk
+    for zip3_cand in (
+        root_dir / "cartobot-src (3).zip",
+        Path("cartobot-src (3).zip"),
+        root_dir / "cartobot" / "cartobot-src (3).zip",
+        Path("cartobot/cartobot-src (3).zip"),
+    ):
+        if zip3_cand.exists():
+            return zip3_cand
     if DEFAULT_CARTOBOT_BUNDLE_PATH.exists():
         return DEFAULT_CARTOBOT_BUNDLE_PATH
     alt = Path("public/assets/aistudio/cartobot_source_bundle_1__4dd07eea.txt")
     if alt.exists():
         return alt
-    root_dir = Path(__file__).resolve().parent.parent
     for zip_cand in (
-        root_dir / "cartobot-src (3).zip",
-        Path("cartobot-src (3).zip"),
+        root_dir / "cartobot" / "cartobot-src (1).zip",
+        Path("cartobot/cartobot-src (1).zip"),
         root_dir / "cartobot-src.zip",
         Path("cartobot-src.zip"),
     ):
         if zip_cand.exists():
             return zip_cand
     return DEFAULT_CARTOBOT_BUNDLE_PATH
+
+
+def cartobot_3_source_status() -> dict[str, Any]:
+    """Report whether Cartobot (3) exists on disk and which fallback sources are active."""
+    root_dir = Path(__file__).resolve().parent.parent
+    c3_candidates = (
+        root_dir / "cartobot-src (3).zip",
+        root_dir / "cartobot" / "cartobot-src (3).zip",
+    )
+    c3_found = next((p for p in c3_candidates if p.exists()), None)
+    fallbacks: list[str] = []
+    for cand in (
+        DEFAULT_CARTOBOT_BUNDLE_PATH,
+        root_dir / "cartobot" / "dodbot.py",
+        root_dir / "cartobot" / "README.md",
+        root_dir / "cartobot" / "cartobot-src (1).zip",
+    ):
+        if cand.exists():
+            fallbacks.append(str(cand))
+    return {
+        "cartobot_3_present": c3_found is not None,
+        "cartobot_3_path": str(c3_found) if c3_found is not None else None,
+        "cartobot_3_status": "present" if c3_found is not None else "absent_on_disk_using_fallback",
+        "fallback_sources": fallbacks,
+    }
+
+
+def compute_cartobot_effective_source_hash(
+    bundle_path: Optional[str | Path] = None,
+    bundle_hash: Optional[str] = None,
+) -> str:
+    """Hash the resolved Cartobot bundle plus on-disk /cartobot/dodbot.py & README.md supplements."""
+    bpath = resolve_cartobot_bundle_path(bundle_path)
+    base_hash = bundle_hash
+    if base_hash is None:
+        if bpath.exists():
+            base_hash = hashlib.sha256(bpath.read_bytes()).hexdigest()
+        else:
+            base_hash = "missing"
+    parts = [f"bundle:{base_hash}"]
+    root_dir = Path(__file__).resolve().parent.parent
+    applies_supplements = (
+        bundle_path is None
+        or (bpath.exists() and bpath.resolve() == DEFAULT_CARTOBOT_BUNDLE_PATH.resolve())
+    )
+    if applies_supplements:
+        for rel in ("cartobot/dodbot.py", "cartobot/README.md"):
+            disk_file = root_dir / rel
+            if disk_file.exists():
+                fhash = hashlib.sha256(disk_file.read_bytes()).hexdigest()
+                parts.append(f"{rel}:{fhash}")
+    return hashlib.sha256("|".join(parts).encode("utf-8")).hexdigest()
+
 
 
 def split_bundle_sections(raw_text: str) -> dict[str, dict[str, Any]]:
@@ -1483,8 +1545,24 @@ def import_cartobot_bundle(
 
     disk_supplements: list[str] = []
     if zip_bytes is None and zip_path is None:
-        if bundle_path is None or Path(bundle_path).resolve() == DEFAULT_CARTOBOT_BUNDLE_PATH.resolve():
+        if bundle_path is None or (bpath.exists() and bpath.resolve() == DEFAULT_CARTOBOT_BUNDLE_PATH.resolve()):
             disk_supplements = supplement_sections_from_disk_cartobot(sections)
+
+    effective_parts = [f"bundle:{bundle_hash}"]
+    root_dir = Path(__file__).resolve().parent.parent
+    for rel in disk_supplements:
+        df = root_dir / rel
+        if df.exists():
+            effective_parts.append(f"{rel}:{hashlib.sha256(df.read_bytes()).hexdigest()}")
+    effective_source_hash = hashlib.sha256("|".join(effective_parts).encode("utf-8")).hexdigest()
+    c3_status = cartobot_3_source_status()
+    if zip_bytes is None and bpath.name == "cartobot-src (3).zip":
+        c3_status = {
+            "cartobot_3_present": True,
+            "cartobot_3_path": str(bpath),
+            "cartobot_3_status": "present",
+            "fallback_sources": c3_status["fallback_sources"],
+        }
 
     records = _build_extracted_records(bundle_text, sections)
 
@@ -1612,6 +1690,11 @@ def import_cartobot_bundle(
         "bundle_path": str(bpath),
         "bundle_name": bpath.name,
         "bundle_hash": bundle_hash,
+        "effective_source_hash": effective_source_hash,
+        "cartobot_3_present": bool(c3_status["cartobot_3_present"]),
+        "cartobot_3_status": c3_status["cartobot_3_status"],
+        "cartobot_3_path": c3_status["cartobot_3_path"],
+        "fallback_sources": c3_status["fallback_sources"],
         "previous_bundle_hash": prior_hash if prior_hash and prior_hash != bundle_hash else None,
         "imported_at_utc": now_f,
         "embedded_files": {
@@ -1638,6 +1721,10 @@ def import_cartobot_bundle(
         "importer_version": CARTOBOT_IMPORTER_VERSION,
         "bundle_path": str(bpath),
         "bundle_hash": bundle_hash,
+        "effective_source_hash": effective_source_hash,
+        "cartobot_3_present": bool(c3_status["cartobot_3_present"]),
+        "cartobot_3_status": c3_status["cartobot_3_status"],
+        "fallback_sources": c3_status["fallback_sources"],
         "previous_bundle_hash": prior_hash if prior_hash and prior_hash != bundle_hash else None,
         "disk_supplements": disk_supplements,
         "records_extracted": len(records),

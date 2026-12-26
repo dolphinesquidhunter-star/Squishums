@@ -1776,6 +1776,28 @@ class TaskPlanner:
                     },
                 )
 
+        favor_state = (
+            self.survival.evaluate_favor_hysteresis()
+            if hasattr(self.survival, "evaluate_favor_hysteresis")
+            else {"needs_favor_recovery": False}
+        )
+        if favor_state.get("needs_favor_recovery") and self.hunting is not None:
+            k_ctx["favor_recovery"] = favor_state
+            if hasattr(self.hunting, "find_mob_room_destination"):
+                fav_dest = self.hunting.find_mob_room_destination(player_state, prefer_easy=True)
+                if fav_dest is not None:
+                    return PlannedTask(
+                        task_type="travel",
+                        category="hunting",
+                        reason=(
+                            f"Favor recovery ({favor_state.get('rank')} < {favor_state.get('target')}): "
+                            f"routing to easy prey {fav_dest['mob_name']} for kill+sac"
+                        ),
+                        target=str(fav_dest["room_key"]),
+                        metadata={"action": "move_to_mob_room", "favor_recovery": favor_state, "dest": fav_dest},
+                    )
+
+        if self.hunting is not None:
             dest = self.hunting.find_mob_room_destination(player_state)
             if dest is not None:
                 return PlannedTask(
@@ -1807,7 +1829,11 @@ class TaskPlanner:
 
         # Below max mortal level: when no safe hunt target is known yet,
         # explore verified unmapped safe exits BEFORE general sweeps / mastery sweeps.
-        if level < max_mortal and self._has_reachable_safe_unexplored_exit(player_state):
+        if (
+            not favor_state.get("needs_favor_recovery")
+            and level < max_mortal
+            and self._has_reachable_safe_unexplored_exit(player_state)
+        ):
             explore_meta: dict[str, Any] = {"action": "explore"}
             if gear_data_gate_skipped:
                 explore_meta["data_gate_reason"] = "skipped: no item data"
