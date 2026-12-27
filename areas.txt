@@ -1,0 +1,163 @@
+  Author    |             Area                     | Avg | Recommended |
+-------------+--------------------------------------+-----+--------------
+Honey/Cian   | 666 Layers of the Abyss              |  79 |   80 - 100  |
+Saphare      | Aaralae Chateau                      |  44 |   42 - 62   |
+Anon         | Abandoned City of Calis              |  13 |   10 - 25   |
+Taboo        | Abattoir Asylum                      |  43 |    0 - 50   |
+Vaelyn/Maxim | Alcoves of Valor {Paladin Guild HQ}  |  20 |   10 - 100  |
+Malichor     | Aldreds' Mortuary                    |  48 |   50 - 60   |
+Semau/Walker | Ancient Ruins of the Conclave        |   0 |    1 - 115  |
+Frostflower  | Arravale                             |  35 |   25 - 45   |
+Rolindar     | Asgard                               |  93 |   80 - 100  |
+Rennard      | Astral Plane                         |  18 |   15 - 35   |
+Scrapera     | Becklineon Castle                    |  59 |   50 - 80   |
+Eldernyn     | Blackmoor Colosseum              
+    |  10 |    5 - 100  |
+Minex        | Blackmoor Manor                      |  21 |   20 - 25   |
+Selic        | Blasted Lands                        |  81 |   75 - 100  |
+Deverguillia | Brotherhood of Steel                 |  22 |    0 - 115  |
+Lotus        | Capture The Flag arena               |   0 |    0 - 115  |
+MysticFallen | Castle DragonRose(Scarlet Knight HQ) |  29 |   30 - 100  |
+Dantrael     | Catacomb of the Damned{Demons Guild} |  66 |   20 - 100  |
+Morbius      | Cavern of the Gnolls                 |  47 |   40 - 50   |
+Devlin       | Caves of Energy                      |  59 |    0 - 115  |
+Richter      | Channels of Disheartenment           |  25 |   15 - 25   |
+Copper       | Chapel Catacombs                     |  11 |   15 - 25   |
+Paladia      | Chapel of the Gods                   |  62 |   80 - 100  |
+Exxon        | Chessboard                           |  85 |   75 - 100  |
+Kandra       | City of Dylana Ru                    |  59 |    1 - 100  |
+Minex        | Clans of DoD                         |   1 |    1 - 115  |
+Vaelyn       | Cloud City of Ouranos                |  62 |   50 - 100  |
+Sean F/Minex | Complex of Natural Caverns           |  93 |    1 - 115  |
+Tertullian   | Cremona Chasm                        |  10 |    8 - 13   |
+Zach/Vaelyn  | Crusader Force Castle                |   0 |   10 - 60   |
+Tyran        | Crusader Force Castle                |  75 |   20 - 100  |
+Abalister    | Dagger Keep                          |  36 |   30 - 65   |
+Weedz        | Daikomu                              |  65 |   50 - 75   |
+Yaegar       | Deathtrap Dungeon                    |  21 |   20 - 25   |
+Yaegar       | Domain of World Eater                |  41 |
+  30 - 50   |
+Tetsuo       | Domine Noctis (HQ)                   |  20 |    0 - 115  |
+Narssis      | Dreams of Time                       |  49 |   50 - 90   |
+Raff         | Dwarven Village                      |  17 |   10 - 35   |
+Vaelyn       | Elven Forest of Isidien, The         |  86 |   85 - 100  |
+Scrapera     | Empire of Elandra                    |  90 |   88 - 100  |
+Haus         | Ethereal Plane                       |   0 |    0 - 115  |
+Gangien      | Farnish                              |  39 |   50 - 75   |
+Richter      | Fifth Element                        |  89 |   80 - 100  |
+Yaegar       | Forest of the Dead                   |  32 |   20 - 40   |
+Rolindar     | Fortress of the Hill Giants          |  61 |   60 - 70   |
+Scrapera     | Fortress of the Lost Souls           |  82 |   70 - 95   |
+Tyrael       | Garden, The                          |  82 |   80 - 100  |
+Rolindar     | Glacial Rift of the Jarl             |  73 |   70 - 80   |
+Shadowbane   | Goblin Raiders Camp                  |   7 |    2 - 10   |
+Alfa         | Graveyard                            |   4 |    5 - 10   |
+Kamir        | Halfling Inn                         |  84 |   70 - 100  |
+Saphare      | Hall of Thieves (Guild of Thieves)   |  25 |   20 - 100  |
+Rolindar     | Hall of the Fire Giant King          |  40 |   40 - 50   |
+Devlin       | Halloween                            |  48 |    1 - 115  |
+Vaelyn       | Hallways of the Inner Mind{Guild HQ} |  37 |   20 - 100  |
+Tank/Minex   | Haunted Cliff House                  |   8 |    6 - 18   |
+Sean F/Minex | Hewn Granite Corridors               |  68 |   65 - 75   |
+Dantrael     | High Magus Tower                     |  30 |   24 - 36   |
+Anon         | High Tower of Sorcery                |  84 |   90 - 100  |
+Minex/Tank   | Hobgoblin Keep                       |  11 |    1 - 5    |
+Rae'Talis    | House Rae'Talis Compound             |  33 |    0 - 115  |
+DoD          | Immortal Loun
+ge                      |   1 |   50 - 115  |
+Scrapera     | Inferno                              |  93 |   90 - 100  |
+Gangien      | Island of Draceth                    |  40 |   90 - 115  |
+Iccarrius    | Island of Krull                      |  35 |   25 - 50   |
+Minex        | Isle of Myrlith                      |   8 |    5 - 20   |
+Frostflower  | Karnays Reconciliation               |  60 |   80 - 100  |
+Yaegar       | Keep of Lilith                       |  42 |   40 - 50   |
+mYaeger       | Kendermore                           |  20 |    0 - 115  |
+Rast         | Kontaur                              |  61 |   50 - 75   |
+Sean F/Minex | Labyrinth                            |  45 |   40 - 50   |
+Zoya         | Lair of the Gorgons                  |  38 |   50 - 60   |
+Trayip       | Land of the Mystics (Part 1)         |  50 |   48 - 56   |
+Trayip       | Land of the Mystics (Part 2)         |  41 |   35 - 55   |
+Terik        | Last Shrine, The{Druids Guild}       |   0 |   20 - 100  |
+Yaegar       | Legacy of Xchantharus                |  65 |   50 - 70   |
+DoD          | Limbo                                |   7 |    0 - 115  |
+Minex        | Lost Civilization                    |  13 |   10 - 17   |
+Sean F/Minex | Lush Jungle Valley                   |  56 |   75 - 85   |
+Eldernyn     | Maidens Voyage - Part 1              |  23 |    0 - 115  |
+Eldernyn     | Maidens Voyage - Part 2              |  23 |    0 - 115  |
+Copper       | Miden'nir                            |   9 |    5 - 15   |
+Saphare      | Misty Grove of Draywin               |  57 |   60 - 75   |
+Dearthsonge  | Myrlith Plains                       |  10 |    5 - 15   |
+Eve/Vis      | New Talier                           |  28 |    1 - 115  |
+Vaelyn       | NewHaven                             |   0 |    5 - 50   |
+Wietbier     | Nexus of Hierarch Travels            |  95 |   95 - 115  |
+Minex        | Northern Plains of Peace             |   6 |    5 - 9    |
+Sean F/Minex | Obsidian Tower                       |  34 |   30 - 40   |
+Narn         | Ocean Keep                           |  29 |   20 - 50   |
+Minex        | Old Citadel Ruins                    |  87 |   75 - 100  |
+Generic      | Olympus                              |  79 |   65 - 100  |
+Yaegar/Minex | Orc Holdings                         |  16 |   14 - 20   |
+Saphare      | Passage of Time                      |   1 |   15 - 100  |
+Vaelyn       | Plains of Blood                      |  95 |   75 - 100  |
+Copper       | Plains of the North                  |  12 |    1 - 20   |
+Rolindar     | Plottings of Keraptis                |  56 |   50 - 60   |
+Yaegar       | Prehistoria                          |  16 |   10 - 30
+[m  |
+Eldernyn/QC  | Quest                                |  13 |    1 - 115  |
+Glistenheath | Rae'Talis Camp                       |  71 |   20 - 65   |
+Cianhydle    | Rain-Forest                          |  32 |   20 - 40   |
+Saphare      | Raylith Mountains                    |  36 |   30 - 40   |
+Sean F/Minex | Realms of Ta                         |  26 |   20 - 50   |
+Coeus        | River City of Rhith                  |  24 |    1 - 115  |
+Rhuian       | Road Workers Camp                    |  31 |    1 - 100  |
+Minex        | Roads of DoD                         |   0 |    0 - 115  |
+Trayip       | Rock Tunnel Sewers                   |  22 |   15 - 30   |
+Cleric       | Rune Caves                           |   1 |    0 - 115  |
+Lotus        | S.S. Underground Hideout             |  20 |    0 - 115  |
+Vaelyn       | Sanctuary of Magic{Arcane Alliance}  |   0 |    1 - 115  |
+Minex        | Sands of Fire                        |  41 |   40 - 50   |
+Forestlight  | Scotia                               |  42 |   25 - 60   |
+Toc/Saphare  | Scourge of Time                      |  40 |   40 - 50   |
+Iccarrius    | Sea of Dispayre                      |  29 |   25 - 50   |
+Dominus      | Seth's Fortress                      |  77 |   70 - 100  |
+Yaegar       | Seven Holy Places                    |  52 |   45 - 65   |
+Saphare      | Shadow Cavern (Darkstalkers)         |   0 |   15 - 30   |
+Diku         | Shadow Wood                          |   8 |    5 - 10   |
+Minex        | Shadow Wood Forest                   |  35 |   30 - 40   |
+Daksian      | Shadowport                           |  29 |   10 - 50   |
+Vaelyn       | Shops of DOD                         |   1 |   30 - 60   |
+Saphare      | Silver Seraphim Hall{Angels Guild}   |   0 |   20 - 100  |
+Minex        | Southern Plains of Tyrith            |  17 |   20 - 30   |
+Tank         | Steading of the Hill Giants          |  44 |   30 - 55   |
+Sean F/Minex | Sweltering Passages                  |  59 |   55 - 65   |
+Ymir/Minex   | Tamwich Court                        |  30 |   30 - 70   |
+Scherezade   | Temple of the Moon                   |  37 |   30 - 50   |
+Gangien      | The Arena                            |   1 |    0 - 115  |
+Lotus        | The Caverns of Talier                |   1 |    0 - 115  |
+Maglust/Syn. | The Dark Summoning Stronghold        |  38 |   20 - 100  |
+Jendor       | Theatre de la Vampyres               |  44 |   20 - 50   |
+Ansem/Vaelyn
+| Toran Republic Clanhall              |  63 |    1 - 115  |
+Xzarr        | Tower Of Khellendros                 |  94 |   90 - 100  |
+Eldernyn     | Towers Pentad                        |  25 |   15 - 30   |
+Minex        | Town of Blackmoor                    |  25 |   20 - 100  |
+Tank         | Town of Knat                         |   7 |    1 - 20   |
+Mao/Saphare  | Transylvania                         |  74 |   85 - 100  |
+Shadowbane   | Tunnels under Orborlon               |  34 |   35 - 45   |
+Unknown/Tank | Undead Plains of Mt. Krothgar        |  60 |   55 - 70   |
+Minex        | Under the City of Calis              |   7 |    5 - 10   |
+Yaegar       | Underdark                            |  28 |   20 - 50   |
+Aldure       | Undiscovered Sanctuary               |  29 |   20 - 50   |
+Eldaera      | Unholy Grounds                       |   8 |    5 - 15   |
+Minex        | Upper Reaches of Apshai              |   5 |    1 - 5    |
+Yaegar       | Usurpers of Hochenyana               |  27 |   20 - 35   |
+Rolindar     | Valley of the Necromancer            |  35 |   30 - 50   |
+Saphare      | Valley of the Rose                   |  77 |   80 - 100  |
+Forestlight  | Vanisias Vengeance                   |  40 |   30 - 60   |
+Chris        | Village of Dyla                      |  44 |    1 - 100  |
+Chip/Minex   | Village of Elaevyan                  |  25 |    1 - 100  |
+Minex/Saphar | Village of Mistwood                  |  24 |   33 - 38   |
+Hatchet      | Village of Tyrsis                    |  15 |    5 - 35   |
+Sean F/Minex | Volcanic Ledge of Ta                 |  49 |   40 - 50   |
+Fleecer      | Willowland                           |  43 |   30 - 60   |
+Merick       | Wolves Den(White Wolf HQ)            |  55 |   50 - 100  |
+Tyrst        | Wyvern's Tower                       |  11 |    5 - 30   |
