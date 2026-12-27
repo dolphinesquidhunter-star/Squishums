@@ -540,6 +540,7 @@ def classify_exit_failure(
         "insufficient level",
         "must gain more experience",
         "more experienced",
+        "not ready to go",
     )):
         lvl_str = (m_lvl.group(1) or m_lvl.group(2)) if m_lvl else None
         min_level = int(lvl_str) if lvl_str else None

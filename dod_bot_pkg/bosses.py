@@ -994,16 +994,23 @@ class BossEngine:
         heals = self.db.get_consumables(role="healing", identified_only=True)
         if heals:
             char_name = (st.get("char_name") or "Player").strip()
+            stomach_blk = False
+            if self.survival is not None and hasattr(self.survival, "is_stomach_potion_blocked"):
+                stomach_blk, _ = self.survival.is_stomach_potion_blocked()
             for top in heals:
-                if str(top.get("item_type") or "").lower() == "scroll":
+                itype = str(top.get("item_type") or "").lower()
+                if stomach_blk and itype == "potion":
+                    continue
+                if itype == "scroll":
                     sreq = self.db.get_scroll_requirement(top["item_key"], char_name)
                     if sreq and sreq.get("result") == "too_complex":
                         continue
-                verb = "quaff" if top["item_type"] == "potion" else "recite"
+                verb = "quaff" if itype == "potion" else "recite"
                 return {
                     "kind": "consumable",
                     "name": top["item_name"],
                     "item_key": top["item_key"],
+                    "item_type": itype,
                     "command": f"{verb} {top['keyword']}",
                 }
         return None
@@ -1397,6 +1404,10 @@ class BossEngine:
             corpse_run_ok = False
             failed_checks.append("corpse_run_unknown")
             reasons.append("unmapped_room_for_corpse_run")
+
+        if bool(self.db.get_kv("repair_severe")):
+            failed_checks.append("repair_severe")
+            reasons.append("worn_gear_severely_damaged_needs_repair")
 
         ready = len(failed_checks) == 0
         recommended_goal: Optional[str] = None

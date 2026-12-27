@@ -97,19 +97,23 @@ _TWO_HANDED_RE = re.compile(
     re.IGNORECASE,
 )
 _EQUIP_DURABILITY_TAG_RE = re.compile(
-    r"\(\s*(?:in\s+(?:badly\s+damaged|damaged|broken|tattered|poor|bad|awful|critical)\s+condition|"
-    r"badly\s+damaged|damaged|broken|tattered|cracked|frayed|chipped|rusted|dented|shattered|worn\s+out|needs\s+repair)\s*\)"
-    r"|\bcondition\s*:\s*(?:poor|bad|awful|broken|damaged|critical|needs\s+repair)\b",
+    r"\(\s*(?:in\s+(?:badly\s+damaged|damaged|broken|tattered|poor|bad|awful|critical|(?:great\s+|dire\s+)?need\s+of\s+repair|scraps)\s*(?:condition)?|"
+    r"badly\s+damaged|damaged|broken|tattered|cracked|frayed|chipped|rusted|dented|shattered|worn\s+out|badly\s+worn|worthless|almost\s+broken|(?:in\s+(?:great\s+|dire\s+)?)?need\s+of\s+repair|needs\s+repair)\s*\)"
+    r"|\bcondition\s*:\s*(?:poor|bad|awful|broken|damaged|critical|needs\s+repair|badly\s+worn|worthless|almost\s+broken|(?:in\s+(?:great\s+|dire\s+)?)?need\s+of\s+repair)\b",
+    re.IGNORECASE,
+)
+REPAIR_SEVERE_RE = re.compile(
+    r"(?:great\s+need|dire\s+need|badly\s+worn|worthless|almost\s+broken|in\s+scraps|badly\s+damaged|broken|critical)",
     re.IGNORECASE,
 )
 _EQUIP_CONDITION_PREFIX_RE = re.compile(
-    r"^(?:\(\s*(?:in\s+[A-Za-z][A-Za-z ]+\s+condition|glowing|humming|magic|evil|good|neutral|invis|cursed|blessed|bless|sanctified|dispelled)\s*\)\s*)+",
+    r"^(?:\(\s*(?:in\s+[A-Za-z][A-Za-z ]+\s+(?:condition|repair)|(?:in\s+)?(?:(?:great|dire)\s+)?need\s+of\s+repair|badly\s+worn|worthless|almost\s+broken|in\s+scraps|worn\s+out|glowing|humming|magic|magical|evil|good|neutral|invis|cursed|blessed|bless|sanctified|dispelled)\s*\)\s*)+",
     re.IGNORECASE,
 )
 _EQUIP_PCT_CONDITION_RE = re.compile(r"\[\s*(\d{1,3})\s*%\s*(?:cond|condition|durability)?\s*\]", re.IGNORECASE)
 _COMBAT_GEAR_DURABILITY_RE = re.compile(
-    r"^your\s+[a-z0-9'\" -]+?\s+(?:is\s+(?:badly\s+damaged|damaged|almost\s+broken|falling\s+apart|wearing\s+out|about\s+to\s+break)|"
-    r"breaks(?:\s+into\s+pieces)?|shatters|needs\s+(?:to\s+be\s+)?repair(?:ed)?)\b"
+    r"^your\s+[a-z0-9'\" -]+?\s+(?:is\s+(?:badly\s+damaged|damaged|badly\s+worn|worthless|almost\s+broken|falling\s+apart|wearing\s+out|about\s+to\s+break|in\s+(?:(?:great|dire)\s+)?need\s+of\s+repair|in\s+scraps)|"
+    r"breaks(?:\s+into\s+pieces)?|shatters|is\s+scrapped|needs\s+(?:to\s+be\s+)?repair(?:ed)?)\b"
     r"|\b(?:your\s+equipment|your\s+armor|your\s+weapon)\s+needs\s+(?:immediate\s+)?repair\b",
     re.IGNORECASE,
 )
@@ -209,8 +213,13 @@ def is_gear_durability_warning(line: str, *, context: str = "combat") -> Optiona
         m_pct = _EQUIP_PCT_CONDITION_RE.search(clean)
         if m_pct and int(m_pct.group(1)) <= 35:
             return m_pct.group(0).strip()
-        if "needs repair" in clean.lower():
-            return "needs repair"
+        m_plain = re.search(
+            r"\b(?:needs\s+repair|(?:in\s+(?:great\s+|dire\s+)?)?need\s+of\s+repair|badly\s+worn|worthless|almost\s+broken|in\s+scraps)\b",
+            clean,
+            re.IGNORECASE,
+        )
+        if m_plain:
+            return m_plain.group(0).strip()
         return None
     m_comb = _COMBAT_GEAR_DURABILITY_RE.search(clean)
     if m_comb:
@@ -1259,17 +1268,22 @@ class EquipmentManager:
     # 3. Auto-equip upgrades (wear, wield, hold) — keep old until confirmed!
     # ------------------------------------------------------------------
     def detect_durability_warning(self, line: str, *, context: str = "combat") -> Optional[dict[str, Any]]:
-        """Flag `repair_needed = True` when equipment or combat output reports damaged gear."""
+        """Flag `repair_needed = True` (and `repair_severe` if severe) on equipment or combat gear wear."""
         hit = is_gear_durability_warning(line, context=context)
         if not hit:
             return None
+        severe = bool(REPAIR_SEVERE_RE.search(str(hit)) or REPAIR_SEVERE_RE.search(strip_ansi(line)))
         self.db.set_kv("repair_needed", True)
+        if severe:
+            self.db.set_kv("repair_severe", True)
         self.db.set_kv("last_durability_warning", strip_ansi(line).strip())
-        return {"repair_needed": True, "warning": hit, "line": strip_ansi(line).strip()}
+        return {"repair_needed": True, "severe": severe, "warning": hit, "line": strip_ansi(line).strip()}
 
     def parse_equipment_output(self, lines: list[str]) -> dict[str, str]:
         worn: dict[str, str] = {}
         slot_counts: dict[str, int] = {}
+        damaged_items: list[dict[str, Any]] = []
+        worn_copy_counts: dict[str, int] = {}
         st = self.db.get_character_state()
         for raw in lines:
             clean = strip_ansi(raw).strip()
@@ -1278,11 +1292,14 @@ class EquipmentManager:
             low = clean.lower()
             if low.startswith("you are using") or low == "nothing.":
                 continue
-            self.detect_durability_warning(clean, context="equipment")
+            dur_hit = self.detect_durability_warning(clean, context="equipment")
             m = EQUIP_SLOT_LINE_RE.match(clean)
             if m:
                 raw_slot = m.group(1).strip().lower()
-                item_name = _EQUIP_CONDITION_PREFIX_RE.sub("", m.group(2).strip()).strip()
+                raw_rest = m.group(2).strip()
+                item_name = _EQUIP_CONDITION_PREFIX_RE.sub("", raw_rest).strip()
+                # Also strip any leftover bracketed pct tag e.g. [25%]
+                clean_item_name = _EQUIP_PCT_CONDITION_RE.sub("", item_name).strip() or item_name
                 base_slot = "unknown"
                 for k, canon in sorted(
                     EQUIP_SLOT_CANON.items(), key=lambda kv: len(kv[0]), reverse=True
@@ -1290,19 +1307,34 @@ class EquipmentManager:
                     if k in raw_slot:
                         base_slot = canon
                         break
-                if base_slot != "unknown" and item_name:
+                if base_slot != "unknown" and clean_item_name:
                     slot_counts[base_slot] = slot_counts.get(base_slot, 0) + 1
                     slot = base_slot
                     if base_slot in PAIRED_EQUIP_SLOTS and slot_counts[base_slot] >= 2:
                         slot = f"{base_slot}_2"
-                    worn[slot] = item_name
+                    worn[slot] = clean_item_name
+                    kw_derived = self.derive_item_keyword(clean_item_name)
+                    if clean_item_name.rstrip(".").lower() != "something":
+                        worn_copy_counts[clean_item_name.lower()] = worn_copy_counts.get(clean_item_name.lower(), 0) + 1
+                    if dur_hit is not None:
+                        damaged_items.append(
+                            {
+                                "slot": slot,
+                                "base_slot": base_slot,
+                                "raw_slot": raw_slot,
+                                "condition": str(dur_hit.get("warning") or ""),
+                                "severe": bool(dur_hit.get("severe")),
+                                "item_name": clean_item_name,
+                                "keyword": kw_derived,
+                            }
+                        )
                     existing = self.db.get_equipped_gear(slot)
                     if not existing or not str(existing[0].get("item_name") or "").strip():
                         self.db.upsert_equipped_gear(
                             slot=slot,
                             item_key=None,
-                            item_name=item_name,
-                            keyword=self.derive_item_keyword(item_name),
+                            item_name=clean_item_name,
+                            keyword=kw_derived,
                             score=0.0,
                         )
                     continue
@@ -1313,7 +1345,131 @@ class EquipmentManager:
                 room_vnum=st.get("room_vnum"),
                 in_combat=bool(st.get("in_combat")),
             )
+        if worn:
+            self.db.set_kv("worn_item_copies", worn_copy_counts)
+            self.db.set_kv("damaged_worn_items", damaged_items)
+            self.db.set_kv("repair_severe", any(bool(d.get("severe")) for d in damaged_items))
         return worn
+
+    async def repair_damaged_gear(
+        self,
+        *,
+        room_key: Optional[str] = None,
+    ) -> dict[str, Any]:
+        """DoD blacksmith protocol: remove all copies of each damaged item, `repair <kw>` / `repair 2.<kw>`, then re-wear."""
+        damaged_raw = list(self.db.get_kv("damaged_worn_items", []) or [])
+        copy_counts = dict(self.db.get_kv("worn_item_copies", {}) or {})
+        targets: list[dict[str, Any]] = []
+        seen_names: set[str] = set()
+        for entry in damaged_raw:
+            if not isinstance(entry, dict):
+                continue
+            base_slot = str(entry.get("base_slot") or entry.get("slot") or "").lower()
+            if base_slot in ("light", "hold"):
+                continue
+            iname = str(entry.get("item_name") or "").strip()
+            kw = str(entry.get("keyword") or self.derive_item_keyword(iname)).strip()
+            if not iname or not kw or iname.lower() in seen_names:
+                continue
+            seen_names.add(iname.lower())
+            copies = max(1, int(copy_counts.get(iname.lower()) or 1))
+            targets.append(
+                {
+                    "slot": base_slot,
+                    "item_name": iname,
+                    "keyword": kw,
+                    "copies": copies,
+                    "condition": entry.get("condition") or "",
+                }
+            )
+
+        if not targets:
+            return {"ok": True, "mended": 0, "skipped": "no_repairable_worn_items"}
+
+        mended = 0
+        cant_afford = False
+        commands_sent: list[str] = []
+        still_damaged: list[dict[str, Any]] = []
+
+        for tgt in targets:
+            kw = tgt["keyword"]
+            slot = tgt["slot"]
+            copies = int(tgt["copies"])
+            offs = 0
+            for idx in range(copies):
+                rcmd = f"remove {kw}"
+                commands_sent.append(rcmd)
+                try:
+                    rres = await self.gate.send(
+                        rcmd,
+                        cooldown_key=f"equip:repair_remove:{kw}:{idx + 1}",
+                        respect_cooldown=False,
+                    )
+                except FailedActionError:
+                    break
+                r_low = "\n".join(strip_ansi(l) for l in (rres.lines or [])).lower()
+                if any(tok in r_low for tok in ("stop using", "you remove", "you stop wearing")):
+                    offs += 1
+                else:
+                    break
+
+            if offs <= 0:
+                still_damaged.append(tgt)
+                continue
+
+            item_mended = 0
+            try:
+                for i in range(offs):
+                    rep_cmd = f"repair {i + 1}.{kw}" if i > 0 else f"repair {kw}"
+                    commands_sent.append(rep_cmd)
+                    try:
+                        rep_res = await self.gate.send(
+                            rep_cmd,
+                            cooldown_key=f"equip:repair:{room_key or 'smith'}:{kw}:{i + 1}",
+                            respect_cooldown=False,
+                        )
+                    except FailedActionError:
+                        continue
+                    rep_low = "\n".join(strip_ansi(l) for l in (rep_res.lines or [])).lower()
+                    if any(tok in rep_low for tok in ("cannot afford", "can't afford", "not enough", "don't have enough")):
+                        cant_afford = True
+                        break
+                    if rep_res.outcome == "ok" and (
+                        "charges you" in rep_low
+                        or "repairs" in rep_low
+                        or "good as new" in rep_low
+                        or not any(tok in rep_low for tok in ("looks fine", "anything with", "don't have", "can't", "huh?"))
+                    ):
+                        item_mended += 1
+                        mended += 1
+            finally:
+                wear_verb = "wield" if slot == "wield" else ("dual" if slot == "dual_wield" else "wear")
+                for widx in range(offs):
+                    wcmd = f"{wear_verb} {kw}"
+                    commands_sent.append(wcmd)
+                    try:
+                        await self.gate.send(
+                            wcmd,
+                            cooldown_key=f"equip:repair_wear:{kw}:{widx + 1}",
+                            respect_cooldown=False,
+                        )
+                    except FailedActionError:
+                        pass
+
+            if cant_afford or item_mended == 0:
+                still_damaged.append(tgt)
+
+        if not still_damaged and not cant_afford:
+            self.db.set_kv("damaged_worn_items", [])
+            self.db.set_kv("repair_needed", False)
+            self.db.set_kv("repair_severe", False)
+        return {
+            "ok": (not cant_afford and len(still_damaged) == 0),
+            "mended": mended,
+            "still_damaged": still_damaged,
+            "cant_afford": cant_afford,
+            "commands_sent": commands_sent,
+        }
 
     @staticmethod
     def _equip_command_for_slot(slot: str, keyword: str) -> str:

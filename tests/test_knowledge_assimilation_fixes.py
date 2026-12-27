@@ -593,6 +593,334 @@ class KnowledgeAssimilationFixesTests(unittest.TestCase):
         finally:
             brain.db.close()
 
+    def test_10_dec26_cartobot_9139_delta_claims_and_source_ledger(self) -> None:
+        cfg = BotConfig(db_path=self.db_path)
+        brain = BotBrain(config=cfg, clock=self.mono, wall_clock=self.wall)
+        try:
+            res = cb_imp.import_cartobot_bundle(brain.knowledge, observed_at_utc=self.wall())
+            self.assertFalse(res["cartobot_3_present"])
+            self.assertEqual(res["importer_version"], cb_imp.CARTOBOT_IMPORTER_VERSION)
+            claims = cb_imp.query_imported_cartobot_knowledge(brain.knowledge, limit=500)
+            keys = {((c.get("metadata") or {}).get("import_key")) for c in claims}
+            for expected_key in (
+                "cb_ast_stomach_potion_cap",
+                "cb_ast_gear_wear_and_numbered_repair",
+                "cb_ast_warmup_cramps_disambiguation",
+                "cb_ast_move_refusal_and_kill_answer",
+                "cb_world_daikomu_and_fillers_l80",
+            ):
+                self.assertIn(expected_key, keys)
+        finally:
+            brain.db.close()
+
+    def test_11_stomach_cap_combat_potion_refusal_preserves_count_and_flees(self) -> None:
+        cfg = BotConfig(db_path=self.db_path)
+        brain = BotBrain(config=cfg, clock=self.mono, wall_clock=self.wall)
+        try:
+            brain.kill_switch_active = False
+            sent: list[str] = []
+
+            async def _tp(cmd: str) -> list[str]:
+                sent.append(cmd)
+                clow = cmd.strip().lower()
+                if clow.startswith("drink fountain"):
+                    return ["You take a long thirst quenching drink."]
+                if clow.startswith("quaff"):
+                    return ["Your stomach cannot contain any more."]
+                if clow == "flee":
+                    return ["You flee from combat!", "Town Square", "Exits: north south"]
+                return ["Ok."]
+
+            brain.gate._transport_send = _tp
+            r_sq = brain.db.upsert_room(3001, "Town Square", "Town of Blackmoor", visited=True)
+            r_n = brain.db.upsert_room(3002, "North Gate", "Town of Blackmoor", visited=True)
+            brain.db.upsert_room_exit(r_sq, "north", to_room_key=r_n, to_vnum=3002, verified=True)
+            brain.db.update_character_vitals(
+                char_name="Squishums",
+                class_name="Warrior",
+                level=70,
+                hp_cur=250,
+                hp_max=1000,
+                mv_cur=200,
+                mv_max=200,
+                room_key=r_sq,
+                room_vnum=3001,
+                room_area="Town of Blackmoor",
+                in_combat=True,
+            )
+            # Fountain sets thirst ~49 -> 0 potion headroom
+            d_res = asyncio.run(
+                brain.survival.satisfy_thirst(room_lines=["A stone fountain stands here."], inventory_lines=[])
+            )
+            self.assertTrue(d_res.satisfied)
+            self.assertEqual(brain.survival.get_potion_room(), 0)
+            self.assertEqual(brain.survival.can_start_potion_round(4), (False, 0))
+
+            # Advance 5 * 210s -> thirst drops below 44 -> 4 potion slots open
+            self.mono.advance(1100.0)
+            self.wall.advance(1100.0)
+            can_go, room_slots = brain.survival.can_start_potion_round(4)
+            self.assertTrue(can_go)
+            self.assertGreaterEqual(room_slots, 4)
+
+            # Seed potion ONLY (count=3) and simulate unexpected meal/stomach refusal in combat
+            brain.db.upsert_consumable(
+                item_key="potion_of_heal",
+                item_name="a potion of heal",
+                keyword="heal",
+                item_type="potion",
+                role="healing",
+                effects=["heal"],
+                effect_text="restores 100 hp",
+                use_verb="quaff",
+                identified=True,
+                needs_verification=False,
+                count=3,
+            )
+            u_res = asyncio.run(brain.supplies.use_consumable("potion_of_heal", in_combat=True))
+            self.assertFalse(u_res["used"])
+            self.assertTrue(u_res.get("stomach_full"))
+            # Potion count must NOT decrement when refused
+            row = next(r for r in brain.db.get_all_consumables() if r["item_key"] == "potion_of_heal")
+            self.assertEqual(int(row["count"]), 3)
+            self.assertIsNone(brain.supplies.select_combat_heal_consumable(hp_cur=250, expected_burst=50))
+
+            # Wait 61s backoff, clear refused timer at cap=48 -> verify CombatEngine falls through to flee on refusal
+            self.mono.advance(65.0)
+            self.wall.advance(65.0)
+            brain.db.set_kv("stomach_state", {"thirst": 47.0, "updated_utc": self.wall()})
+            brain.combat._ensure_fight("the ninja leader", target_kw="ninja")
+            brain.combat.feed_line("<250/1000hp 200/200mv >")
+            brain.combat.feed_line("the ninja leader mauls you.")
+            sent.clear()
+            step_res = asyncio.run(
+                brain.combat.run_combat_step("ninja", [], mob_name="the ninja leader")
+            )
+            self.assertEqual(step_res["action"], "flee")
+            self.assertIn("flee", sent)
+            row_after = next(r for r in brain.db.get_all_consumables() if r["item_key"] == "potion_of_heal")
+            self.assertEqual(int(row_after["count"]), 3)
+
+            # Scrolls do NOT share the potion stomach cap -> heal scroll still chosen
+            brain.db.upsert_consumable(
+                item_key="scroll_of_heal",
+                item_name="a scroll of heal",
+                keyword="scroll",
+                item_type="scroll",
+                role="healing",
+                effects=["heal"],
+                effect_text="restores 100 hp",
+                use_verb="recite",
+                identified=True,
+                needs_verification=False,
+                count=2,
+            )
+            picked = brain.supplies.select_combat_heal_consumable(hp_cur=250, expected_burst=50)
+            self.assertIsNotNone(picked)
+            self.assertEqual(picked["item_type"], "scroll")
+        finally:
+            brain.db.close()
+
+    def test_12_scroll_potion_food_exclusion_and_move_refusal_vs_ambient_fighting(self) -> None:
+        cfg = BotConfig(db_path=self.db_path)
+        brain = BotBrain(config=cfg, clock=self.mono, wall_clock=self.wall)
+        try:
+            brain.kill_switch_active = False
+            # Add "roll" as a known food keyword so "scroll" would match if unguarded
+            brain.db.upsert_food_item("a dinner roll", "roll", "seed")
+            brain.survival.learn_food_if_eaten("a scroll of detect invisibility", "scroll", source="test")
+            foods = {f["name"].lower() for f in brain.db.get_food_items()}
+            self.assertNotIn("scroll of detect invisibility", foods)
+
+            matches = brain.survival.match_foods_in_lines(
+                ["a scroll of detect invisibility", "a potion of healing", "a fresh dinner roll"]
+            )
+            matched_names = [m["name"].lower() for m in matches]
+            self.assertEqual(matched_names, ["a dinner roll"])
+
+            # Move refusal "not ready to go" vs ambient "before the fighting starts"
+            r1 = brain.db.upsert_room(10562, "Gate Approach", "Outside High Keep", visited=True)
+            r2 = brain.db.upsert_room(10563, "High Keep Gate", "High Keep", visited=True)
+            r_amb = brain.db.upsert_room(16893, "Market Street", "Town of Blackmoor", visited=True)
+            r_bank = brain.db.upsert_room(16894, "Blackmoor Bank", "Town of Blackmoor", visited=True)
+            brain.db.upsert_room_exit(r1, "north", to_room_key=r2, to_vnum=10563, verified=True)
+            brain.db.upsert_room_exit(r_amb, "east", to_room_key=r_bank, to_vnum=16894, verified=True)
+
+            async def _move_tp(cmd: str) -> list[str]:
+                st_cur = brain.db.get_character_state()
+                if st_cur.get("room_vnum") == 10562:
+                    return ["You are not ready to go down that path."]
+                return ["a stray dog growls at someone. Better leave the room before the fighting starts."]
+
+            brain.gate._transport_send = _move_tp
+            brain.db.update_character_vitals(
+                char_name="Squishums", level=20, room_vnum=10562, room_key=r1
+            )
+            res_gate = asyncio.run(brain.gate.send("north", cooldown_key="move:test1"))
+            self.assertEqual(res_gate.outcome, "refused_move")
+            ex_keep = next(e for e in brain.db.get_room_exits(r1) if e["direction"] == "north")
+            self.assertEqual(ex_keep["blocked_reason"], "level_restriction")
+            self.assertEqual(int(ex_keep["is_permanent"] or 0), 0)
+
+            brain.db.update_character_vitals(room_vnum=16893, room_key=r_amb)
+            res_amb = asyncio.run(brain.gate.send("east", cooldown_key="move:test2"))
+            self.assertEqual(res_amb.outcome, "ok")
+            ex_bank = next(e for e in brain.db.get_room_exits(r_amb) if e["direction"] == "east")
+            self.assertIsNone(ex_bank["blocked_reason"])
+        finally:
+            brain.db.close()
+
+    def test_13_gear_wear_conditions_numbered_repair_and_severe_boss_gate(self) -> None:
+        cfg = BotConfig(db_path=self.db_path)
+        brain = BotBrain(config=cfg, clock=self.mono, wall_clock=self.wall)
+        try:
+            brain.kill_switch_active = False
+            worn = brain.equipment.parse_equipment_output(
+                [
+                    "You are using:",
+                    "<worn around neck>  (in great need of repair) (Magical) an obsidian gorget",
+                    "<worn around neck>  (Magical) an obsidian gorget",
+                    "<worn as shield>    (in need of repair) an elven shield",
+                    "<wielded>           (Glowing) a steel broadsword",
+                ]
+            )
+            self.assertEqual(worn["neck"], "an obsidian gorget")
+            self.assertEqual(worn["neck_2"], "an obsidian gorget")
+            self.assertEqual(worn["shield"], "an elven shield")
+            self.assertTrue(bool(brain.db.get_kv("repair_needed")))
+            self.assertTrue(bool(brain.db.get_kv("repair_severe")))
+
+            # Severe gear wear blocks risky boss engagement until repaired
+            r_town = brain.db.upsert_room(16948, "Orun's Smithy", "Knat", visited=True)
+            r_exit = brain.db.upsert_room(16949, "Smithy Road", "Knat", visited=True)
+            brain.db.upsert_room_exit(r_town, "south", to_room_key=r_exit, to_vnum=16949, verified=True)
+            brain.db.upsert_knat_entity(
+                entity_key="blacksmith::16948",
+                name="Orun",
+                role="blacksmith",
+                room_key=r_town,
+                room_vnum=16948,
+            )
+            brain.db.update_character_vitals(
+                char_name="Squishums",
+                class_name="Warrior",
+                level=70,
+                hp_cur=1200,
+                hp_max=1200,
+                room_key=r_town,
+                room_vnum=16948,
+                room_area="Knat",
+            )
+            brain.db.upsert_mob(name="the ninja leader", mob_level=72, consider_text="You seem evenly matched.")
+            brain.db.upsert_skill("Warrior", "Skill", 10, "rescue", 95)
+            brain.db.upsert_consumable(
+                item_key="heal_sc",
+                item_name="a scroll of heal",
+                keyword="scroll",
+                item_type="scroll",
+                role="healing",
+                effects=["heal"],
+                effect_text="heals 100",
+                use_verb="recite",
+                identified=True,
+                needs_verification=False,
+                count=3,
+            )
+            readiness_bad = brain.bosses.check_readiness("the ninja leader", target_room_key=r_town)
+            self.assertFalse(readiness_bad["ready"])
+            self.assertIn("repair_severe", readiness_bad["failed_checks"])
+
+            cmds: list[str] = []
+
+            async def _smith_tp(cmd: str) -> list[str]:
+                cmds.append(cmd)
+                clow = cmd.strip().lower()
+                if clow.startswith("remove "):
+                    return [f"You stop using a{'n' if 'gorget' in clow else ''} {clow.split()[-1]}."]
+                if clow.startswith("repair "):
+                    return ["Orun repairs it and charges you 250 copper coins."]
+                if clow.startswith("wear "):
+                    return [f"You wear {clow.split()[-1]}."]
+                return ["Ok."]
+
+            brain.gate._transport_send = _smith_tp
+            svc_res = asyncio.run(brain.knat_survey.visit_knat_service("blacksmith", mapper=brain.mapper))
+            self.assertTrue(svc_res["ok"])
+            self.assertEqual(svc_res["mended"], 3)
+            self.assertIn("repair gorget", cmds)
+            self.assertIn("repair 2.gorget", cmds)
+            self.assertIn("repair shield", cmds)
+            self.assertEqual(cmds.count("remove gorget"), 2)
+            self.assertEqual(cmds.count("wear gorget"), 2)
+            self.assertFalse(bool(brain.db.get_kv("repair_needed")))
+            self.assertFalse(bool(brain.db.get_kv("repair_severe")))
+        finally:
+            brain.db.close()
+
+    def test_14_warmup_cramps_active_vs_cooled_down_and_round_xp_taper(self) -> None:
+        cfg = BotConfig(db_path=self.db_path)
+        brain = BotBrain(config=cfg, clock=self.mono, wall_clock=self.wall)
+        try:
+            brain.db.update_character_vitals(char_name="Squishums", class_name="Warrior", level=70, hp_cur=1000, hp_max=1000)
+            brain.db.upsert_skill("Warrior", "Skill", 5, "warmup", 95)
+            brain.db.upsert_character_skill(
+                char_name="Squishums",
+                class_name="Warrior",
+                skill_type="Skill",
+                skill_name="warmup",
+                unlocked_level=5,
+                current_pct=95,
+                adept_pct=95,
+                category="combat",
+            )
+            scripted = iter(
+                [
+                    ["You launch yourself into a series of warm-up exercises but you develop cramps in your side."],
+                    ["You launch yourself into a series of rigorous warm-up exercises."],
+                    ["You launch yourself into a series of warm-up exercises but you develop cramps in your side."],
+                    ["You launch yourself into a series of warm-up exercises but you develop cramps in your side."],
+                ]
+            )
+            brain.kill_switch_active = False
+            brain.gate._transport_send = lambda _c: asyncio.sleep(0, result=next(scripted))
+
+            # 1. Fresh failure cramps -> 60s
+            r1 = asyncio.run(brain.skills.use_frenzy_warcry(command="warmup"))
+            self.assertFalse(r1["activated"])
+            self.assertEqual(r1["cooldown_sec"], 60.0)
+            self.mono.advance(61.0)
+            self.wall.advance(61.0)
+
+            # 2. Success -> 14400s + marks warmup_active=True
+            r2 = asyncio.run(brain.skills.use_frenzy_warcry(command="warmup"))
+            self.assertTrue(r2["activated"])
+            self.assertEqual(r2["cooldown_sec"], 14400.0)
+            self.assertTrue(bool(brain.db.get_kv("skills:warmup_active")))
+
+            # 3. Clear timer simulating restart/re-probe while active -> cramps yields 3600s backoff!
+            brain.db.set_kv("skills:warmup_cooldown_until_utc", None)
+            brain.db.set_kv("skills:warmup_max_hp", None)
+            r3 = asyncio.run(brain.skills.use_frenzy_warcry(command="warmup"))
+            self.assertFalse(r3["activated"])
+            self.assertTrue(r3.get("already_active"))
+            self.assertEqual(r3["cooldown_sec"], 3600.0)
+
+            # 4. Wear-off cue sets warm_off=True -> next cramps retries in 60s!
+            brain.combat.feed_line("Your muscles have cooled down.")
+            self.assertTrue(bool(brain.db.get_kv("skills:warmup_off")))
+            r4 = asyncio.run(brain.skills.use_frenzy_warcry(command="warmup"))
+            self.assertFalse(r4["activated"])
+            self.assertFalse(r4.get("already_active"))
+            self.assertEqual(r4["cooldown_sec"], 60.0)
+
+            # 5. fight.c xp_compute taper check
+            self.assertAlmostEqual(brain.hunting.compute_round_xp_taper(69, 66), 1.0, places=6)
+            self.assertAlmostEqual(brain.hunting.compute_round_xp_taper(69, 67), 12.0 / 13.0, places=6)
+            self.assertAlmostEqual(brain.hunting.compute_round_xp_taper(69, 68), 11.0 / 13.0, places=6)
+            self.assertAlmostEqual(brain.hunting.compute_round_xp_taper(80, 77), 1.0, places=6)
+        finally:
+            brain.db.close()
+
 
 if __name__ == "__main__":
     unittest.main()

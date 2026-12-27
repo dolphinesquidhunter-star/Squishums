@@ -1035,6 +1035,11 @@ class HuntingManager:
         return max(2, min(25, (max(1, int(level)) + 3) * 25 // 100))
 
     @staticmethod
+    def compute_round_xp_taper(mob_level: int, player_level: int) -> float:
+        """SMAUG fight.c xp_compute worth taper: max(0, min(13, mob_level - player_level + 10)) / 13.0."""
+        return float(max(0, min(13, int(mob_level) - int(player_level) + 10))) / 13.0
+
+    @staticmethod
     def _normalize_killtrack_ring(raw_ring: Any) -> list[dict[str, Any]]:
         if not isinstance(raw_ring, list):
             return []

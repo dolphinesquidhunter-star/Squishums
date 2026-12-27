@@ -117,6 +117,8 @@ DRINK_SUCCESS_HINTS: tuple[str, ...] = (
     "no longer thirsty",
     "cannot drink more",
     "can't drink any more",
+    "long thirst quenching drink",
+    "thirst quenching",
 )
 
 RECALL_MENU_ONLY_PHRASES: tuple[str, ...] = (
@@ -132,6 +134,16 @@ CORPSE_RECOVERY_SECONDS = 900.0  # ~15 real minutes (prefer immediate CR over co
 FEVER_TTL_SEC = 1800.0
 BLIND_FOOD_SKIP_SEC = 600.0
 FOOD_SPEND = 12  # max copper budget per stop for food shop purchases (Cartobot FOOD_SPEND)
+THIRST_CAP = 48
+THIRST_DECAY_SEC = 210.0  # conservative 1 point per 210s (mean ~140s; Half-Troll Thirst_mod 0)
+POTION_ROOM = 4
+FOOD_BLOCK_SEC = 280.0
+STOMACH_REFUSED_BACKOFF_SEC = 60.0
+STOMACH_FULL_RE = re.compile(r"your\s+stomach\s+cannot\s+contain\s+any\s+more", re.IGNORECASE)
+STOMACH_NEAR_RE = re.compile(r"stomach\s+is\s+nearing\s+its\s+capacity", re.IGNORECASE)
+FOUNTAIN_DRINK_FULL_RE = re.compile(r"long\s+thirst\s+quenching\s+drink", re.IGNORECASE)
+FOOD_FULL_LINE_RE = re.compile(r"^(?:<[^>]*>\s*)*you\s+are\s+full\.", re.IGNORECASE | re.MULTILINE)
+NON_FOOD_SCROLL_POTION_RE = re.compile(r"\b(?:scroll|potion)\b", re.IGNORECASE)
 WET_ROOM_PATTERNS: tuple[str, ...] = (
     "An Underground Lake",
     "Sanctuary Lake",
@@ -280,6 +292,110 @@ class SurvivalPlanner:
         return int(raw_lvl) if raw_lvl is not None else None
 
     # ------------------------------------------------------------------
+    # Stomach fullness & thirst cap for potions (misc.c do_quaff / do_drink)
+    # ------------------------------------------------------------------
+    def _load_stomach_state(self, now_u: float) -> dict[str, Any]:
+        raw = self.db.get_kv("stomach_state")
+        if not isinstance(raw, dict):
+            return {"thirst": 46.0, "updated_utc": float(now_u)}
+        return dict(raw)
+
+    def get_stomach_thirst(self, now_utc: Optional[float] = None) -> float:
+        now_u = float(now_utc) if now_utc is not None else self._now_utc()
+        st = self._load_stomach_state(now_u)
+        v = float(st.get("thirst") if st.get("thirst") is not None else 46.0)
+        t = _valid_utc_epoch(st.get("updated_utc"))
+        if t is None:
+            t = now_u
+        return max(0.0, v - max(0.0, now_u - float(t)) / THIRST_DECAY_SEC)
+
+    def get_thirst_potion_room(self, now_utc: Optional[float] = None) -> int:
+        return max(0, int(THIRST_CAP - self.get_stomach_thirst(now_utc) + 1e-6))
+
+    def get_potion_room(self, now_utc: Optional[float] = None) -> int:
+        now_u = float(now_utc) if now_utc is not None else self._now_utc()
+        st = self._load_stomach_state(now_u)
+        ref_until = _valid_utc_epoch(st.get("refused_until_utc"))
+        if ref_until is not None and now_u < float(ref_until):
+            return 0
+        food_full = _valid_utc_epoch(st.get("food_full_utc"))
+        if food_full is not None and (now_u - float(food_full)) < FOOD_BLOCK_SEC:
+            return 0
+        return self.get_thirst_potion_room(now_u)
+
+    def is_stomach_potion_blocked(self, now_utc: Optional[float] = None) -> tuple[bool, Optional[str]]:
+        now_u = float(now_utc) if now_utc is not None else self._now_utc()
+        st = self._load_stomach_state(now_u)
+        ref_until = _valid_utc_epoch(st.get("refused_until_utc"))
+        if ref_until is not None and now_u < float(ref_until):
+            return True, "stomach_refused_backoff"
+        food_full = _valid_utc_epoch(st.get("food_full_utc"))
+        if food_full is not None and (now_u - float(food_full)) < FOOD_BLOCK_SEC:
+            return True, "stomach_food_full_block"
+        if self.get_thirst_potion_room(now_u) <= 0:
+            return True, "stomach_thirst_cap_48"
+        return False, None
+
+    def can_start_potion_round(self, needed_potions: int = POTION_ROOM, now_utc: Optional[float] = None) -> tuple[bool, int]:
+        room_left = self.get_potion_room(now_utc)
+        return room_left >= max(1, int(needed_potions)), room_left
+
+    def record_stomach_text(self, text: str, now_utc: Optional[float] = None) -> dict[str, Any]:
+        """Update persisted stomach/thirst count from DoD fountain, quaff, fullness, or refusal lines."""
+        clean = strip_ansi(str(text or ""))
+        if not clean.strip():
+            return self._load_stomach_state(float(now_utc) if now_utc is not None else self._now_utc())
+        now_u = float(now_utc) if now_utc is not None else self._now_utc()
+        st = self._load_stomach_state(now_u)
+        v = self.get_stomach_thirst(now_u)
+
+        if FOUNTAIN_DRINK_FULL_RE.search(clean):
+            v = 49.0  # fountain drink sets thirst to 50; first decay point lands on 48
+
+        quaff_n = len(re.findall(r"^(?:<[^>]*>\s*)*You quaff ", clean, re.MULTILINE | re.IGNORECASE))
+        near = bool(STOMACH_NEAR_RE.search(clean))
+        if quaff_n:
+            st["quaff_seen_utc"] = now_u
+            st["quaff_seen_val"] = float(v + quaff_n)
+        elif near:
+            q_ts = _valid_utc_epoch(st.get("quaff_seen_utc"))
+            if q_ts is not None and (now_u - float(q_ts)) < 3.0 and st.get("quaff_seen_val") is not None:
+                quaff_n = 1
+                v = float(st["quaff_seen_val"]) - 1.0
+
+        if quaff_n:
+            if near:
+                v = min(float(THIRST_CAP), max(v + quaff_n, 44.0) if (v + quaff_n) >= 43.5 else 45.0)
+            else:
+                v = min(v + quaff_n, 43.0)
+            st.pop("food_full_utc", None)
+            st.pop("food_since_utc", None)
+            st.pop("refused_until_utc", None)
+        elif near:
+            v = max(v, 44.0)
+
+        if FOOD_FULL_LINE_RE.search(clean):
+            st["food_full_utc"] = now_u
+            if _valid_utc_epoch(st.get("food_since_utc")) is None:
+                st["food_since_utc"] = now_u
+
+        if STOMACH_FULL_RE.search(clean):
+            st["refused_until_utc"] = now_u + STOMACH_REFUSED_BACKOFF_SEC
+            since = _valid_utc_epoch(st.get("food_since_utc"))
+            if since is None:
+                since = now_u
+                st["food_since_utc"] = since
+            if v < 46.5 and (now_u - float(since)) < 600.0:
+                st["food_full_utc"] = now_u
+            else:
+                v = max(v, float(THIRST_CAP))
+
+        st["thirst"] = round(float(v), 4)
+        st["updated_utc"] = float(now_u)
+        self.db.set_kv("stomach_state", st)
+        return st
+
+    # ------------------------------------------------------------------
     # Food matching & auto-learning
     # ------------------------------------------------------------------
     def match_foods_in_lines(
@@ -301,10 +417,14 @@ class SurvivalPlanner:
                 continue
             if exclude_npc_speech and _NPC_SPEECH_OR_PRESENCE_RE.search(clean):
                 continue
+            if NON_FOOD_SCROLL_POTION_RE.search(clean):
+                continue
             low = clean.lower()
             for food in foods_sorted:
                 fname = food["name"].lower()
                 fkw = food["eat_keyword"].lower()
+                if NON_FOOD_SCROLL_POTION_RE.search(fname) or NON_FOOD_SCROLL_POTION_RE.search(fkw):
+                    continue
                 requires_full_name = any(
                     fname.startswith(prep)
                     for prep in ("burnt ", "cooked ", "roasted ", "grilled ", "fried ", "baked ")
@@ -335,6 +455,8 @@ class SurvivalPlanner:
         clean_name = strip_ansi(item_name).strip().lower()
         clean_kw = eat_keyword.strip().lower()
         if not clean_name or not clean_kw:
+            return
+        if NON_FOOD_SCROLL_POTION_RE.search(clean_name) or NON_FOOD_SCROLL_POTION_RE.search(clean_kw):
             return
         # Strip leading articles if present
         clean_name = re.sub(r"^(?:a|an|the|some)\s+", "", clean_name)
@@ -424,6 +546,7 @@ class SurvivalPlanner:
             "alas, you cannot go",
             "you can't go",
             "you cannot go",
+            "not ready to go",
             "no exit",
             "is closed",
             "is locked",
@@ -509,7 +632,9 @@ class SurvivalPlanner:
         if res.outcome != "ok":
             return False, res.failure_reason or res.outcome
 
-        joined = "\n".join(strip_ansi(l) for l in res.lines).lower()
+        raw_joined = "\n".join(strip_ansi(l) for l in res.lines)
+        self.record_stomach_text(raw_joined)
+        joined = raw_joined.lower()
         if any(h in joined for h in EAT_FULLNESS_HINTS):
             return True, None
         # Verify eat returned a genuine consumption message (never accept empty output)
@@ -1562,6 +1687,8 @@ class SurvivalPlanner:
         inv_matches = self.match_foods_in_lines(inv, exclude_npc_speech=False)
         cand_keywords: set[str] = set()
         for cand_name, cand_kw in extra_eat_candidates or []:
+            if NON_FOOD_SCROLL_POTION_RE.search(cand_name) or NON_FOOD_SCROLL_POTION_RE.search(cand_kw):
+                continue
             ck = cand_kw.lower()
             cand_keywords.add(ck)
             if not any(m["eat_keyword"] == ck for m in inv_matches):
@@ -2214,6 +2341,7 @@ class SurvivalPlanner:
             try:
                 res = await self.gate.send(cmd, cooldown_key=f"water:fountain:{fountain_kw}")
                 if res.outcome == "ok" and self._drink_confirmed(res.lines):
+                    self.record_stomach_text("\n".join(res.lines or []))
                     filled = await self._fill_water_container_from_fountain(
                         fountain_kw, inv, commands_tried
                     )
@@ -2245,6 +2373,7 @@ class SurvivalPlanner:
                     commands_tried.append(dcmd)
                     dres = await self.gate.send(dcmd, cooldown_key="water:drink_spring")
                     if dres.outcome == "ok" and self._drink_confirmed(dres.lines):
+                        self.record_stomach_text("\n".join(dres.lines or []))
                         filled = await self._fill_water_container_from_fountain(
                             "spring", inv, commands_tried
                         )
@@ -2276,6 +2405,7 @@ class SurvivalPlanner:
                     commands_tried.append(dcmd)
                     dres = await self.gate.send(dcmd, cooldown_key=f"water:drink:{container}")
                     if dres.outcome == "ok" and self._drink_confirmed(dres.lines):
+                        self.record_stomach_text("\n".join(dres.lines or []))
                         return SurvivalResult(
                             satisfied=True,
                             source_used="create_water",
@@ -2294,6 +2424,7 @@ class SurvivalPlanner:
             try:
                 dres = await self.gate.send(dcmd, cooldown_key=f"water:container:{cand_container}")
                 if dres.outcome == "ok" and self._drink_confirmed(dres.lines):
+                    self.record_stomach_text("\n".join(dres.lines or []))
                     return SurvivalResult(
                         satisfied=True,
                         source_used="inventory_container",
@@ -2732,6 +2863,7 @@ class SurvivalPlanner:
                     if dres.outcome != "ok" or not self._drink_confirmed(dres.lines):
                         failed[need] = dres.failure_reason or dres.outcome or "drink_unconfirmed"
                         continue
+                    self.record_stomach_text("\n".join(dres.lines or []))
                     inv_now = await self._refresh_inventory_lines()
                     filled = await self._fill_water_container_from_fountain(fkw, inv_now, commands_tried)
                     satisfied.append("water")
@@ -2757,6 +2889,7 @@ class SurvivalPlanner:
                     try:
                         dres = await self.gate.send(dcmd, cooldown_key=f"survival:remote_drink:{kw}")
                         if dres.outcome == "ok" and self._drink_confirmed(dres.lines):
+                            self.record_stomach_text("\n".join(dres.lines or []))
                             satisfied.append("water")
                             out_meta["water_source"] = "remote_shop"
                             out_meta["water_item"] = dest["item_name"]

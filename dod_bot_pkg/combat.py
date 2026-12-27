@@ -1910,9 +1910,16 @@ class CombatEngine:
         clean = plain_line.strip()
         if not clean:
             return None
-        if "muscles have cooled down" in clean.lower():
+        low_clean = clean.lower()
+        if "rigorous warm-up" in low_clean:
+            self.db.set_kv("skills:warmup_active", True)
+            self.db.set_kv("skills:warmup_off", False)
+        if "muscles have cooled down" in low_clean:
             removed = self._remove_expired_buff("warmup")
             dur = self._track_affect_duration("removed", removed[0] if removed else "warmup", polarity="buff")
+            self.db.set_kv("skills:warmup_active", False)
+            self.db.set_kv("skills:warmup_off", True)
+            self.db.set_kv("skills:warmup_max_hp", None)
             self.db.set_kv("skills:warmup_cooldown_until_utc", None)
             if self.gate is not None and hasattr(self.gate, "clear_cooldown"):
                 try:
@@ -2370,6 +2377,20 @@ class CombatEngine:
                 emitted.append(status_hit)
                 if evt.kind in ("unknown", "spell_affect"):
                     continue
+
+            if self.survival is not None and hasattr(self.survival, "record_stomach_text"):
+                p_low = evt.plain.lower()
+                if any(
+                    tok in p_low
+                    for tok in (
+                        "long thirst quenching drink",
+                        "nearing its capacity",
+                        "stomach cannot contain any more",
+                        "you quaff ",
+                        "you are full.",
+                    )
+                ):
+                    self.survival.record_stomach_text(evt.plain)
 
             if evt.kind in ("unknown", "combat_outgoing", "command_failure"):
                 dur_hit = self._inspect_durability_line(evt.plain)
@@ -3088,6 +3109,12 @@ class CombatEngine:
         outcome_label: str,
         reason: Optional[str],
     ) -> Optional[dict[str, Any]]:
+        from dod_bot_pkg.supplies import (
+            CONSUMABLE_NOEFFECT_RE,
+            CONSUMABLE_PERM_REJECT_RE,
+            CONSUMABLE_STOMACH_FULL_RE,
+        )
+
         h_cmd = str(heal_opt["command"])
         cd_key = f"{cd_prefix}:{str(heal_opt['name']).lower()}"
         if self.gate.is_on_cooldown(cd_key):
@@ -3098,6 +3125,18 @@ class CombatEngine:
             return None
         for line in hres.lines:
             self.feed_line(line)
+        joined = "\n".join(strip_ansi(l) for l in (hres.lines or []))
+        if heal_opt.get("kind") == "consumable":
+            if CONSUMABLE_STOMACH_FULL_RE.search(joined):
+                if self.supplies is not None and hasattr(self.supplies, "record_stomach_event"):
+                    self.supplies.record_stomach_event(joined)
+                elif self.survival is not None and hasattr(self.survival, "record_stomach_text"):
+                    self.survival.record_stomach_text(joined)
+                return None
+            if CONSUMABLE_NOEFFECT_RE.search(joined) or CONSUMABLE_PERM_REJECT_RE.search(joined):
+                return None
+            if not joined.strip():
+                return None
         if hres.outcome != "ok":
             return None
         if self.run_analyzer is not None:
@@ -3105,6 +3144,8 @@ class CombatEngine:
             if heal_opt.get("kind") == "consumable":
                 self.run_analyzer.record_consumable_used()
         if heal_opt.get("kind") == "consumable" and heal_opt.get("item_key"):
+            if str(heal_opt.get("item_type") or "").lower() == "potion" and self.survival is not None and hasattr(self.survival, "record_stomach_text"):
+                self.survival.record_stomach_text(joined)
             self.db.decrement_consumable(heal_opt["item_key"], 1)
         if self.active_fight is not None:
             self.active_fight.actions.append(h_cmd)

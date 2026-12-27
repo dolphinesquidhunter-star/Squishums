@@ -996,6 +996,26 @@ class SkillsManager:
             except (TypeError, ValueError):
                 pass
 
+        warm_active = bool(self.db.get_kv("skills:warmup_active"))
+        warm_off = bool(self.db.get_kv("skills:warmup_off"))
+        if chosen_cmd == "warmup" and not warm_off:
+            w_max = self.db.get_kv("skills:warmup_max_hp")
+            cur_hp_max = int(st.get("hp_max") or 0)
+            if (
+                isinstance(w_max, dict)
+                and w_max.get("level") == lvl
+                and int(w_max.get("hp_max") or 0) > 0
+                and cur_hp_max >= int(w_max.get("hp_max") or 0)
+            ):
+                self.db.set_kv("skills:warmup_cooldown_until_utc", now_u + 600.0)
+                return {
+                    "activated": False,
+                    "command": "warmup",
+                    "cooldown_sec": 600.0,
+                    "already_active": True,
+                    "reason": "warmup_active_across_restart",
+                }
+
         try:
             res = await self.gate.send(
                 chosen_cmd,
@@ -1003,7 +1023,11 @@ class SkillsManager:
                 respect_cooldown=False,
             )
         except FailedActionError as exc:
-            fail_cd = 60.0 if ("cramps" in str(exc).lower()) else (600.0 if chosen_cmd == "warmup" else 120.0)
+            cramps_exc = "cramps" in str(exc).lower()
+            if cramps_exc:
+                fail_cd = 3600.0 if (warm_active and not warm_off) else 60.0
+            else:
+                fail_cd = 600.0 if chosen_cmd == "warmup" else 120.0
             self.db.set_kv(f"skills:{chosen_cmd}_cooldown_until_utc", now_u + fail_cd)
             return {"activated": False, "command": chosen_cmd, "cooldown_sec": fail_cd, "reason": str(exc)}
 
@@ -1016,14 +1040,29 @@ class SkillsManager:
                 for tok in ("too tired", "recovering", "failed", "not ready", "huh?", "can't", "cannot")
             )
             if warmup_ok or (res.outcome == "ok" and not fail_hit and joined.strip()):
+                self.db.set_kv("skills:warmup_active", True)
+                self.db.set_kv("skills:warmup_off", False)
+                hp_cap = int(st.get("hp_max") or 0)
+                if hp_cap > 0:
+                    self.db.set_kv("skills:warmup_max_hp", {"level": lvl, "hp_max": hp_cap})
                 self.db.set_kv("skills:warmup_cooldown_until_utc", now_u + 14400.0)
                 return {"activated": True, "command": "warmup", "cooldown_sec": 14400.0, "lines": res.lines}
-            fail_cd = 60.0 if cramps_hit else 600.0
-            self.db.set_kv("skills:warmup_cooldown_until_utc", now_u + fail_cd)
+            if cramps_hit:
+                already_on = bool(warm_active and not warm_off)
+                fail_cd = 3600.0 if already_on else 60.0
+                self.db.set_kv("skills:warmup_cooldown_until_utc", now_u + fail_cd)
+                return {
+                    "activated": False,
+                    "command": "warmup",
+                    "cooldown_sec": fail_cd,
+                    "already_active": already_on,
+                    "reason": "warmup_already_active_cramps" if already_on else (joined[:120] or "cramps_failed"),
+                }
+            self.db.set_kv("skills:warmup_cooldown_until_utc", now_u + 600.0)
             return {
                 "activated": False,
                 "command": "warmup",
-                "cooldown_sec": fail_cd,
+                "cooldown_sec": 600.0,
                 "reason": joined[:120] or "failed",
             }
 

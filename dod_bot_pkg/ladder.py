@@ -1964,14 +1964,36 @@ class KnatSurveyManager:
                     return _finish({"ok": False, "reason": "travel_failed"})
 
         if role == "blacksmith":
+            damaged_worn = self.db.get_kv("damaged_worn_items", []) or []
+            if (
+                damaged_worn
+                and self.equipment is not None
+                and hasattr(self.equipment, "repair_damaged_gear")
+            ):
+                rep_res = await self.equipment.repair_damaged_gear(room_key=rm_key)
+                if rep_res.get("ok"):
+                    self.db.set_kv("repair_needed", False)
+                    self.db.set_kv("repair_severe", False)
+                    return _finish({"ok": True, "role": "blacksmith", **rep_res})
+                if rep_res.get("cant_afford") or int(rep_res.get("mended") or 0) > 0:
+                    return _finish(
+                        {
+                            "ok": False,
+                            "role": "blacksmith",
+                            "repair_res": rep_res,
+                            "retry_cooldown_sec": 600,
+                        }
+                    )
             try:
                 res = await self.gate.send("repair all", cooldown_key=f"knat:repair:{rm_key}")
                 joined = "\n".join(strip_ansi(l) for l in res.lines).lower()
                 ok_rep = res.outcome == "ok" and not any(
-                    p in joined for p in ("cannot afford", "can't afford", "not enough", "don't have")
+                    p in joined for p in ("cannot afford", "can't afford", "not enough", "don't have", "what?", "nothing")
                 )
                 if ok_rep:
                     self.db.set_kv("repair_needed", False)
+                    self.db.set_kv("repair_severe", False)
+                    self.db.set_kv("damaged_worn_items", [])
                 return _finish({"ok": ok_rep, "role": "blacksmith", "lines": res.lines})
             except FailedActionError as exc:
                 return _finish({"ok": False, "role": "blacksmith", "reason": str(exc)})

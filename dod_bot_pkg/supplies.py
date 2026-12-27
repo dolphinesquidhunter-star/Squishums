@@ -179,6 +179,10 @@ CONSUMABLE_PERM_REJECT_RE = re.compile(
     r"your\s+alignment\s+prevents|you\s+aren't\s+allowed\b",
     re.IGNORECASE,
 )
+CONSUMABLE_STOMACH_FULL_RE = re.compile(
+    r"your\s+stomach\s+cannot\s+contain\s+any\s+more",
+    re.IGNORECASE,
+)
 CONSUMABLE_NOEFFECT_RE = re.compile(
     r"\b(?:nothing\s+(?:happens|seems\s+to\s+happen)|you\s+do\s+not\s+have|"
     r"you\s+don't\s+have|aren't\s+carrying|you\s+fail\b)",
@@ -1530,6 +1534,87 @@ class SuppliesManager:
         out.sort(key=rank_key, reverse=True)
         return out
 
+    def _stomach_now_utc(self) -> float:
+        wall = getattr(self, "wall_clock", None) or getattr(self.gate, "_wall_clock", None)
+        if wall is not None:
+            return float(wall())
+        clk = getattr(self, "_clock", None)
+        if clk is not None:
+            val = float(clk())
+            return val if val >= 1_000_000_000.0 else (1_700_000_000.0 + val)
+        return float(time.time())
+
+    def is_potion_stomach_blocked(self, now_utc: Optional[float] = None) -> tuple[bool, Optional[str]]:
+        """Return (True, reason) when thirst>=48, recent meal fullness (<280s), or <60s stomach refusal backoff."""
+        raw = self.db.get_kv("stomach_state")
+        if not isinstance(raw, dict):
+            return False, None
+        now_u = float(now_utc) if now_utc is not None else self._stomach_now_utc()
+        ref_until = raw.get("refused_until_utc")
+        if ref_until is not None:
+            try:
+                if now_u < float(ref_until):
+                    return True, "stomach_refused_backoff"
+            except (TypeError, ValueError):
+                pass
+        food_full = raw.get("food_full_utc")
+        if food_full is not None:
+            try:
+                if (now_u - float(food_full)) < 280.0:
+                    return True, "stomach_food_full_block"
+            except (TypeError, ValueError):
+                pass
+        thirst_v = float(raw.get("thirst") if raw.get("thirst") is not None else 46.0)
+        upd = raw.get("updated_utc")
+        try:
+            elapsed = max(0.0, now_u - float(upd)) if upd is not None else 0.0
+        except (TypeError, ValueError):
+            elapsed = 0.0
+        cur_thirst = max(0.0, thirst_v - elapsed / 210.0)
+        if int(48 - cur_thirst + 1e-6) <= 0:
+            return True, "stomach_thirst_cap_48"
+        return False, None
+
+    def record_stomach_event(self, text: str, now_utc: Optional[float] = None) -> dict[str, Any]:
+        """Persist stomach/thirst changes from quaff success, nearing-capacity, fullness, or refusal."""
+        clean = strip_ansi(str(text or ""))
+        now_u = float(now_utc) if now_utc is not None else self._stomach_now_utc()
+        raw = self.db.get_kv("stomach_state")
+        st = dict(raw) if isinstance(raw, dict) else {"thirst": 46.0, "updated_utc": now_u}
+        thirst_v = float(st.get("thirst") if st.get("thirst") is not None else 46.0)
+        upd = st.get("updated_utc")
+        try:
+            elapsed = max(0.0, now_u - float(upd)) if upd is not None else 0.0
+        except (TypeError, ValueError):
+            elapsed = 0.0
+        v = max(0.0, thirst_v - elapsed / 210.0)
+
+        quaff_n = len(re.findall(r"^(?:<[^>]*>\s*)*You quaff ", clean, re.MULTILINE | re.IGNORECASE))
+        near = bool(re.search(r"stomach\s+is\s+nearing\s+its\s+capacity", clean, re.IGNORECASE))
+        if quaff_n:
+            v = min(48.0, max(v + quaff_n, 44.0) if (v + quaff_n) >= 43.5 else 45.0) if near else min(v + quaff_n, 43.0)
+            st.pop("food_full_utc", None)
+            st.pop("food_since_utc", None)
+            st.pop("refused_until_utc", None)
+        elif near:
+            v = max(v, 44.0)
+
+        if CONSUMABLE_STOMACH_FULL_RE.search(clean):
+            st["refused_until_utc"] = now_u + 60.0
+            since = st.get("food_since_utc")
+            if since is None:
+                since = now_u
+                st["food_since_utc"] = since
+            if v < 46.5 and (now_u - float(since)) < 600.0:
+                st["food_full_utc"] = now_u
+            else:
+                v = max(v, 48.0)
+
+        st["thirst"] = round(float(v), 4)
+        st["updated_utc"] = float(now_u)
+        self.db.set_kv("stomach_state", st)
+        return st
+
     def select_combat_heal_consumable(
         self,
         *,
@@ -1542,7 +1627,15 @@ class SuppliesManager:
         cands = self._eligible_consumables(roles=("healing",), in_combat=True, allow_unverified=False)
         if not cands:
             return None
-        top = cands[0]
+        stomach_blocked, _ = self.is_potion_stomach_blocked()
+        top = None
+        for cand in cands:
+            if stomach_blocked and str(cand.get("item_type") or "").lower() == "potion":
+                continue
+            top = cand
+            break
+        if top is None:
+            return None
         verb = "quaff" if str(top["item_type"]).lower() == "potion" else "recite"
         return {
             "kind": "consumable",
@@ -1600,6 +1693,10 @@ class SuppliesManager:
             return {"used": False, "reason": f"item_level_{item['item_level']}_exceeds_{char_lvl}"}
 
         itype = str(item.get("item_type") or "").lower()
+        if itype == "potion":
+            stomach_blk, stomach_why = self.is_potion_stomach_blocked()
+            if stomach_blk:
+                return {"used": False, "reason": stomach_why, "stomach_full": True, "item_key": item["item_key"]}
         if itype == "scroll" and st.get("intelligence") is None:
             await self.ensure_score_stats()
             st = self.db.get_character_state()
@@ -1649,6 +1746,16 @@ class SuppliesManager:
                 "item_key": item["item_key"],
             }
 
+        if CONSUMABLE_STOMACH_FULL_RE.search(joined):
+            self.record_stomach_event(joined)
+            return {
+                "used": False,
+                "reason": "stomach_cannot_contain_any_more",
+                "stomach_full": True,
+                "item_key": item["item_key"],
+                "lines": res.lines,
+            }
+
         if CONSUMABLE_PERM_REJECT_RE.search(joined):
             self.record_consumable_failure(
                 item["item_key"],
@@ -1683,6 +1790,9 @@ class SuppliesManager:
                 "item_key": item["item_key"],
                 "lines": res.lines,
             }
+
+        if itype == "potion":
+            self.record_stomach_event(joined)
 
         rem_uses = max(0, int(item.get("uses") or 1) - 1)
         if rem_uses > 0 and int(item.get("uses") or 1) > 1:

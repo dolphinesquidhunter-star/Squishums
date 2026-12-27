@@ -59,6 +59,7 @@ STRUCTURAL_MOVE_FAILURE_PATTERNS: tuple[str, ...] = (
     "it's locked",
     "are not allowed",
     "only members",
+    "not ready to go",
 )
 
 TRANSIENT_CONCENTRATION_OR_LAG_PATTERNS: tuple[str, ...] = (

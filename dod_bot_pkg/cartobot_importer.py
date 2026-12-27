@@ -30,7 +30,7 @@ from dod_bot_pkg.knowledge import (
     sha256_text,
 )
 
-CARTOBOT_IMPORTER_VERSION = "cartobot_bundle_importer_v2.2"
+CARTOBOT_IMPORTER_VERSION = "cartobot_bundle_importer_v2.3"
 
 DEFAULT_CARTOBOT_ZIP_URL = "https://gangien8000.ngrok.app/cartobot-src.zip"
 
@@ -1478,6 +1478,116 @@ def _build_extracted_records(
             "effects": {
                 "worn_pay": float(_cval("WORN_PAY", 0.3)),
                 "worn_min_cp": int(_cval("WORN_MIN_CP", 120)),
+            },
+        },
+        {
+            "key": "cb_ast_stomach_potion_cap",
+            "domain": "combat_mechanic",
+            "subject": "stomach fullness THIRST_CAP POTION_ROOM and combat potion refusal",
+            "predicate": "potion_refusal_and_stomach_tracking",
+            "origin": "cartobot_tested",
+            "lines": (
+                f"{_cline('THIRST_CAP', 'L338-345')}, "
+                f"{_cline('Bot.stomach_scan', 'L2562-2620')}"
+            ),
+            "text": (
+                f"misc.c do_quaff/do_drink refuses potions ('Your stomach cannot contain any more.') both in combat and out of combat "
+                f"at THIRST_CAP={int(_cval('THIRST_CAP', 48))} thirst or 48 fullness. Fountains set thirst to 50 (stored 49) decaying at "
+                f"1 pt/{int(_cval('THIRST_DECAY', 210))}s conservative; 'nearing its capacity' indicates >=44; 'You are full.' blocks potions for "
+                f"FOOD_BLOCK={int(_cval('FOOD_BLOCK', 280))}s. Require POTION_ROOM={int(_cval('POTION_ROOM', 4))} headroom before potion-assisted rounds, "
+                f"never decrement refused potions, and fall through immediately to flee/recovery."
+            ),
+            "effects": {
+                "thirst_cap": int(_cval("THIRST_CAP", 48)),
+                "thirst_decay_sec": int(_cval("THIRST_DECAY", 210)),
+                "potion_room_min": int(_cval("POTION_ROOM", 4)),
+                "food_block_sec": int(_cval("FOOD_BLOCK", 280)),
+                "refuses_in_combat_and_ooc": True,
+                "fountain_sets_thirst": 50,
+            },
+        },
+        {
+            "key": "cb_ast_gear_wear_and_numbered_repair",
+            "domain": "equipment_rule",
+            "subject": "damage_obj gear wear conditions and numbered multi-copy repair",
+            "predicate": "durability_wear_and_numbered_repair",
+            "origin": "cartobot_tested",
+            "lines": (
+                f"{_cline('REPAIR_COND', 'L325-330')}, "
+                f"{_cline('Bot.repair_trip', 'L6768-6847')}"
+            ),
+            "text": (
+                "DoD damage_obj can erode armor AC (-1 on >10 dmg hits, scrapped at 0). Repair conditions match REPAIR_COND "
+                "(need of repair|badly worn|worthless|almost broken) with REPAIR_BAD severe gating (great need|dire need|badly worn|worthless|almost broken) "
+                f"and REPAIR_GAP={int(_cval('REPAIR_GAP', 1200))}s (600s retry when still damaged). Blacksmith Orun (#16948) requires `remove <kw>` "
+                "for ALL copies of dual-slot duplicates, `repair <kw>` / `repair 2.<kw>`, then `wear`/`wield`, ignoring ambient room chatter."
+            ),
+            "effects": {
+                "repair_cond_pattern": _cval("REPAIR_COND", {}).get("pattern") if isinstance(_cval("REPAIR_COND"), dict) else "need of repair|badly worn|worthless|almost broken",
+                "repair_bad_pattern": _cval("REPAIR_BAD", {}).get("pattern") if isinstance(_cval("REPAIR_BAD"), dict) else "great need|dire need|badly worn|worthless|almost broken",
+                "repair_gap_sec": int(_cval("REPAIR_GAP", 1200)),
+                "repair_retry_still_damaged_sec": 600,
+                "blacksmith_vnum": 16948,
+                "numbered_dual_copy_repair": True,
+            },
+        },
+        {
+            "key": "cb_ast_warmup_cramps_disambiguation",
+            "domain": "skill",
+            "subject": "warmup cramps Missvict active vs warm_off disambiguation",
+            "predicate": "warmup_already_active_vs_fail",
+            "origin": "cartobot_tested",
+            "lines": f"{_cline('Bot.warm_up', 'L6636-6671')}",
+            "text": (
+                "skills.dat emits Missvict ('develop cramps in your side') both when warmup (~40m affect) is already active "
+                "and when warmup fails (~5% at 95%). Track warm_off + warm_max HP: after 'Your muscles have cooled down' or when inactive, "
+                "cramps retries in 60s; when warmup is already active, cramps waits 3600s to avoid 5s command-lag loops."
+            ),
+            "effects": {
+                "active_cramps_cooldown_sec": 3600,
+                "inactive_or_cooled_cramps_retry_sec": 60,
+                "warmup_success_cooldown_sec": 14400,
+                "tracks_warm_off_and_warm_max": True,
+            },
+        },
+        {
+            "key": "cb_ast_move_refusal_and_kill_answer",
+            "domain": "navigation",
+            "subject": "MOVE_REFUSAL not ready to go ambient fighting guard and scroll food guard",
+            "predicate": "move_refusal_and_food_regex_safety",
+            "origin": "cartobot_tested",
+            "lines": f"{_cline('MOVE_REFUSAL', 'L68-78')}, {_cline('Bot.is_food', 'L6011-6034')}",
+            "text": (
+                "Treat 'not ready to go' ('You are not ready to go down that path.') as a level/range MOVE_REFUSAL without blocking exits on "
+                "ambient room prose containing 'fighting' (e.g. 'Better leave the room before the fighting starts.'). Explicitly exclude "
+                "\\bscroll\\b|\\bpotion\\b in food matching so 'scroll' never false-matches 'roll'."
+            ),
+            "effects": {
+                "move_refusal_not_ready_to_go": True,
+                "ignore_ambient_fighting_prose": True,
+                "exclude_scroll_potion_from_food": True,
+            },
+        },
+        {
+            "key": "cb_world_daikomu_and_fillers_l80",
+            "domain": "progression",
+            "subject": "Ninja Leader #27509 Daikomu and 24-kind Shadow Wood / Kendermore / Temple of the Moon fillers",
+            "predicate": "l62_to_l80_xp_rotation_and_taper",
+            "origin": "cartobot_tested",
+            "lines": f"README L1305-1405; dodbot.py {_cline('Bot.round_scale', 'L2810-2818')}",
+            "text": (
+                "Ninja Leader (#27509, L80, ~20.3k HP, sentinel/invis in Daikomu NO_MOB entrance #27517 west of Shadow Wood #6185) pays "
+                "cap XP at L77 and tapers via fight.c xp_compute (`max(0, min(13, victim_level - player_level + 10)) / 13` in round_scale). "
+                "Rotated with 24 filler kinds across Shadow Wood (#6157-#6185), Kendermore (#6108 west, L5-25), and Temple of the Moon (#6003 north, L32-40) "
+                "to flush the L77-80 20-slot kill list (filler area-file survey candidates remain unverified until live kills)."
+            ),
+            "effects": {
+                "ninja_leader_vnum": 27509,
+                "ninja_room_vnum": 27517,
+                "vnum_ranges": [[27509, 27517], [6003, 6185]],
+                "round_scale_formula": "max(0, min(13, mob_level - player_level + 10)) / 13",
+                "filler_kind_target": 24,
+                "blacksmith_orun_vnum": 16948,
             },
         },
     ]
