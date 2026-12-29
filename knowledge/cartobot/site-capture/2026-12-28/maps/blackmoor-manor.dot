@@ -1,0 +1,32 @@
+// Source: https://gangien8000.ngrok.app/maps/blackmoor-manor.dot
+// Captured: 2026-12-28
+digraph "Blackmoor Manor" {
+node [shape=box,fontsize=9];
+r400 [label="#400 Entrance to the House"];
+r403 [label="#403 The East Hall"];
+r409 [label="#409 The Eastern Storage Room"];
+r402 [label="#402 The Ground Level Hallway"];
+r405 [label="#405 The Study"];
+r404 [label="#404 The Bedroom"];
+r408 [label="#408 A Closet"];
+r401 [label="#401 The West Hall"];
+r407 [label="#407 The Western Storage Room"];
+r400 -> r402 [label="n",fontsize=7];
+r400 -> r403 [label="e",fontsize=7];
+a\_town\_of\_blackmoor [label="to Town of Blackmoor",shape=ellipse,style=dashed];
+r400 -> a\_town\_of\_blackmoor [label="s",fontsize=7,style=dashed];
+r400 -> r401 [label="w",fontsize=7];
+r403 -> r409 [label="e",fontsize=7];
+r403 -> r400 [label="w",fontsize=7];
+r409 -> r403 [label="w",fontsize=7];
+r402 -> r405 [label="e",fontsize=7];
+r402 -> r400 [label="s",fontsize=7];
+r402 -> r404 [label="w",fontsize=7];
+r405 -> r402 [label="w",fontsize=7];
+r404 -> r402 [label="e",fontsize=7];
+r404 -> r408 [label="w",fontsize=7];
+r408 -> r404 [label="e",fontsize=7];
+r401 -> r400 [label="e",fontsize=7];
+r401 -> r407 [label="w",fontsize=7];
+r407 -> r401 [label="e",fontsize=7];
+}
