@@ -23,19 +23,6 @@ class RepositoryDecisionIntegrationTests(unittest.TestCase):
 
     def test_hunting_receives_archive_room_risk_as_advisory_metadata(self) -> None:
         room = self.db.upsert_room(200, "Old Crypt", "Test Area", visited=True)
-        self.db.conn.execute(
-            """
-            CREATE TABLE cartobot_repository_records (
-                dataset TEXT NOT NULL,
-                record_key TEXT NOT NULL,
-                source_path TEXT NOT NULL,
-                source_url TEXT,
-                record_json TEXT NOT NULL,
-                snapshot_id TEXT NOT NULL,
-                PRIMARY KEY(dataset, record_key)
-            )
-            """
-        )
         for dataset, record in (
             ("rooms", {"vnum": 200, "visits": 43, "flags": "danger"}),
             ("death_rooms", {"vnum": 200, "name": "Old Crypt"}),
