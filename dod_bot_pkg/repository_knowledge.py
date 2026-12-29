@@ -607,3 +607,89 @@ def get_historical_dashboard_snapshot(db: BotDatabase) -> Optional[dict[str, Any
     if not isinstance(payload, dict):
         return None
     return payload
+
+
+def get_repository_room_telemetry(
+    db: BotDatabase,
+    *,
+    vnums: Optional[set[int]] = None,
+) -> dict[int, dict[str, Any]]:
+    """Return dated Cartobot room observations keyed by vnum, without promoting them to live facts.
+
+    Death-room markers, source flags, visit counts and unexplored-exit markers remain
+    separate fields so callers can apply cautious scoring without rewriting local rooms.
+    """
+    exists = db.conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='cartobot_repository_records'"
+    ).fetchone()
+    if not exists:
+        return {}
+    wanted = {int(v) for v in vnums} if vnums is not None else None
+    rows = db.conn.execute(
+        "SELECT dataset, record_json FROM cartobot_repository_records "
+        "WHERE dataset IN ('rooms', 'death_rooms', 'unexplored_exit_rooms')"
+    ).fetchall()
+    result: dict[int, dict[str, Any]] = {}
+    for row in rows:
+        try:
+            payload = json.loads(row["record_json"] or "{}")
+        except (TypeError, ValueError):
+            continue
+        vnum = _int_or_none(payload.get("vnum"))
+        if vnum is None or (wanted is not None and vnum not in wanted):
+            continue
+        entry = result.setdefault(vnum, {
+            "vnum": vnum,
+            "archive_death_room": False,
+            "archive_unexplored_exit_room": False,
+            "archive_visit_count": None,
+            "archive_source_flags": "",
+            "provenance": "cartobot_repository_snapshot",
+            "snapshot_date": "2026-12-28",
+        })
+        dataset = str(row["dataset"])
+        if dataset == "death_rooms":
+            entry["archive_death_room"] = True
+        elif dataset == "unexplored_exit_rooms":
+            entry["archive_unexplored_exit_room"] = True
+        elif dataset == "rooms":
+            visits = _int_or_none(payload.get("visits"))
+            entry["archive_visit_count"] = max(0, visits or 0)
+            entry["archive_source_flags"] = str(payload.get("flags") or "")
+    return result
+
+
+def get_repository_mob_prior(db: BotDatabase, mob_name: str) -> Optional[dict[str, Any]]:
+    """Find an exact-name/keyword historical Cartobot mob prior; never fuzzy-match unrelated mobs."""
+    raw = re.sub(r"^\\s*(?:a|an|the)\\s+", "", str(mob_name or ""), flags=re.IGNORECASE).strip()
+    wanted = re.sub(r"[^a-z0-9]+", " ", raw.lower()).strip()
+    if not wanted:
+        return None
+    exists = db.conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='cartobot_mobs'"
+    ).fetchone()
+    if not exists:
+        return None
+    rows = db.conn.execute(
+        "SELECT mob_line, keyword, kill_level, wins, flees, deaths, notes, snapshot_id "
+        "FROM cartobot_mobs"
+    ).fetchall()
+    best: Optional[dict[str, Any]] = None
+    best_rank = -1
+    for row in rows:
+        keyword = re.sub(r"[^a-z0-9]+", " ", str(row["keyword"] or "").lower()).strip()
+        line = str(row["mob_line"] or "")
+        line_name = re.sub(r"^\\s*(?:a|an|the)\\s+", "", line, flags=re.IGNORECASE)
+        line_name = re.sub(r"\\s+(?:is|are)\\s+here\\.?\\s*$", "", line_name, flags=re.IGNORECASE)
+        normalized_line = re.sub(r"[^a-z0-9]+", " ", line_name.lower()).strip()
+        rank = 2 if keyword and keyword == wanted else (1 if normalized_line == wanted else 0)
+        if rank > best_rank:
+            best_rank = rank
+            best = dict(row)
+    if best_rank <= 0 or best is None:
+        return None
+    return {
+        **best,
+        "provenance": "cartobot_historical_archive",
+        "is_live_verified": False,
+    }
