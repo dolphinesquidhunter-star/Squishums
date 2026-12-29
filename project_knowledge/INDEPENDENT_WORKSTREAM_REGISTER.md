@@ -1,0 +1,86 @@
+# Independent engineering workstream — 2026-12-29
+
+Owner: ChatGPT independent GitHub workstream. This is not Claude's exhaustive code audit and does not replace Hydrogen's implementation work.
+
+## Verified repository baseline
+
+| Ref / PR | State at inspection | Head SHA |
+|---|---|---|
+| main | Default branch; not modified by this workstream | 8ba04ff3913b31ddac3955eafef6d7dfd60c755e |
+| PR #3 copilot/directional-log-replay → main | Open, non-draft; GitHub mergeable=false; 6 files | 248bc7127f8f69c081c25e70fff1920a5a227bbe |
+| PR #7 issue-2/phase1-replay-accounting → main | Open draft, mergeable; 14 files; 3 commits behind main | 499a8541a737eabca4a0f4ecaf866b67de74bd4b |
+| PR #8 issue-2/persistent-local-knowledge → PR #7 branch | Open draft, mergeable; 19 files; 72 commits ahead of base | 7b0049f4cc25376be9edf39ec8733a34e38b02b9 at initial inspection; later changes by this workstream only add/remove its DB-publisher workflow |
+| PR #5 | Closed, merged; cleaned map/site capture | 08df4579380df78d1927221245f2cb192e9895ba |
+| PR #6 | Closed, merged; restored historical telemetry/death-room annotations | 93c1fae94b405bc1115a656bde8e291fb1010bb9 |
+
+Issue #2 remains open. Acceptance requires complete source-unit disposition and functional integration with provenance and exercised runtime paths; safe offline replay must suppress outbound commands; live evidence must be reported separately. No basis was found to mark it complete.
+
+Other branches observed: Audit, cartobot/restore-site-telemetry-2026-12-28, cartobot/site-capture-2026-12-28, copilot/directional-log-replay, dolphinesquidhunter-star-Knowledge, knowledge-pack, issue-2/phase1-replay-accounting, issue-2/persistent-local-knowledge. Claude's Audit branch was not modified.
+
+## CI and evidence
+
+- PR #8 head 7b0049f4: evidence/replay workflow run 52624621236 completed success. DB-publisher run 52624612085 also completed success.
+- Earlier DB-publisher run 52624521156 failed because release creation returned HTTP 403 (GITHUB_TOKEN lacked release permission); later workflow used Actions artifacts.
+- PR #7's description reports a historical successful run on older code commit 53cca586...; this is not current-head verification.
+- PR #3's description reports 12 replay tests and 10 post-implementation regression tests passed, but PR #3 currently reports mergeable=false and PR #7 separately ports those changes.
+- Main contains Squishums_Hydrogen_Numbered_Audit_Report.md, pinned to old commit 31060ca... and explicitly saying no new tests were run for that report. It is not a fresh audit of current main.
+- Main contains dod_bot_pkg/db.py and dod_bot_pkg/verify_launcher.py, including a read-only staging DB preflight/backup verifier. .gitignore excludes *.db, WAL/SHM, local credentials and backups.
+
+## Database transfer and handling
+
+The user-provided Drive file was successfully downloaded by GitHub Actions. The retrieved artifact named dod-master-database contained dod_master.db at 138,002,432 bytes. Extracted SHA-256:
+
+07ce7c30e940f35a3e21f72ca13df5bc44af034047af88476583fbc03fe43712
+
+Independent checks:
+- PRAGMA integrity_check returned ok.
+- 143 sqlite_master table entries (142 ordinary tables plus sqlite_sequence); zero views.
+- This is the original source DB, not an enriched/rebuilt DB and not a source-tree Git object.
+- Keyword scan found password-related help text and redacted placeholders in raw logs; these are not evidence of an actual password. An earlier scan recorded no credential-assignment-pattern hits. Neither scan proves the personal operational DB is safe for public distribution. Treat it as sensitive pending review/minimization.
+- No DB file is tracked on main.
+
+The DB publisher workflow was added by this workstream to PR #8 and then removed. Three public Actions artifacts named dod-master-database were identified: 18187543162, 18189226097, 18187592569. Initial browser cleanup deleted zero. A narrowly scoped cleanup workflow using actions: write was then added to PR #8 at commit 796669cce1cabbcbf39bbc877fcd3c1593eecac4; its run was queued at report time. Do not claim removal until the run succeeds and the artifact list is rechecked. No raw DB was committed to Git.
+
+## Cartobot source and capture
+
+- PR #5 and PR #6 are merged. The Dec 28 site capture retains 46 areas, 2,587 rooms, 1,243 mobs, 737 items, 46 DOT maps, 46 SVGs and 124 PNG screenshots. PR #6 documents 1,687,213 visits, mob win/flee/death estimates, area danger counts and 1,336 map death-room markers.
+- Main's recursive tree contains only cartobot-src (1).zip at root and under cartobot/. No cartobot-src (3) was found in main, the current Cartobot capture/restore branch trees, or the Audit branch tree inspected. The knowledge ledger records that source (3) was absent on disk and fallback was used. Source (3) is not confirmed integrated.
+- No separate Dec 29 capture directory was found in inspected main tree; known committed site-capture folder is dated 2026-12-28. Do not relabel it Dec 29 without source evidence.
+
+## Independent findings register
+
+| ID | Severity | Source | Finding | Proposed fix | Status |
+|---|---|---|---|---|---|
+| CHATGPT-DB-01 | S1 exposure risk | ChatGPT + GitHub Actions | Original operational DB was published as public Actions artifacts. Artifact SHA matches Drive file; integrity is good, but public distribution is not a safe default for personal/session data. | Remove publisher; delete only named DB artifacts; verify no copies remain. Keep DB in controlled private storage pending sanitization. | Publisher removed from PR #8. Cleanup workflow at 796669c...; run queued, artifact deletion pending verification. |
+| CHATGPT-CART-01 | S2 | Repository tree + merged PRs + existing ledger | Current tree has only source (1) ZIPs; ledger notes source (3) absent and fallback used. Dec 28 world capture merged; no Dec 29 capture identified. | Hydrogen: identify authoritative source (3) bytes/hash/version and ingest only after provenance validation; reconcile against site capture. | Confirmed missing from inspected Git trees; elsewhere availability unverified. |
+| CHATGPT-PR-01 | S2 | GitHub PR state | PR #3 is open/non-mergeable; PR #7 ports its directional replay changes but is 3 commits behind main; PR #8 depends on PR #7. | Reconcile PR #3/#7 duplicate implementation and refresh PR #7 base through its owner after conflict review. | Confirmed; no rebase/merge performed. |
+| CHATGPT-DB-02 | S2 | SQLite artifact inspection | Source DB is valid but predates current Cartobot snapshot. Earlier inventory: 43 areas/2,511 rooms/1,110 mobs/638 items; PR #8 readiness expects 46/2,587/1,243/737 plus map assets. | Build offline from authoritative DB plus merged Dec 28 archive; validate counts, binary map assets, provenance and readiness. | Confirmed mismatch; source DB untouched. |
+| CHATGPT-CI-01 | S3 | GitHub Actions | Release route failed 403; artifact route passed. Cleanup run pending. | Remove publisher and verify current PR #8 evidence/replay CI. | Publisher removed; cleanup/latest CI pending. |
+| CHATGPT-AUDIT-01 | Info | Existing audit report | Existing consolidated audit report is pinned to an old snapshot and says no new tests were run. | Keep Claude's ongoing current audit authoritative; this register covers independent operations/evidence only. | Confirmed; no duplicate full code audit attempted. |
+
+## Independent work queue
+
+| Rank | Task | Impact / urgency | Independence / effort / risk | Acceptance and verification |
+|---|---|---|---|---|
+| 1 | Remove public DB artifacts and stop publisher | Critical exposure containment | Independent; low effort; moderate risk (delete exact named artifacts only) | Publisher absent; only 3 named DB artifacts removed; issue-2 artifacts unchanged; re-list to confirm. |
+| 2 | Reconcile DB against merged Dec 28 archive | High | Independent data engineering; medium effort/risk | Offline builder verifies input hashes; row counts match manifest; map binaries retained; original DB unchanged; integrity_check ok. |
+| 3 | Reconcile PR #7 base drift and PR #3 overlap | High blocker | Independent metadata/diff; medium effort, low risk | Conflict-free integration plan; distinct remaining value; no branch rewrite by this workstream. |
+| 4 | Add DB readiness/provenance regression tests | High | Independent; medium effort, low risk | Fresh/partial/stale DB and missing map/class/help fail closed; complete DB opens read-only and evidence query preserves provenance. |
+| 5 | Verify Cartobot rooms/exits/mobs/items/shops/drops at runtime | High | Independent analysis; medium/high effort, medium risk | Trace DB records through queries/planner/gated command/outcome with provenance and representative tests. |
+| 6 | Complete Issue #2 semantic disposition and integration metrics | High | Independent ledger work; high effort, low code risk | Every unit hash-bound and dispositioned; functional denominator explicit; exercised consumer paths only. |
+| 7 | Refresh docs/CI claims | Medium | Independent; low effort/risk | No stale SHA or unsupported completion claims; offline/live distinction explicit. |
+
+## Hydrogen handoff
+
+1. Authoritative Cartobot source: project_knowledge/KNOWLEDGE_INTEGRATION_LEDGER.md row cartobot3_precedence_and_slist_preload; dod_bot_pkg/cartobot_importer.py and resolve_cartobot_bundle_path(). Confirm source (3) bytes/hash/version before ingestion. Current Git trees show only source (1) ZIPs. Add a regression preventing silent source (1) substitution when (3) is required, unless a documented fallback is deliberately selected.
+2. DB readiness: dod_bot_pkg/brain.py, db.py, repository_knowledge.py, knowledge_access.py, PERSISTENT_KNOWLEDGE_ARCHITECTURE.md. PR #8 expects 46/2,587/1,243/737 and 124/46/46 map assets, while Drive DB predates these counts. Build offline only; startup remains read-only/importer-free.
+3. Runtime consumers: planner.py, hunting.py, mapper.py, bosses.py. Verify room topology/exits, visits/danger, mob priors, item source, shop price and drop data each reach an eligible runtime query/decision with historical provenance. Do not promote historical item leads to equip facts.
+4. PR dependency: PR #7 is integration prerequisite for PR #8; PR #3 overlaps directional replay. Resolve ownership/duplication without overwriting concurrent work.
+
+## Claude separation
+
+Claude's Audit branch exists at observed head 3da594a2d1df6507a0d7505332dc2d99549cedf2. This workstream did not modify that branch or repeat a full source-code audit. Future overlap should be recorded as an independent confirmation and linked to Claude's finding rather than replacing its provenance.
+
+## Completion rules
+
+Offline tests are not live gameplay proof. DB integrity is not proof of safe public distribution or complete coverage. A row in SQLite is not proof of runtime use. No issue/PR is marked complete. No merge, rebase, force-push, main-branch change, live MUD connection, or production DB mutation was performed.
