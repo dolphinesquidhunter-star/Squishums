@@ -67,7 +67,7 @@ jobs:
           python -m unittest discover -s tests -p 'test_mapper.py' -v
       - name: Test directional replay
         run: python -m unittest discover -s tests -p 'test_replay_and_simulation.py' -v
-      - name: Test help import and regression verification
+      - name: Test legacy help-parser regressions (offline tooling only)
         run: python -m unittest discover -s tests -p 'test_post_impl_defect_verification.py' -v
       - name: Compile Python sources
         run: python -m compileall -q dod_bot_pkg scripts tests
