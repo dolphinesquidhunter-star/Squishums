@@ -3764,15 +3764,20 @@ class BotBrain:
         domains = {
             "help_topics": "help_topics",
             "class_skills": "skills",
+            "class_profiles": "skills",
             "rooms": "rooms",
             "areas": "areas",
             "mobs": "mobs",
             "items": "items",
+            "cartobot_areas": "cartobot_areas",
             "cartobot_rooms": "cartobot_rooms",
             "cartobot_exits": "cartobot_exits",
             "cartobot_mobs": "cartobot_mobs",
             "cartobot_items": "cartobot_items",
             "map_assets": "cartobot_repository_map_assets",
+            "map_screenshots": "cartobot_repository_map_assets",
+            "map_svgs": "cartobot_repository_map_assets",
+            "map_dot_maps": "cartobot_repository_map_assets",
             "archive_records": "cartobot_repository_records",
             "knowledge_claims": "knowledge_claims",
             "command_help_captures": "command_captures",
@@ -3786,25 +3791,53 @@ class BotBrain:
             if not exists:
                 counts[domain] = 0
                 continue
-            counts[domain] = int(
-                self.db.conn.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0]
-            )
+            if domain == "class_profiles":
+                counts[domain] = int(
+                    self.db.conn.execute(
+                        "SELECT COUNT(DISTINCT LOWER(TRIM(class))) FROM skills "
+                        "WHERE TRIM(COALESCE(class, '')) <> ''"
+                    ).fetchone()[0]
+                )
+            elif domain in ("map_screenshots", "map_svgs", "map_dot_maps"):
+                asset_type = {
+                    "map_screenshots": "screenshot",
+                    "map_svgs": "map_svg",
+                    "map_dot_maps": "map_dot",
+                }[domain]
+                counts[domain] = int(
+                    self.db.conn.execute(
+                        "SELECT COUNT(*) FROM cartobot_repository_map_assets WHERE asset_type=?",
+                        (asset_type,),
+                    ).fetchone()[0]
+                )
+            else:
+                counts[domain] = int(
+                    self.db.conn.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0]
+                )
         populated = {name: count for name, count in counts.items() if count > 0}
-        required_domains = (
-            "help_topics",
-            "class_skills",
-            "areas",
-            "rooms",
-            "mobs",
-            "items",
-            "cartobot_rooms",
-            "cartobot_exits",
-            "cartobot_mobs",
-            "cartobot_items",
-            "map_assets",
-            "archive_records",
-        )
-        missing_required = [name for name in required_domains if counts.get(name, 0) == 0]
+        required_minimums = {
+            "help_topics": 1,
+            "class_skills": 1,
+            "class_profiles": 13,
+            "areas": 1,
+            "rooms": 1,
+            "mobs": 1,
+            "items": 1,
+            "cartobot_areas": 46,
+            "cartobot_rooms": 2587,
+            "cartobot_exits": 1,
+            "cartobot_mobs": 1243,
+            "cartobot_items": 737,
+            "archive_records": 5991,
+            "map_screenshots": 124,
+            "map_svgs": 46,
+            "map_dot_maps": 46,
+        }
+        required_domains = tuple(required_minimums)
+        missing_required = [
+            name for name, minimum in required_minimums.items()
+            if counts.get(name, 0) < minimum
+        ]
         populated_required = [
             name for name in required_domains if counts.get(name, 0) > 0
         ]
@@ -3813,8 +3846,10 @@ class BotBrain:
             else ("ready" if not missing_required else "partial")
         )
         coverage = round(
-            100.0 * sum(1 for name in required_domains if counts.get(name, 0) > 0)
-            / len(required_domains),
+            100.0 * sum(
+                1 for name, minimum in required_minimums.items()
+                if counts.get(name, 0) >= minimum
+            ) / len(required_minimums),
             1,
         )
         return {
@@ -3826,6 +3861,7 @@ class BotBrain:
             "remote_fetches_used": False,
             "domain_counts": counts,
             "required_domains": list(required_domains),
+            "required_domain_minimums": required_minimums,
             "missing_required_domains": missing_required,
             "required_domain_coverage_pct": coverage,
             "populated_domains": sorted(populated),
