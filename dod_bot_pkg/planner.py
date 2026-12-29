@@ -173,9 +173,53 @@ class TaskPlanner:
         if any(tok in room_flags_low for tok in ("shut", "locked", "no_recall")):
             hazards.append("room:restricted_exit_or_recall")
 
+        archive_evidence: dict[str, Any] = {
+            "provenance": "cartobot_historical_archive",
+            "snapshot_date": "2026-12-28",
+            "current_room": None,
+            "active_mob": None,
+            "area_item_discoveries": [],
+        }
+        try:
+            from dod_bot_pkg.repository_knowledge import (
+                get_repository_mob_prior,
+                get_repository_room_telemetry,
+            )
+
+            current_room = self.db.get_room(str(rk)) if rk and hasattr(self.db, "get_room") else None
+            if current_room and current_room.get("vnum") is not None:
+                room_evidence = get_repository_room_telemetry(
+                    self.db, vnums={int(current_room["vnum"])}
+                )
+                archive_evidence["current_room"] = room_evidence.get(int(current_room["vnum"]))
+            if hunt_target:
+                mob_prior = get_repository_mob_prior(self.db, hunt_target)
+                if mob_prior:
+                    archive_evidence["active_mob"] = {
+                        key: mob_prior.get(key)
+                        for key in ("keyword", "kill_level", "wins", "flees", "deaths", "notes", "snapshot_id", "provenance")
+                    }
+            if cur_area and hasattr(self.db, "list_cartobot_items"):
+                archive_evidence["area_item_discoveries"] = [
+                    {
+                        "item_name": item.get("item_name"),
+                        "how_obtained": item.get("how_obtained"),
+                        "room_vnum": item.get("room_vnum"),
+                        "room_title": item.get("room_title"),
+                        "identified_text": item.get("identified_text"),
+                        "provenance": "cartobot_historical_archive",
+                        "equip_eligible": False,
+                    }
+                    for item in self.db.list_cartobot_items(area_name=cur_area)[:8]
+                ]
+        except Exception:
+            # Optional archive enrichment must never prevent a planning cycle.
+            pass
+
         return {
             "current_area": cur_area or None,
             "area_provenance": area_g.get("provenance_tier") if area_g else None,
+            "archive_evidence": archive_evidence,
             "active_hunt_target": hunt_target or None,
             "hunt_provenance": hunt_g.get("provenance_tier") if hunt_g else None,
             "hunt_avoid": bool(hunt_g.get("avoid_mob")) if hunt_g else False,

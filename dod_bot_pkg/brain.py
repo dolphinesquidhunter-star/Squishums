@@ -61,8 +61,6 @@ from dod_bot_pkg.hunting import (
 from dod_bot_pkg.integration import BotIntegrationHub
 from dod_bot_pkg.knowledge import (
     KnowledgeManager,
-    seed_cartobot_knowledge,
-    seed_empirical_log_knowledge,
     seed_player_knowledge,
 )
 from dod_bot_pkg.ladder import AreaLadderManager, KnatSurveyManager
@@ -784,6 +782,7 @@ class BotBrain:
         self.integration._last_room_key = init_st.get("room_key")
         self.integration._last_area = init_st.get("room_area")
         self.integration._last_level = int(init_st["level"]) if init_st.get("level") is not None else None
+
 
     def bind_command_gate(self, gate: CommandGate) -> CommandGate:
         """Bind a CommandGate consistently across BotBrain and every participating subsystem."""
@@ -1719,13 +1718,6 @@ class BotBrain:
                 and not self.kill_switch_active
                 and self.consecutive_capture_timeouts == 0
             ):
-                await self._startup_minimal_knowledge()
-
-            if (
-                self.login.is_logged_in
-                and not self.kill_switch_active
-                and self.consecutive_capture_timeouts == 0
-            ):
                 try:
                     await self.combat.sync_affects(force=True)
                     if getattr(self, "orchestrator", None) is not None:
@@ -1748,123 +1740,12 @@ class BotBrain:
                 and not self.kill_switch_active
                 and self.consecutive_capture_timeouts == 0
             ):
-                self.assimilate_repository_knowledge()
                 self.self_improver.recheck_blocked_goals()
             if self.login.is_logged_in and not self.kill_switch_active:
                 self.orchestrator.start("#botstart")
                 self.orchestrator.start_background_tasks()
         except asyncio.CancelledError:
             pass
-
-    def assimilate_repository_knowledge(self) -> dict[str, Any]:
-        """Idempotently assimilate empirical logs, egg.txt, Cartobot bundle/disk sources, and all 13-class slist Lv1-100 unlocks."""
-        import hashlib as _hashlib
-        from pathlib import Path as _Path
-
-        self.empirical_knowledge_seed_summary = seed_empirical_log_knowledge(self.knowledge)
-        if not self.db.conn.execute(
-            "SELECT 1 FROM knowledge_claims WHERE source_table = 'cartobot_source_bundle' LIMIT 1"
-        ).fetchone():
-            self.cartobot_knowledge_seed_summary = seed_cartobot_knowledge(self.knowledge)
-        _synced_new_knowledge = False
-        _slist_summary: Optional[dict[str, Any]] = None
-
-        # Preload full Lv1-100 slist unlocks for all 13 DoD classes (idempotent by file hash)
-        try:
-            from dod_bot_pkg.skills import import_slist_capture
-
-            _slist_path = _Path(__file__).resolve().parent.parent / "2026-12-20#23-05-18.txt"
-            if _slist_path.is_file():
-                _shash = _hashlib.sha256(_slist_path.read_bytes()).hexdigest()
-                _sledger = self.db.get_kv("slist_capture_import_ledger")
-                if not isinstance(_sledger, dict) or _sledger.get("file_hash") != _shash:
-                    _slist_summary = import_slist_capture(self.db, capture_path=_slist_path)
-                    if _slist_summary.get("imported"):
-                        self.db.set_kv(
-                            "slist_capture_import_ledger",
-                            {
-                                "file_hash": _shash,
-                                "path": str(_slist_path),
-                                "classes": _slist_summary.get("classes"),
-                                "total_entries": _slist_summary.get("total_entries"),
-                            },
-                        )
-                        _synced_new_knowledge = True
-                else:
-                    _slist_summary = {"imported": False, "reason": "already_up_to_date", "file_hash": _shash}
-        except Exception as exc:
-            logger.debug("Skipping startup slist capture import (%s)", exc)
-        self.slist_import_summary = _slist_summary
-
-        try:
-            from dod_bot_pkg.egg_importer import (
-                EGG_IMPORTER_VERSION,
-                import_egg_knowledge,
-                resolve_egg_path,
-            )
-
-            _egg_ledger = self.db.get_kv("egg_import_ledger")
-            _epath = resolve_egg_path()
-            if _epath.exists():
-                _egg_hash = _hashlib.sha256(_epath.read_bytes()).hexdigest()
-                if (
-                    not isinstance(_egg_ledger, dict)
-                    or _egg_ledger.get("importer_version") != EGG_IMPORTER_VERSION
-                    or _egg_ledger.get("file_hash") != _egg_hash
-                ):
-                    self.egg_import_summary = import_egg_knowledge(
-                        self.knowledge,
-                        egg_path=_epath,
-                        run_indexers=True,
-                        world_intel=self.world_intel,
-                    )
-                    _synced_new_knowledge = True
-        except Exception as exc:
-            logger.debug("Skipping egg.txt import (%s)", exc)
-
-        try:
-            from dod_bot_pkg.cartobot_importer import (
-                CARTOBOT_IMPORTER_VERSION,
-                compute_cartobot_effective_source_hash,
-                import_cartobot_bundle,
-                resolve_cartobot_bundle_path,
-            )
-
-            _ledger = self.db.get_kv("cartobot_bundle_import_ledger")
-            _bpath = resolve_cartobot_bundle_path()
-            if _bpath.exists():
-                _bhash = _hashlib.sha256(_bpath.read_bytes()).hexdigest()
-                _eff_hash = compute_cartobot_effective_source_hash(_bpath, _bhash)
-                if (
-                    not isinstance(_ledger, dict)
-                    or _ledger.get("importer_version") != CARTOBOT_IMPORTER_VERSION
-                    or _ledger.get("bundle_hash") != _bhash
-                    or _ledger.get("effective_source_hash") != _eff_hash
-                ):
-                    self.cartobot_bundle_import_summary = import_cartobot_bundle(
-                        self.knowledge,
-                        bundle_path=_bpath,
-                    )
-                    _synced_new_knowledge = True
-        except Exception as exc:
-            logger.debug("Skipping Cartobot bundle import (%s)", exc)
-
-        try:
-            self.cartobot_web_sync_summary = self.cartobot_sync.sync_if_due()
-        except Exception as exc:
-            logger.debug("Skipping Cartobot web sync (%s)", exc)
-        try:
-            if _synced_new_knowledge or not self.db.get_kv("knowledge_world_intel_synced_v1"):
-                self.world_intel.sync_to_knowledge_manager(self.knowledge)
-                self.db.set_kv("knowledge_world_intel_synced_v1", True)
-        except Exception as exc:
-            logger.debug("Skipping WorldIntel->Knowledge sync (%s)", exc)
-        self.survival.learn_regen_rooms_from_help()
-        return {
-            "slist": self.slist_import_summary,
-            "egg": getattr(self, "egg_import_summary", None),
-            "cartobot": getattr(self, "cartobot_bundle_import_summary", None),
-        }
 
     async def _reconnect_and_sync_affects(self) -> dict[str, Any]:
         ok = await self.login.ensure_logged_in()
@@ -1934,6 +1815,15 @@ class BotBrain:
 
     def start_autonomous_if_ready(self) -> None:
         if self.kill_switch_active or not self.is_bridge_connected():
+            return
+        knowledge_status = getattr(self, "startup_knowledge_summary", None)
+        if isinstance(knowledge_status, dict) and knowledge_status.get("status") != "ready":
+            missing = ", ".join(knowledge_status.get("missing_required_domains") or [])
+            self.panel_alert = (
+                "Persistent local knowledge database is incomplete; autonomous gameplay blocked. "
+                f"Missing domains: {missing or 'database unavailable'}"
+            )
+            self.engage_botstop("persistent_knowledge_incomplete")
             return
         if self.active_transport_mode() == "dev_telnet_research" or self.runtime_phase == "dev_research":
             logger.warning("Blocked autonomous gameplay start during development-only direct Telnet research phase.")
@@ -3869,9 +3759,136 @@ class BotBrain:
             except asyncio.CancelledError:
                 pass
 
+    def inspect_persistent_knowledge(self) -> dict[str, Any]:
+        """Inspect the already-open local knowledge database; never import or fetch source files."""
+        domains = {
+            "help_topics": "help_topics",
+            "help_archive": "help_entry_archive",
+            "hlist_manifest": "hlist_manifest",
+            "commands": "command_registry",
+            "class_skills": "skills",
+            "class_profiles": "skills",
+            "rooms": "rooms",
+            "areas": "areas",
+            "mobs": "mobs",
+            "items": "items",
+            "cartobot_areas": "cartobot_areas",
+            "cartobot_rooms": "cartobot_rooms",
+            "cartobot_exits": "cartobot_exits",
+            "cartobot_mobs": "cartobot_mobs",
+            "cartobot_items": "cartobot_items",
+            "map_assets": "cartobot_repository_map_assets",
+            "map_screenshots": "cartobot_repository_map_assets",
+            "map_svgs": "cartobot_repository_map_assets",
+            "map_dot_maps": "cartobot_repository_map_assets",
+            "archive_records": "cartobot_repository_records",
+            "knowledge_claims": "knowledge_claims",
+            "command_help_captures": "command_captures",
+        }
+        counts: dict[str, int] = {}
+        for domain, table in domains.items():
+            exists = self.db.conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+                (table,),
+            ).fetchone()
+            if not exists:
+                counts[domain] = 0
+                continue
+            if domain == "class_profiles":
+                counts[domain] = int(
+                    self.db.conn.execute(
+                        "SELECT COUNT(DISTINCT LOWER(TRIM(class))) FROM skills "
+                        "WHERE TRIM(COALESCE(class, '')) <> ''"
+                    ).fetchone()[0]
+                )
+            elif domain in ("map_screenshots", "map_svgs", "map_dot_maps"):
+                asset_type = {
+                    "map_screenshots": "screenshot",
+                    "map_svgs": "map_svg",
+                    "map_dot_maps": "map_dot",
+                }[domain]
+                counts[domain] = int(
+                    self.db.conn.execute(
+                        "SELECT COUNT(*) FROM cartobot_repository_map_assets WHERE asset_type=?",
+                        (asset_type,),
+                    ).fetchone()[0]
+                )
+            else:
+                counts[domain] = int(
+                    self.db.conn.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0]
+                )
+        populated = {name: count for name, count in counts.items() if count > 0}
+        required_minimums = {
+            "help_topics": 1,
+            "help_archive": 1,
+            "hlist_manifest": 1,
+            "commands": 1,
+            "class_skills": 1,
+            "class_profiles": 13,
+            "areas": 1,
+            "rooms": 1,
+            "mobs": 1,
+            "items": 1,
+            "cartobot_areas": 46,
+            "cartobot_rooms": 2587,
+            "cartobot_exits": 1,
+            "cartobot_mobs": 1243,
+            "cartobot_items": 737,
+            "archive_records": 5991,
+            "map_screenshots": 124,
+            "map_svgs": 46,
+            "map_dot_maps": 46,
+        }
+        required_domains = tuple(required_minimums)
+        missing_required = [
+            name for name, minimum in required_minimums.items()
+            if counts.get(name, 0) < minimum
+        ]
+        populated_required = [
+            name for name in required_domains if counts.get(name, 0) > 0
+        ]
+        status = (
+            "empty" if not populated_required
+            else ("ready" if not missing_required else "partial")
+        )
+        coverage = round(
+            100.0 * sum(
+                1 for name, minimum in required_minimums.items()
+                if counts.get(name, 0) >= minimum
+            ) / len(required_minimums),
+            1,
+        )
+        return {
+            "status": status,
+            "source": "existing_local_sqlite_database",
+            "database_path": self.db.db_path,
+            "loaded_at_startup": True,
+            "runtime_importers_used": False,
+            "remote_fetches_used": False,
+            "domain_counts": counts,
+            "required_domains": list(required_domains),
+            "required_domain_minimums": required_minimums,
+            "missing_required_domains": missing_required,
+            "required_domain_coverage_pct": coverage,
+            "populated_domains": sorted(populated),
+            "empty_domains": sorted(name for name, count in counts.items() if count == 0),
+        }
+
     async def run(self) -> None:
         if self._simulation_isolated:
             raise RuntimeError("Refusing live bridge server bind in simulation_isolated mode.")
+        # Knowledge is already resident in the persistent local SQLite database.
+        # Startup only inspects that database; it never imports repository files,
+        # contacts Cartobot, crawls help, or rebuilds knowledge from source artifacts.
+        try:
+            self.startup_knowledge_summary = self.inspect_persistent_knowledge()
+            if self.startup_knowledge_summary["status"] == "empty":
+                logger.error(
+                    "Persistent knowledge database is empty; autonomous gameplay will remain gated."
+                )
+        except Exception as exc:
+            self.startup_knowledge_summary = {"status": "error", "error": str(exc)}
+            logger.exception("Persistent local knowledge inspection failed")
         is_loopback = str(self._bridge_host).strip().lower() in ("127.0.0.1", "::1", "localhost")
         if not is_loopback and not self._bridge_token:
             raise RuntimeError(

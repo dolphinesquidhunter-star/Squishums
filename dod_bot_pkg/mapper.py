@@ -582,6 +582,7 @@ def find_shortest_path(
     include_unverified: bool = False,
     exclude_edges: Optional[set[tuple[str, str]]] = None,
     avoid_cartobot_danger: bool = True,
+    repository_death_room_penalty: int = 0,
 ) -> Optional[list[tuple[str, str]]]:
     """Dijkstra shortest path over verified exits (default) or opt-in unified/Cartobot exits.
 
@@ -618,6 +619,32 @@ def find_shortest_path(
         )
     else:
         adj_raw, room_meta = db.get_verified_adjacency()
+    if int(repository_death_room_penalty) > 0:
+        try:
+            from dod_bot_pkg.repository_knowledge import get_repository_room_telemetry
+
+            room_vnums: dict[str, int] = {}
+            for room_key, meta in room_meta.items():
+                vnum = meta.get("vnum")
+                if vnum is None:
+                    # The verified-only adjacency cache predates Cartobot metadata and
+                    # omits vnum; room keys preserve it as the leading component.
+                    try:
+                        vnum = int(str(room_key).split("::", 1)[0])
+                    except (TypeError, ValueError):
+                        vnum = None
+                if vnum is not None:
+                    room_vnums[str(room_key)] = int(vnum)
+                    meta["vnum"] = int(vnum)
+            archive_telemetry = get_repository_room_telemetry(
+                db, vnums=set(room_vnums.values())
+            )
+            for room_key, vnum in room_vnums.items():
+                if vnum in archive_telemetry:
+                    room_meta[room_key].update(archive_telemetry[vnum])
+        except Exception:
+            # Archive telemetry is advisory; pathfinding remains operational if absent.
+            pass
     below_ankheg = eff_level is None or int(eff_level) < int(ankheg_min_level)
     eval_ctx: Optional[dict[str, Any]] = None
     excluded_norm: set[tuple[str, str]] = {
@@ -732,6 +759,12 @@ def find_shortest_path(
                         step_cost += 6
 
             nxt = edge["to_room_key"]
+            nxt_meta = room_meta.get(str(nxt)) or {}
+            if (
+                int(repository_death_room_penalty) > 0
+                and nxt_meta.get("archive_death_room")
+            ):
+                step_cost += max(0, int(repository_death_room_penalty))
             needs_fly = bool(edge.get("requires_fly"))
             needs_climb = bool(edge.get("climb_skill"))
             if needs_fly or needs_climb:
