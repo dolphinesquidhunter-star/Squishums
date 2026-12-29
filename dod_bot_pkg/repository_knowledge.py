@@ -142,6 +142,14 @@ def import_cartobot_repository_archive(
     root = Path(root_dir) if root_dir is not None else Path(__file__).resolve().parent.parent
     archive = root / ARCHIVE_RELATIVE_PATH
     if not archive.is_dir():
+        cached_ledger = db.get_kv(LEDGER_KEY)
+        if isinstance(cached_ledger, dict):
+            return {
+                "status": "cached",
+                "imported": False,
+                **cached_ledger,
+                "reason": "repository_archive_not_present_but_local_database_is_populated",
+            }
         return {"status": "unavailable", "reason": "cartobot_archive_directory_missing", "imported": False}
 
     _ensure_archive_tables(db)
