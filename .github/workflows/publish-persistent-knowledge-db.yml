@@ -1,0 +1,49 @@
+name: Publish persistent gameplay database
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches: [main, "issue-2/phase1-replay-accounting"]
+
+permissions:
+  contents: write
+
+jobs:
+  publish-database:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'issue-2/persistent-local-knowledge'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Download the supplied SQLite database
+        run: |
+          python -m pip install --disable-pip-version-check gdown
+          gdown "https://drive.google.com/uc?id=1K68uHHeE2aZEGo2r7LcRwr5Z4edkCewr" -O dod_master.db
+          test "$(stat -c%s dod_master.db)" = "138002432"
+          echo "07ce7c30e940f35a3e21f72ca13df5bc44af034047af88476583fbc03fe43712  dod_master.db" | sha256sum --check
+      - name: Verify SQLite integrity
+        run: |
+          python - <<'PY'
+          import sqlite3
+          db = sqlite3.connect("file:dod_master.db?mode=ro", uri=True)
+          result = db.execute("PRAGMA integrity_check").fetchone()[0]
+          if result != "ok":
+              raise SystemExit(f"SQLite integrity_check failed: {result}")
+          print("SQLite integrity_check: ok")
+          PY
+      - name: Publish as a versioned GitHub release asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          TARGET_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          tag="persistent-knowledge-db-2026-12-29"
+          if ! gh release view "$tag" --repo "$REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$tag" dod_master.db \
+              --repo "$REPOSITORY" \
+              --target "$TARGET_SHA" \
+              --title "Persistent gameplay knowledge database (2026-12-29)" \
+              --notes "Verified SQLite database supplied for Squishums persistent local knowledge. SHA-256: 07ce7c30e940f35a3e21f72ca13df5bc44af034047af88476583fbc03fe43712. This release asset is the original database; it is not merged into source control."
+          else
+            gh release upload "$tag" dod_master.db --repo "$REPOSITORY" --clobber
+          fi
+          gh release view "$tag" --repo "$REPOSITORY" --json assets --jq '.assets[] | select(.name == "dod_master.db") | [.name,.size,.url] | @tsv'
