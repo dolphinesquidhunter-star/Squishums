@@ -38,3 +38,42 @@ A state delta without a correlated command is not proof of causation. A manually
   - *Assimilation*: `BotBrain.assimilate_repository_knowledge()` idempotently imports all valid DoD class `slist` tables (`>= 12` classes including `Warrior`, `Cleric`, `Mage`, `Paladin`, `Psionicist`, `Thief`, `Ranger`, `Angel`, `Demon`, `Druid`, `Augurer`, `Vampire`) into `skills` gated by `slist_capture_import_ledger`, and tracks `cartobot-src (3).zip` absence explicitly (`absent_on_disk_using_fallback`) alongside `effective_source_hash`.
   - *Behavioral Closures*: Permanent light protection (`survival.py`, `equipment.py`), `HELP TRAIN` disabled pre-gate (`skills.py`), `HIT_MARGIN = 2.5` burst gate (`bosses.py`), favor hysteresis (`tolerated -> liked`) + `prefer_easy` routing (`survival.py`, `hunting.py`, `planner.py`, `bosses.py`), alignment `150/220` soft/max + unknown-alignment safety (`survival.py`, `combat.py`, `hunting.py`), and post-flee `step_away_after_flee()` before recall scrolls (`survival.py`, `combat.py`).
   - *Verification*: 9 offline brain-level & progression checkpoint tests (`Lv 1 -> 10 -> 25 -> 50 -> 75 -> 80 -> 90 -> 100 -> dualclass`) in `tests/test_knowledge_assimilation_fixes.py` (`OFFLINE_VERIFIED`).
+
+## Direction-aware offline replay and current inventory baseline — 2026-12-28
+
+- The earlier directional replay work from PR #3 was not merged and was based on an older `main`. Its changes have been ported to a fresh branch from the current `main` rather than relying on the stale PR branch.
+- `dod_bot_pkg/replay_sim.py::import_raw_telnet_transcript` now accepts explicit four-tuples `(relative_time, text, prompt_hint, direction)`, with direction restricted to `inbound`, `outbound`, or `metadata`. Existing three-tuples retain their prior inbound meaning.
+- `ReplayRunner.replay_capture` sends only inbound lines and raw byte chunks through `BotBrain.on_incoming_line`. Outbound commands and metadata are retained in sequence and trace records but are not parsed as server output. Planner evaluations are limited to inbound prompts. Replay reports `commands_issued=0`; this is an offline replay metric, not a claim about historical command causation.
+- `dod_bot_pkg/egg_importer.py` canonicalizes a whitespace-wrapped sweeper topic only when removing whitespace yields exactly one HLIST topic. Ambiguous compact matches remain unchanged; no fuzzy multi-match selection is made.
+- The existing full-corpus help check covers the 816 distinct HLIST topics. This subset result is not a repository-wide source-accounting percentage.
+- `scripts/build_evidence_inventory.py` inventories tracked evidence and context files with SHA-256, byte size, and line/JSONL-record/JSON-document/archive-member/asset counts. It deliberately reports zero semantically dispositioned units until a reviewer records a disposition; inventory is not processing. Functional-integration percentage remains unmeasured until the useful-evidence denominator is established.
+- Current repository sources extend beyond the six artifacts used in the earlier 20,195-line replay snapshot: `LL.txt`, `kzi.txt`, the Cartobot source/document/archive variants, AISTUDIO capture/report files, project notes, and the dated Cartobot website map/data archive must also be accounted for. The inventory script defines the reproducible tracked-file scope; it does not claim these additional sources have been semantically processed.
+- No live game connection, credential access, character creation, or gameplay action was performed by this change. GitHub Actions run `52454769074` passed 8 inventory/disposition tests, 12 replay/simulation tests, 10 help-import/regression tests, and `compileall`; it published inventory artifact `18117745659`. The generated inventory covers 243 files / 71,586 total units and reports 0% semantically dispositioned, with functional integration and live verification unmeasured.
+
+## Historical transcript direction audit — 2026-12-28
+
+- The repository's plain-text logs are mixed-format, not uniformly response-only and not uniformly command-complete. Unambiguous client command echoes are present in some captures: `GPTR.txt:1-54` includes `help hlist`, then prompt-delimited `help movement`, `help movebasics`, and related requests; `GPTR2.txt:1-65` includes `quests`, `score`, `practice`, and `slist`; `2026-12-20#23-05-18.txt:1-2` begins with `slist mage` and later prompt-delimited class `slist` requests; `GPT3.txt:95-96` shows a prompt followed by `help hobgoblin keep`.
+- Other logs do not show the command text at those boundaries. For example, `LL.txt:730-748` has prompts followed by blank lines and Avatar/server output; `kzi.txt:102-115` has prompts followed by `Ok.` and status/equipment output. The application logs in these files include state/goal/fix summaries, but those summaries are not a substitute for the actual command dispatched.
+- Therefore direction must be classified per source and per record. An echoed command is outbound only when its position and syntax are unambiguous; game output, BotBrain diagnostics, prompts, session headers/footers, and blank separators remain distinct categories. Missing command text stays `UNKNOWN`/unpaired; do not invent commands or attribute state changes to a guessed command.
+- The new four-tuple transcript API supports explicit direction labels, but it does not automatically infer direction for old plain-text files. Full-log replay still needs a deterministic source-specific classifier and must report command/response pairing coverage separately from parser line coverage. A replay-generated planner decision at a prompt is not evidence that the historical bot made that decision.
+
+## Seven-log direction-classification run — 2026-12-29
+
+GitHub Actions run `52455414788` classified every logical line in the seven named historical text captures in source order and emitted per-line JSONL plus per-source command/response summaries. The classifier only marks a known command as outbound when it immediately follows a recognized session header or server prompt. It never attributes an echo to the bot: actor attribution remains unknown/manual-or-bot.
+
+| Source | Lines | Command echoes | Echoes with response before next prompt | Unpaired inbound lines |
+|---|---:|---:|---:|---:|
+| `GPT3.txt` | 112 | 2 | 2 | 0 |
+| `GPTR.txt` | 242 | 15 | 15 | 1 |
+| `GPTR2.txt` | 415 | 12 | 12 | 0 |
+| `2026-12-20#23-05-18.txt` | 1,672 | 14 | 14 | 1 |
+| `LL.txt` | 2,499 | 80 | 80 | 692 |
+| `kzi.txt` | 672 | 0 | 0 | 406 |
+| `egg.txt` | 17,082 | 0 | 0 | 12,219 |
+| **Total** | **22,694** | **123** | **123** | **13,319** |
+
+- All 123 detected command echoes had at least one response line before the next prompt (100% pairing among detected echoes). This is not proof that all commands were logged: 13,319 inbound lines remain unpaired, and the actor for every echoed command is unknown.
+- `kzi.txt`'s `Config which option?` lines were initially misclassified as commands. The allowlist was narrowed and a regression added; the final run classifies all three as inbound unpaired server prompts, with zero command echoes in `kzi.txt`.
+- `egg.txt` contains no explicit command echoes in this capture. Its 12,219 inbound lines are retained as unpaired; no help request is invented from the 829 prompt markers or help output.
+- These are direction/pairing classifications, not semantic dispositions. They do not increase source accounting. The inventory remains 0/71,588 dispositioned, and functional integration remains unmeasured.
+- Artifacts: `issue-2-classified-logs` (artifact `18117955565`) and `issue-2-evidence-inventory` (artifact `18116997224`).
