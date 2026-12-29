@@ -1,0 +1,46 @@
+{"area":"Town of Blackmoor","vnum_range":"16800–17059","rooms":256,"unexplored_exits":2,"danger_rooms":256,"map_format":"dot","source":"areas.html"}
+{"area":"Arravale","vnum_range":"21000–21214","rooms":198,"unexplored_exits":10,"danger_rooms":68,"map_format":"dot","source":"areas.html"}
+{"area":"Sands of Fire","vnum_range":"6300–6453","rooms":152,"unexplored_exits":1,"danger_rooms":152,"map_format":"dot","source":"areas.html"}
+{"area":"Hobgoblin Keep","vnum_range":"1600–1732","rooms":126,"unexplored_exits":0,"danger_rooms":16,"map_format":"dot","source":"areas.html"}
+{"area":"Rock Tunnel Sewers","vnum_range":"90601–90726","rooms":125,"unexplored_exits":0,"danger_rooms":20,"map_format":"dot","source":"areas.html"}
+{"area":"Upper Reaches of Apshai","vnum_range":"16300–16426","rooms":122,"unexplored_exits":1,"danger_rooms":4,"map_format":"dot","source":"areas.html"}
+{"area":"Tunnels under Orborlon","vnum_range":"1000–1099","rooms":100,"unexplored_exits":0,"danger_rooms":61,"map_format":"dot","source":"areas.html"}
+{"area":"Myrlith Plains","vnum_range":"4501–4593","rooms":93,"unexplored_exits":0,"danger_rooms":44,"map_format":"dot","source":"areas.html"}
+{"area":"Misty Grove of Draywin","vnum_range":"7000–7121","rooms":92,"unexplored_exits":19,"danger_rooms":92,"map_format":"dot","source":"areas.html"}
+{"area":"Orc Holdings","vnum_range":"3100–3198","rooms":86,"unexplored_exits":3,"danger_rooms":86,"map_format":"dot","source":"areas.html"}
+{"area":"High Magus Tower","vnum_range":"18000–18095","rooms":74,"unexplored_exits":7,"danger_rooms":12,"map_format":"dot","source":"areas.html"}
+{"area":"Empire of Elandra","vnum_range":"70200–70270","rooms":71,"unexplored_exits":0,"danger_rooms":71,"map_format":"dot","source":"areas.html"}
+{"area":"Goblin Raiders Camp","vnum_range":"2734–2798","rooms":65,"unexplored_exits":0,"danger_rooms":11,"map_format":"dot","source":"areas.html"}
+{"area":"Village of Mistwood","vnum_range":"90801–90887","rooms":62,"unexplored_exits":1,"danger_rooms":0,"map_format":"dot","source":"areas.html"}
+{"area":"Isle of Myrlith","vnum_range":"2200–2295","rooms":60,"unexplored_exits":0,"danger_rooms":4,"map_format":"dot","source":"areas.html"}
+{"area":"Town of Knat","vnum_range":"80000–80061","rooms":59,"unexplored_exits":0,"danger_rooms":55,"map_format":"dot","source":"areas.html"}
+{"area":"Willowland","vnum_range":"9995–10105","rooms":59,"unexplored_exits":22,"danger_rooms":59,"map_format":"dot","source":"areas.html"}
+{"area":"Shadow Wood","vnum_range":"6000–6185","rooms":55,"unexplored_exits":17,"danger_rooms":0,"map_format":"dot","source":"areas.html"}
+{"area":"Garden, The","vnum_range":"5500–5667","rooms":50,"unexplored_exits":7,"danger_rooms":13,"map_format":"dot","source":"areas.html"}
+{"area":"Raylith Mountains","vnum_range":"4000–4049","rooms":50,"unexplored_exits":0,"danger_rooms":50,"map_format":"dot","source":"areas.html"}
+{"area":"Lost Civilization","vnum_range":"201–249","rooms":49,"unexplored_exits":1,"danger_rooms":25,"map_format":"dot","source":"areas.html"}
+{"area":"Haunted Cliff House","vnum_range":"5100–5199","rooms":48,"unexplored_exits":0,"danger_rooms":13,"map_format":"dot","source":"areas.html"}
+{"area":"Towers Pentad","vnum_range":"3701–3924","rooms":46,"unexplored_exits":1,"danger_rooms":9,"map_format":"dot","source":"areas.html"}
+{"area":"Scotia","vnum_range":"30000–30087","rooms":45,"unexplored_exits":5,"danger_rooms":37,"map_format":"dot","source":"areas.html"}
+{"area":"Undiscovered Sanctuary","vnum_range":"9700–9774","rooms":44,"unexplored_exits":3,"danger_rooms":28,"map_format":"dot","source":"areas.html"}
+{"area":"Shadow Wood Forest","vnum_range":"4600–4640","rooms":40,"unexplored_exits":2,"danger_rooms":3,"map_format":"dot","source":"areas.html"}
+{"area":"Cloud City of Ouranos","vnum_range":"31000–31039","rooms":40,"unexplored_exits":1,"danger_rooms":1,"map_format":"dot","source":"areas.html"}
+{"area":"Valley of the Rose","vnum_range":"4968–5082","rooms":36,"unexplored_exits":1,"danger_rooms":36,"map_format":"dot","source":"areas.html"}
+{"area":"Vanisias Vengeance","vnum_range":"9611–9645","rooms":35,"unexplored_exits":1,"danger_rooms":35,"map_format":"dot","source":"areas.html"}
+{"area":"Maidens Voyage - Part 1","vnum_range":"50800–50841","rooms":32,"unexplored_exits":1,"danger_rooms":0,"map_format":"dot","source":"areas.html"}
+{"area":"Southern Plains of Tyrith","vnum_range":"10550–10581","rooms":32,"unexplored_exits":2,"danger_rooms":22,"map_format":"dot","source":"areas.html"}
+{"area":"Maidens Voyage - Part 2","vnum_range":"50851–50885","rooms":31,"unexplored_exits":2,"danger_rooms":0,"map_format":"dot","source":"areas.html"}
+{"area":"Becklineon Castle","vnum_range":"70100–70150","rooms":27,"unexplored_exits":7,"danger_rooms":27,"map_format":"dot","source":"areas.html"}
+{"area":"Kendermore","vnum_range":"14900–14933","rooms":27,"unexplored_exits":5,"danger_rooms":0,"map_format":"dot","source":"areas.html"}
+{"area":"Aaralae Chateau","vnum_range":"14100–14188","rooms":24,"unexplored_exits":10,"danger_rooms":24,"map_format":"dot","source":"areas.html"}
+{"area":"Cremona Chasm","vnum_range":"61000–61057","rooms":18,"unexplored_exits":0,"danger_rooms":0,"map_format":"dot","source":"areas.html"}
+{"area":"Temple of the Moon","vnum_range":"70000–70018","rooms":18,"unexplored_exits":2,"danger_rooms":0,"map_format":"dot","source":"areas.html"}
+{"area":"Road Workers Camp","vnum_range":"8000–8011","rooms":12,"unexplored_exits":0,"danger_rooms":0,"map_format":"dot","source":"areas.html"}
+{"area":"Village of Elaevyan","vnum_range":"1909–1931","rooms":11,"unexplored_exits":6,"danger_rooms":0,"map_format":"dot","source":"areas.html"}
+{"area":"Blackmoor Manor","vnum_range":"400–409","rooms":9,"unexplored_exits":2,"danger_rooms":0,"map_format":"dot","source":"areas.html"}
+{"area":"Wolves Den(White Wolf HQ)","vnum_range":"55000–55001","rooms":2,"unexplored_exits":0,"danger_rooms":0,"map_format":"dot","source":"areas.html"}
+{"area":"Old Citadel Ruins","vnum_range":"1197–1198","rooms":2,"unexplored_exits":1,"danger_rooms":2,"map_format":"dot","source":"areas.html"}
+{"area":"The Arena","vnum_range":"270–270","rooms":1,"unexplored_exits":0,"danger_rooms":0,"map_format":"dot","source":"areas.html"}
+{"area":"Karnays Reconciliation","vnum_range":"42000–42000","rooms":1,"unexplored_exits":0,"danger_rooms":0,"map_format":"dot","source":"areas.html"}
+{"area":"Limbo","vnum_range":"2–2","rooms":1,"unexplored_exits":0,"danger_rooms":0,"map_format":"dot","source":"areas.html"}
+{"area":"Daikomu","vnum_range":"27517–27517","rooms":1,"unexplored_exits":1,"danger_rooms":0,"map_format":"dot","source":"areas.html"}
