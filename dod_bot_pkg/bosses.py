@@ -619,6 +619,26 @@ class BossEngine:
         consider_text = mob_dict.get("consider_text")
         mob_level = mob_dict.get("mob_level")
 
+        # Historical Cartobot kill-level and encounter counts are weak priors only.
+        # Current local consider/level data always wins; archive values never become
+        # live observations or overwrite the local mobs table.
+        archive_prior: Optional[dict[str, Any]] = None
+        try:
+            from dod_bot_pkg.repository_knowledge import get_repository_mob_prior
+
+            archive_prior = get_repository_mob_prior(self.db, mob_name)
+        except Exception:
+            archive_prior = None
+        if mob_level is None and mob_dict.get("kill_level") is None and archive_prior:
+            archive_level = archive_prior.get("kill_level")
+            if archive_level is not None:
+                mob_level = int(archive_level)
+                reasons_from_archive = True
+            else:
+                reasons_from_archive = False
+        else:
+            reasons_from_archive = False
+
         tier, consider_weight, far_stronger, parsed_lvl = self.evaluate_consider(consider_text)
         if mob_level is None and parsed_lvl is not None:
             mob_level = parsed_lvl
@@ -631,6 +651,22 @@ class BossEngine:
         mob_wins = int(mob_dict.get("wins_count") or 0)
         mob_flees = int(mob_dict.get("flees_count") or 0)
         mob_deaths = int(mob_dict.get("deaths_count") or 0)
+        if archive_prior:
+            mob_wins = max(mob_wins, int(archive_prior.get("wins") or 0))
+            mob_flees = max(mob_flees, int(archive_prior.get("flees") or 0))
+            mob_deaths = max(mob_deaths, int(archive_prior.get("deaths") or 0))
+            if reasons_from_archive:
+                reasons.append(
+                    f"cartobot_historical_prior(kill_level~{base_kill_lvl},"
+                    f"wins={mob_wins},flees={mob_flees},deaths={mob_deaths})"
+                )
+            elif any(int(archive_prior.get(k) or 0) for k in ("wins", "flees", "deaths")):
+                reasons.append(
+                    "cartobot_historical_counts("
+                    f"wins={archive_prior.get('wins', 0)},"
+                    f"flees={archive_prior.get('flees', 0)},"
+                    f"deaths={archive_prior.get('deaths', 0)})"
+                )
 
         level_diff = (int(mob_level) - char_lvl) if mob_level is not None else 0
         if level_diff >= 5:
