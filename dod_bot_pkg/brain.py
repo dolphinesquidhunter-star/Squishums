@@ -3786,14 +3786,38 @@ class BotBrain:
                 self.db.conn.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0]
             )
         populated = {name: count for name, count in counts.items() if count > 0}
-        status = "ready" if populated else "empty"
+        required_domains = (
+            "help_topics",
+            "class_skills",
+            "areas",
+            "rooms",
+            "mobs",
+            "items",
+            "cartobot_rooms",
+            "cartobot_exits",
+            "cartobot_mobs",
+            "cartobot_items",
+            "map_assets",
+            "archive_records",
+        )
+        missing_required = [name for name in required_domains if counts.get(name, 0) == 0]
+        status = "empty" if not populated else ("ready" if not missing_required else "partial")
+        coverage = round(
+            100.0 * sum(1 for name in required_domains if counts.get(name, 0) > 0)
+            / len(required_domains),
+            1,
+        )
         return {
             "status": status,
             "source": "existing_local_sqlite_database",
+            "database_path": self.db.db_path,
             "loaded_at_startup": True,
             "runtime_importers_used": False,
             "remote_fetches_used": False,
             "domain_counts": counts,
+            "required_domains": list(required_domains),
+            "missing_required_domains": missing_required,
+            "required_domain_coverage_pct": coverage,
             "populated_domains": sorted(populated),
             "empty_domains": sorted(name for name, count in counts.items() if count == 0),
         }
