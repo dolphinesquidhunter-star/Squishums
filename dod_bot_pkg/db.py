@@ -3219,6 +3219,46 @@ CREATE TABLE IF NOT EXISTS cartobot_discrepancies (
     resolved_at_utc TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_cartobot_discrep_vnum ON cartobot_discrepancies(vnum, resolution_status);
+
+-- Persistent repository evidence is part of the canonical local database schema.
+-- These tables are opened and queried in place; BotBrain does not populate them from
+-- source files at startup.
+CREATE TABLE IF NOT EXISTS cartobot_repository_sources (
+    source_path TEXT PRIMARY KEY,
+    source_sha256 TEXT NOT NULL,
+    byte_size INTEGER NOT NULL,
+    unit_count INTEGER NOT NULL,
+    unit_kind TEXT NOT NULL,
+    importer_version TEXT NOT NULL,
+    snapshot_id TEXT NOT NULL,
+    imported_at_utc TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS cartobot_repository_records (
+    dataset TEXT NOT NULL,
+    record_key TEXT NOT NULL,
+    source_path TEXT NOT NULL,
+    source_url TEXT,
+    record_json TEXT NOT NULL,
+    snapshot_id TEXT NOT NULL,
+    PRIMARY KEY(dataset, record_key)
+);
+CREATE INDEX IF NOT EXISTS idx_cartobot_repo_records_source
+    ON cartobot_repository_records(source_path);
+CREATE TABLE IF NOT EXISTS cartobot_repository_map_assets (
+    asset_path TEXT PRIMARY KEY,
+    asset_type TEXT NOT NULL,
+    area_slug TEXT,
+    source_url TEXT,
+    panel INTEGER,
+    heading TEXT,
+    content_sha256 TEXT NOT NULL,
+    byte_size INTEGER NOT NULL,
+    content BLOB NOT NULL,
+    snapshot_id TEXT NOT NULL,
+    imported_at_utc TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_cartobot_repo_map_area
+    ON cartobot_repository_map_assets(area_slug, asset_type);
 """
 
 VALID_RUNTIME_PHASES: frozenset[str] = frozenset({"dev_research", "mudlet_gameplay"})
