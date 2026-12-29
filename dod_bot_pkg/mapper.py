@@ -582,6 +582,7 @@ def find_shortest_path(
     include_unverified: bool = False,
     exclude_edges: Optional[set[tuple[str, str]]] = None,
     avoid_cartobot_danger: bool = True,
+    repository_death_room_penalty: int = 0,
 ) -> Optional[list[tuple[str, str]]]:
     """Dijkstra shortest path over verified exits (default) or opt-in unified/Cartobot exits.
 
@@ -618,6 +619,23 @@ def find_shortest_path(
         )
     else:
         adj_raw, room_meta = db.get_verified_adjacency()
+    if int(repository_death_room_penalty) > 0:
+        try:
+            from dod_bot_pkg.repository_knowledge import get_repository_room_telemetry
+
+            vnums = {
+                int(meta.get("vnum"))
+                for meta in room_meta.values()
+                if meta.get("vnum") is not None
+            }
+            archive_telemetry = get_repository_room_telemetry(db, vnums=vnums)
+            for meta in room_meta.values():
+                vnum = meta.get("vnum")
+                if vnum is not None and int(vnum) in archive_telemetry:
+                    meta.update(archive_telemetry[int(vnum)])
+        except Exception:
+            # Archive telemetry is advisory; pathfinding remains operational if absent.
+            pass
     below_ankheg = eff_level is None or int(eff_level) < int(ankheg_min_level)
     eval_ctx: Optional[dict[str, Any]] = None
     excluded_norm: set[tuple[str, str]] = {
@@ -732,6 +750,12 @@ def find_shortest_path(
                         step_cost += 6
 
             nxt = edge["to_room_key"]
+            nxt_meta = room_meta.get(str(nxt)) or {}
+            if (
+                int(repository_death_room_penalty) > 0
+                and nxt_meta.get("archive_death_room")
+            ):
+                step_cost += max(0, int(repository_death_room_penalty))
             needs_fly = bool(edge.get("requires_fly"))
             needs_climb = bool(edge.get("climb_skill"))
             if needs_fly or needs_climb:
