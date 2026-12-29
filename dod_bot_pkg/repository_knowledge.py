@@ -349,6 +349,42 @@ def import_cartobot_repository_archive(
         source_state_ts=str(dashboard.get("captured_at") or ""),
     )
 
+    # Publish Cartobot-discovered items into the established item catalogue as
+    # review-only leads. EquipmentManager already refuses needs_review items, so
+    # discovery improves retrieval without making unidentified gear equip-eligible.
+    for item in items:
+        item_name = str(item.get("item_name") or "").strip()
+        if not item_name:
+            continue
+        location = " ".join(
+            part for part in (
+                f"room #{item.get('room_vnum')}" if item.get("room_vnum") is not None else "",
+                str(item.get("room_title") or ""),
+                str(item.get("area_name") or ""),
+            ) if part
+        )
+        evidence_text = "; ".join(
+            part for part in (
+                str(item.get("how_obtained") or ""),
+                location,
+                str(item.get("price_text") or ""),
+                str(item.get("identified_text") or ""),
+            ) if part
+        )
+        db.upsert_item(
+            name=item_name,
+            keywords=item_name,
+            item_type="cartobot_unverified",
+            raw_identify_text=evidence_text or "Historical Cartobot item/source observation.",
+            source="cartobot_repository_archive",
+            origin_mob=item.get("mob_source"),
+            needs_review=True,
+            review_reason=(
+                "Historical Cartobot discovery only; current availability, identity, "
+                "class/race restrictions, stats and equip legality require verification."
+            ),
+        )
+
     db.conn.execute("BEGIN")
     try:
         for meta in source_meta:
