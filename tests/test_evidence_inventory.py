@@ -17,6 +17,8 @@ class EvidenceInventoryTests(unittest.TestCase):
         self.assertTrue(is_evidence_path("knowledge/cartobot/site-capture/2026-12-28/data/vnums.jsonl"))
         self.assertFalse(is_evidence_path("dod_bot_pkg/brain.py"))
         self.assertFalse(is_evidence_path("tests/test_replay_and_simulation.py"))
+        self.assertFalse(is_evidence_path("project_knowledge/EVIDENCE_DISPOSITIONS.md"))
+        self.assertFalse(is_evidence_path("project_knowledge/EVIDENCE_DISPOSITIONS.jsonl"))
 
     def test_jsonl_counts_nonblank_records_and_reports_malformed_records(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -61,6 +63,8 @@ class EvidenceInventoryTests(unittest.TestCase):
         self.assertEqual(metrics["useful_evidence_units_dispositioned"], 1)
         self.assertEqual(metrics["functionally_integrated_units"], 1)
         self.assertEqual(metrics["functional_integration_percent"], 100.0)
+        self.assertEqual(metrics["live_verification_percent"], 0.0)
+        self.assertEqual(metrics["live_verified_units"], 0)
 
     def test_functional_percentage_is_withheld_until_source_accounting_is_complete(self) -> None:
         entries = [
@@ -79,6 +83,36 @@ class EvidenceInventoryTests(unittest.TestCase):
         )
         self.assertEqual(metrics["source_accounting_percent"], 33.33)
         self.assertIsNone(metrics["functional_integration_percent"])
+
+    def test_live_verification_is_reported_separately(self) -> None:
+        entry = {"path": "log.txt", "unit_count": 1, "unit_kind": "line", "sha256": "source-hash"}
+        metrics = _calculate_disposition_metrics(
+            [entry],
+            [],
+            [{
+                "path": "log.txt", "source_sha256": "source-hash", "unit_kind": "line",
+                "start_unit": 1, "end_unit": 1, "disposition": "useful",
+                "functional_status": "offline_verified", "consumer": "StreamParser",
+                "runtime_path": "source -> parser -> BotBrain",
+                "provenance": "log.txt:1", "verification": ["test_replay_case"],
+                "live_status": "live_verified", "live_verification": ["authorized_live_check"],
+            }],
+        )
+        self.assertEqual(metrics["functional_integration_percent"], 100.0)
+        self.assertEqual(metrics["live_verification_percent"], 100.0)
+
+    def test_live_verified_disposition_requires_explicit_live_reference(self) -> None:
+        entry = {"path": "log.txt", "unit_count": 1, "unit_kind": "line", "sha256": "source-hash"}
+        with self.assertRaisesRegex(ValueError, "live_verification references"):
+            _calculate_disposition_metrics(
+                [entry],
+                [],
+                [{
+                    "path": "log.txt", "source_sha256": "source-hash", "unit_kind": "line",
+                    "start_unit": 1, "end_unit": 1, "disposition": "useful",
+                    "live_status": "live_verified",
+                }],
+            )
 
     def test_disposition_ranges_reject_overlap_and_stale_source_hash(self) -> None:
         entry = {"path": "log.txt", "unit_count": 2, "unit_kind": "line", "sha256": "current"}
