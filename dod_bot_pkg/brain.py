@@ -1817,9 +1817,13 @@ class BotBrain:
         if self.kill_switch_active or not self.is_bridge_connected():
             return
         knowledge_status = getattr(self, "startup_knowledge_summary", None)
-        if isinstance(knowledge_status, dict) and knowledge_status.get("status") == "empty":
-            self.panel_alert = "Persistent local knowledge database is empty; autonomous gameplay blocked."
-            self.engage_botstop("persistent_knowledge_empty")
+        if isinstance(knowledge_status, dict) and knowledge_status.get("status") != "ready":
+            missing = ", ".join(knowledge_status.get("missing_required_domains") or [])
+            self.panel_alert = (
+                "Persistent local knowledge database is incomplete; autonomous gameplay blocked. "
+                f"Missing domains: {missing or 'database unavailable'}"
+            )
+            self.engage_botstop("persistent_knowledge_incomplete")
             return
         if self.active_transport_mode() == "dev_telnet_research" or self.runtime_phase == "dev_research":
             logger.warning("Blocked autonomous gameplay start during development-only direct Telnet research phase.")
