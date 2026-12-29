@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - cartobot/site-capture-2026-12-28
+      - cartobot/restore-site-telemetry-2026-12-28
   workflow_dispatch:
 
 permissions:
@@ -66,8 +67,7 @@ jobs:
                       page.goto(url, wait_until="domcontentloaded", timeout=90000)
                       page.locator("svg").first.wait_for(state="visible", timeout=60000)
                       page.wait_for_timeout(300)
-                      # Remove only Cartobot-specific overlay classes; retain the original map geometry and room/exits.
-                      page.locator("svg .danger, svg .unexplored").evaluate_all("(els) => els.forEach(e => e.classList.remove('danger', 'unexplored'))")
+                      # Preserve the original map's red death-room and amber unexplored-exit annotations.
                       headings = page.locator("h2").all_text_contents()
                       svgs = page.locator("svg")
                       for i in range(svgs.count()):
