@@ -35,6 +35,8 @@ EXPECTED_BUT_NOT_TRACKED = (
 
 
 def is_evidence_path(path: str) -> bool:
+    if path in {"project_knowledge/EVIDENCE_DISPOSITIONS.md", "project_knowledge/EVIDENCE_DISPOSITIONS.jsonl"}:
+        return False
     return path in ROOT_FILES or path.startswith(SOURCE_DIRS)
 
 
@@ -146,8 +148,12 @@ def _calculate_disposition_metrics(
             if functional_status in {"conflicting", "ambiguous"}:
                 unresolved += span_count
             if functional_status in {"offline_verified", "live_verified"}:
-                if not str(record.get("consumer") or "").strip():
-                    raise ValueError(f"Disposition {index} needs a runtime consumer for verified integration")
+                required_fields = ("consumer", "runtime_path", "provenance")
+                missing = [name for name in required_fields if not str(record.get(name) or "").strip()]
+                if missing:
+                    raise ValueError(
+                        f"Disposition {index} needs {', '.join(missing)} for verified integration"
+                    )
                 if not record.get("verification"):
                     raise ValueError(f"Disposition {index} needs verification references for verified integration")
                 integrated += span_count
@@ -311,12 +317,10 @@ def main() -> int:
         f"{report['semantic_disposition']['total_units']} "
         f"({report['semantic_disposition']['source_accounting_percent']:.1f}%)"
     )
-    print(
-        "functional_integration="
-        + (str(report["functional_integration"]["percent"]) + "%")
-        if report["functional_integration"]["percent"] is not None
-        else "unmeasured (source accounting or useful-evidence denominator incomplete)"
-    )
+    if report["functional_integration"]["percent"] is None:
+        print("functional_integration=unmeasured (source accounting or useful-evidence denominator incomplete)")
+    else:
+        print(f"functional_integration={report['functional_integration']['percent']}%")
     return 0
 
 
