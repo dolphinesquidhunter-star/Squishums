@@ -103,8 +103,17 @@ class KnowledgeAssimilationFixesTests(unittest.TestCase):
                 body_plain="Warriors are trained fighters.",
             )
             populated = brain.inspect_persistent_knowledge()
-            self.assertEqual(populated["status"], "ready")
+            self.assertEqual(populated["status"], "partial")
             self.assertGreater(populated["domain_counts"]["help_topics"], 0)
+            self.assertIn("cartobot_rooms", populated["missing_required_domains"])
+
+            # A partial database is readable but must never authorize autonomous play.
+            brain.startup_knowledge_summary = populated
+            brain.kill_switch_active = False
+            brain.is_bridge_connected = lambda: True
+            brain.start_autonomous_if_ready()
+            self.assertTrue(brain.kill_switch_active)
+            self.assertIn("incomplete", brain.panel_alert.lower())
         finally:
             brain.db.close()
 
@@ -112,7 +121,7 @@ class KnowledgeAssimilationFixesTests(unittest.TestCase):
         reopened = BotBrain(config=cfg, clock=self.mono, wall_clock=self.wall)
         try:
             status = reopened.inspect_persistent_knowledge()
-            self.assertEqual(status["status"], "ready")
+            self.assertEqual(status["status"], "partial")
             self.assertGreater(status["domain_counts"]["help_topics"], 0)
             self.assertFalse(status["runtime_importers_used"])
         finally:
