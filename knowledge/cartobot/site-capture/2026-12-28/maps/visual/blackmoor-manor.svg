@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="220" height="164" viewBox="0 0 220 164">
+<title>Blackmoor Manor — area map</title>
+<style>.e{stroke:#777;stroke-width:2;fill:none}.r{fill:#e7edf2;stroke:#263746;stroke-width:1.5}.ud{font:11px sans-serif;fill:#15212b;text-anchor:middle}.panel-label{font:14px sans-serif;font-weight:bold;fill:#15212b}</style>
+<rect width="100%" height="100%" fill="#fff"/>
+<text x="8" y="16" class="panel-label">Region 1 · floor 0 · 9 rooms (e.g. Entrance to the House)</text><svg x="0" y="24" width="204" height="102" viewBox="0 0 204 102"><line class="e" x1="102" x2="102" y1="68" y2="34"></line><line class="e" x1="102" x2="136" y1="68" y2="68"></line><line class="e" x1="102" x2="68" y1="68" y2="68"></line><line class="e" x1="102" x2="136" y1="34" y2="34"></line><line class="e" x1="102" x2="102" y1="34" y2="68"></line><line class="e" x1="102" x2="68" y1="34" y2="34"></line><line class="e" x1="136" x2="170" y1="68" y2="68"></line><line class="e" x1="136" x2="102" y1="68" y2="68"></line><line class="e" x1="68" x2="102" y1="68" y2="68"></line><line class="e" x1="68" x2="34" y1="68" y2="68"></line><line class="e" x1="136" x2="102" y1="34" y2="34"></line><line class="e" x1="68" x2="102" y1="34" y2="34"></line><line class="e" x1="68" x2="34" y1="34" y2="34"></line><line class="e" x1="170" x2="136" y1="68" y2="68"></line><line class="e" x1="34" x2="68" y1="68" y2="68"></line><line class="e" x1="34" x2="68" y1="34" y2="34"></line><g><title>#400 Entrance to the House
+You hear a maniacal laughter come from within the house.</title><rect class="r" height="18" rx="3" width="18" x="93" y="59"></rect><text class="ud" x="102" y="72"></text></g><g><title>#402 The Ground Level Hallway
+</title><rect class="r frontier" height="18" rx="3" width="18" x="93" y="25"></rect><text class="ud" x="102" y="38"></text></g><g><title>#403 The East Hall
+</title><rect class="r" height="18" rx="3" width="18" x="127" y="59"></rect><text class="ud" x="136" y="72"></text></g><g><title>#401 The West Hall
+</title><rect class="r" height="18" rx="3" width="18" x="59" y="59"></rect><text class="ud" x="68" y="72"></text></g><g><title>#405 The Study
+From somewhere within the room, a draft blows.
+The oak desk slides back into place.</title><rect class="r" height="18" rx="3" width="18" x="127" y="25"></rect><text class="ud" x="136" y="38"></text></g><g><title>#404 The Bedroom
+</title><rect class="r" height="18" rx="3" width="18" x="59" y="25"></rect><text class="ud" x="68" y="38"></text></g><g><title>#409 The Eastern Storage Room
+</title><rect class="r" height="18" rx="3" width="18" x="161" y="59"></rect><text class="ud" x="170" y="72"></text></g><g><title>#407 The Western Storage Room
+A crate sits in the corner of the room here.
+A voice from somewhere asks, "Who goes there?"</title><rect class="r" height="18" rx="3" width="18" x="25" y="59"></rect><text class="ud" x="34" y="72"></text></g><g><title>#408 A Closet
+A pool of spilled blood lies here.</title><rect class="r" height="18" rx="3" width="18" x="25" y="25"></rect><text class="ud" x="34" y="38"></text></g></svg>
+</svg>

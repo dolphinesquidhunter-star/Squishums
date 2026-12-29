@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="322" height="456" viewBox="0 0 322 456">
+<title>Becklineon Castle — area map</title>
+<style>.e{stroke:#777;stroke-width:2;fill:none}.r{fill:#e7edf2;stroke:#263746;stroke-width:1.5}.ud{font:11px sans-serif;fill:#15212b;text-anchor:middle}.panel-label{font:14px sans-serif;font-weight:bold;fill:#15212b}</style>
+<rect width="100%" height="100%" fill="#fff"/>
+<text x="8" y="16" class="panel-label">Region 1 · floor 1 · 3 rooms (e.g. Top of Staircase)</text><svg x="0" y="24" width="102" height="102" viewBox="0 0 102 102"><line class="e" x1="34" x2="68" y1="68" y2="68"></line><line class="e" x1="68" x2="68" y1="68" y2="34"></line><line class="e" x1="68" x2="34" y1="68" y2="68"></line><line class="e" x1="68" x2="68" y1="34" y2="68"></line><g><title>#70148 Top of Staircase
+</title><rect class="r " height="18" rx="3" width="18" x="25" y="59"></rect><text class="ud" x="34" y="72">▼</text></g><g><title>#70149 Hallway
+A Becklineon guard is here standing watch for enemy's.</title><rect class="r " height="18" rx="3" width="18" x="59" y="59"></rect><text class="ud" x="68" y="72"></text></g><g><title>#70150 Throne Room
+A Becklineon guard is here standing watch for enemy's.
+A Becklineon guard glows with an aura of divine radiance.
+You dodge a Becklineon guard's attack.
+a Becklineon guard _demolishes_ you!
+(the black crow's feathers gets damaged)
+a Becklineon guard's tail misses you.
+a Becklineon guard's kick misses you.
+a Becklineon guard _demolishes_ you!</title><rect class="r " height="18" rx="3" width="18" x="59" y="25"></rect><text class="ud" x="68" y="38"></text></g></svg>
+<text x="8" y="172" class="panel-label">Region 1 · floor 0 · 24 rooms (e.g. Front Gate of Castle)</text><svg x="0" y="180" width="306" height="238" viewBox="0 0 306 238"><line class="e" x1="238" x2="238" y1="204" y2="170"></line><line class="e" x1="238" x2="238" y1="170" y2="136"></line><line class="e" x1="238" x2="238" y1="170" y2="204"></line><line class="e" x1="238" x2="204" y1="170" y2="170"></line><line class="e" x1="238" x2="238" y1="136" y2="102"></line><line class="e" x1="238" x2="272" y1="136" y2="136"></line><line class="e" x1="238" x2="238" y1="136" y2="170"></line><line class="e" x1="238" x2="204" y1="136" y2="136"></line><line class="e" x1="204" x2="238" y1="170" y2="170"></line><line class="e" x1="204" x2="170" y1="170" y2="170"></line><line class="e" x1="238" x2="238" y1="102" y2="68"></line><line class="e" x1="238" x2="238" y1="102" y2="136"></line><line class="e" x1="272" x2="238" y1="136" y2="136"></line><line class="e" x1="204" x2="238" y1="136" y2="136"></line><line class="e" x1="170" x2="204" y1="170" y2="170"></line><line class="e" x1="170" x2="136" y1="170" y2="170"></line><line class="e" x1="238" x2="238" y1="68" y2="102"></line><line class="e" x1="136" x2="170" y1="170" y2="170"></line><line class="e" x1="136" x2="102" y1="170" y2="170"></line><line class="e" x1="102" x2="136" y1="170" y2="170"></line><line class="e" x1="102" x2="68" y1="170" y2="170"></line><line class="e" x1="68" x2="68" y1="170" y2="136"></line><line class="e" x1="68" x2="102" y1="170" y2="170"></line><line class="e" x1="68" x2="68" y1="136" y2="102"></line><line class="e" x1="68" x2="102" y1="136" y2="136"></line><line class="e" x1="68" x2="68" y1="136" y2="170"></line><line class="e" x1="68" x2="34" y1="136" y2="136"></line><line class="e" x1="68" x2="68" y1="102" y2="68"></line><line class="e" x1="68" x2="102" y1="102" y2="102"></line><line class="e" x1="68" x2="68" y1="102" y2="136"></line><line class="e" x1="68" x2="34" y1="102" y2="102"></line><line class="e" x1="102" x2="68" y1="136" y2="136"></line><line class="e" x1="34" x2="68" y1="136" y2="136"></line><line class="e" x1="68" x2="68" y1="68" y2="34"></line><line class="e" x1="68" x2="102" y1="68" y2="68"></line><line class="e" x1="68" x2="68" y1="68" y2="102"></line><line class="e" x1="68" x2="34" y1="68" y2="68"></line><line class="e" x1="102" x2="68" y1="102" y2="102"></line><line class="e" x1="34" x2="68" y1="102" y2="102"></line><line class="e" x1="68" x2="102" y1="34" y2="34"></line><line class="e" x1="68" x2="68" y1="34" y2="68"></line><line class="e" x1="68" x2="34" y1="34" y2="34"></line><line class="e" x1="102" x2="68" y1="68" y2="68"></line><line class="e" x1="34" x2="68" y1="68" y2="68"></line><line class="e" x1="102" x2="68" y1="34" y2="34"></line><line class="e" x1="34" x2="68" y1="34" y2="34"></line><g><title>#70100 Front Gate of Castle
+A Becklineon guard stands watching for enemies.
+A Becklineon guard stands watching for enemies.</title><rect class="r " height="18" rx="3" width="18" x="229" y="195"></rect><text class="ud" x="238" y="208"></text></g><g><title>#70101 Inside Entrance
+</title><rect class="r " height="18" rx="3" width="18" x="229" y="161"></rect><text class="ud" x="238" y="174"></text></g><g><title>#70139 Hallway
+</title><rect class="r " height="18" rx="3" width="18" x="229" y="127"></rect><text class="ud" x="238" y="140"></text></g><g><title>#70102 Hallway
+</title><rect class="r " height="18" rx="3" width="18" x="195" y="161"></rect><text class="ud" x="204" y="174"></text></g><g><title>#70140 Hallway
+A Becklineon guard is here standing watch for enemy's.</title><rect class="r " height="18" rx="3" width="18" x="229" y="93"></rect><text class="ud" x="238" y="106"></text></g><g><title>#70146 Bedroom
+</title><rect class="r " height="18" rx="3" width="18" x="263" y="127"></rect><text class="ud" x="272" y="140"></text></g><g><title>#70147 Bedroom
+A decaying skeleton looks as if shes falling apart.</title><rect class="r " height="18" rx="3" width="18" x="195" y="127"></rect><text class="ud" x="204" y="140"></text></g><g><title>#70103 Hallway
+</title><rect class="r " height="18" rx="3" width="18" x="161" y="161"></rect><text class="ud" x="170" y="174"></text></g><g><title>#70141 Hallway
+A Becklineon guard is here standing watch for enemy's.</title><rect class="r " height="18" rx="3" width="18" x="229" y="59"></rect><text class="ud" x="238" y="72">▲</text></g><g><title>#70104 Hallway
+</title><rect class="r " height="18" rx="3" width="18" x="127" y="161"></rect><text class="ud" x="136" y="174"></text></g><g><title>#70105 Hallway
+</title><rect class="r " height="18" rx="3" width="18" x="93" y="161"></rect><text class="ud" x="102" y="174"></text></g><g><title>#70106 Southwest Corner Hall
+</title><rect class="r " height="18" rx="3" width="18" x="59" y="161"></rect><text class="ud" x="68" y="174"></text></g><g><title>#70107 Hallway
+A Becklineon guard is here standing watch for enemy's.</title><rect class="r " height="18" rx="3" width="18" x="59" y="127"></rect><text class="ud" x="68" y="140"></text></g><g><title>#70108 Hallway
+</title><rect class="r " height="18" rx="3" width="18" x="59" y="93"></rect><text class="ud" x="68" y="106"></text></g><g><title>#70118 Bedroom
+</title><rect class="r " height="18" rx="3" width="18" x="93" y="127"></rect><text class="ud" x="102" y="140"></text></g><g><title>#70117 Bedroom
+A decaying skeleton looks as if shes falling apart.</title><rect class="r " height="18" rx="3" width="18" x="25" y="127"></rect><text class="ud" x="34" y="140"></text></g><g><title>#70109 Hallway
+</title><rect class="r " height="18" rx="3" width="18" x="59" y="59"></rect><text class="ud" x="68" y="72"></text></g><g><title>#70116 Bedroom
+</title><rect class="r " height="18" rx="3" width="18" x="93" y="93"></rect><text class="ud" x="102" y="106"></text></g><g><title>#70115 Bedroom
+A decaying skeleton looks as if shes falling apart.</title><rect class="r " height="18" rx="3" width="18" x="25" y="93"></rect><text class="ud" x="34" y="106"></text></g><g><title>#70110 Northwest Corner Hall
+</title><rect class="r " height="18" rx="3" width="18" x="59" y="25"></rect><text class="ud" x="68" y="38"></text></g><g><title>#70114 Bedroom
+</title><rect class="r " height="18" rx="3" width="18" x="93" y="59"></rect><text class="ud" x="102" y="72"></text></g><g><title>#70113 Bedroom
+A decaying skeleton looks as if shes falling apart.</title><rect class="r " height="18" rx="3" width="18" x="25" y="59"></rect><text class="ud" x="34" y="72"></text></g><g><title>#70112 Bedroom
+A Becklineon guard is here standing watch for enemy's.</title><rect class="r " height="18" rx="3" width="18" x="93" y="25"></rect><text class="ud" x="102" y="38"></text></g><g><title>#70111 Bedroom
+A decaying skeleton looks as if shes falling apart.</title><rect class="r " height="18" rx="3" width="18" x="25" y="25"></rect><text class="ud" x="34" y="38"></text></g></svg>
+</svg>

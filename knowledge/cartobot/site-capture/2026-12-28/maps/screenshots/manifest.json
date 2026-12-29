@@ -1,0 +1,904 @@
+{
+  "map_index": "https://gangien8000.ngrok.app/maps/map.html",
+  "captured_at_utc": "2026-12-29T04:49:52Z",
+  "areas": [
+    {
+      "area_slug": "aaralae-chateau",
+      "source_url": "https://gangien8000.ngrok.app/maps/aaralae-chateau.html",
+      "screenshots": [
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/aaralae-chateau/aaralae-chateau-region-1-floor-0.png",
+          "panel": 1,
+          "heading": "Region 1 · floor 0 · 24 rooms (e.g. A Clearing Reeking of Death)"
+        }
+      ]
+    },
+    {
+      "area_slug": "arravale",
+      "source_url": "https://gangien8000.ngrok.app/maps/arravale.html",
+      "screenshots": [
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/arravale/arravale-region-1-floor-7.png",
+          "panel": 1,
+          "heading": "Region 1 · floor 7 · 2 rooms (e.g. A Mage's Study)"
+        },
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/arravale/arravale-region-1-floor-6.png",
+          "panel": 2,
+          "heading": "Region 1 · floor 6 · 1 rooms (e.g. Spiral Staircase)"
+        },
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/arravale/arravale-region-1-floor-5.png",
+          "panel": 3,
+          "heading": "Region 1 · floor 5 · 1 rooms (e.g. Spiral Staircase)"
+        },
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/arravale/arravale-region-1-floor-4.png",
+          "panel": 4,
+          "heading": "Region 1 · floor 4 · 1 rooms (e.g. Spiral Staircase)"
+        },
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/arravale/arravale-region-1-floor-3.png",
+          "panel": 5,
+          "heading": "Region 1 · floor 3 · 1 rooms (e.g. Spiral Staircase)"
+        },
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/arravale/arravale-region-1-floor-2.png",
+          "panel": 6,
+          "heading": "Region 1 · floor 2 · 3 rooms (e.g. Top of West Watch Tower)"
+        },
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/arravale/arravale-region-1-floor-1.png",
+          "panel": 7,
+          "heading": "Region 1 · floor 1 · 16 rooms (e.g. Second Floor)"
+        },
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/arravale/arravale-region-1-floor-0.png",
+          "panel": 8,
+          "heading": "Region 1 · floor 0 · 166 rooms (e.g. Crossroads)"
+        },
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/arravale/arravale-region-1-floor--1.png",
+          "panel": 9,
+          "heading": "Region 1 · floor -1 · 7 rooms (e.g. The Cellar)"
+        }
+      ]
+    },
+    {
+      "area_slug": "becklineon-castle",
+      "source_url": "https://gangien8000.ngrok.app/maps/becklineon-castle.html",
+      "screenshots": [
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/becklineon-castle/becklineon-castle-region-1-floor-1.png",
+          "panel": 1,
+          "heading": "Region 1 · floor 1 · 3 rooms (e.g. Top of Staircase)"
+        },
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/becklineon-castle/becklineon-castle-region-1-floor-0.png",
+          "panel": 2,
+          "heading": "Region 1 · floor 0 · 24 rooms (e.g. Front Gate of Castle)"
+        }
+      ]
+    },
+    {
+      "area_slug": "blackmoor-manor",
+      "source_url": "https://gangien8000.ngrok.app/maps/blackmoor-manor.html",
+      "screenshots": [
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/blackmoor-manor/blackmoor-manor-region-1-floor-0.png",
+          "panel": 1,
+          "heading": "Region 1 · floor 0 · 9 rooms (e.g. Entrance to the House)"
+        }
+      ]
+    },
+    {
+      "area_slug": "cloud-city-of-ouranos",
+      "source_url": "https://gangien8000.ngrok.app/maps/cloud-city-of-ouranos.html",
+      "screenshots": [
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/cloud-city-of-ouranos/cloud-city-of-ouranos-region-1-floor-4.png",
+          "panel": 1,
+          "heading": "Region 1 · floor 4 · 4 rooms (e.g. A Dwarves Bedroom)"
+        },
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/cloud-city-of-ouranos/cloud-city-of-ouranos-region-1-floor-3.png",
+          "panel": 2,
+          "heading": "Region 1 · floor 3 · 33 rooms (e.g. Above the Clouds)"
+        },
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/cloud-city-of-ouranos/cloud-city-of-ouranos-region-1-floor-2.png",
+          "panel": 3,
+          "heading": "Region 1 · floor 2 · 1 rooms (e.g. Cresting the Clouds)"
+        },
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/cloud-city-of-ouranos/cloud-city-of-ouranos-region-1-floor-1.png",
+          "panel": 4,
+          "heading": "Region 1 · floor 1 · 1 rooms (e.g. A Stairway Just below the Clouds)"
+        },
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/cloud-city-of-ouranos/cloud-city-of-ouranos-region-1-floor-0.png",
+          "panel": 5,
+          "heading": "Region 1 · floor 0 · 1 rooms (e.g. A Stairway leading into the clouds)"
+        }
+      ]
+    },
+    {
+      "area_slug": "cremona-chasm",
+      "source_url": "https://gangien8000.ngrok.app/maps/cremona-chasm.html",
+      "screenshots": [
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/cremona-chasm/cremona-chasm-region-1-floor-1.png",
+          "panel": 1,
+          "heading": "Region 1 · floor 1 · 8 rooms (e.g. Upper Switchback)"
+        },
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/cremona-chasm/cremona-chasm-region-1-floor-0.png",
+          "panel": 2,
+          "heading": "Region 1 · floor 0 · 10 rooms (e.g. A Small Path)"
+        }
+      ]
+    },
+    {
+      "area_slug": "daikomu",
+      "source_url": "https://gangien8000.ngrok.app/maps/daikomu.html",
+      "screenshots": [
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/daikomu/daikomu-region-1-floor-0.png",
+          "panel": 1,
+          "heading": "Region 1 · floor 0 · 1 rooms (e.g. Entrance to the Daikomu)"
+        }
+      ]
+    },
+    {
+      "area_slug": "empire-of-elandra",
+      "source_url": "https://gangien8000.ngrok.app/maps/empire-of-elandra.html",
+      "screenshots": [
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/empire-of-elandra/empire-of-elandra-region-1-floor-4.png",
+          "panel": 1,
+          "heading": "Region 1 · floor 4 · 27 rooms (e.g. Hallway)"
+        },
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/empire-of-elandra/empire-of-elandra-region-1-floor-3.png",
+          "panel": 2,
+          "heading": "Region 1 · floor 3 · 6 rooms (e.g. Hallway)"
+        },
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/empire-of-elandra/empire-of-elandra-region-1-floor-2.png",
+          "panel": 3,
+          "heading": "Region 1 · floor 2 · 32 rooms (e.g. Hallway)"
+        },
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/empire-of-elandra/empire-of-elandra-region-1-floor-1.png",
+          "panel": 4,
+          "heading": "Region 1 · floor 1 · 4 rooms (e.g. Hallway)"
+        },
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/empire-of-elandra/empire-of-elandra-region-1-floor-0.png",
+          "panel": 5,
+          "heading": "Region 1 · floor 0 · 2 rooms (e.g. Empire Entrance)"
+        }
+      ]
+    },
+    {
+      "area_slug": "garden-the",
+      "source_url": "https://gangien8000.ngrok.app/maps/garden-the.html",
+      "screenshots": [
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/garden-the/garden-the-region-1-floor-0.png",
+          "panel": 1,
+          "heading": "Region 1 · floor 0 · 39 rooms (e.g. The Garden Square)"
+        },
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/garden-the/garden-the-region-1-floor--1.png",
+          "panel": 2,
+          "heading": "Region 1 · floor -1 · 10 rooms (e.g. The Valley Floor)"
+        },
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/garden-the/garden-the-region-2-floor-0.png",
+          "panel": 3,
+          "heading": "Region 2 · floor 0 · 1 rooms (e.g. A Grassy Knoll)"
+        }
+      ]
+    },
+    {
+      "area_slug": "goblin-raiders-camp",
+      "source_url": "https://gangien8000.ngrok.app/maps/goblin-raiders-camp.html",
+      "screenshots": [
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/goblin-raiders-camp/goblin-raiders-camp-region-1-floor-0.png",
+          "panel": 1,
+          "heading": "Region 1 · floor 0 · 65 rooms (e.g. Trampled Path)"
+        }
+      ]
+    },
+    {
+      "area_slug": "haunted-cliff-house",
+      "source_url": "https://gangien8000.ngrok.app/maps/haunted-cliff-house.html",
+      "screenshots": [
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/haunted-cliff-house/haunted-cliff-house-region-1-floor-2.png",
+          "panel": 1,
+          "heading": "Region 1 · floor 2 · 1 rooms (e.g. Attic)"
+        },
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/haunted-cliff-house/haunted-cliff-house-region-1-floor-1.png",
+          "panel": 2,
+          "heading": "Region 1 · floor 1 · 17 rooms (e.g. Gallery)"
+        },
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/haunted-cliff-house/haunted-cliff-house-region-1-floor-0.png",
+          "panel": 3,
+          "heading": "Region 1 · floor 0 · 28 rooms (e.g. Before the gate)"
+        },
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/haunted-cliff-house/haunted-cliff-house-region-1-floor--1.png",
+          "panel": 4,
+          "heading": "Region 1 · floor -1 · 2 rooms (e.g. Inside the well)"
+        }
+      ]
+    },
+    {
+      "area_slug": "high-magus-tower",
+      "source_url": "https://gangien8000.ngrok.app/maps/high-magus-tower.html",
+      "screenshots": [
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/high-magus-tower/high-magus-tower-region-1-floor-3.png",
+          "panel": 1,
+          "heading": "Region 1 · floor 3 · 8 rooms (e.g. A Stairwell Downwards)"
+        },
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/high-magus-tower/high-magus-tower-region-1-floor-2.png",
+          "panel": 2,
+          "heading": "Region 1 · floor 2 · 13 rooms (e.g. A Stairwell)"
+        },
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/high-magus-tower/high-magus-tower-region-1-floor-1.png",
+          "panel": 3,
+          "heading": "Region 1 · floor 1 · 22 rooms (e.g. Second Level of the Tower)"
+        },
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/high-magus-tower/high-magus-tower-region-1-floor-0.png",
+          "panel": 4,
+          "heading": "Region 1 · floor 0 · 30 rooms (e.g. Entrance to the Magus Tower)"
+        },
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/high-magus-tower/high-magus-tower-region-2-floor-0.png",
+          "panel": 5,
+          "heading": "Region 2 · floor 0 · 1 rooms (e.g. A Dark Corner)"
+        }
+      ]
+    },
+    {
+      "area_slug": "hobgoblin-keep",
+      "source_url": "https://gangien8000.ngrok.app/maps/hobgoblin-keep.html",
+      "screenshots": [
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/hobgoblin-keep/hobgoblin-keep-region-1-floor-3.png",
+          "panel": 1,
+          "heading": "Region 1 · floor 3 · 2 rooms (e.g. Western Gatehouse Tower Roof)"
+        },
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/hobgoblin-keep/hobgoblin-keep-region-1-floor-2.png",
+          "panel": 2,
+          "heading": "Region 1 · floor 2 · 31 rooms (e.g. Gatehouse Inner Room)"
+        },
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/hobgoblin-keep/hobgoblin-keep-region-1-floor-1.png",
+          "panel": 3,
+          "heading": "Region 1 · floor 1 · 12 rooms (e.g. West Guard Post)"
+        },
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/hobgoblin-keep/hobgoblin-keep-region-1-floor-0.png",
+          "panel": 4,
+          "heading": "Region 1 · floor 0 · 69 rooms (e.g. Drawbridge Tunnel)"
+        },
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/hobgoblin-keep/hobgoblin-keep-region-1-floor--1.png",
+          "panel": 5,
+          "heading": "Region 1 · floor -1 · 6 rooms (e.g. Underground Hideout)"
+        },
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/hobgoblin-keep/hobgoblin-keep-region-1-floor--2.png",
+          "panel": 6,
+          "heading": "Region 1 · floor -2 · 6 rooms (e.g. The Reading Room)"
+        }
+      ]
+    },
+    {
+      "area_slug": "isle-of-myrlith",
+      "source_url": "https://gangien8000.ngrok.app/maps/isle-of-myrlith.html",
+      "screenshots": [
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/isle-of-myrlith/isle-of-myrlith-region-1-floor-0.png",
+          "panel": 1,
+          "heading": "Region 1 · floor 0 · 60 rooms (e.g. Outside the Hobgoblin Keep)"
+        }
+      ]
+    },
+    {
+      "area_slug": "karnays-reconciliation",
+      "source_url": "https://gangien8000.ngrok.app/maps/karnays-reconciliation.html",
+      "screenshots": [
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/karnays-reconciliation/karnays-reconciliation-region-1-floor-0.png",
+          "panel": 1,
+          "heading": "Region 1 · floor 0 · 1 rooms (e.g. A Cavern in the Mound)"
+        }
+      ]
+    },
+    {
+      "area_slug": "kendermore",
+      "source_url": "https://gangien8000.ngrok.app/maps/kendermore.html",
+      "screenshots": [
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/kendermore/kendermore-region-1-floor-0.png",
+          "panel": 1,
+          "heading": "Region 1 · floor 0 · 27 rooms (e.g. The Path Leading to Kendermore)"
+        }
+      ]
+    },
+    {
+      "area_slug": "limbo",
+      "source_url": "https://gangien8000.ngrok.app/maps/limbo.html",
+      "screenshots": [
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/limbo/limbo-region-1-floor-0.png",
+          "panel": 1,
+          "heading": "Region 1 · floor 0 · 1 rooms (e.g. Limbo)"
+        }
+      ]
+    },
+    {
+      "area_slug": "lost-civilization",
+      "source_url": "https://gangien8000.ngrok.app/maps/lost-civilization.html",
+      "screenshots": [
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/lost-civilization/lost-civilization-region-1-floor-0.png",
+          "panel": 1,
+          "heading": "Region 1 · floor 0 · 13 rooms (e.g. Mystical Portion of a Tropical Forest)"
+        },
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/lost-civilization/lost-civilization-region-1-floor--1.png",
+          "panel": 2,
+          "heading": "Region 1 · floor -1 · 1 rooms (e.g. Vertical Tunnel)"
+        },
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/lost-civilization/lost-civilization-region-1-floor--2.png",
+          "panel": 3,
+          "heading": "Region 1 · floor -2 · 3 rooms (e.g. Start of a Cavern Ledge)"
+        },
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/lost-civilization/lost-civilization-region-1-floor--3.png",
+          "panel": 4,
+          "heading": "Region 1 · floor -3 · 3 rooms (e.g. Start of a Ledge)"
+        },
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/lost-civilization/lost-civilization-region-1-floor--4.png",
+          "panel": 5,
+          "heading": "Region 1 · floor -4 · 3 rooms (e.g. Start of a Low Ledge)"
+        },
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/lost-civilization/lost-civilization-region-1-floor--5.png",
+          "panel": 6,
+          "heading": "Region 1 · floor -5 · 25 rooms (e.g. Between a Forest and Cavern Wall)"
+        },
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/lost-civilization/lost-civilization-region-1-floor--6.png",
+          "panel": 7,
+          "heading": "Region 1 · floor -6 · 1 rooms (e.g. Under an Ancient Temple)"
+        }
+      ]
+    },
+    {
+      "area_slug": "maidens-voyage-part-1",
+      "source_url": "https://gangien8000.ngrok.app/maps/maidens-voyage-part-1.html",
+      "screenshots": [
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/maidens-voyage-part-1/maidens-voyage-part-1-region-1-floor-1.png",
+          "panel": 1,
+          "heading": "Region 1 · floor 1 · 24 rooms (e.g. A Well-Lighted Corridor)"
+        },
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/maidens-voyage-part-1/maidens-voyage-part-1-region-1-floor-0.png",
+          "panel": 2,
+          "heading": "Region 1 · floor 0 · 8 rooms (e.g. The Main Passengers' Cabin of The Maiden's Voyage)"
+        }
+      ]
+    },
+    {
+      "area_slug": "maidens-voyage-part-2",
+      "source_url": "https://gangien8000.ngrok.app/maps/maidens-voyage-part-2.html",
+      "screenshots": [
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/maidens-voyage-part-2/maidens-voyage-part-2-region-1-floor-1.png",
+          "panel": 1,
+          "heading": "Region 1 · floor 1 · 23 rooms (e.g. A Well-Lighted Corridor)"
+        },
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/maidens-voyage-part-2/maidens-voyage-part-2-region-1-floor-0.png",
+          "panel": 2,
+          "heading": "Region 1 · floor 0 · 8 rooms (e.g. The Main Passengers' Cabin of The Maiden's Voyage)"
+        }
+      ]
+    },
+    {
+      "area_slug": "misty-grove-of-draywin",
+      "source_url": "https://gangien8000.ngrok.app/maps/misty-grove-of-draywin.html",
+      "screenshots": [
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/misty-grove-of-draywin/misty-grove-of-draywin-region-1-floor-0.png",
+          "panel": 1,
+          "heading": "Region 1 · floor 0 · 91 rooms (e.g. A Misty Grove)"
+        },
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/misty-grove-of-draywin/misty-grove-of-draywin-region-2-floor-0.png",
+          "panel": 2,
+          "heading": "Region 2 · floor 0 · 1 rooms (e.g. A DreadFul Forest)"
+        }
+      ]
+    },
+    {
+      "area_slug": "myrlith-plains",
+      "source_url": "https://gangien8000.ngrok.app/maps/myrlith-plains.html",
+      "screenshots": [
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/myrlith-plains/myrlith-plains-region-1-floor-0.png",
+          "panel": 1,
+          "heading": "Region 1 · floor 0 · 47 rooms (e.g. Off the Path)"
+        },
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/myrlith-plains/myrlith-plains-region-1-floor--1.png",
+          "panel": 2,
+          "heading": "Region 1 · floor -1 · 46 rooms (e.g. Below the Hole)"
+        }
+      ]
+    },
+    {
+      "area_slug": "old-citadel-ruins",
+      "source_url": "https://gangien8000.ngrok.app/maps/old-citadel-ruins.html",
+      "screenshots": [
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/old-citadel-ruins/old-citadel-ruins-region-1-floor-0.png",
+          "panel": 1,
+          "heading": "Region 1 · floor 0 · 2 rooms (e.g. Before the Ruins of a Citadel)"
+        }
+      ]
+    },
+    {
+      "area_slug": "orc-holdings",
+      "source_url": "https://gangien8000.ngrok.app/maps/orc-holdings.html",
+      "screenshots": [
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/orc-holdings/orc-holdings-region-1-floor-9.png",
+          "panel": 1,
+          "heading": "Region 1 · floor 9 · 1 rooms (e.g. The Roof)"
+        },
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/orc-holdings/orc-holdings-region-1-floor-8.png",
+          "panel": 2,
+          "heading": "Region 1 · floor 8 · 7 rooms (e.g. The Top of the Stairs)"
+        },
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/orc-holdings/orc-holdings-region-1-floor-7.png",
+          "panel": 3,
+          "heading": "Region 1 · floor 7 · 2 rooms (e.g. A Stout Wooden Door)"
+        },
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/orc-holdings/orc-holdings-region-1-floor-6.png",
+          "panel": 4,
+          "heading": "Region 1 · floor 6 · 7 rooms (e.g. The Ogre Barracks)"
+        },
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/orc-holdings/orc-holdings-region-1-floor-5.png",
+          "panel": 5,
+          "heading": "Region 1 · floor 5 · 13 rooms (e.g. A Series of Private Chambers)"
+        },
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/orc-holdings/orc-holdings-region-1-floor-4.png",
+          "panel": 6,
+          "heading": "Region 1 · floor 4 · 7 rooms (e.g. Banquet Hall)"
+        },
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/orc-holdings/orc-holdings-region-1-floor-3.png",
+          "panel": 7,
+          "heading": "Region 1 · floor 3 · 13 rooms (e.g. Barracks Level)"
+        },
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/orc-holdings/orc-holdings-region-1-floor-2.png",
+          "panel": 8,
+          "heading": "Region 1 · floor 2 · 7 rooms (e.g. Barracks Level)"
+        },
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/orc-holdings/orc-holdings-region-1-floor-1.png",
+          "panel": 9,
+          "heading": "Region 1 · floor 1 · 6 rooms (e.g. The Second Level)"
+        },
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/orc-holdings/orc-holdings-region-1-floor-0.png",
+          "panel": 10,
+          "heading": "Region 1 · floor 0 · 10 rooms (e.g. Tropical Forest)"
+        },
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/orc-holdings/orc-holdings-region-1-floor--1.png",
+          "panel": 11,
+          "heading": "Region 1 · floor -1 · 13 rooms (e.g. The Basement)"
+        }
+      ]
+    },
+    {
+      "area_slug": "raylith-mountains",
+      "source_url": "https://gangien8000.ngrok.app/maps/raylith-mountains.html",
+      "screenshots": [
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/raylith-mountains/raylith-mountains-region-1-floor-0.png",
+          "panel": 1,
+          "heading": "Region 1 · floor 0 · 50 rooms (e.g. Mountain Side)"
+        }
+      ]
+    },
+    {
+      "area_slug": "road-workers-camp",
+      "source_url": "https://gangien8000.ngrok.app/maps/road-workers-camp.html",
+      "screenshots": [
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/road-workers-camp/road-workers-camp-region-1-floor-1.png",
+          "panel": 1,
+          "heading": "Region 1 · floor 1 · 1 rooms (e.g. Road Workers Camp)"
+        },
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/road-workers-camp/road-workers-camp-region-1-floor-0.png",
+          "panel": 2,
+          "heading": "Region 1 · floor 0 · 11 rooms (e.g. Road Workers Camp)"
+        }
+      ]
+    },
+    {
+      "area_slug": "rock-tunnel-sewers",
+      "source_url": "https://gangien8000.ngrok.app/maps/rock-tunnel-sewers.html",
+      "screenshots": [
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/rock-tunnel-sewers/rock-tunnel-sewers-region-1-floor-0.png",
+          "panel": 1,
+          "heading": "Region 1 · floor 0 · 124 rooms (e.g. Sewer Entrance)"
+        },
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/rock-tunnel-sewers/rock-tunnel-sewers-region-1-floor--1.png",
+          "panel": 2,
+          "heading": "Region 1 · floor -1 · 1 rooms (e.g. Pit Trap)"
+        }
+      ]
+    },
+    {
+      "area_slug": "sands-of-fire",
+      "source_url": "https://gangien8000.ngrok.app/maps/sands-of-fire.html",
+      "screenshots": [
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/sands-of-fire/sands-of-fire-region-1-floor-0.png",
+          "panel": 1,
+          "heading": "Region 1 · floor 0 · 151 rooms (e.g. Desert Borderlands)"
+        },
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/sands-of-fire/sands-of-fire-region-2-floor-0.png",
+          "panel": 2,
+          "heading": "Region 2 · floor 0 · 1 rooms (e.g. Desert Shore)"
+        }
+      ]
+    },
+    {
+      "area_slug": "scotia",
+      "source_url": "https://gangien8000.ngrok.app/maps/scotia.html",
+      "screenshots": [
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/scotia/scotia-region-1-floor-5.png",
+          "panel": 1,
+          "heading": "Region 1 · floor 5 · 3 rooms (e.g. The Practice Arena)"
+        },
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/scotia/scotia-region-1-floor-4.png",
+          "panel": 2,
+          "heading": "Region 1 · floor 4 · 7 rooms (e.g. The Fifth Floor Lobby)"
+        },
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/scotia/scotia-region-1-floor-3.png",
+          "panel": 3,
+          "heading": "Region 1 · floor 3 · 1 rooms (e.g. The Fourth Floor Stairs)"
+        },
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/scotia/scotia-region-1-floor-2.png",
+          "panel": 4,
+          "heading": "Region 1 · floor 2 · 9 rooms (e.g. The Third Floor Lobby)"
+        },
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/scotia/scotia-region-1-floor-1.png",
+          "panel": 5,
+          "heading": "Region 1 · floor 1 · 9 rooms (e.g. The Second Floor Lobby)"
+        },
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/scotia/scotia-region-1-floor-0.png",
+          "panel": 6,
+          "heading": "Region 1 · floor 0 · 16 rooms (e.g. Entrance to the Paladin School)"
+        }
+      ]
+    },
+    {
+      "area_slug": "shadow-wood-forest",
+      "source_url": "https://gangien8000.ngrok.app/maps/shadow-wood-forest.html",
+      "screenshots": [
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/shadow-wood-forest/shadow-wood-forest-region-1-floor-0.png",
+          "panel": 1,
+          "heading": "Region 1 · floor 0 · 40 rooms (e.g. The Forests Edge)"
+        }
+      ]
+    },
+    {
+      "area_slug": "shadow-wood",
+      "source_url": "https://gangien8000.ngrok.app/maps/shadow-wood.html",
+      "screenshots": [
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/shadow-wood/shadow-wood-region-1-floor-0.png",
+          "panel": 1,
+          "heading": "Region 1 · floor 0 · 55 rooms (e.g. Edge of the forest)"
+        }
+      ]
+    },
+    {
+      "area_slug": "southern-plains-of-tyrith",
+      "source_url": "https://gangien8000.ngrok.app/maps/southern-plains-of-tyrith.html",
+      "screenshots": [
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/southern-plains-of-tyrith/southern-plains-of-tyrith-region-1-floor-0.png",
+          "panel": 1,
+          "heading": "Region 1 · floor 0 · 32 rooms (e.g. The Southern Plains, next to the Northern Gates of Blackmoor)"
+        }
+      ]
+    },
+    {
+      "area_slug": "temple-of-the-moon",
+      "source_url": "https://gangien8000.ngrok.app/maps/temple-of-the-moon.html",
+      "screenshots": [
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/temple-of-the-moon/temple-of-the-moon-region-1-floor-0.png",
+          "panel": 1,
+          "heading": "Region 1 · floor 0 · 18 rooms (e.g. Entrance to the Temple of the Moon)"
+        }
+      ]
+    },
+    {
+      "area_slug": "the-arena",
+      "source_url": "https://gangien8000.ngrok.app/maps/the-arena.html",
+      "screenshots": [
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/the-arena/the-arena-region-1-floor-0.png",
+          "panel": 1,
+          "heading": "Region 1 · floor 0 · 1 rooms (e.g. Arena Gate)"
+        }
+      ]
+    },
+    {
+      "area_slug": "towers-pentad",
+      "source_url": "https://gangien8000.ngrok.app/maps/towers-pentad.html",
+      "screenshots": [
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/towers-pentad/towers-pentad-region-1-floor-0.png",
+          "panel": 1,
+          "heading": "Region 1 · floor 0 · 46 rooms (e.g. Before the Towers Pentad)"
+        }
+      ]
+    },
+    {
+      "area_slug": "town-of-blackmoor",
+      "source_url": "https://gangien8000.ngrok.app/maps/town-of-blackmoor.html",
+      "screenshots": [
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/town-of-blackmoor/town-of-blackmoor-region-1-floor-1.png",
+          "panel": 1,
+          "heading": "Region 1 · floor 1 · 2 rooms (e.g. Atop the Western Tower)"
+        },
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/town-of-blackmoor/town-of-blackmoor-region-1-floor-0.png",
+          "panel": 2,
+          "heading": "Region 1 · floor 0 · 254 rooms (e.g. Elemental Way)"
+        }
+      ]
+    },
+    {
+      "area_slug": "town-of-knat",
+      "source_url": "https://gangien8000.ngrok.app/maps/town-of-knat.html",
+      "screenshots": [
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/town-of-knat/town-of-knat-region-1-floor-0.png",
+          "panel": 1,
+          "heading": "Region 1 · floor 0 · 59 rooms (e.g. Southern Entrance to Knat)"
+        }
+      ]
+    },
+    {
+      "area_slug": "tunnels-under-orborlon",
+      "source_url": "https://gangien8000.ngrok.app/maps/tunnels-under-orborlon.html",
+      "screenshots": [
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/tunnels-under-orborlon/tunnels-under-orborlon-region-1-floor-0.png",
+          "panel": 1,
+          "heading": "Region 1 · floor 0 · 100 rooms (e.g. A Dark Hole In The Side Of The Mountain)"
+        }
+      ]
+    },
+    {
+      "area_slug": "undiscovered-sanctuary",
+      "source_url": "https://gangien8000.ngrok.app/maps/undiscovered-sanctuary.html",
+      "screenshots": [
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/undiscovered-sanctuary/undiscovered-sanctuary-region-1-floor-0.png",
+          "panel": 1,
+          "heading": "Region 1 · floor 0 · 7 rooms (e.g. Atop a Cliff)"
+        },
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/undiscovered-sanctuary/undiscovered-sanctuary-region-1-floor--1.png",
+          "panel": 2,
+          "heading": "Region 1 · floor -1 · 28 rooms (e.g. Bottom of the Cliff)"
+        },
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/undiscovered-sanctuary/undiscovered-sanctuary-region-2-floor-0.png",
+          "panel": 3,
+          "heading": "Region 2 · floor 0 · 9 rooms (e.g. Forest Path)"
+        }
+      ]
+    },
+    {
+      "area_slug": "upper-reaches-of-apshai",
+      "source_url": "https://gangien8000.ngrok.app/maps/upper-reaches-of-apshai.html",
+      "screenshots": [
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/upper-reaches-of-apshai/upper-reaches-of-apshai-region-1-floor-1.png",
+          "panel": 1,
+          "heading": "Region 1 · floor 1 · 3 rooms (e.g. Ancient Apshai Ruins)"
+        },
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/upper-reaches-of-apshai/upper-reaches-of-apshai-region-1-floor-0.png",
+          "panel": 2,
+          "heading": "Region 1 · floor 0 · 56 rooms (e.g. Temple Entrance)"
+        },
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/upper-reaches-of-apshai/upper-reaches-of-apshai-region-1-floor--1.png",
+          "panel": 3,
+          "heading": "Region 1 · floor -1 · 27 rooms (e.g. Passage with Native Granite Walls)"
+        },
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/upper-reaches-of-apshai/upper-reaches-of-apshai-region-6-floor-0.png",
+          "panel": 4,
+          "heading": "Region 6 · floor 0 · 26 rooms (e.g. A Small Cave)"
+        },
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/upper-reaches-of-apshai/upper-reaches-of-apshai-region-4-floor-0.png",
+          "panel": 5,
+          "heading": "Region 4 · floor 0 · 4 rooms (e.g. An Alchemist's Chamber)"
+        },
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/upper-reaches-of-apshai/upper-reaches-of-apshai-region-2-floor-0.png",
+          "panel": 6,
+          "heading": "Region 2 · floor 0 · 3 rooms (e.g. A Granite Passage Filled with Moss)"
+        },
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/upper-reaches-of-apshai/upper-reaches-of-apshai-region-5-floor-0.png",
+          "panel": 7,
+          "heading": "Region 5 · floor 0 · 2 rooms (e.g. A Room Littered with Body Parts)"
+        },
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/upper-reaches-of-apshai/upper-reaches-of-apshai-region-3-floor-0.png",
+          "panel": 8,
+          "heading": "Region 3 · floor 0 · 1 rooms (e.g. A Rough Stone Cave)"
+        }
+      ]
+    },
+    {
+      "area_slug": "valley-of-the-rose",
+      "source_url": "https://gangien8000.ngrok.app/maps/valley-of-the-rose.html",
+      "screenshots": [
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/valley-of-the-rose/valley-of-the-rose-region-1-floor-0.png",
+          "panel": 1,
+          "heading": "Region 1 · floor 0 · 36 rooms (e.g. Southern Valley Gate)"
+        }
+      ]
+    },
+    {
+      "area_slug": "vanisias-vengeance",
+      "source_url": "https://gangien8000.ngrok.app/maps/vanisias-vengeance.html",
+      "screenshots": [
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/vanisias-vengeance/vanisias-vengeance-region-1-floor-6.png",
+          "panel": 1,
+          "heading": "Region 1 · floor 6 · 1 rooms (e.g. The Crows Nest)"
+        },
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/vanisias-vengeance/vanisias-vengeance-region-1-floor-5.png",
+          "panel": 2,
+          "heading": "Region 1 · floor 5 · 6 rooms (e.g. The Main Spar)"
+        },
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/vanisias-vengeance/vanisias-vengeance-region-1-floor-4.png",
+          "panel": 3,
+          "heading": "Region 1 · floor 4 · 2 rooms (e.g. Halfway up the Main Mast)"
+        },
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/vanisias-vengeance/vanisias-vengeance-region-1-floor-3.png",
+          "panel": 4,
+          "heading": "Region 1 · floor 3 · 5 rooms (e.g. One Fourth of the Way Up the Main Mast)"
+        },
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/vanisias-vengeance/vanisias-vengeance-region-1-floor-2.png",
+          "panel": 5,
+          "heading": "Region 1 · floor 2 · 12 rooms (e.g. Inside the Cabin)"
+        },
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/vanisias-vengeance/vanisias-vengeance-region-1-floor-1.png",
+          "panel": 6,
+          "heading": "Region 1 · floor 1 · 6 rooms (e.g. The Aft Gundeck)"
+        },
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/vanisias-vengeance/vanisias-vengeance-region-1-floor-0.png",
+          "panel": 7,
+          "heading": "Region 1 · floor 0 · 3 rooms (e.g. The Aft Lowerdecks)"
+        }
+      ]
+    },
+    {
+      "area_slug": "village-of-elaevyan",
+      "source_url": "https://gangien8000.ngrok.app/maps/village-of-elaevyan.html",
+      "screenshots": [
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/village-of-elaevyan/village-of-elaevyan-region-1-floor-0.png",
+          "panel": 1,
+          "heading": "Region 1 · floor 0 · 11 rooms (e.g. Western Gates of Elaevyan)"
+        }
+      ]
+    },
+    {
+      "area_slug": "village-of-mistwood",
+      "source_url": "https://gangien8000.ngrok.app/maps/village-of-mistwood.html",
+      "screenshots": [
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/village-of-mistwood/village-of-mistwood-region-1-floor-1.png",
+          "panel": 1,
+          "heading": "Region 1 · floor 1 · 1 rooms (e.g. In a Tree, Overlooking Lake Dawn)"
+        },
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/village-of-mistwood/village-of-mistwood-region-1-floor-0.png",
+          "panel": 2,
+          "heading": "Region 1 · floor 0 · 61 rooms (e.g. East Plaza)"
+        }
+      ]
+    },
+    {
+      "area_slug": "willowland",
+      "source_url": "https://gangien8000.ngrok.app/maps/willowland.html",
+      "screenshots": [
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/willowland/willowland-region-1-floor-0.png",
+          "panel": 1,
+          "heading": "Region 1 · floor 0 · 59 rooms (e.g. The Bridge)"
+        }
+      ]
+    },
+    {
+      "area_slug": "wolves-den-white-wolf-hq",
+      "source_url": "https://gangien8000.ngrok.app/maps/wolves-den-white-wolf-hq.html",
+      "screenshots": [
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/wolves-den-white-wolf-hq/wolves-den-white-wolf-hq-region-1-floor-0.png",
+          "panel": 1,
+          "heading": "Region 1 · floor 0 · 1 rooms (e.g. Cave Entrance)"
+        },
+        {
+          "file": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/wolves-den-white-wolf-hq/wolves-den-white-wolf-hq-region-1-floor--1.png",
+          "panel": 2,
+          "heading": "Region 1 · floor -1 · 1 rooms (e.g. Into The Wolves Den)"
+        }
+      ]
+    }
+  ],
+  "errors": [],
+  "screenshot_count": 124
+}

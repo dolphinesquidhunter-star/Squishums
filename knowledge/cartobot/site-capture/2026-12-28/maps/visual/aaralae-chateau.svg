@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="200" height="436" viewBox="0 0 200 436">
+<title>Aaralae Chateau — area map</title>
+<style>.e{stroke:#777;stroke-width:2;fill:none}.r{fill:#e7edf2;stroke:#263746;stroke-width:1.5}.ud{font:11px sans-serif;fill:#15212b;text-anchor:middle}.panel-label{font:14px sans-serif;font-weight:bold;fill:#15212b}</style>
+<rect width="100%" height="100%" fill="#fff"/>
+<text x="8" y="16" class="panel-label">Region 1 · floor 0 · 24 rooms (e.g. A Clearing Reeking of Death)</text><svg x="0" y="24" width="136" height="374" viewBox="0 0 136 374"><line class="e" x1="68" x2="68" y1="340" y2="306"></line><line class="e" x1="68" x2="68" y1="306" y2="272"></line><line class="e" x1="68" x2="68" y1="306" y2="340"></line><line class="e" x1="68" x2="68" y1="272" y2="238"></line><line class="e" x1="68" x2="102" y1="272" y2="272"></line><line class="e" x1="68" x2="68" y1="272" y2="306"></line><line class="e" x1="68" x2="34" y1="272" y2="272"></line><line class="e" x1="68" x2="68" y1="238" y2="204"></line><line class="e" x1="68" x2="102" y1="238" y2="238"></line><line class="e" x1="68" x2="68" y1="238" y2="272"></line><line class="e" x1="68" x2="34" y1="238" y2="238"></line><line class="e" x1="102" x2="68" y1="272" y2="272"></line><line class="e" x1="34" x2="68" y1="272" y2="272"></line><line class="e" x1="68" x2="68" y1="204" y2="170"></line><line class="e" x1="68" x2="102" y1="204" y2="204"></line><line class="e" x1="68" x2="68" y1="204" y2="238"></line><line class="e" x1="68" x2="34" y1="204" y2="204"></line><line class="e" x1="102" x2="68" y1="238" y2="238"></line><line class="e" x1="34" x2="68" y1="238" y2="238"></line><line class="e" x1="68" x2="68" y1="170" y2="136"></line><line class="e" x1="68" x2="102" y1="170" y2="170"></line><line class="e" x1="68" x2="68" y1="170" y2="204"></line><line class="e" x1="68" x2="34" y1="170" y2="170"></line><line class="e" x1="102" x2="68" y1="204" y2="204"></line><line class="e" x1="34" x2="68" y1="204" y2="204"></line><line class="e" x1="68" x2="68" y1="136" y2="102"></line><line class="e" x1="68" x2="102" y1="136" y2="136"></line><line class="e" x1="68" x2="68" y1="136" y2="170"></line><line class="e" x1="68" x2="34" y1="136" y2="136"></line><line class="e" x1="102" x2="68" y1="170" y2="170"></line><line class="e" x1="34" x2="68" y1="170" y2="170"></line><line class="e" x1="68" x2="68" y1="102" y2="68"></line><line class="e" x1="68" x2="68" y1="102" y2="136"></line><line class="e" x1="68" x2="34" y1="102" y2="102"></line><line class="e" x1="102" x2="68" y1="136" y2="136"></line><line class="e" x1="34" x2="68" y1="136" y2="136"></line><line class="e" x1="68" x2="68" y1="68" y2="102"></line><line class="e" x1="68" x2="34" y1="68" y2="68"></line><line class="e" x1="34" x2="102" y1="102" y2="102"></line><line class="e" x1="34" x2="68" y1="68" y2="68"></line><line class="e" x1="102" x2="102" y1="102" y2="68"></line><line class="e" x1="102" x2="34" y1="102" y2="102"></line><line class="e" x1="102" x2="102" y1="68" y2="34"></line><line class="e" x1="102" x2="102" y1="68" y2="102"></line><line class="e" x1="102" x2="102" y1="34" y2="68"></line><g><title>#14100 A Clearing Reeking of Death
+</title><rect class="r " height="18" rx="3" width="18" x="59" y="331"></rect><text class="ud" x="68" y="344"></text></g><g><title>#14119 Perawindale Southern Entrance
+A villager is here babbling and screaming at someone unseen.</title><rect class="r " height="18" rx="3" width="18" x="59" y="297"></rect><text class="ud" x="68" y="310"></text></g><g><title>#14110 Path through Perawindale
+</title><rect class="r " height="18" rx="3" width="18" x="59" y="263"></rect><text class="ud" x="68" y="276"></text></g><g><title>#14112 Path through Perawindale
+</title><rect class="r " height="18" rx="3" width="18" x="59" y="229"></rect><text class="ud" x="68" y="242"></text></g><g><title>#14111 Razed Dwelling
+A villager is here babbling and screaming at someone unseen.</title><rect class="r " height="18" rx="3" width="18" x="93" y="263"></rect><text class="ud" x="102" y="276"></text></g><g><title>#14113 Razed Dwelling
+</title><rect class="r " height="18" rx="3" width="18" x="25" y="263"></rect><text class="ud" x="34" y="276"></text></g><g><title>#14118 Path through Perawindale
+</title><rect class="r " height="18" rx="3" width="18" x="59" y="195"></rect><text class="ud" x="68" y="208"></text></g><g><title>#14114 Razed Dwelling
+A thin, dirty looking man, dressed in the armor of Tamwich, stands here.
+a Tamwichian foot soldier mauls you!
+a Tamwichian foot soldier's kick jars you!
+a Tamwichian foot soldier _devastates_ you!
+You parry a Tamwichian foot soldier's attack.</title><rect class="r " height="18" rx="3" width="18" x="93" y="229"></rect><text class="ud" x="102" y="242"></text></g><g><title>#14117 Razed Dwelling
+A wounded villager is here, wondering around the carnage.</title><rect class="r " height="18" rx="3" width="18" x="25" y="229"></rect><text class="ud" x="34" y="242"></text></g><g><title>#14115 Path through Perawindale
+</title><rect class="r " height="18" rx="3" width="18" x="59" y="161"></rect><text class="ud" x="68" y="174"></text></g><g><title>#14188 Larayth's Mystical Wards
+A wise old man is here tending to his wards.
+Larayth, the Stablehand is shrouded in flowing shadow and light.</title><rect class="r " height="18" rx="3" width="18" x="93" y="195"></rect><text class="ud" x="102" y="208"></text></g><g><title>#14116 Tagnus' Adventuring Respite
+A dour, stocky dwarf stands here, ready to sell the tools of the adventurer.
+Tagnus, the Shopkeeper is shrouded in flowing shadow and light.</title><rect class="r " height="18" rx="3" width="18" x="25" y="195"></rect><text class="ud" x="34" y="208"></text></g><g><title>#14108 An ancient well
+</title><rect class="r " height="18" rx="3" width="18" x="59" y="127"></rect><text class="ud" x="68" y="140"></text></g><g><title>#14153 Arigoron's Luxury Food Shoppe
+Arigoron the supplier, stands here stocking the selves with luxury food.</title><rect class="r " height="18" rx="3" width="18" x="93" y="161"></rect><text class="ud" x="102" y="174"></text></g><g><title>#14150 Oraloth's Cutting Edge
+Oraloth, the weaponsmith, is here mending what once was a fine blade.</title><rect class="r " height="18" rx="3" width="18" x="25" y="161"></rect><text class="ud" x="34" y="174"></text></g><g><title>#14105 Path through Perawindale
+</title><rect class="r " height="18" rx="3" width="18" x="59" y="93"></rect><text class="ud" x="68" y="106"></text></g><g><title>#14109 Legithran's Armorsmithy
+A tall thin man stands here, polishing armor of old and new.
+Legithran, the Armorer is shrouded in flowing shadow and light.</title><rect class="r " height="18" rx="3" width="18" x="93" y="127"></rect><text class="ud" x="102" y="140"></text></g><g><title>#14149 Axron's Armor and Weaponry Shop
+A middle-aged man is here selling fine crafted armor and weapons.
+Axron, the Armorer is shrouded in flowing shadow and light.</title><rect class="r " height="18" rx="3" width="18" x="25" y="127"></rect><text class="ud" x="34" y="140"></text></g><g><title>#14103 Path through Perawindale
+</title><rect class="r " height="18" rx="3" width="18" x="59" y="59"></rect><text class="ud" x="68" y="72"></text></g><g><title>#14104 Razed Dwelling
+</title><rect class="r " height="18" rx="3" width="18" x="25" y="93"></rect><text class="ud" x="34" y="106"></text></g><g><title>#14107 Razed Dwelling
+A knight stands here dressed in royal robes of Tamwich Court.
+A tamwichian knight shimmers beneath the dark aura of a potent evil presence.
+a Tamwichian knight _demolishes_ you!
+a Tamwichian knight's punch _devastates_ you!
+a Tamwichian knight misses you.
+a Tamwichian knight's punch mauls you!</title><rect class="r " height="18" rx="3" width="18" x="25" y="59"></rect><text class="ud" x="34" y="72"></text></g><g><title>#14101 Northern Entrance of Perawindale
+</title><rect class="r " height="18" rx="3" width="18" x="93" y="93"></rect><text class="ud" x="102" y="106"></text></g><g><title>#14129 Southern Camp Entrance
+</title><rect class="r " height="18" rx="3" width="18" x="93" y="59"></rect><text class="ud" x="102" y="72"></text></g><g><title>#14120 Northern Camp Entrance
+A guard stands here bearing the crest of Tamwich.
+A thin, dirty looking man, dressed in the armor of Tamwich, stands here.
+You parry a Tamwichian foot soldier's attack.
+a Tamwichian foot soldier's kick mauls you!
+a Tamwichian foot soldier's slice _mangles_ you!</title><rect class="r " height="18" rx="3" width="18" x="93" y="25"></rect><text class="ud" x="102" y="38"></text></g></svg>
+</svg>

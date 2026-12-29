@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="200" height="592" viewBox="0 0 200 592">
+<title>Cremona Chasm — area map</title>
+<style>.e{stroke:#777;stroke-width:2;fill:none}.r{fill:#e7edf2;stroke:#263746;stroke-width:1.5}.ud{font:11px sans-serif;fill:#15212b;text-anchor:middle}.panel-label{font:14px sans-serif;font-weight:bold;fill:#15212b}</style>
+<rect width="100%" height="100%" fill="#fff"/>
+<text x="8" y="16" class="panel-label">Region 1 · floor 1 · 8 rooms (e.g. Upper Switchback)</text><svg x="0" y="24" width="170" height="204" viewBox="0 0 170 204"><line class="e" x1="34" x2="34" y1="170" y2="136"></line><line class="e" x1="34" x2="34" y1="136" y2="170"></line><line class="e" x1="34" x2="68" y1="136" y2="102"></line><line class="e" x1="68" x2="34" y1="102" y2="68"></line><line class="e" x1="68" x2="34" y1="102" y2="136"></line><line class="e" x1="34" x2="68" y1="68" y2="68"></line><line class="e" x1="34" x2="68" y1="68" y2="102"></line><line class="e" x1="68" x2="102" y1="68" y2="68"></line><line class="e" x1="68" x2="34" y1="68" y2="68"></line><line class="e" x1="102" x2="136" y1="68" y2="68"></line><line class="e" x1="102" x2="68" y1="68" y2="68"></line><line class="e" x1="102" x2="136" y1="68" y2="34"></line><line class="e" x1="136" x2="136" y1="68" y2="34"></line><line class="e" x1="136" x2="102" y1="68" y2="68"></line><line class="e" x1="136" x2="136" y1="34" y2="68"></line><line class="e" x1="136" x2="102" y1="34" y2="68"></line><g><title>#61057 Upper Switchback
+A mangy goat chews at anything that it deems interesting.</title><rect class="r" height="18" rx="3" width="18" x="25" y="161"></rect><text class="ud" x="34" y="174">▼</text></g><g><title>#61009 High Path Up a Hill
+</title><rect class="r" height="18" rx="3" width="18" x="25" y="127"></rect><text class="ud" x="34" y="140"></text></g><g><title>#61010 High Path Along a Hillside
+A mangy goat chews at anything that it deems interesting.</title><rect class="r" height="18" rx="3" width="18" x="59" y="93"></rect><text class="ud" x="68" y="106"></text></g><g><title>#61011 A Cave Entrance
+A man with a defeated expression nurses his wounds.</title><rect class="r" height="18" rx="3" width="18" x="25" y="59"></rect><text class="ud" x="34" y="72"></text></g><g><title>#61012 A Path Along a Hillside
+</title><rect class="r" height="18" rx="3" width="18" x="59" y="59"></rect><text class="ud" x="68" y="72"></text></g><g><title>#61014 Dwindling Path
+</title><rect class="r" height="18" rx="3" width="18" x="93" y="59"></rect><text class="ud" x="102" y="72"></text></g><g><title>#61056 Cliff's Edge
+</title><rect class="r" height="18" rx="3" width="18" x="127" y="59"></rect><text class="ud" x="136" y="72"></text></g><g><title>#61015 End of a Path
+</title><rect class="r" height="18" rx="3" width="18" x="127" y="25"></rect><text class="ud" x="136" y="38"></text></g></svg>
+<text x="8" y="274" class="panel-label">Region 1 · floor 0 · 10 rooms (e.g. A Small Path)</text><svg x="0" y="282" width="136" height="272" viewBox="0 0 136 272"><line class="e" x1="34" x2="34" y1="34" y2="68"></line><line class="e" x1="34" x2="34" y1="68" y2="34"></line><line class="e" x1="34" x2="34" y1="68" y2="102"></line><line class="e" x1="34" x2="34" y1="102" y2="68"></line><line class="e" x1="34" x2="68" y1="102" y2="136"></line><line class="e" x1="68" x2="68" y1="136" y2="170"></line><line class="e" x1="68" x2="34" y1="136" y2="102"></line><line class="e" x1="68" x2="68" y1="170" y2="136"></line><line class="e" x1="68" x2="102" y1="170" y2="170"></line><line class="e" x1="68" x2="102" y1="170" y2="136"></line><line class="e" x1="68" x2="34" y1="170" y2="204"></line><line class="e" x1="102" x2="102" y1="170" y2="204"></line><line class="e" x1="102" x2="68" y1="170" y2="170"></line><line class="e" x1="102" x2="68" y1="136" y2="170"></line><line class="e" x1="34" x2="68" y1="204" y2="170"></line><line class="e" x1="102" x2="102" y1="204" y2="170"></line><line class="e" x1="102" x2="68" y1="204" y2="238"></line><line class="e" x1="68" x2="102" y1="238" y2="204"></line><g><title>#61000 A Small Path
+</title><rect class="r" height="18" rx="3" width="18" x="25" y="25"></rect><text class="ud" x="34" y="38"></text></g><g><title>#61001 A Rocky Path
+An old man pauses from his wearying journey.
+Marlowe tells you, "Greetings, adventurer!"
+Marlowe tells you, "Seek me out when you have obtained avatarhood"
+Marlowe tells you, "and I will tell you of a wondrous artifact."</title><rect class="r" height="18" rx="3" width="18" x="25" y="59"></rect><text class="ud" x="34" y="72"></text></g><g><title>#61002 A Gravelly Path
+</title><rect class="r" height="18" rx="3" width="18" x="25" y="93"></rect><text class="ud" x="34" y="106"></text></g><g><title>#61003 A Sloping Gravel Path
+</title><rect class="r" height="18" rx="3" width="18" x="59" y="127"></rect><text class="ud" x="68" y="140"></text></g><g><title>#61004 Gravel Path Near a Vista
+A sturdy man studies the hillside intently.
+a hunter looks up.
+a hunter goes back to his search.</title><rect class="r" height="18" rx="3" width="18" x="59" y="161"></rect><text class="ud" x="68" y="174"></text></g><g><title>#61006 Low Path Along a Hillside
+Painstakingly, a spritely man examines the trail.</title><rect class="r" height="18" rx="3" width="18" x="93" y="161"></rect><text class="ud" x="102" y="174"></text></g><g><title>#61005 A Vista
+</title><rect class="r" height="18" rx="3" width="18" x="93" y="127"></rect><text class="ud" x="102" y="140"></text></g><g><title>#61055 Abandoned Mine Shaft
+</title><rect class="r" height="18" rx="3" width="18" x="25" y="195"></rect><text class="ud" x="34" y="208"></text></g><g><title>#61007 Low Path Up a Hill
+</title><rect class="r" height="18" rx="3" width="18" x="93" y="195"></rect><text class="ud" x="102" y="208"></text></g><g><title>#61008 Lower Switchback
+</title><rect class="r" height="18" rx="3" width="18" x="59" y="229"></rect><text class="ud" x="68" y="242">▲</text></g></svg>
+</svg>
