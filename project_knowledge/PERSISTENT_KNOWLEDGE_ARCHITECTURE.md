@@ -75,3 +75,17 @@ The established Cartobot intelligence view is enriched with archive death-room m
 This phase adds automatic local bootstrap and durable storage for the dated Cartobot world archive. It does **not** claim that every line of every repository log/help file has been semantically dispositioned, that every useful fact has been exercised through a gameplay decision, or that the bot is live-verified. Those remain explicit Issue #2 acceptance criteria tracked by the source inventory, disposition ledger, runtime traces and evidence-derived replay tests.
 
 The next integration work must connect each useful claim to the exact retrieval API and planner/decision consumer, then exercise it through the actual BotBrain path with outbound commands intercepted. Full source-accounting and functional-integration percentages must remain separate and must not be inferred from import counts.
+
+
+## Phase 2B — archive evidence reaches autonomous decisions
+
+The archive is no longer only queryable storage. These existing decision paths now consume it:
+
+- `get_repository_room_telemetry(db, vnums=...)` returns separate, provenance-labelled visit counts, source flags, death-room markers and unexplored-exit markers.
+- `HuntingManager._forbidden_room_keys()` attaches those observations to room candidates without rewriting local `rooms.dangerous` or turning an archive marker into a live-verified hazard.
+- `HuntingManager.find_target_spawn_locations()` and `find_mob_room_destination()` apply a substantial risk penalty to historical death rooms and a small familiarity bonus to rooms with archived visit evidence.
+- `find_shortest_path(..., repository_death_room_penalty=...)` allows hunting routes to prefer an alternate corridor around a historically marked death room. The default remains zero so unrelated navigation behavior is unchanged; escape and other callers retain their existing semantics.
+- `get_repository_mob_prior(db, mob_name)` performs exact keyword/name matching only. `BossEngine.compute_mob_danger()` uses archive kill-level/win/flee/death data as a weak historical prior only when local mob level/consider data is absent; local observations take precedence and archive values are not written into the live `mobs` table.
+- `TaskPlanner._build_decision_knowledge_context()` includes compact archived room evidence, active-target mob priors and nearby item discovery leads. Item leads are explicitly marked `equip_eligible=false`; the existing identification/restriction/equipment safety gates remain authoritative.
+
+The new tests exercise archive retrieval, hunting metadata, death-room route selection, and historical mob danger priors. These are offline decision-path tests, not proof of live-game mechanics or full autonomous end-to-end operation.
