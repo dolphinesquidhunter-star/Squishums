@@ -97,6 +97,12 @@ class RepositoryKnowledgeTests(unittest.TestCase):
                     "SELECT wins FROM cartobot_mobs WHERE mob_key LIKE 'repo-mob:%'").fetchone()[0], 8)
                 self.assertEqual(db.conn.execute(
                     "SELECT COUNT(*) FROM cartobot_repository_records WHERE dataset='death_rooms'").fetchone()[0], 1)
+                catalogue_item = db.conn.execute(
+                    "SELECT needs_review, source FROM items WHERE name='a test sword'"
+                ).fetchone()
+                self.assertIsNotNone(catalogue_item)
+                self.assertEqual(catalogue_item["needs_review"], 1)
+                self.assertEqual(catalogue_item["source"], "cartobot_repository_archive")
                 asset = db.conn.execute(
                     "SELECT content, asset_type FROM cartobot_repository_map_assets WHERE asset_type='screenshot'"
                 ).fetchone()
