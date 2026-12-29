@@ -56,3 +56,24 @@ A state delta without a correlated command is not proof of causation. A manually
 - Other logs do not show the command text at those boundaries. For example, `LL.txt:730-748` has prompts followed by blank lines and Avatar/server output; `kzi.txt:102-115` has prompts followed by `Ok.` and status/equipment output. The application logs in these files include state/goal/fix summaries, but those summaries are not a substitute for the actual command dispatched.
 - Therefore direction must be classified per source and per record. An echoed command is outbound only when its position and syntax are unambiguous; game output, BotBrain diagnostics, prompts, session headers/footers, and blank separators remain distinct categories. Missing command text stays `UNKNOWN`/unpaired; do not invent commands or attribute state changes to a guessed command.
 - The new four-tuple transcript API supports explicit direction labels, but it does not automatically infer direction for old plain-text files. Full-log replay still needs a deterministic source-specific classifier and must report command/response pairing coverage separately from parser line coverage. A replay-generated planner decision at a prompt is not evidence that the historical bot made that decision.
+
+## Seven-log direction-classification run — 2026-12-29
+
+GitHub Actions run `52455414788` classified every logical line in the seven named historical text captures in source order and emitted per-line JSONL plus per-source command/response summaries. The classifier only marks a known command as outbound when it immediately follows a recognized session header or server prompt. It never attributes an echo to the bot: actor attribution remains unknown/manual-or-bot.
+
+| Source | Lines | Command echoes | Echoes with response before next prompt | Unpaired inbound lines |
+|---|---:|---:|---:|---:|
+| `GPT3.txt` | 112 | 2 | 2 | 0 |
+| `GPTR.txt` | 242 | 15 | 15 | 1 |
+| `GPTR2.txt` | 415 | 12 | 12 | 0 |
+| `2026-12-20#23-05-18.txt` | 1,672 | 14 | 14 | 1 |
+| `LL.txt` | 2,499 | 80 | 80 | 692 |
+| `kzi.txt` | 672 | 0 | 0 | 406 |
+| `egg.txt` | 17,082 | 0 | 0 | 12,219 |
+| **Total** | **22,694** | **123** | **123** | **13,319** |
+
+- All 123 detected command echoes had at least one response line before the next prompt (100% pairing among detected echoes). This is not proof that all commands were logged: 13,319 inbound lines remain unpaired, and the actor for every echoed command is unknown.
+- `kzi.txt`'s `Config which option?` lines were initially misclassified as commands. The allowlist was narrowed and a regression added; the final run classifies all three as inbound unpaired server prompts, with zero command echoes in `kzi.txt`.
+- `egg.txt` contains no explicit command echoes in this capture. Its 12,219 inbound lines are retained as unpaired; no help request is invented from the 829 prompt markers or help output.
+- These are direction/pairing classifications, not semantic dispositions. They do not increase source accounting. The inventory remains 0/71,588 dispositioned, and functional integration remains unmeasured.
+- Artifacts: `issue-2-classified-logs` (artifact `18117955565`) and `issue-2-evidence-inventory` (artifact `18116997224`).
