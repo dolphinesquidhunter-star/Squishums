@@ -1494,6 +1494,7 @@ class HuntingManager:
                     avoid_dangerous=True,
                     char_level=lvl,
                     ankheg_min_level=self.ankheg_min_level,
+                    repository_death_room_penalty=100,
                     now_utc=now_utc,
                 )
                 if not path or any(step_key in forbidden_keys for _, step_key in path):
@@ -1630,6 +1631,7 @@ class HuntingManager:
                     avoid_dangerous=True,
                     char_level=lvl,
                     ankheg_min_level=self.ankheg_min_level,
+                    repository_death_room_penalty=100,
                     now_utc=now_utc,
                 )
                 if not path or any(step_key in forbidden_keys for _, step_key in path):
@@ -1683,6 +1685,7 @@ class HuntingManager:
                     avoid_dangerous=True,
                     char_level=lvl,
                     ankheg_min_level=self.ankheg_min_level,
+                    repository_death_room_penalty=100,
                     now_utc=now_utc,
                 )
                 if not path or any(step_key in forbidden_keys for _, step_key in path):
@@ -1980,6 +1983,7 @@ class HuntingManager:
                 avoid_dangerous=True,
                 char_level=lvl,
                 ankheg_min_level=self.ankheg_min_level,
+                    repository_death_room_penalty=100,
                 now_utc=now_utc,
             )
             if not path:
@@ -2177,6 +2181,7 @@ class HuntingManager:
                         avoid_dangerous=True,
                         char_level=lvl,
                         ankheg_min_level=self.ankheg_min_level,
+                    repository_death_room_penalty=100,
                         now_utc=self._now_utc(),
                     )
                     if p:
@@ -2194,6 +2199,7 @@ class HuntingManager:
                         avoid_dangerous=True,
                         char_level=lvl,
                         ankheg_min_level=self.ankheg_min_level,
+                    repository_death_room_penalty=100,
                         now_utc=self._now_utc(),
                         allow_cartobot=True,
                     )
@@ -2212,6 +2218,7 @@ class HuntingManager:
                             avoid_dangerous=True,
                             char_level=lvl,
                             ankheg_min_level=self.ankheg_min_level,
+                    repository_death_room_penalty=100,
                             now_utc=self._now_utc(),
                             allow_cartobot=True,
                         )
