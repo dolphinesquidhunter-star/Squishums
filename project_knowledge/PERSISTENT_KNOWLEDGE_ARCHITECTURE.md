@@ -25,6 +25,7 @@ The SQLite database contains the canonical structured runtime tables plus reposi
 - `cartobot_repository_map_assets`: exact bytes of every map DOT, SVG and PNG screenshot, with content hash, area, panel/heading and source URL.
 - Existing `cartobot_areas`, `cartobot_rooms`, `cartobot_exits`, `cartobot_mobs`, `cartobot_items` and `cartobot_passages`: normalized data for existing Cartobot consumers.
 - Existing `help_topics`, verbatim help captures, `hlist_manifest`, `skills`, `knowledge_claims`, `knowledge_evidence`, `knowledge_contradictions`, `discovery_facts`, `rooms`, `room_exits`, `mobs`, `items`, and other gameplay tables: the established knowledge and runtime model.
+- Cartobot-discovered items are also exposed in the existing `items` catalogue as `needs_review=1` discovery leads. The equipment manager already blocks review-required items. If an item of the same name already exists locally, the archive importer leaves it untouched so historical text cannot downgrade an identified item.
 
 Repository records and binary assets are retained separately from normalized rows so normalization never destroys source evidence. The source ledger is content-addressed; identical source sets do not repeatedly import. Changed sources are reprocessed without deleting prior empirical evidence.
 
