@@ -1,0 +1,1243 @@
+{"mob":"(Invis) Shargugh the Forest Brownie is here, grinning broadly at you.","keyword":"shargugh","kill_level":74,"wins":21,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"(Mobinvis 10) A drunk kender staggers into you.","keyword":"drunk","kill_level":70,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"(Mobinvis 10) An adult male kender rushes past you, topknot bobbing madly.","keyword":"adult","kill_level":70,"wins":5,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"(Mobinvis 11) A drunk kender staggers into you.","keyword":"drunk","kill_level":70,"wins":7,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"(Mobinvis 12) A drunk kender staggers into you.","keyword":"drunk","kill_level":70,"wins":5,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"(Mobinvis 39) The kender storyteller is amusing a horde of children with his tales.","keyword":"kender","kill_level":71,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"(Mobinvis 4) A small kender child gazes at you curiously.","keyword":"kender","kill_level":70,"wins":4,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"(Mobinvis 5) A small kender child gazes at you curiously.","keyword":"kender","kill_level":70,"wins":5,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"(Mobinvis 6) A small kender child gazes at you curiously.","keyword":"kender","kill_level":71,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"(Mobinvis 7) An adult female kender smiles at you and curtseys.","keyword":"adult","kill_level":70,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"(Mobinvis 8) An adult female kender smiles at you and curtseys.","keyword":"adult","kill_level":69,"wins":6,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"(Mobinvis 8) An adult male kender rushes past you, topknot bobbing madly.","keyword":"adult","kill_level":71,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"(Mobinvis 9) An adult female kender smiles at you and curtseys.","keyword":"adult","kill_level":70,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"(Mobinvis 9) An adult male kender rushes past you, topknot bobbing madly.","keyword":"adult","kill_level":71,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"(Translucent) An apprentice magi sits behind the desk.","keyword":"apprentice","kill_level":57,"wins":1,"flees":1,"deaths":0,"source":"mobs.html"}
+{"mob":"(Translucent) Peace Master Tamon is deep in slumber here.","keyword":"peace","kill_level":71,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"(Translucent) Peace Master Tamon sits upright here.","keyword":"peace","kill_level":41,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"(Unclanned) Drogan the Master Knight is standing here.","keyword":"drogan","kill_level":null,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"(Unclanned) Mystra the Great Sorceress is hovering here.","keyword":"great","kill_level":22,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"(Unclanned) Nauzhror the Medium of Magic is deep in slumber here.","keyword":"nauzhror","kill_level":13,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"(Unclanned) Nauzhror the Medium of Magic is standing here.","keyword":"nauzhror","kill_level":10,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"(Wild-eyed) A Vahlkarian soldier is here looking for YOU!!!","keyword":"soldier","kill_level":52,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A Becklineon guard is here standing watch for enemy's.","keyword":"becklineon","kill_level":49,"wins":0,"flees":0,"deaths":1,"source":"mobs.html"}
+{"mob":"A Becklineon guard stands watching for enemies.","keyword":"becklineon","kill_level":49,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A Dwarf staggers round here, obvously drunk","keyword":"drunk","kill_level":81,"wins":195,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A Dwarven Guard arrives from below.","keyword":"guard","kill_level":83,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A Dwarven Guard arrives from the east.","keyword":"guard","kill_level":81,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A Dwarven Guard arrives from the north.","keyword":"guard","kill_level":80,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A Dwarven Guard arrives from the south.","keyword":"guard","kill_level":77,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A Dwarven Guard arrives from the west.","keyword":"guard","kill_level":83,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A Dwarven Guard looks at you through narrowed eyes.","keyword":"guard","kill_level":54,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A Dwarven Guard smiles at you.","keyword":"guard","kill_level":53,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A Dwarven Guard tips his cap to you. My how chivalrous!","keyword":"guard","kill_level":53,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A Dwarven Lady finishes her baking here","keyword":"cook","kill_level":81,"wins":141,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A Dwarven Villager arrives from below.","keyword":"villager","kill_level":79,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A Dwarven Villager arrives from the east.","keyword":"villager","kill_level":83,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A Dwarven Villager arrives from the north.","keyword":"villager","kill_level":84,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A Dwarven Villager arrives from the south.","keyword":"villager","kill_level":82,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A Dwarven Villager arrives from the west.","keyword":"villager","kill_level":68,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A Dwarven Villager is here, fighting YOU!","keyword":"villager","kill_level":82,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A Half-Ogre warrior guard stands silently, before the vaults of the bank.","keyword":"half-ogre","kill_level":13,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A Knat guard is here keeping a wary eye out for trouble makers.","keyword":"knat","kill_level":17,"wins":0,"flees":1,"deaths":0,"source":"mobs.html"}
+{"mob":"A Knat guard is here, fighting YOU!","keyword":"knat","kill_level":17,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A Monk from Sorlan Monastery is delivering wine.","keyword":"monk","kill_level":75,"wins":159,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A Powerfully built Dwarf bends a Shield into shape","keyword":"blacksmith","kill_level":83,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A Priest of the Moon is standing here, uttering an incantation peacefully.","keyword":"priest","kill_level":75,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A Royal Rat Guardian is guarding the rat king, Klethor.","keyword":"royal","kill_level":13,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A Royal Rat Guardian is here.","keyword":"royal","kill_level":13,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A Stocky Dwarven Guard watches you as you pass","keyword":"guard","kill_level":54,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A Unit Commander is here searching for something.","keyword":"unit","kill_level":53,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A Vahlkarian Elite Militiaman pulls Cartobot aside.","keyword":"militiaman","kill_level":51,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A Vahlkarian Elite Militiaman says, \"Don't tell anyone, the Peck and the baby got away last night.\"","keyword":"militiaman","kill_level":51,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A Vahlkarian Elite Militiaman says, \"If you find her, bring her to Queen Bavmorta.\"","keyword":"militiaman","kill_level":51,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A Vahlkarian Elite Militiaman says, \"She will pay you much gold for the \"Marked\" child Cartobot.\"","keyword":"militiaman","kill_level":51,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A Vahlkarian Elite Militiaman tells you how truly glad he is that you are here.","keyword":"militiaman","kill_level":53,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A Vahlkarian Elite Militiaman tells you, \"Good luck and travel in Darkness\"","keyword":"militiaman","kill_level":51,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A Vahlkarian Elite Militiaman tells you, \"Hey you there!!\"","keyword":"militiaman","kill_level":51,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A Vahlkarian Elite Militiaman tells you, \"If you find her bring her to Bavmorta, she will be most pleased.\"","keyword":"militiaman","kill_level":51,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A Vahlkarian Elite Militiaman tells you, \"If you should find her, bring her to Queen Bavmorta.\"","keyword":"militiaman","kill_level":51,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A Vahlkarian Elite Militiaman tells you, \"It seems that the Peck and the baby escaped sometime druing the night.\"","keyword":"militiaman","kill_level":53,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A Vahlkarian Elite Militiaman tells you, \"Last information was her and that miserable little Peck came this way.\"","keyword":"militiaman","kill_level":51,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A Vahlkarian Elite Militiaman tells you, \"Looks like they had to head west, no other way they could go.\"","keyword":"militiaman","kill_level":51,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A Vahlkarian Elite Militiaman tells you, \"They are in the mountain camp as we speak.\"","keyword":"militiaman","kill_level":51,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A Vahlkarian Elite Militiaman tells you, \"Travel in Darkness Cartobot\"","keyword":"militiaman","kill_level":51,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A Vahlkarian Elite Militiaman tells you, \"We are here searching for the Marked Child\"","keyword":"militiaman","kill_level":51,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A Vahlkarian Elite Militiaman tells you, \"We are searching for a Dicini baby that bears the mark.\"","keyword":"militiaman","kill_level":51,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A Vahlkarian Elite Militiaman tells you, \"We finally caught the Peck and the baby.\"","keyword":"militiaman","kill_level":51,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A Vahlkarian Elite Militiaman tells you, \"We had a small problem here last night.\"","keyword":"militiaman","kill_level":53,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A Vahlkarian Elite Militiaman turns and faces Cartobot as he enters the room.","keyword":"militiaman","kill_level":51,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A Vahlkarian Elite Militiaman turns around and glares at Cartobot as he enters the room.","keyword":"militiaman","kill_level":51,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A Vahlkarian Mercenary looks for his next opponent.","keyword":"vahlkarian","kill_level":51,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A Vahlkarian Soldier says, \"Tiba oey saah tath Qithleqel?\"","keyword":"soldier","kill_level":52,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A Vahlkarian Soldier says, \"U saaf na qiqo vuthw nao qiww na \"Githfang\" eha.\"","keyword":"soldier","kill_level":52,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A Vahlkarian Soldier scowls angrily at you.","keyword":"soldier","kill_level":52,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A ballista orc is here, fighting YOU!","keyword":"ballista","kill_level":18,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A bard sits on a stool while playing a tune.","keyword":"bard","kill_level":40,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A bat flutters about.","keyword":"bat","kill_level":72,"wins":127,"flees":3,"deaths":0,"source":"mobs.html"}
+{"mob":"A beggar is here, fighting YOU!","keyword":"beggar","kill_level":17,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A beggar rattles his tin cup in your direction.","keyword":"beggar","kill_level":43,"wins":98,"flees":3,"deaths":0,"source":"mobs.html"}
+{"mob":"A black crow dives from the sky.","keyword":"black","kill_level":39,"wins":4,"flees":0,"deaths":1,"source":"mobs.html"}
+{"mob":"A blond girl smiles winsomely.","keyword":"blond","kill_level":65,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A boalisk snake slithers towards you.","keyword":"boalisk","kill_level":72,"wins":455,"flees":1,"deaths":0,"source":"mobs.html"}
+{"mob":"A brown dragon slithers in the sand.","keyword":"brown","kill_level":49,"wins":0,"flees":0,"deaths":1,"source":"mobs.html"}
+{"mob":"A brown fox is here, looking for some rabbits to chew up.","keyword":"fox","kill_level":75,"wins":155,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A carniverous ape is foraging for food.","keyword":"carniverous","kill_level":42,"wins":102,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A carrion crawler is foraging for food.","keyword":"carrion","kill_level":72,"wins":482,"flees":3,"deaths":0,"source":"mobs.html"}
+{"mob":"A carrion crawler is here, fighting YOU!","keyword":"carrion","kill_level":12,"wins":3,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A centaur stands here, admiring the surroundings.","keyword":"centaur","kill_level":76,"wins":163,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A choke creeper shoots up its tendrils here.","keyword":"choke","kill_level":84,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A citizen of Mistwood is here, fighting YOU!","keyword":"citizen","kill_level":67,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A citizen of Mistwood walks by.","keyword":"citizen","kill_level":76,"wins":96,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A citizen of knat is here shopping.","keyword":"citizen","kill_level":43,"wins":105,"flees":1,"deaths":0,"source":"mobs.html"}
+{"mob":"A crab is burying itself in the sand.","keyword":"crab","kill_level":27,"wins":0,"flees":0,"deaths":1,"source":"mobs.html"}
+{"mob":"A dark-haired girl greets the world with a smile.","keyword":"girl","kill_level":68,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A decaying skeleton looks as if shes falling apart.","keyword":"decaying","kill_level":47,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A decrepit old beggar sits on the cobbles of the road, pleading.","keyword":"decrepit","kill_level":25,"wins":0,"flees":2,"deaths":0,"source":"mobs.html"}
+{"mob":"A desert nomad wanders about.","keyword":"desert","kill_level":52,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A desert troll is here, fighting YOU!","keyword":"desert","kill_level":45,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A desert troll stands here.","keyword":"desert","kill_level":46,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A dracolisk stands here.","keyword":"dracolisk","kill_level":47,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A dragonne stands here.","keyword":"dragonne","kill_level":51,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A drow is here polishing the street.","keyword":"drow","kill_level":43,"wins":75,"flees":1,"deaths":0,"source":"mobs.html"}
+{"mob":"A drunken hobgoblin staggers and gazes hatefully at ... well someone.","keyword":"drunken","kill_level":70,"wins":153,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A drunken orcish smith snores loudly.","keyword":"smith","kill_level":43,"wins":7,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A drunken wizard sits towards the back of the bar mumbling stuff about his last adventure.","keyword":"drunken","kill_level":40,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A dwarf man cleans and does chores.","keyword":"villager","kill_level":81,"wins":126,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A fallow deer is grazing peacefully here.","keyword":"deer","kill_level":75,"wins":46,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A field mouse scurries about, searching for small morsels.","keyword":"field","kill_level":68,"wins":205,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A finger once a part of a bat is in a small puddle of ichor.","keyword":"bat","kill_level":38,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A finger once a part of a hobgoblin is in a small puddle of ichor.","keyword":"hobgoblin","kill_level":11,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A finger once a part of the goblin sentry is in a small puddle of ichor.","keyword":"goblin","kill_level":4,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A fisherman sits on the dock while he casts his line.","keyword":"fisherman","kill_level":49,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A forest dryad sings and admires its surroundings.","keyword":"forest","kill_level":77,"wins":23,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A formless mass of translucent jelly coats the walls and floor of this room.","keyword":"jelly","kill_level":17,"wins":3,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A garden patron stands here, admiring his surroundings.","keyword":"garden","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A giant ant is here, fighting YOU!","keyword":"giant","kill_level":4,"wins":15,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A giant beetle is here, fighting YOU!","keyword":"giant","kill_level":14,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A giant beetle scurries about.","keyword":"giant","kill_level":72,"wins":167,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A giant cave rat arrives from the east.","keyword":"cave","kill_level":52,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A giant cave rat arrives from the north.","keyword":"cave","kill_level":77,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A giant cave rat arrives from the northwest.","keyword":"cave","kill_level":44,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A giant cave rat arrives from the south.","keyword":"cave","kill_level":77,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A giant cave rat arrives from the southwest.","keyword":"cave","kill_level":77,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A giant cave rat is here, fighting YOU!","keyword":"cave","kill_level":44,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A giant cave rat scans the area for something to eat.","keyword":"cave","kill_level":85,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A giant mosquito is here, fighting YOU!","keyword":"mosquito","kill_level":3,"wins":4,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A giant mosquito with a four foot wingspan maneuvers quickly about.","keyword":"giant","kill_level":43,"wins":161,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A giant rat is here, fighting YOU!","keyword":"giant","kill_level":4,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A giant sized ant moves cautiously about the area.","keyword":"giant","kill_level":43,"wins":353,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A giant sized rat scuttles towards you.","keyword":"giant","kill_level":43,"wins":10,"flees":2,"deaths":0,"source":"mobs.html"}
+{"mob":"A giant snake is here, fighting YOU!","keyword":"giant","kill_level":12,"wins":3,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A giant snake slithers before you.","keyword":"giant","kill_level":72,"wins":30,"flees":3,"deaths":1,"source":"mobs.html"}
+{"mob":"A giant termite moves about on flimsy wings.","keyword":"giant","kill_level":43,"wins":19,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A goat looks for anything even slightly edible.","keyword":"goat","kill_level":48,"wins":56,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A goblin warrior is here, fighting YOU!","keyword":"goblin","kill_level":20,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A goblin warrior is poking around here.","keyword":"goblin","kill_level":43,"wins":11,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A greater hatori stands here.","keyword":"greater","kill_level":51,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A green-faced, bedraggled cleric is here, moaning and muttering to himself.","keyword":"bedraggled","kill_level":23,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A griffin is lying here sleeping on the ground.","keyword":"griffin","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A grungy old quartermaster is here sitting in a rickety wooden chair looking over some papers.","keyword":"quartermaster","kill_level":76,"wins":220,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A guard patrols the streets of the city.","keyword":"guard","kill_level":24,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A guardian of divine power stands and awaits any unwelcome guests.","keyword":"guardian","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A guardian of divine power stands and waits any unwelcome guest.","keyword":"guardian","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A half-orc snarls at you.","keyword":"half-orc","kill_level":43,"wins":38,"flees":0,"deaths":1,"source":"mobs.html"}
+{"mob":"A hermit is shrouded in flowing shadow and light.","keyword":"hermit","kill_level":43,"wins":7,"flees":3,"deaths":0,"source":"mobs.html"}
+{"mob":"A heway snake lies here.","keyword":"heway","kill_level":35,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A hobgoblin guard is here, fighting YOU!","keyword":"hobgoblin","kill_level":5,"wins":5,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A hobgoblin guard is making his rounds.","keyword":"hobgoblin","kill_level":74,"wins":73,"flees":0,"deaths":1,"source":"mobs.html"}
+{"mob":"A hobgoblin is here, fighting YOU!","keyword":"hobgoblin","kill_level":3,"wins":10,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A hobgoblin is standing here, eyeing you suspiciously.","keyword":"hobgoblin","kill_level":75,"wins":654,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A hobgoblin sergeant stands proudly before you.","keyword":"hobgoblin","kill_level":68,"wins":91,"flees":1,"deaths":0,"source":"mobs.html"}
+{"mob":"A hobgoblin shaman is here, fighting YOU!","keyword":"hobgoblin","kill_level":6,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A hobgoblin shaman stands here.","keyword":"hobgoblin","kill_level":46,"wins":47,"flees":1,"deaths":0,"source":"mobs.html"}
+{"mob":"A horde of lemmings is here, fighting YOU!","keyword":"horde","kill_level":null,"wins":2,"flees":0,"deaths":1,"source":"mobs.html"}
+{"mob":"A huge spider is here, fighting YOU!","keyword":"huge","kill_level":41,"wins":4,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A hulking ogre tosses a large rock around.","keyword":"ogre","kill_level":43,"wins":11,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A hunter is here, fighting a mangy goat.","keyword":"hunter","kill_level":40,"wins":5,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A hunting dog barks at you.","keyword":"hunting","kill_level":71,"wins":4,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A hunting dog paces in circles here, sniffing the ground.","keyword":"hunting","kill_level":21,"wins":1,"flees":0,"deaths":1,"source":"mobs.html"}
+{"mob":"A jackrabbit is here, fighting YOU!","keyword":"jackrabbit","kill_level":13,"wins":3,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A jackrabbit is here, scampering about.","keyword":"jackrabbit","kill_level":72,"wins":125,"flees":2,"deaths":0,"source":"mobs.html"}
+{"mob":"A lamia is here, fighting YOU!","keyword":"lamia","kill_level":49,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A large black bat flutters about the air here, waiting to attack!","keyword":"black","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A large black spider is here, fighting YOU!","keyword":"large","kill_level":11,"wins":12,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A large fig tree has sprouted out of the ground here.","keyword":"fig","kill_level":47,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A large fire beetle screeches loudly at your entrance.","keyword":"fire","kill_level":49,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A large golem arrives from the north.","keyword":"golem","kill_level":25,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A large golem arrives from the northeast.","keyword":"golem","kill_level":25,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A large golem arrives from the northwest.","keyword":"golem","kill_level":25,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A large golem arrives from the west.","keyword":"golem","kill_level":24,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A large rat is here, fighting YOU!","keyword":"large","kill_level":13,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A large rat is waddling around the floor.","keyword":"large","kill_level":43,"wins":19,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A large skeleton is sitting against the wall.","keyword":"skeleton","kill_level":18,"wins":0,"flees":0,"deaths":1,"source":"mobs.html"}
+{"mob":"A large spider arrives from the east.","keyword":"large","kill_level":74,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A large spider arrives from the north.","keyword":"large","kill_level":71,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A large spider arrives from the northeast.","keyword":"large","kill_level":73,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A large spider arrives from the south.","keyword":"large","kill_level":71,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A large spider arrives from the southeast.","keyword":"large","kill_level":46,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A large spider arrives from the southwest.","keyword":"large","kill_level":57,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A large spider arrives from the west.","keyword":"large","kill_level":69,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A large spider is here, fighting YOU!","keyword":"large","kill_level":34,"wins":251,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A large spider leaves east.","keyword":"large","kill_level":44,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A large spider leaves southeast.","keyword":"large","kill_level":69,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A large spider rushes around it's web.","keyword":"large","kill_level":80,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A large stone statue is hanging from the ceiling.","keyword":"large","kill_level":13,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A large white bear searches about the ground for food.","keyword":"white","kill_level":47,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A large wraith is floating here.","keyword":"wraith","kill_level":43,"wins":176,"flees":10,"deaths":1,"source":"mobs.html"}
+{"mob":"A lesser hatori stands here.","keyword":"lesser","kill_level":52,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A librarian is ensphered by shards of glistening ice.","keyword":"librarian","kill_level":47,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A librarian is shrouded in flowing shadow and light.","keyword":"librarian","kill_level":47,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A librarian sits upright here.","keyword":"librarian","kill_level":51,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A light grey wolf growls softly at you.","keyword":"grey","kill_level":47,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A little boy appears to be playing a game.","keyword":"little","kill_level":67,"wins":7,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A little boy is playing about here.","keyword":"little","kill_level":75,"wins":348,"flees":4,"deaths":1,"source":"mobs.html"}
+{"mob":"A little girl is frolicking about.","keyword":"little","kill_level":75,"wins":379,"flees":3,"deaths":0,"source":"mobs.html"}
+{"mob":"A little girl stands here.","keyword":"little","kill_level":74,"wins":8,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A lizardman arrives from the north.","keyword":"lizardman","kill_level":24,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A lizardman arrives from the northwest.","keyword":"lizardman","kill_level":24,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A lizardman arrives from the south.","keyword":"lizardman","kill_level":21,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A lizardman arrives from the southeast.","keyword":"lizardman","kill_level":23,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A lizardman is lurking throughout the area.","keyword":"lizardman","kill_level":23,"wins":380,"flees":8,"deaths":1,"source":"mobs.html"}
+{"mob":"A lizardman leaves east.","keyword":"lizardman","kill_level":23,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A local farm hand is carrying supplies.","keyword":"farm","kill_level":43,"wins":110,"flees":3,"deaths":0,"source":"mobs.html"}
+{"mob":"A lone hill giant is wandering about here.","keyword":"hill","kill_level":80,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A long slippery snake slithers to the left and right.","keyword":"snake","kill_level":43,"wins":7,"flees":3,"deaths":0,"source":"mobs.html"}
+{"mob":"A mangy goat chews at anything that it deems interesting.","keyword":"mangy","kill_level":43,"wins":40,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A mangy goat is here, fighting a hunter.","keyword":"mangy","kill_level":40,"wins":3,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A manscorpion appears to be hunting.","keyword":"manscorpion","kill_level":49,"wins":74,"flees":2,"deaths":0,"source":"mobs.html"}
+{"mob":"A mantrap awaits any victims here.","keyword":"mantrap","kill_level":70,"wins":244,"flees":0,"deaths":1,"source":"mobs.html"}
+{"mob":"A massive rat is here, fighting YOU!","keyword":"massive","kill_level":12,"wins":16,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A massive transparent cube of gelatinous matter oozes along.","keyword":"cube","kill_level":44,"wins":5,"flees":2,"deaths":0,"source":"mobs.html"}
+{"mob":"A mischievous rat arrives from the east.","keyword":"rat","kill_level":null,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A mischievous rat is sneaking around looking for loot to steal.","keyword":"rat","kill_level":16,"wins":27,"flees":2,"deaths":1,"source":"mobs.html"}
+{"mob":"A muck monster arrives from the northeast.","keyword":"muck","kill_level":30,"wins":1,"flees":1,"deaths":0,"source":"mobs.html"}
+{"mob":"A muck monster arrives from the south.","keyword":"muck","kill_level":22,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A mysterious native cautiously eyes you here.","keyword":"mysterious","kill_level":72,"wins":80,"flees":0,"deaths":1,"source":"mobs.html"}
+{"mob":"A mystical unicorn stands here, totally oblivious to its surroundings.","keyword":"mystical","kill_level":82,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A nest of centipedes has taken residence in a dark corner of the room.","keyword":"nest","kill_level":43,"wins":40,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A newbie student of the arcane wanders around looking lost.","keyword":"student","kill_level":68,"wins":88,"flees":0,"deaths":1,"source":"mobs.html"}
+{"mob":"A nomad of the plains waits for you to make the first move.","keyword":"nomad","kill_level":75,"wins":122,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A nomadic wanderer is here, fighting YOU!","keyword":"nomadic","kill_level":16,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A pack rat is here, fighting YOU!","keyword":"pack","kill_level":8,"wins":12,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A paladin is here, mourning the loss of his friend.","keyword":"paladin","kill_level":19,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A parrot stands here in the trees, minding its own business.","keyword":"parrot","kill_level":72,"wins":332,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A peace keeper does his rounds vigillantly.","keyword":"peace","kill_level":49,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A peace keeper is on her rounds.","keyword":"peace","kill_level":47,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A phase spider shifts in and out of this reality.","keyword":"phase","kill_level":76,"wins":4,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A pilgrim is here, having travelled many miles to visit the temple.","keyword":"pilgrim","kill_level":72,"wins":15,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A pixie dances in your direction.","keyword":"pixie","kill_level":76,"wins":31,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A rabbit cowers here, frightened to death by something.","keyword":"rabbit","kill_level":68,"wins":200,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A rat of Bachla'naer is here, fighting YOU!","keyword":"rat","kill_level":8,"wins":24,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A rattle snake slithers toward you.","keyword":"rattle","kill_level":43,"wins":60,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A red deer doe twitches her ears.","keyword":"red","kill_level":77,"wins":4,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A resident of Knat is on his way somewhere.","keyword":"somewhere","kill_level":14,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A robber fly darts about.","keyword":"robber","kill_level":66,"wins":156,"flees":2,"deaths":0,"source":"mobs.html"}
+{"mob":"A robber fly is here, fighting YOU!","keyword":"robber","kill_level":14,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A severed hand once belonging to a drunken hobgoblin is lying here.","keyword":"drunken","kill_level":20,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A severed hand once belonging to a hobgoblin sergeant is lying here.","keyword":"hobgoblin","kill_level":13,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A severed hand once belonging to a mole is lying here.","keyword":"mole","kill_level":9,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A severed hand once belonging to an ogre mage is lying here.","keyword":"ogre","kill_level":39,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A severed wing of a sprite flaps no more.","keyword":"sprite","kill_level":31,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A short, ugly, awful smelling orc is here cursing about his work.","keyword":"orarc","kill_level":75,"wins":196,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A shrieker is growing here.","keyword":"shrieker","kill_level":70,"wins":238,"flees":2,"deaths":0,"source":"mobs.html"}
+{"mob":"A shrieker is here, fighting YOU!","keyword":"shrieker","kill_level":15,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A sick boy struggles to remain upright as he walks around","keyword":"sick","kill_level":null,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A silver fish is swimming around enjoying the water.","keyword":"silver","kill_level":24,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A sinister bat hangs from the ceiling.","keyword":"sinister","kill_level":46,"wins":41,"flees":1,"deaths":0,"source":"mobs.html"}
+{"mob":"A skeleton arrives from the northwest.","keyword":"skeleton","kill_level":25,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A skeleton arrives from the southwest.","keyword":"skeleton","kill_level":24,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A skeleton arrives from the west.","keyword":"skeleton","kill_level":null,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A slime creature arrives from the east.","keyword":"slime","kill_level":24,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A slime creature arrives from the north.","keyword":"slime","kill_level":18,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A slime creature arrives from the northwest.","keyword":"slime","kill_level":25,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A slime creature arrives from the south.","keyword":"slime","kill_level":18,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A slime creature arrives from the southeast.","keyword":"slime","kill_level":23,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A slime creature arrives from the southwest.","keyword":"slime","kill_level":21,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A slime creature arrives from the west.","keyword":"slime","kill_level":25,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A slime creature is slithering throughout the room.","keyword":"slime","kill_level":43,"wins":35,"flees":6,"deaths":0,"source":"mobs.html"}
+{"mob":"A slime infested rat arrives from the east.","keyword":"slime","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A slime infested rat arrives from the north.","keyword":"slime","kill_level":26,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A slime infested rat arrives from the south.","keyword":"slime","kill_level":26,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A slime infested rat arrives from the southwest.","keyword":"slime","kill_level":27,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A slime infested skeleton is glaring at you.","keyword":"slime","kill_level":24,"wins":0,"flees":0,"deaths":1,"source":"mobs.html"}
+{"mob":"A small bat hovers within the air here.","keyword":"bat","kill_level":52,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A small black ferret scours the area here, as a flash of red glistens within its eyes","keyword":"ferret","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A small bunny is bouncing around.","keyword":"bunny","kill_level":43,"wins":14,"flees":0,"deaths":1,"source":"mobs.html"}
+{"mob":"A small drow is standing here, completely amazed.","keyword":"small","kill_level":43,"wins":91,"flees":2,"deaths":0,"source":"mobs.html"}
+{"mob":"A small fairy is ensphered by shards of glistening ice.","keyword":"fairy","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A small grey wolf scowls about the area here.","keyword":"grey","kill_level":52,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A small mole moves slowly along the ground.","keyword":"mole","kill_level":43,"wins":213,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A small rabbit scampers about the ground here insearch of food.","keyword":"rabbit","kill_level":37,"wins":2,"flees":0,"deaths":1,"source":"mobs.html"}
+{"mob":"A small slender snake blends in with its surroundings here.","keyword":"snake","kill_level":52,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A small white owl sits here watching you closely","keyword":"white","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A snake charmer entices a cobra from a basket.","keyword":"snake","kill_level":7,"wins":16,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A sniveling goblin recruit stands here fumbling with his sword.","keyword":"goblin","kill_level":43,"wins":259,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A sprite flies about laughing and giggling.","keyword":"sprite","kill_level":70,"wins":189,"flees":3,"deaths":1,"source":"mobs.html"}
+{"mob":"A sprite is here, fighting YOU!","keyword":"sprite","kill_level":10,"wins":5,"flees":1,"deaths":0,"source":"mobs.html"}
+{"mob":"A stirge is here, fighting YOU!","keyword":"stirge","kill_level":11,"wins":8,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A stone guardian stands motionless here.","keyword":"stone","kill_level":47,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A student paladin wanders about.","keyword":"student","kill_level":19,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A swamp rat scuttles about.","keyword":"swamp","kill_level":43,"wins":15,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A swarm of locusts seem to form a wall of fog before you.","keyword":"locusts","kill_level":70,"wins":263,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A swarm of velvet ants destroy anything in their path here.","keyword":"velvet","kill_level":72,"wins":239,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A sword spider is resting here, in its web.","keyword":"sword","kill_level":72,"wins":299,"flees":4,"deaths":0,"source":"mobs.html"}
+{"mob":"A tall redheaded youth whistles a tune.","keyword":"youth","kill_level":71,"wins":5,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A thief.","keyword":"thief","kill_level":null,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A thornslinger grows here.","keyword":"thornslinger","kill_level":49,"wins":50,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A tower adept is ensphered by shards of glistening ice.","keyword":"adept","kill_level":54,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A tower adept is shrouded in flowing shadow and light.","keyword":"adept","kill_level":54,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A townsman is on a stroll.","keyword":"townsman","kill_level":78,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A traveling arcane gestures at you.","keyword":"traveling","kill_level":80,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A traveling merchant stands here.","keyword":"traveling","kill_level":76,"wins":450,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A treant is here, fighting YOU!","keyword":"treant","kill_level":73,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A tri-flower frond grows here.","keyword":"tri-flower","kill_level":72,"wins":276,"flees":1,"deaths":0,"source":"mobs.html"}
+{"mob":"A vampire bat hangs from the ceiling.","keyword":"vampire","kill_level":43,"wins":39,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A viper slithers your direction.","keyword":"viper","kill_level":70,"wins":94,"flees":0,"deaths":1,"source":"mobs.html"}
+{"mob":"A visitor from Arun looks to be enjoying herself.","keyword":"visitor","kill_level":66,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A wandering bard is seated here playing his mandolin.","keyword":"bard","kill_level":43,"wins":111,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A wandering storyteller rests here.","keyword":"storyteller","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A white owl is shrouded in flowing shadow and light.","keyword":"white","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A woman of Arun is on some errand or another.","keyword":"woman","kill_level":76,"wins":4,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A wounded villager is here, wondering around the carnage.","keyword":"wounded","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A yellow dragon is here, fighting YOU!","keyword":"yellow","kill_level":52,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A yellow musk zombie stares blankly at you.","keyword":"yellow","kill_level":82,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A young boy wanders around aimlessly.","keyword":"boy","kill_level":83,"wins":8,"flees":2,"deaths":2,"source":"mobs.html"}
+{"mob":"A young hobgoblin is here, fighting YOU!","keyword":"young","kill_level":18,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A young hobgoblin wanders about muttering.","keyword":"young","kill_level":75,"wins":475,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A young ratling is learning the ways of Bachla'naer.","keyword":"young","kill_level":44,"wins":5,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A youth sits upright here.","keyword":"youth","kill_level":52,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"A zombie stalks the dark passage.","keyword":"zombie","kill_level":5,"wins":3,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"An Ancient Vampire Hunter is ensphered by shards of glistening ice.","keyword":"ancient","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"An Ancient Vampire Hunter is shrouded in flowing shadow and light.","keyword":"ancient","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"An Apprentice Armorsmith beckons you follow him through rain, snow, dragons' lairs and even \\*gulp\\* lag.","keyword":"apprentice","kill_level":52,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"An Apprentice Armorsmith opens the door.","keyword":"apprentice","kill_level":52,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"An Apprentice Armorsmith says, \"Heqengo qih gahng oeyth acyustgahl wufa Ithhewng na Ithgethsgun\"","keyword":"apprentice","kill_level":52,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"An Apprentice Armorsmith says, \"Tyththo Tyththo!! maast thuvtl yst owe val oeyth ithgeth thastvilyaang stuwa Y siul\"","keyword":"apprentice","kill_level":52,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"An Apprentice Armorsmith sits upon the wagon","keyword":"apprentice","kill_level":52,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"An Apprentice Armorsmith stywws na siveh le i maest owe tests ngesh.","keyword":"apprentice","kill_level":52,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"An Elite Vahlkarian militiaman is here seaching for YOU!!!","keyword":"militiaman","kill_level":53,"wins":0,"flees":1,"deaths":0,"source":"mobs.html"}
+{"mob":"An Elite Vahlkarian militiaman is here searching for YOU!!!","keyword":"militiaman","kill_level":51,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"An anaconda arrives from the northeast.","keyword":"anaconda","kill_level":22,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"An anaconda arrives from the northwest.","keyword":"anaconda","kill_level":21,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"An anaconda arrives from the south.","keyword":"anaconda","kill_level":24,"wins":4,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"An anaconda arrives from the southeast.","keyword":"anaconda","kill_level":23,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"An anaconda arrives from the southwest.","keyword":"anaconda","kill_level":32,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"An anaconda arrives from the west.","keyword":"anaconda","kill_level":31,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"An animated skeleton of a man stalks the underground passages.","keyword":"animated","kill_level":43,"wins":64,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"An antman is here, fighting YOU!","keyword":"antman","kill_level":6,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"An antman walks towards you on its' hindmost legs.","keyword":"antman","kill_level":43,"wins":33,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"An anxious woman taps her foot impatiently.","keyword":"anxious","kill_level":40,"wins":4,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"An ear lopped off the head of a bat is on the ground.","keyword":"bat","kill_level":39,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"An ear lopped off the head of a hobgoblin guard is on the ground.","keyword":"hobgoblin","kill_level":10,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"An ear lopped off the head of a hobgoblin sergeant is on the ground.","keyword":"hobgoblin","kill_level":24,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"An ear lopped off the head of a mysterious native is on the ground.","keyword":"mysterious","kill_level":null,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"An ear lopped off the head of an orc is on the ground.","keyword":"orc","kill_level":18,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"An ear lopped off the head of the goblin footsoldier is on the ground.","keyword":"goblin","kill_level":10,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"An ear lopped off the head of the goblin sentry is on the ground.","keyword":"goblin","kill_level":42,"wins":3,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"An elephant stands here.","keyword":"elephant","kill_level":76,"wins":105,"flees":0,"deaths":1,"source":"mobs.html"}
+{"mob":"An elite crewmember of The Maiden's Voyage stands near you.","keyword":"elite","kill_level":13,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"An elven guard of Mistwood stands on guard.","keyword":"elven","kill_level":44,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"An evolving rat is here, fighting YOU!","keyword":"evolving","kill_level":null,"wins":9,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"An impenetrable wall of darkness arrives from the east.","keyword":"impenetrable","kill_level":21,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"An ogre is here, fighting YOU!","keyword":"ogre","kill_level":14,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"An ogre looms above you here.","keyword":"ogre","kill_level":43,"wins":12,"flees":1,"deaths":2,"source":"mobs.html"}
+{"mob":"An ogre mage studies his surroundings and utterly ignores you.","keyword":"ogre","kill_level":72,"wins":34,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"An ogre sentry stands guard before the north door.","keyword":"ogre","kill_level":18,"wins":1,"flees":0,"deaths":1,"source":"mobs.html"}
+{"mob":"An ogre stands here, minding his own business.","keyword":"ogre","kill_level":73,"wins":22,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"An old man from Neber is visiting friends.","keyword":"old","kill_level":49,"wins":130,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"An old wise man, kneels here chanting silently to himself.","keyword":"old","kill_level":26,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"An older lady stands here, concerned.","keyword":"older","kill_level":75,"wins":363,"flees":1,"deaths":1,"source":"mobs.html"}
+{"mob":"An orc captain is here, fighting YOU!","keyword":"orc","kill_level":40,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"An orc sergeant is here, fighting YOU!","keyword":"orc","kill_level":16,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"An orc stands here, waiting for you to attack.","keyword":"orc","kill_level":43,"wins":107,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"An orc thief is sneaking around here.","keyword":"orc","kill_level":74,"wins":2385,"flees":1,"deaths":0,"source":"mobs.html"}
+{"mob":"An orog eyes you suspiciously here.","keyword":"orog","kill_level":46,"wins":266,"flees":1,"deaths":0,"source":"mobs.html"}
+{"mob":"An orog is here, fighting YOU!","keyword":"orog","kill_level":3,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"An ox is feeding.","keyword":"ox","kill_level":46,"wins":101,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"An ox is here, fighting YOU!","keyword":"ox","kill_level":18,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"An untamed horse runs about wildly here.","keyword":"untamed","kill_level":74,"wins":88,"flees":0,"deaths":1,"source":"mobs.html"}
+{"mob":"Annick proudly presents the wares.","keyword":"annick","kill_level":52,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Arborius is brushing a fine looking horse.","keyword":"arborius","kill_level":13,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Arborius is shrouded in flowing shadow and light.","keyword":"arborius","kill_level":13,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Astenon is shrouded in flowing shadow and light.","keyword":"astenon","kill_level":13,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Astenon looks around nervously, then shows you some fine jewels.","keyword":"astenon","kill_level":13,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Axron, the Armorer is shrouded in flowing shadow and light.","keyword":"axron","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Blorin, the Printer, sits behind a stack of papers.","keyword":"blorin","kill_level":24,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Caine the Despised is shrouded in flowing shadow and light.","keyword":"caine","kill_level":13,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Caldris the Deacon is standing here.","keyword":"caldris","kill_level":null,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Caledon is shrouded in flowing shadow and light.","keyword":"caledon","kill_level":13,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Caledon the Chemist.","keyword":"caledon","kill_level":13,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Cendallan, the Enchanter, fades in from another reality.","keyword":"cendallan","kill_level":83,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Corlithius is here, fighting YOU!","keyword":"corlithius","kill_level":17,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Covered in black feathers, this crow is trying to hide in the grass.","keyword":"black","kill_level":68,"wins":69,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Darigan, a village elder, paces to and fro.","keyword":"darigan","kill_level":81,"wins":180,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Deena looks up anxiously with looks of hope and fear crossing her face.","keyword":"deena","kill_level":54,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Deena tells you, \"So many have been looking for my lost girl. Are you one of them?\"","keyword":"deena","kill_level":49,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Delphis, the captain of the \"Wanderlight\", stands here.","keyword":"delphis","kill_level":19,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Delryn arises from his slumber.","keyword":"delryn","kill_level":41,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Delryn gets up, baits his hook and starts to fish.","keyword":"delryn","kill_level":41,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Delryn is deep in slumber here.","keyword":"delryn","kill_level":75,"wins":8,"flees":1,"deaths":0,"source":"mobs.html"}
+{"mob":"Delryn muses to himself.","keyword":"delryn","kill_level":28,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Delryn says, \"But then you are probably not here to fish. The young seldom are.\"","keyword":"delryn","kill_level":28,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Delryn says, \"Hello springald, good day to fish. Then any day is good for fishing.\"","keyword":"delryn","kill_level":28,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Delryn says, \"I was looking at the river and missed your entry. Which way are you going?\"","keyword":"delryn","kill_level":28,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Delryn says, \"ahh, nothing as great as camping out.\"","keyword":"delryn","kill_level":41,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Delryn says, \"to Dell or away?\"","keyword":"delryn","kill_level":28,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Delryn yawns.","keyword":"delryn","kill_level":41,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Donica, the daughter of Teramus, sells her father's spells.","keyword":"donica","kill_level":57,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Drarec smiles happily.","keyword":"drarec","kill_level":61,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Drarec tells you, \"However, its your life... passage to Blackmoor costs 1 ep.\"","keyword":"drarec","kill_level":22,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Drarec tells you, \"Hurry up! The ship is about to leave.\"","keyword":"drarec","kill_level":49,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Drarec tells you, \"I would highly recommend that you explore the island first.\"","keyword":"drarec","kill_level":22,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Drarec tells you, \"Passage to Blackmoor costs 1 electrum piece.\"","keyword":"drarec","kill_level":49,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Drarec tells you, \"This boat will take you to a very dangerous area.\"","keyword":"drarec","kill_level":22,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Drarec the brow sentry is taking tickets for The Maiden's Voyage.","keyword":"drarec","kill_level":61,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Elaine is polishing some used plate mail.","keyword":"elaine","kill_level":13,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Elmorth is shrouded in flowing shadow and light.","keyword":"elmorth","kill_level":18,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Elmorth sneezes as he gets a noseful of pepper.","keyword":"elmorth","kill_level":18,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Enitsa curtseys gracefully for you.","keyword":"enitsa","kill_level":23,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Enitsa smiles at you.","keyword":"enitsa","kill_level":23,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Enitsa tells you, \"By Caelugi's Smile! A visitor!\"","keyword":"enitsa","kill_level":23,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Enitsa tells you, \"Please, feel welcome in our home.\"","keyword":"enitsa","kill_level":23,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Erian tells you, \"Greetings. I was just about to head off to Scotia. You can\"","keyword":"erian","kill_level":19,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Erian tells you, \"join me if you want. Hop aboard...\"","keyword":"erian","kill_level":19,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Erian, an airship pilot, is resting in this peaceful clearing.","keyword":"erian","kill_level":19,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Ethierin, the Armourer, sits behind an oak counter.","keyword":"ethierin","kill_level":83,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Floyd says, \"Tu U ig Kwaaqath's lthiuhang stuhf Kwigure owe go esse us Kweong\"","keyword":"floyd","kill_level":52,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Floyd sguwa il Qithleqel","keyword":"floyd","kill_level":52,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Floyd shakes his head in response to your question.","keyword":"floyd","kill_level":52,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Floyd tells you, \"Oey gio kuhng na uhkethgilueh natha ysakyw eh oeyth sheythhaos\"","keyword":"floyd","kill_level":52,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Floyd tells you, \"Sawqega le na thaiwg ane Suwwes Qithleqel\"","keyword":"floyd","kill_level":52,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Floyd tells you, \"Testa oeyth lthibaws tatha suww qa gema kthyulkyw owe ahsheoiqwa\"","keyword":"floyd","kill_level":52,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Floyd tells you, \"stwaisa lifa luga le thaing na Qywwaluh Qeithng qaketha qehluhyur\"","keyword":"floyd","kill_level":52,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Floyd the Pink Flamingo is here flailing his wings about","keyword":"floyd","kill_level":52,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Frogo the Innkeeper says, \"What can I do for you neighbour? Do you want a room?\"","keyword":"frogo","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Frogo the Innkeeper smiles at you.","keyword":"frogo","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Gagledaen shakes your hand.","keyword":"gagledaen","kill_level":23,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Gagledaen smiles at you.","keyword":"gagledaen","kill_level":23,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Gagledaen tells you, \"I say, another.\"","keyword":"gagledaen","kill_level":23,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Garl the bard, stands here playing his flute.","keyword":"garl","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Geolin the chef is shrouded in flowing shadow and light.","keyword":"geolin","kill_level":13,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Gerald the Seeker arrives from the north.","keyword":"seeker","kill_level":15,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Gerald the Seeker is shrouded in flowing shadow and light.","keyword":"shrouded","kill_level":19,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Gorstal, captain of the guard, is ready to attack.","keyword":"gorstal","kill_level":70,"wins":143,"flees":1,"deaths":0,"source":"mobs.html"}
+{"mob":"Gredridus, the Weaponsmith, sits behind a wooden counter, polishing an adamantite dagger.","keyword":"gredridus","kill_level":76,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Grim the Honourable is deep in slumber here.","keyword":"grim","kill_level":null,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Gruff and silent, a veteran sailor goes about his duties.","keyword":"veteran","kill_level":16,"wins":0,"flees":1,"deaths":0,"source":"mobs.html"}
+{"mob":"Grummash is shrouded in flowing shadow and light.","keyword":"grummash","kill_level":13,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Grummash leaps up and begins to measure you for a suit.","keyword":"grummash","kill_level":13,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Hilgaarde is shrouded in flowing shadow and light.","keyword":"hilgaarde","kill_level":18,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Hilgaarde smiles happily and rubs her hands together.","keyword":"hilgaarde","kill_level":18,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"In your dreams, or what?","keyword":"dreams","kill_level":null,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"John the Lumberjack arrives from the east.","keyword":"john","kill_level":69,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"John the Lumberjack cleaves a small tree in two with one mighty blow.","keyword":"john","kill_level":75,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"John the Lumberjack is here, looking for some trees to chop down.","keyword":"john","kill_level":75,"wins":111,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Katrienna arrives from the south.","keyword":"katrienna","kill_level":32,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Katrienna stops to look at her ring.","keyword":"katrienna","kill_level":26,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Kaylan the pixie priestess giggles at you. Hope it's not contagious!","keyword":"kaylan","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Kaylan the pixie priestess waves her wand and magic here carelessly.","keyword":"kaylan","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Kellin the Green is shrouded in flowing shadow and light.","keyword":"kellin","kill_level":13,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Lady Alarra eeps!","keyword":"alarra","kill_level":18,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Lady Alarra gazes at herself in the mirror.","keyword":"alarra","kill_level":18,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Lady Alarra tells you, \"An adventurer!\"","keyword":"alarra","kill_level":18,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Lady Alarra tells you, \"I don't see your type often these days.\"","keyword":"alarra","kill_level":18,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Lady Tiniel tells you, \"Aah, there you are Cartobot. I have been expecting you.\"","keyword":"lady","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Lady Tiniel tells you, \"I am unable to travel further. Cartobot, I plead for your help.\"","keyword":"lady","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Lady Tiniel tells you, \"The Lady is worried and sent me here with a letter to him.\"","keyword":"lady","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Lady Tiniel tells you, \"The news are grave. The Arch-Mage has not been seen in a moon.\"","keyword":"lady","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Lady Tiniel tells you, \"if you say ' I pledge my honor to the Tower ' I know you worthy.\"","keyword":"lady","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Lara the town elder tells you, \"Aaah Cartobot I've been expecting you. what can I do for you?\"","keyword":"lara","kill_level":null,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Larayth, the Stablehand is shrouded in flowing shadow and light.","keyword":"larayth","kill_level":22,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Legithran, the Armorer is shrouded in flowing shadow and light.","keyword":"legithran","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Lida the Holy is shrouded in flowing shadow and light.","keyword":"lida","kill_level":13,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Lief Sternson is shrouded in flowing shadow and light.","keyword":"lief","kill_level":13,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Locusts is here, fighting YOU!","keyword":"locusts","kill_level":23,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Lord Morrolan e'Drien smiles at you.","keyword":"lord","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Lord Morrolan e'Drien tells you, \"Got any flowers I could take off your hands?\"","keyword":"lord","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Loriaf arrives from the east.","keyword":"loriaf","kill_level":63,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Loriaf arrives from the north.","keyword":"loriaf","kill_level":70,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Loriaf is mumbling under his breath.","keyword":"loriaf","kill_level":67,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Loriaf winces. Ouch!","keyword":"loriaf","kill_level":69,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Loriaf, the half-elven road worker, is here, mumbling something.","keyword":"loriaf","kill_level":75,"wins":197,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Loriska the Acolyte is standing here.","keyword":"loriska","kill_level":23,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Loriska the Attendant is standing here.","keyword":"loriska","kill_level":18,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Lyanis says, \"I couldn't leave because this place is cursed.\"","keyword":"lyanis","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Lyanis says, \"I used to be a travelling merchant, but when I came here I found that\"","keyword":"lyanis","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Lyanis says, \"You wouldn't want to buy anything, would you?\"","keyword":"lyanis","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Lyanis sighs loudly.","keyword":"lyanis","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Lyanis smiles at you.","keyword":"lyanis","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Master Girath bows deeply.","keyword":"master","kill_level":52,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Master Girath says, \"Greetings neighbour, what can I do for you?\"","keyword":"master","kill_level":48,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Master Girath says, \"Type list to see what I have on stock.\"","keyword":"master","kill_level":48,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Master Girath smiles at you.","keyword":"master","kill_level":52,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Master Merk is ensphered by shards of glistening ice.","keyword":"master","kill_level":68,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Mothrick arrives from the north.","keyword":"mothrick","kill_level":18,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Mothrick arrives from the northwest.","keyword":"mothrick","kill_level":18,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Mylor is in deep concentration, casting a spell on a staff. He stops.","keyword":"mylor","kill_level":13,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Mylor is shrouded in flowing shadow and light.","keyword":"mylor","kill_level":13,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Myria is ensphered by shards of glistening ice.","keyword":"myria","kill_level":83,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Myria says, \"Will this curse never end...\"","keyword":"myria","kill_level":50,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Myria sighs loudly.","keyword":"myria","kill_level":83,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Mystra is ensphered by shards of glistening ice.","keyword":"ensphered","kill_level":18,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Mystra the Diamond Wizard is hovering here.","keyword":"mystra","kill_level":30,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Mystra the Greater Golem Maker is hovering here.","keyword":"mystra","kill_level":24,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Mystra the Red Wizard is hovering here.","keyword":"red","kill_level":28,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Mystra the White Wizard is hovering here.","keyword":"mystra","kill_level":null,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Nennah keeps the shop for the Butcher.","keyword":"nennah","kill_level":66,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Nennah nods in greeting.","keyword":"nennah","kill_level":66,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Nestor is shrouded in flowing shadow and light.","keyword":"nestor","kill_level":13,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Nestor is writing on a piece of parchment and chanting.","keyword":"nestor","kill_level":13,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Oraloth, the weaponsmith, is here mending what once was a fine blade.","keyword":"oraloth","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Orarc the dispicable orc arrives from the east.","keyword":"orarc","kill_level":77,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Orarc the dispicable orc arrives from the north.","keyword":"orarc","kill_level":67,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Orarc the dispicable orc arrives from the south.","keyword":"orarc","kill_level":62,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Orarc the dispicable orc arrives from the west.","keyword":"orarc","kill_level":68,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Orarc the dispicable orc is here, fighting YOU!","keyword":"orarc","kill_level":75,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Peace Keeper Kemo looks around.","keyword":"peace","kill_level":44,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Peace Keeper Sinnal arrives from the east.","keyword":"peace","kill_level":42,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Peace Keeper Sinnal rydz ar gdautarg.","keyword":"peace","kill_level":44,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Peace Master Tamon arrives from the south.","keyword":"peace","kill_level":42,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Peace Master Tamon closes the inn-door.","keyword":"peace","kill_level":42,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Peace Master Tamon eats his breakfast.","keyword":"peace","kill_level":42,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Pilgrim is here, fighting YOU!","keyword":"pilgrim","kill_level":73,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Priestess of the Moon is standing here.","keyword":"priestess","kill_level":75,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Princess Sorsha stands here poised to attack.","keyword":"sorsha","kill_level":57,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Radric is hard at work scraping barnacles from the hull of a boat.","keyword":"radric","kill_level":13,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Radric is shrouded in flowing shadow and light.","keyword":"radric","kill_level":13,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Ralemas, the Retired Sailor, is working on a partially constructed ship.","keyword":"ralemas","kill_level":83,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Ralien, the herbiest is standing here.","keyword":"ralien","kill_level":83,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Rami is crafting a new breastplate.","keyword":"rami","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Relared, the Barkeeper, is pouring a drink.","keyword":"relared","kill_level":50,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Rendar the Ranger is deep in slumber here.","keyword":"rendar","kill_level":52,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Samvel has a weapon for all purposes.","keyword":"samvel","kill_level":38,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Sarit smiles at you.","keyword":"sarit","kill_level":42,"wins":13,"flees":1,"deaths":1,"source":"mobs.html"}
+{"mob":"Serran appears to be suprised by your entrance.","keyword":"serran","kill_level":58,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Serran briefly looks in your direction.","keyword":"serran","kill_level":20,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Serran is shrouded in flowing shadow and light.","keyword":"serran","kill_level":58,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Serran tells you, \"Attempting the perils of Apshai again? Good luck...\"","keyword":"serran","kill_level":20,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Serran tells you, \"Oh... its you again.\"","keyword":"serran","kill_level":19,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Serran tells you, \"Thanks again, for bringing me those relics of Apshai.\"","keyword":"serran","kill_level":20,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Serran tells you, \"What are you still doing here?!\"","keyword":"serran","kill_level":54,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Serran, the last priest of Apshai, appears from behind the ruins.","keyword":"serran","kill_level":58,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Sorsha blinks at you in confusion.","keyword":"sorsha","kill_level":57,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Sorsha says, \"Do you think I am attractive?\"","keyword":"sorsha","kill_level":57,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Sorsha wants you to show some interest and is flirting with you.","keyword":"sorsha","kill_level":57,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Tarlarin arrives from the east.","keyword":"tarlarin","kill_level":75,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Tarlarin arrives from the north.","keyword":"tarlarin","kill_level":84,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Tarlarin arrives from the south.","keyword":"tarlarin","kill_level":63,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Tarlarin arrives from the west.","keyword":"tarlarin","kill_level":57,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Tarlarin frowns.","keyword":"tarlarin","kill_level":57,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Tarlarin looks back down to the desk and the papers on it.","keyword":"tarlarin","kill_level":57,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Tarlarin looks up from the desk at you.","keyword":"tarlarin","kill_level":57,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Tarlarin, a Village Elder, studies some papers.","keyword":"tarlarin","kill_level":57,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Tenbar is shrouded in flowing shadow and light.","keyword":"tenbar","kill_level":13,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Tenbar removes a sword from its bracket on the wall and offers it to you.","keyword":"tenbar","kill_level":13,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The Arch-Mage Mellorn is ensphered by shards of glistening ice.","keyword":"arch-mage","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The Arch-Mage Mellorn is shrouded in flowing shadow and light.","keyword":"arch-mage","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The Arena Gatekeeper stands here, expectantly.","keyword":"arena","kill_level":11,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The Cleric of Mersus sits down.","keyword":"mersus","kill_level":55,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The Cleric of Mersus sits in silent prayer.","keyword":"cleric","kill_level":55,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The Cleric of Mersus sits upright here.","keyword":"cleric","kill_level":80,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The Cleric of Mersus utters the word 'erahpas'.","keyword":"cleric","kill_level":53,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The Cleric of Mersus utters the word 'hamkohc'.","keyword":"cleric","kill_level":47,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The Cleric of Mersus utters the word 'neignag'.","keyword":"cleric","kill_level":46,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The Cleric of Mersus utters the word 'nyleav'.","keyword":"cleric","kill_level":59,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The Cleric of Mersus utters the word 'piyart'.","keyword":"cleric","kill_level":49,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The Cleric of Mersus utters the word 'xenim'.","keyword":"cleric","kill_level":47,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The Keeper of the Soul blinks once, and his eyes almost","keyword":"keeper","kill_level":22,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The Lady Tiniel, Oracle of the Tower, sits sleepless on the bed.","keyword":"lady","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The Oracle of Daghda bows before you.","keyword":"oracle","kill_level":22,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The Oracle of Daghda is shrouded in flowing shadow and light.","keyword":"oracle","kill_level":22,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The Oracle of Daghda seems expectant, as if in waiting.","keyword":"oracle","kill_level":22,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The Oracle of Daghda shivers slightly.","keyword":"oracle","kill_level":22,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The Oracle of Daghda tells you, \"Are you the One?\"","keyword":"oracle","kill_level":22,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The Oracle of Daghda tells you, \"The One who will align the Towers Pentad?\"","keyword":"oracle","kill_level":22,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The bard tips his hat in your direction.","keyword":"bard","kill_level":40,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The bat flutters about.","keyword":"bat","kill_level":41,"wins":4,"flees":1,"deaths":0,"source":"mobs.html"}
+{"mob":"The bat rustles its wings.","keyword":"bat","kill_level":44,"wins":3,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The brains of a hobgoblin are spattered all over.","keyword":"hobgoblin","kill_level":5,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The brains of a manscorpion are spattered all over.","keyword":"manscorpion","kill_level":49,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The brains of a sprite are spattered all over.","keyword":"sprite","kill_level":14,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The brains of an older lady are spattered all over.","keyword":"older","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The brains of the cook are spattered all over.","keyword":"cook","kill_level":10,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The brown bear is deep in slumber here.","keyword":"bear","kill_level":75,"wins":43,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The carrion crawler eyes you briefly, but then turns away.","keyword":"carrion","kill_level":24,"wins":3,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The cave fisher is here, fighting YOU!","keyword":"cave","kill_level":40,"wins":34,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The centaur examines a nearby tree.","keyword":"centaur","kill_level":77,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The cook is here burning another meal.","keyword":"cook","kill_level":43,"wins":14,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The corpse of An anxious woman is crawling with vermin.","keyword":"anxious","kill_level":32,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The corpse of An anxious woman is in the last stages of decay.","keyword":"anxious","kill_level":32,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The corpse of Tom Stoutly is buzzing with flies.","keyword":"tom","kill_level":18,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The corpse of a bat is crawling with vermin.","keyword":"bat","kill_level":24,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The corpse of a farm hand lies here.","keyword":"farm","kill_level":5,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The corpse of a frightened rabbit lies here.","keyword":"rabbit","kill_level":4,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The corpse of a giant termite is crawling with vermin.","keyword":"giant","kill_level":6,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The corpse of a giant termite is in the last stages of decay.","keyword":"giant","kill_level":6,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The corpse of a giant termite lies here. (2)","keyword":"giant","kill_level":6,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The corpse of a hobgoblin guard is buzzing with flies.","keyword":"hobgoblin","kill_level":null,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The corpse of a hobgoblin guard lies here. (3)","keyword":"hobgoblin","kill_level":4,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The corpse of a hobgoblin guard lies here. (4)","keyword":"hobgoblin","kill_level":4,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The corpse of a hobgoblin is crawling with vermin. (3)","keyword":"hobgoblin","kill_level":5,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The corpse of a little boy fills the air with a foul stench.","keyword":"boy","kill_level":41,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The corpse of a little girl fills the air with a foul stench.","keyword":"little","kill_level":34,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The corpse of a mantrap is buzzing with flies.","keyword":"mantrap","kill_level":7,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The corpse of a mantrap is crawling with vermin.","keyword":"mantrap","kill_level":45,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The corpse of a mantrap lies here.","keyword":"mantrap","kill_level":7,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The corpse of a shrieker is in the last stages of decay.","keyword":"shrieker","kill_level":32,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The corpse of a sprite fills the air with a foul stench.","keyword":"sprite","kill_level":24,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The corpse of a tower guard is crawling with vermin.","keyword":"guard","kill_level":31,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The corpse of a traveling merchant fills the air with a foul stench.","keyword":"traveling","kill_level":42,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The corpse of a traveling merchant is buzzing with flies.","keyword":"traveling","kill_level":45,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The corpse of a traveling merchant is crawling with vermin.","keyword":"traveling","kill_level":45,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The corpse of a traveling merchant is in the last stages of decay.","keyword":"traveling","kill_level":32,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The corpse of a young familiar unicorn lies here.","keyword":"unicorn","kill_level":31,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The corpse of an elephant fills the air with a foul stench.","keyword":"elephant","kill_level":36,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The corpse of an elephant is crawling with vermin.","keyword":"elephant","kill_level":36,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The corpse of an elephant is in the last stages of decay.","keyword":"elephant","kill_level":36,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The corpse of an older lady fills the air with a foul stench.","keyword":"older","kill_level":41,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The corpse of an older lady is buzzing with flies.","keyword":"older","kill_level":33,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The corpse of an older lady is crawling with vermin.","keyword":"older","kill_level":41,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The corpse of an older lady is in the last stages of decay.","keyword":"older","kill_level":69,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The corpse of an older lady lies here.","keyword":"older","kill_level":44,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The corpse of an orc is buzzing with flies.","keyword":"orc","kill_level":3,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The corpse of an orc lies here.","keyword":"orc","kill_level":4,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The corpse of an orcish guard lies here.","keyword":"guard","kill_level":45,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The corpse of an orog fills the air with a foul stench.","keyword":"orog","kill_level":2,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The corpse of an ox is buzzing with flies.","keyword":"ox","kill_level":2,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The corpse of an ox is crawling with vermin.","keyword":"ox","kill_level":2,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The corpse of locusts is crawling with vermin.","keyword":"locusts","kill_level":null,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The corpse of the goblin recruit is in the last stages of decay.","keyword":"goblin","kill_level":18,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The corpse of the goblin recruit lies here.","keyword":"goblin","kill_level":3,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The corpse of the goblin sentry lies here.","keyword":"goblin","kill_level":4,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The corpse of the slavemaster's lackey lies here.","keyword":"lackey","kill_level":3,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The crewman is here, fighting YOU!","keyword":"crewman","kill_level":49,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The deck lookout stands here, gazing upon the horizon.","keyword":"deck","kill_level":16,"wins":0,"flees":1,"deaths":0,"source":"mobs.html"}
+{"mob":"The desert nomad appears to be startled by your entrance.","keyword":"desert","kill_level":51,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The elite guard is here, fighting YOU!","keyword":"elite","kill_level":8,"wins":114,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The empire king is ensphered by shards of glistening ice.","keyword":"empire","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The ferocious warg is here, fighting YOU!","keyword":"ferocious","kill_level":49,"wins":21,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The ghost of a rat is floating here.","keyword":"ghost","kill_level":43,"wins":107,"flees":4,"deaths":0,"source":"mobs.html"}
+{"mob":"The goblin footsoldier patrols the area, looking for intruders.","keyword":"goblin","kill_level":43,"wins":139,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The goblin recruit is here, fighting YOU!","keyword":"goblin","kill_level":12,"wins":5,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The goblin sentry waits here for intruders.","keyword":"goblin","kill_level":46,"wins":205,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The goblin slavemaster patrols the area, looking for potential slaves.","keyword":"slavemaster","kill_level":43,"wins":11,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The haunches of an ox are pretty much intact.","keyword":"ox","kill_level":47,"wins":3,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The keeper of the garden looks fairly busy.","keyword":"keeper","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The large, black wolf is here, fighting YOU!","keyword":"black","kill_level":42,"wins":42,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The large, grey wolf is here, fighting YOU!","keyword":"grey","kill_level":52,"wins":73,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The little boy runs at you and giggles.","keyword":"little","kill_level":30,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The little girl asks you, \"Are you here to help?\"","keyword":"little","kill_level":30,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The lookout is here, watching the horizon.","keyword":"lookout","kill_level":53,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The miller brings flour from his mill to Dell daily.","keyword":"miller","kill_level":54,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The mystic is shrouded in flowing shadow and light.","keyword":"mystic","kill_level":74,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The ogre appears to be angered by your presence!","keyword":"ogre","kill_level":null,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The ogre hurls a large rock at you!","keyword":"ogre","kill_level":null,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The ogre mage pulls out a map and examines it for a few moments.","keyword":"ogre","kill_level":38,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The orcish witchdoctor is asleep in bed.","keyword":"witchdoctor","kill_level":44,"wins":3,"flees":1,"deaths":0,"source":"mobs.html"}
+{"mob":"The rat king, Klethor is ensphered by shards of glistening ice.","keyword":"king","kill_level":13,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The rat king, Klethor says, \"Ahh the protection of the gods is on me, \"","keyword":"king","kill_level":13,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The rat king, Klethor says, \"Time to die!\"","keyword":"king","kill_level":13,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The rat king, Klethor says, \"Welcome to my throne room Cartobot, now it is surely the time of your death.\"","keyword":"king","kill_level":13,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The rat king, Klethor says, \"you will not be able to kill me now.\"","keyword":"king","kill_level":13,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The rat king, Klethor utters the words, 'gaiqhjabral'.","keyword":"king","kill_level":13,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The raven is here, fighting YOU!","keyword":"raven","kill_level":53,"wins":210,"flees":0,"deaths":1,"source":"mobs.html"}
+{"mob":"The severed foot of a hobgoblin guard is lying here.","keyword":"hobgoblin","kill_level":18,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The severed foot of an ogre mage is lying here.","keyword":"ogre","kill_level":65,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The severed head of a carrion crawler is lying here.","keyword":"carrion","kill_level":31,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The severed head of a giant mosquito is lying here. (2)","keyword":"giant","kill_level":8,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The severed head of a goblin warrior is lying here.","keyword":"goblin","kill_level":45,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The severed head of an ogre mage is lying here.","keyword":"ogre","kill_level":44,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The severed head of the goblin footsoldier is lying here.","keyword":"goblin","kill_level":14,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The ships Captain is standing here manning the wheel.","keyword":"captain","kill_level":59,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The shrieker responds to your presence by emitting an ear-splitting","keyword":"shrieker","kill_level":45,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The sinister bat flutters about.","keyword":"sinister","kill_level":35,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The slavemaster's lackey stands here looking for a slave to punish.","keyword":"lackey","kill_level":42,"wins":22,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The sliced-off arm of a sprite is lying here.","keyword":"sprite","kill_level":34,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The sliced-off arm of an ogre mage is lying here.","keyword":"ogre","kill_level":51,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The sliced-off arm of the goblin recruit is lying here.","keyword":"goblin","kill_level":44,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The sliced-off arm of the goblin sentry is lying here.","keyword":"goblin","kill_level":39,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The sliced-off foreleg of a bat is lying here.","keyword":"bat","kill_level":44,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The sliced-off leg of an orog is lying here.","keyword":"orog","kill_level":18,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The spilled guts of a bat makes you lose your appetite.","keyword":"bat","kill_level":45,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The spilled guts of a sprite makes you lose your appetite.","keyword":"sprite","kill_level":15,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The stockade sentry is here, fighting YOU!","keyword":"stockade","kill_level":2,"wins":132,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The student is here, fighting YOU!","keyword":"student","kill_level":75,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The tentacles of the carrion crawler grope the ground as the creature searches for food.","keyword":"carrion","kill_level":25,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The torn-out heart of An anaconda is lying here.","keyword":"anaconda","kill_level":18,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The torn-out heart of a bat is lying here.","keyword":"bat","kill_level":23,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The torn-out heart of a kitchen hand is lying here.","keyword":"hand","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The torn-out heart of a newly inducted student is lying here.","keyword":"student","kill_level":38,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The torn-out heart of a young familiar unicorn is lying here.","keyword":"unicorn","kill_level":31,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The torn-out heart of an ogre mage is lying here.","keyword":"ogre","kill_level":44,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The torn-out heart of an orog is lying here. (2)","keyword":"orog","kill_level":18,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The torn-out heart of the goblin sentry is lying here.","keyword":"goblin","kill_level":18,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The town elder, Lara smiles as she looks up from her cluttered desk.","keyword":"elder","kill_level":null,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The trapper is here, fighting YOU!","keyword":"trapper","kill_level":39,"wins":47,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The traveling arcane glances upwards.","keyword":"traveling","kill_level":72,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The vicious warg is here, fighting YOU!","keyword":"vicious","kill_level":43,"wins":28,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The wargrider is here polishing his equipment.","keyword":"wargrider","kill_level":46,"wins":43,"flees":1,"deaths":0,"source":"mobs.html"}
+{"mob":"The warleader stands here overlooking the troops.","keyword":"warleader","kill_level":43,"wins":62,"flees":4,"deaths":0,"source":"mobs.html"}
+{"mob":"The whip-like tail of a large rat is still twitching.","keyword":"large","kill_level":20,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The whip-like tail of an ox is still twitching.","keyword":"ox","kill_level":44,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The whip-like tail of the crow is still twitching.","keyword":"crow","kill_level":35,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"The witch doctor is here researching spells.","keyword":"witch","kill_level":43,"wins":52,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"This great white rat serves a royal function in Bachla'naer.","keyword":"white","kill_level":43,"wins":15,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"This massive black rat serves a royal function in Bachla'naer.","keyword":"black","kill_level":43,"wins":13,"flees":1,"deaths":0,"source":"mobs.html"}
+{"mob":"This well-groomed grey rat serves a royal funtion in Bachla'naer.","keyword":"grey","kill_level":43,"wins":9,"flees":1,"deaths":0,"source":"mobs.html"}
+{"mob":"This woman dwarf carries muffins across the room","keyword":"villager","kill_level":81,"wins":105,"flees":1,"deaths":0,"source":"mobs.html"}
+{"mob":"Tom Stoutly looks relieved by your presence.","keyword":"tom","kill_level":43,"wins":32,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Tom Stoutly points a shaking hand west toward the bay.","keyword":"tom","kill_level":39,"wins":5,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Tom Stoutly says, \"I saw that ghost ship again last night.\"","keyword":"tom","kill_level":39,"wins":5,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Tom Stoutly shivers uncomfortably.","keyword":"tom","kill_level":39,"wins":4,"flees":0,"deaths":1,"source":"mobs.html"}
+{"mob":"Umeaf smiles happily.","keyword":"umeaf","kill_level":24,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Umeaf tells you, \"Hurry up! The ship is about to leave.\"","keyword":"umeaf","kill_level":24,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Umeaf tells you, \"Passage to Myrlith Isle costs 1 electrum piece.\"","keyword":"umeaf","kill_level":24,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Umireth, the Blacksmith, is hammering on a sword that rests upon an anvil.","keyword":"umireth","kill_level":83,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Unit Commander gives you a Field Report.","keyword":"unit","kill_level":53,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Unit Commander is shrouded in flowing shadow and light.","keyword":"unit","kill_level":53,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Unit Commander tells you, \"Get this report to Captain Krill in Galadorn A.S.A.P.\"","keyword":"unit","kill_level":53,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Unit Commander tells you, \"Good luck and travel with darkness\"","keyword":"unit","kill_level":53,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Unit Commander tells you, \"Hey you there!\"","keyword":"unit","kill_level":53,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Unit Commander tells you, \"It is vital that you get this report to him.\"","keyword":"unit","kill_level":53,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Unit Commander turns and faces Cartobot as he enters the room.","keyword":"unit","kill_level":53,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Will Stoutly says, \"Boy, am I glad to see you!\"","keyword":"will","kill_level":38,"wins":24,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Will Stoutly says, \"Did the town council send you?\"","keyword":"will","kill_level":38,"wins":6,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Ybaem, the magic pegasus of Mistwood, stands here grazing at the grass.","keyword":"ybaem","kill_level":49,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"Yigos, the keep commander, stands here.","keyword":"yigos","kill_level":52,"wins":3,"flees":0,"deaths":1,"source":"mobs.html"}
+{"mob":"Zukor is shrouded in flowing shadow and light.","keyword":"zukor","kill_level":82,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a Dwarven Drunk arrives from above.","keyword":"drunk","kill_level":83,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a Dwarven Drunk arrives from the east.","keyword":"drunk","kill_level":71,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a Dwarven Drunk arrives from the north.","keyword":"drunk","kill_level":83,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a Dwarven Drunk arrives from the south.","keyword":"drunk","kill_level":78,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a Dwarven Drunk arrives from the west.","keyword":"drunk","kill_level":82,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a Dwarven Drunk sits down and thinks deeply.","keyword":"drunk","kill_level":81,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a Dwarven Drunk teeters and nearly falls.","keyword":"drunk","kill_level":80,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a Dwarven Drunk tries to wave at you, but spins wildly and almost falls.","keyword":"drunk","kill_level":82,"wins":3,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a Knat guard tells you, \"Are you here in search of adventure?\"","keyword":"knat","kill_level":null,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a Knat guard tells you, \"Enjoy your stay! \"","keyword":"knat","kill_level":17,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a Knat guard tells you, \"Greetings brave Cartobot!\"","keyword":"knat","kill_level":17,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a Tamwichian captain arrives from the south.","keyword":"captain","kill_level":79,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a bathing woman blinks in utter disbelief at Cartobot.","keyword":"bathing","kill_level":43,"wins":83,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a bathing woman says, \"us henur stthubila?!? Val EYL !!\"","keyword":"bathing","kill_level":42,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a bathing woman screams loudly!","keyword":"bathing","kill_level":45,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a bedraggled cleric blinks, his eyes reddened and tired.","keyword":"bedraggled","kill_level":23,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a bedraggled cleric mutters distractedly.","keyword":"bedraggled","kill_level":23,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a bedraggled cleric tells you, \"Even in this gods-forsaken boat, I can still sense the Darkness.\"","keyword":"bedraggled","kill_level":23,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a bedraggled cleric tells you, \"Leave me be, friend of Evil.\"","keyword":"bedraggled","kill_level":23,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a beggar holds a tin cup under your nose.","keyword":"beggar","kill_level":null,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a beggar tells you, \"Brother can you help out a poor soul down on his luck?\"","keyword":"beggar","kill_level":null,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a beggar throws back his head and cackles with insane glee!","keyword":"beggar","kill_level":null,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a beggar twitches nervously.","keyword":"beggar","kill_level":null,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a black crow arrives from the east.","keyword":"black","kill_level":18,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a black crow arrives from the north.","keyword":"black","kill_level":null,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a black crow arrives from the west.","keyword":"black","kill_level":6,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a black rat arrives from the east.","keyword":"black","kill_level":24,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a boalisk snake arrives from the north.","keyword":"boalisk","kill_level":24,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a boalisk snake arrives from the northwest.","keyword":"boalisk","kill_level":42,"wins":3,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a boalisk snake arrives from the south.","keyword":"boalisk","kill_level":23,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a boalisk snake arrives from the southeast.","keyword":"boalisk","kill_level":34,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a boy arrives from above.","keyword":"boy","kill_level":33,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a boy arrives from the east.","keyword":"boy","kill_level":48,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a boy arrives from the north.","keyword":"boy","kill_level":36,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a boy arrives from the northwest.","keyword":"boy","kill_level":37,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a boy arrives from the south.","keyword":"boy","kill_level":35,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a boy arrives from the southwest.","keyword":"boy","kill_level":35,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a boy arrives from the west.","keyword":"boy","kill_level":35,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a brass dragon tells you, \"Begone vile creature!\"","keyword":"brass","kill_level":54,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a bristle boar says, \"What do you want on your tombstone, Cartobot?\"","keyword":"bristle","kill_level":32,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a brown dragon tells you, \"Leave me now, Worm!\"","keyword":"brown","kill_level":47,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a carniverous ape arrives from the east.","keyword":"carniverous","kill_level":44,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a carniverous ape arrives from the north.","keyword":"carniverous","kill_level":44,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a carniverous ape arrives from the west.","keyword":"carniverous","kill_level":null,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a carniverous ape beats his chest and charges.","keyword":"carniverous","kill_level":41,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a carniverous ape howls and beats its chest.","keyword":"carniverous","kill_level":42,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a carniverous ape looks at .","keyword":"carniverous","kill_level":40,"wins":3,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a carniverous ape screams loudly!","keyword":"carniverous","kill_level":41,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a carrion crawler arrives from the east.","keyword":"carrion","kill_level":25,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a carrion crawler arrives from the north.","keyword":"carrion","kill_level":40,"wins":3,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a carrion crawler arrives from the northeast.","keyword":"carrion","kill_level":24,"wins":3,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a carrion crawler arrives from the northwest.","keyword":"carrion","kill_level":25,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a carrion crawler arrives from the south.","keyword":"carrion","kill_level":24,"wins":5,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a carrion crawler arrives from the southeast.","keyword":"carrion","kill_level":25,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a carrion crawler arrives from the southwest.","keyword":"carrion","kill_level":18,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a carrion crawler arrives from the west.","keyword":"carrion","kill_level":25,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a carrion crawler leaves east.","keyword":"carrion","kill_level":42,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a carrion crawler leaves north.","keyword":"carrion","kill_level":25,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a carrion crawler leaves northeast.","keyword":"carrion","kill_level":24,"wins":0,"flees":1,"deaths":0,"source":"mobs.html"}
+{"mob":"a carrion crawler leaves south.","keyword":"carrion","kill_level":25,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a carrion crawler leaves southeast.","keyword":"carrion","kill_level":25,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a carrion crawler leaves west.","keyword":"carrion","kill_level":24,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a centaur arrives from the east.","keyword":"centaur","kill_level":74,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a centaur arrives from the west.","keyword":"centaur","kill_level":74,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a centaur grumbles.","keyword":"centaur","kill_level":77,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a centaur tells you, \"Welcome to our forest.\"","keyword":"centaur","kill_level":47,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a choke creeper arrives from the north.","keyword":"choke","kill_level":71,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a citizen of Mistwood arrives from the north.","keyword":"citizen","kill_level":70,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a citizen of Mistwood arrives from the west.","keyword":"citizen","kill_level":72,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a citizen of Mistwood grumbles.","keyword":"citizen","kill_level":68,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a citizen of Mistwood tells you, \"Leave our village.\"","keyword":"citizen","kill_level":28,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a citizen of Mistwood tells you, \"Still here? The way out is to the east...\"","keyword":"citizen","kill_level":46,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a citizen of knat arrives from the west.","keyword":"citizen","kill_level":null,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a deckhand arrives from the south.","keyword":"deckhand","kill_level":16,"wins":0,"flees":1,"deaths":0,"source":"mobs.html"}
+{"mob":"a desert nomad arrives from the west.","keyword":"desert","kill_level":51,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a doe arrives from the east.","keyword":"doe","kill_level":42,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a doe arrives from the north.","keyword":"doe","kill_level":41,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a doe arrives from the northeast.","keyword":"doe","kill_level":42,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a doe arrives from the northwest.","keyword":"doe","kill_level":41,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a doe arrives from the southeast.","keyword":"doe","kill_level":42,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a doe arrives from the southwest.","keyword":"doe","kill_level":42,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a doe arrives from the west.","keyword":"doe","kill_level":54,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a dragonne arrives from the east.","keyword":"dragonne","kill_level":49,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a dragonne arrives from the northwest.","keyword":"dragonne","kill_level":50,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a drow arrives from below.","keyword":"drow","kill_level":33,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a drow arrives from the east.","keyword":"drow","kill_level":35,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a drow arrives from the northeast.","keyword":"drow","kill_level":34,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a drow arrives from the south.","keyword":"drow","kill_level":42,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a drunken hobgoblin arrives from the east.","keyword":"drunken","kill_level":24,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a drunken hobgoblin arrives from the north.","keyword":"drunken","kill_level":24,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a drunken hobgoblin arrives from the south.","keyword":"drunken","kill_level":44,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a drunken hobgoblin arrives from the west.","keyword":"drunken","kill_level":41,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a drunken hobgoblin looks around.","keyword":"drunken","kill_level":null,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a drunken hobgoblin says, \"... and as for you, you make me wanna wretch.\"","keyword":"drunken","kill_level":24,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a drunken hobgoblin says, \"...and so I said to him, \"If you want it come and get it you big baloney.\"","keyword":"drunken","kill_level":24,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a drunken hobgoblin says, \"My baloney has a first name: its \"","keyword":"drunken","kill_level":41,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a drunken orcish smith burps loudly.","keyword":"smith","kill_level":null,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a drunken orcish smith hiccups loudly.","keyword":"smith","kill_level":null,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a drunken orcish smith mutters distractedly.","keyword":"smith","kill_level":null,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a drunken orcish smith says, \"Huh? Whazzat? \"","keyword":"smith","kill_level":null,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a drunken orcish smith says, \"Need sumptin repaired, then?\"","keyword":"smith","kill_level":null,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a drunken orcish smith stares at you through bloodshot eyes.","keyword":"smith","kill_level":null,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a drunken orcish smith wipes his filthy mouth on an equally filthy sleeve.","keyword":"smith","kill_level":null,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a dwarven villager arrives from the east.","keyword":"dwarven","kill_level":61,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a dwarven villager arrives from the north.","keyword":"dwarven","kill_level":65,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a dwarven villager arrives from the west.","keyword":"dwarven","kill_level":82,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a dwarven villager bows before you.","keyword":"dwarven","kill_level":81,"wins":6,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a dwarven villager continues with their work.","keyword":"dwarven","kill_level":83,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a dwarven villager smiles happily.","keyword":"dwarven","kill_level":83,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a farm hand arrives from the south.","keyword":"farm","kill_level":null,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a farm hand arrives from the west.","keyword":"farm","kill_level":4,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a farm hand leaves east.","keyword":"farm","kill_level":null,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a field mouse arrives from the east.","keyword":"field","kill_level":41,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a field mouse arrives from the north.","keyword":"field","kill_level":24,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a field mouse arrives from the west.","keyword":"field","kill_level":23,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a field mouse leaves east.","keyword":"field","kill_level":17,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a frightened rabbit arrives from the east.","keyword":"rabbit","kill_level":24,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a frightened rabbit arrives from the south.","keyword":"rabbit","kill_level":24,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a garden patron looks at the statue.","keyword":"garden","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a garden patron says, \"I really admire this statue..Order and balance are two\"","keyword":"garden","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a garden patron says, \"of the most important things in life.\"","keyword":"garden","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a garden patron shrugs helplessly.","keyword":"garden","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a garden patron smiles happily.","keyword":"garden","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a garden patron whispers to you, \"You know, I've heard that if you ask for it, you can\"","keyword":"garden","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a garden patron whispers to you, \"be granted an audiance with the spirit of order...\"","keyword":"garden","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a giant ant arrives from the east.","keyword":"giant","kill_level":24,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a giant ant arrives from the north.","keyword":"giant","kill_level":45,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a giant ant arrives from the south.","keyword":"ant","kill_level":41,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a giant ant arrives from the west.","keyword":"giant","kill_level":44,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a giant ant leaves east.","keyword":"giant","kill_level":24,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a giant beetle arrives from the west.","keyword":"giant","kill_level":24,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a giant bombadier beetle arrives from the east.","keyword":"giant","kill_level":35,"wins":3,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a giant bombadier beetle arrives from the north.","keyword":"giant","kill_level":24,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a giant bombadier beetle arrives from the south.","keyword":"giant","kill_level":23,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a giant fire beetle arrives from the east.","keyword":"giant","kill_level":44,"wins":3,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a giant fire beetle arrives from the west.","keyword":"giant","kill_level":18,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a giant leech arrives from the north.","keyword":"leech","kill_level":18,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a giant leech arrives from the south.","keyword":"leech","kill_level":24,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a giant leech arrives from the west.","keyword":"giant","kill_level":24,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a giant leech leaves north.","keyword":"giant","kill_level":18,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a giant mosquito flies in from the east.","keyword":"mosquito","kill_level":24,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a giant mosquito flies in from the north.","keyword":"giant","kill_level":24,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a giant mosquito flies in from the west.","keyword":"giant","kill_level":39,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a giant rat arrives from the west.","keyword":"giant","kill_level":6,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a giant snake arrives from the east.","keyword":"giant","kill_level":45,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a giant snake arrives from the north.","keyword":"giant","kill_level":25,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a giant snake arrives from the west.","keyword":"giant","kill_level":33,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a gnome warrior glares around him.","keyword":"gnome","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a gnome warrior grins mischieviously.","keyword":"gnome","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a gnome warrior says, \"Be careful, evil lurks deep within this cursed land.\"","keyword":"gnome","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a gnome warrior says, \"What brings you through these parts, young one?\"","keyword":"gnome","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a goblin warrior appears to be searching for something.","keyword":"goblin","kill_level":18,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a goblin warrior arrives from the west.","keyword":"goblin","kill_level":18,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a greater hatori arrives from the northwest.","keyword":"greater","kill_level":50,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a grey rat says, \"In the end, we will have complete dominance of all species.\"","keyword":"grey","kill_level":24,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a half-orc arrives from below.","keyword":"half-orc","kill_level":24,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a half-orc arrives from the east.","keyword":"half-orc","kill_level":11,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a hermit eeps!","keyword":"hermit","kill_level":44,"wins":3,"flees":1,"deaths":0,"source":"mobs.html"}
+{"mob":"a hermit realizes he is babbling and goes back to ignoring you.","keyword":"hermit","kill_level":45,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a hermit says, \"Oh, you startled me. For a second, I thought you were ...\"","keyword":"hermit","kill_level":41,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a hobgoblin arrives from the east.","keyword":"hobgoblin","kill_level":45,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a hobgoblin arrives from the south.","keyword":"hobgoblin","kill_level":32,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a hobgoblin arrives from the west.","keyword":"hobgoblin","kill_level":37,"wins":3,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a hobgoblin guard arrives from above.","keyword":"hobgoblin","kill_level":17,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a hobgoblin guard arrives from the east.","keyword":"hobgoblin","kill_level":44,"wins":3,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a hobgoblin guard arrives from the north.","keyword":"hobgoblin","kill_level":30,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a hobgoblin guard arrives from the south.","keyword":"hobgoblin","kill_level":32,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a hobgoblin guard arrives from the west.","keyword":"hobgoblin","kill_level":23,"wins":3,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a hobgoblin guard glares around him.","keyword":"hobgoblin","kill_level":62,"wins":152,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a hobgoblin guard leaves east.","keyword":"hobgoblin","kill_level":18,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a hobgoblin leaves south.","keyword":"hobgoblin","kill_level":24,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a hobgoblin sergeant arrives from the east.","keyword":"hobgoblin","kill_level":24,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a hobgoblin sergeant arrives from the north.","keyword":"hobgoblin","kill_level":39,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a hobgoblin sergeant arrives from the west.","keyword":"hobgoblin","kill_level":16,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a hobgoblin shaman arrives from the east.","keyword":"hobgoblin","kill_level":23,"wins":3,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a hobgoblin shaman arrives from the south.","keyword":"hobgoblin","kill_level":38,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a hobgoblin shaman arrives from the west.","keyword":"hobgoblin","kill_level":11,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a hunter \\_traumatizes\\_ a mangy goat!","keyword":"hunter","kill_level":11,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a hunter arrives from the north.","keyword":"hunter","kill_level":14,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a hunter arrives from the northeast.","keyword":"hunter","kill_level":24,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a hunter arrives from the south.","keyword":"hunter","kill_level":24,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a hunter arrives from the west.","keyword":"hunter","kill_level":29,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a hunter gets a trichino bezoar from the corpse of a mangy goat.","keyword":"hunter","kill_level":24,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a hunter looks up.","keyword":"hunter","kill_level":43,"wins":125,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a hunter puts a trichino bezoar in a loose pouch.","keyword":"hunter","kill_level":24,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a hunter shivers uncomfortably.","keyword":"hunter","kill_level":18,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a jackrabbit arrives from the north.","keyword":"jackrabbit","kill_level":25,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a jackrabbit arrives from the northeast.","keyword":"jackrabbit","kill_level":74,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a jackrabbit arrives from the southeast.","keyword":"jackrabbit","kill_level":44,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a jackrabbit arrives from the southwest.","keyword":"jackrabbit","kill_level":31,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a jackrabbit leaves southwest.","keyword":"jackrabbit","kill_level":24,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a kitchen hand arrives from the east.","keyword":"hand","kill_level":27,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a kitchen hand arrives from the north.","keyword":"hand","kill_level":35,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a kitchen hand arrives from the south.","keyword":"hand","kill_level":32,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a kitchen hand arrives from the west.","keyword":"hand","kill_level":36,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a lamia arrives from the west.","keyword":"lamia","kill_level":50,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a lamia jolts you!","keyword":"lamia","kill_level":50,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a lamia nicks you!","keyword":"lamia","kill_level":50,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a lamia parries your attack.","keyword":"lamia","kill_level":50,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a lamia wounds you!","keyword":"lamia","kill_level":50,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a lamia yells, \"Your blood is mine, Cartobot!\"","keyword":"lamia","kill_level":50,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a large rattlesnake arrives from the northeast.","keyword":"large","kill_level":24,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a large rattlesnake arrives from the northwest.","keyword":"large","kill_level":19,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a lesser hatori arrives from the east.","keyword":"lesser","kill_level":47,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a lesser hatori arrives from the northwest.","keyword":"lesser","kill_level":49,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a little girl arrives from the east.","keyword":"little","kill_level":51,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a little girl arrives from the south.","keyword":"little","kill_level":41,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a long snake arrives from the northeast.","keyword":"snake","kill_level":23,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a long snake arrives from the northwest.","keyword":"snake","kill_level":23,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a long snake arrives from the south.","keyword":"snake","kill_level":24,"wins":3,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a long snake arrives from the southeast.","keyword":"snake","kill_level":24,"wins":0,"flees":1,"deaths":0,"source":"mobs.html"}
+{"mob":"a long snake arrives from the southwest.","keyword":"snake","kill_level":23,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a long snake arrives from the west.","keyword":"snake","kill_level":24,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a mangy goat arrives from the southeast.","keyword":"mangy","kill_level":24,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a manscorpion arrives from the east.","keyword":"manscorpion","kill_level":51,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a manscorpion arrives from the north.","keyword":"manscorpion","kill_level":52,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a manscorpion arrives from the northeast.","keyword":"manscorpion","kill_level":51,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a manscorpion arrives from the southeast.","keyword":"manscorpion","kill_level":51,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a manscorpion arrives from the southwest.","keyword":"manscorpion","kill_level":47,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a manscorpion arrives from the west.","keyword":"manscorpion","kill_level":51,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a mole arrives from the east.","keyword":"mole","kill_level":24,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a mole arrives from the north.","keyword":"mole","kill_level":24,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a mole arrives from the south.","keyword":"mole","kill_level":18,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a mourning paladin bursts into tears.","keyword":"mourning","kill_level":19,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a mourning paladin points to a name on the wall.","keyword":"mourning","kill_level":19,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a mourning paladin tells you, \"I knew him, he was a great friend, and a fine warrior.\"","keyword":"mourning","kill_level":19,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a mourning paladin tells you, \"I will miss him on the field of battle.\"","keyword":"mourning","kill_level":19,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a mysterious native arrives from the east.","keyword":"mysterious","kill_level":25,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a mysterious native arrives from the north.","keyword":"mysterious","kill_level":41,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a mysterious native arrives from the northeast.","keyword":"mysterious","kill_level":45,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a mysterious native arrives from the northwest.","keyword":"mysterious","kill_level":36,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a mysterious native arrives from the southwest.","keyword":"mysterious","kill_level":25,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a mysterious native arrives from the west.","keyword":"mysterious","kill_level":25,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a mystical unicorn arrives from the northeast.","keyword":"mystical","kill_level":73,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a mystical unicorn arrives from the west.","keyword":"mystical","kill_level":77,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a newly inducted student arrives from the south.","keyword":"student","kill_level":36,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a newly inducted student utters a small incantation from the book.","keyword":"student","kill_level":38,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a nomad of the plains arrives from the east.","keyword":"nomad","kill_level":70,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a nomad of the plains arrives from the west.","keyword":"nomad","kill_level":39,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a nomadic wanderer arrives from the east.","keyword":"nomadic","kill_level":17,"wins":0,"flees":1,"deaths":0,"source":"mobs.html"}
+{"mob":"a nomadic wanderer arrives from the north.","keyword":"nomadic","kill_level":24,"wins":0,"flees":1,"deaths":0,"source":"mobs.html"}
+{"mob":"a nomadic wanderer arrives from the southeast.","keyword":"nomadic","kill_level":25,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a nomadic wanderer leaves northeast.","keyword":"nomadic","kill_level":25,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a parrot arrives from the northwest.","keyword":"parrot","kill_level":18,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a parrot arrives from the south.","keyword":"parrot","kill_level":24,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a parrot arrives from the southeast.","keyword":"parrot","kill_level":23,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a parrot says, \"Hide Yigos's shield.\"","keyword":"parrot","kill_level":24,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a parrot squawks.","keyword":"parrot","kill_level":45,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a priestess of the forest utters the word 'areparcs'.","keyword":"priestess","kill_level":21,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a resident of Knat arrives from the north.","keyword":"resident","kill_level":null,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a resident of Knat arrives from the west.","keyword":"resident","kill_level":null,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a resident of Knat tells you, \"I hear that there is a small fortune in gold somewhere in the old alchemist's cliff house.\"","keyword":"resident","kill_level":12,"wins":7,"flees":1,"deaths":0,"source":"mobs.html"}
+{"mob":"a robber fly flies in from the east.","keyword":"robber","kill_level":17,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a robber fly flies in from the northwest.","keyword":"robber","kill_level":25,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a robber fly flies in from the south.","keyword":"robber","kill_level":14,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a robber fly flies in from the southeast.","keyword":"robber","kill_level":25,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a seamstress girl arrives from the east.","keyword":"seamstress","kill_level":69,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a seamstress girl arrives from the north.","keyword":"seamstress","kill_level":69,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a seamstress girl arrives from the west.","keyword":"seamstress","kill_level":70,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a seamstress girl says, \"Excuse me, I am looking for a bolt of silk, and would be willing to \"","keyword":"seamstress","kill_level":45,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a skeleton arrives from the south.","keyword":"skeleton","kill_level":45,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a slime infested skeleton arrives from the east.","keyword":"slime","kill_level":26,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a slime infested skeleton arrives from the northeast.","keyword":"skeleton","kill_level":29,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a slime infested skeleton arrives from the northwest.","keyword":"slime","kill_level":26,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a slime infested skeleton arrives from the southeast.","keyword":"slime","kill_level":30,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a slime infested skeleton arrives from the west.","keyword":"slime","kill_level":null,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a small bunny arrives from the north.","keyword":"bunny","kill_level":33,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a small drow arrives from the east.","keyword":"small","kill_level":35,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a small drow arrives from the north.","keyword":"small","kill_level":35,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a small drow arrives from the southeast.","keyword":"small","kill_level":31,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a small drow arrives from the west.","keyword":"small","kill_level":35,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a small drow gasps in astonishment.","keyword":"small","kill_level":35,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a small drow leaves north.","keyword":"small","kill_level":35,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a small drow points at you.","keyword":"small","kill_level":35,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a small dwarven boy arrives from above.","keyword":"dwarven","kill_level":62,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a small dwarven boy arrives from the east.","keyword":"dwarven","kill_level":69,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a small dwarven boy arrives from the north.","keyword":"dwarven","kill_level":72,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a small dwarven boy arrives from the south.","keyword":"dwarven","kill_level":77,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a small dwarven boy arrives from the west.","keyword":"dwarven","kill_level":47,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a small dwarven boy giggles when you enter.","keyword":"dwarven","kill_level":76,"wins":190,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a small dwarven boy pouts.","keyword":"dwarven","kill_level":74,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a small dwarven boy sighs loudly.","keyword":"dwarven","kill_level":74,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a small dwarven boy smirks.","keyword":"dwarven","kill_level":78,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a sprite giggles.","keyword":"sprite","kill_level":25,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a sprite hugs you.","keyword":"sprite","kill_level":70,"wins":17,"flees":1,"deaths":1,"source":"mobs.html"}
+{"mob":"a sprite laughs.","keyword":"sprite","kill_level":25,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a sprite says, \"Isn't the Isle of Myrlith a neat place?\"","keyword":"sprite","kill_level":25,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a swamp rat arrives from the east.","keyword":"swamp","kill_level":24,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a sword spider arrives from the north.","keyword":"sword","kill_level":18,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a sword spider arrives from the northeast.","keyword":"sword","kill_level":23,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a sword spider arrives from the southeast.","keyword":"sword","kill_level":39,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a sword spider arrives from the southwest.","keyword":"sword","kill_level":18,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a sword spider arrives from the west.","keyword":"sword","kill_level":16,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a tower adept says, \"ngua Uhlthyngath\"","keyword":"adept","kill_level":49,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a tower adept snarls angrily.","keyword":"adept","kill_level":54,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a tower adept yells, \"Uhlthyngaths\"","keyword":"adept","kill_level":49,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a tower guard arrives from the east.","keyword":"guard","kill_level":35,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a tower guard arrives from the north.","keyword":"guard","kill_level":33,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a tower guard arrives from the west.","keyword":"guard","kill_level":32,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a tower guard says, \"are you sure youre supposed to be here?\"","keyword":"guard","kill_level":44,"wins":20,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a tower guard says, \"greetings Cartobot !\"","keyword":"guard","kill_level":44,"wins":129,"flees":1,"deaths":0,"source":"mobs.html"}
+{"mob":"a tower guard says, \"ok then ... but keep clear of trouble\"","keyword":"guard","kill_level":44,"wins":9,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a traveling arcane says, \"Curse this forest... its a damn maze!\"","keyword":"traveling","kill_level":50,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a traveling arcane says, \"Looks like its getting dark soon. I better make a camp.\"","keyword":"traveling","kill_level":46,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a traveling arcane tells you, \"Greetings! I would show you my wares, but I must get to Blackmoor!\"","keyword":"traveling","kill_level":52,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a traveling arcane tells you, \"Hello adventurer. I don't wish to fight.\"","keyword":"traveling","kill_level":52,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a traveling arcane tells you, \"I'll be in Blackmoor for a few days... stop by and see my wares.\"","keyword":"traveling","kill_level":52,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a traveling merchant grumbles.","keyword":"traveling","kill_level":31,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a traveling merchant sits down and thinks deeply.","keyword":"traveling","kill_level":28,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a vampire bat flies in from the east.","keyword":"vampire","kill_level":14,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a viper arrives from the east.","keyword":"viper","kill_level":24,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a viper arrives from the north.","keyword":"viper","kill_level":13,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a viper arrives from the west.","keyword":"viper","kill_level":45,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a wandering bard arrives from the north.","keyword":"bard","kill_level":null,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a wandering bard arrives from the south.","keyword":"bard","kill_level":null,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a wandering bard sings \" tis said the ghost of an alchemist\"","keyword":"bard","kill_level":null,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a wandering bard sings \"There is a house up on a cliff\"","keyword":"bard","kill_level":null,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a wandering bard sings \"lives in it...\"","keyword":"bard","kill_level":null,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a wandering hill giant arrives from the east.","keyword":"hill","kill_level":42,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a wandering hill giant arrives from the northwest.","keyword":"hill","kill_level":35,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a wandering hill giant arrives from the south.","keyword":"hill","kill_level":40,"wins":3,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a wandering hill giant arrives from the west.","keyword":"hill","kill_level":41,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a wandering hill giant laughs at you mercilessly. Hmmmmph.","keyword":"hill","kill_level":80,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a wandering hill giant points at you accusingly.","keyword":"hill","kill_level":79,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a wandering hill giant says, \"\"Me lost... find group, I need.\"\"","keyword":"hill","kill_level":44,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a wandering hill giant sits down and thinks deeply.","keyword":"hill","kill_level":44,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a wandering hill giant tells you, \"Know where mountains are?\"","keyword":"hill","kill_level":48,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a wandering hill giant tells you, \"Lookie! Cute little creature!\"","keyword":"hill","kill_level":52,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a white rat arrives from the east.","keyword":"white","kill_level":44,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a white rat arrives from the west.","keyword":"white","kill_level":24,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a wraith arrives from the east.","keyword":"wraith","kill_level":23,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a wraith arrives from the north.","keyword":"wraith","kill_level":22,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a wraith arrives from the northeast.","keyword":"wraith","kill_level":24,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a wraith arrives from the south.","keyword":"wraith","kill_level":21,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a wraith arrives from the southeast.","keyword":"wraith","kill_level":25,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a wraith arrives from the west.","keyword":"wraith","kill_level":20,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a yellow musk zombie arrives from the southeast.","keyword":"yellow","kill_level":73,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a young familiar bear arrives from the north.","keyword":"young","kill_level":46,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a young familiar bear arrives from the south.","keyword":"young","kill_level":32,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a young familiar bear hugs your leg, then falls on its back.","keyword":"young","kill_level":37,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a young familiar lion arrives from the east.","keyword":"familiar","kill_level":31,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a young familiar lion arrives from the south.","keyword":"familiar","kill_level":36,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a young familiar lion arrives from the west.","keyword":"lion","kill_level":35,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a young familiar lion snarls angrily.","keyword":"familiar","kill_level":44,"wins":87,"flees":1,"deaths":0,"source":"mobs.html"}
+{"mob":"a young familiar unicorn arrives from the east.","keyword":"familiar","kill_level":30,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a young familiar unicorn arrives from the west.","keyword":"familiar","kill_level":34,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a young familiar unicorn jumps on your toe and runs away playfully.","keyword":"familiar","kill_level":37,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a young hobgoblin arrives from the east.","keyword":"young","kill_level":36,"wins":6,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a young hobgoblin arrives from the north.","keyword":"young","kill_level":23,"wins":4,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a young hobgoblin arrives from the south.","keyword":"young","kill_level":23,"wins":3,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a young hobgoblin arrives from the west.","keyword":"young","kill_level":38,"wins":4,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a young hobgoblin grumbles.","keyword":"young","kill_level":24,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a young hobgoblin mutters distractedly.","keyword":"young","kill_level":31,"wins":4,"flees":0,"deaths":1,"source":"mobs.html"}
+{"mob":"a young hobgoblin picks up some trash.","keyword":"young","kill_level":23,"wins":4,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a young hobgoblin says, \"....stupid Seargant....\"","keyword":"young","kill_level":24,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a young hobgoblin says, \"...pick up trash...\"","keyword":"young","kill_level":23,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a young servant girl arrives from the north.","keyword":"servant","kill_level":36,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a young servant girl arrives from the south.","keyword":"servant","kill_level":38,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a young servant girl arrives from the west.","keyword":"servant","kill_level":34,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a young servant girl curtseys gracefully.","keyword":"servant","kill_level":48,"wins":164,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a young servant girl says, \"sawqega, suth\"","keyword":"servant","kill_level":42,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a young servant girl says, \"welcome, sir\"","keyword":"servant","kill_level":42,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a youth arrives from the south.","keyword":"youth","kill_level":38,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a youth says, \"Did I startle you?\"","keyword":"youth","kill_level":39,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"a youth whistles happily.","keyword":"youth","kill_level":58,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"an Ancient Vampire Hunter bows deeply.","keyword":"ancient","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"an Ancient Vampire Hunter chuckles politely.","keyword":"ancient","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"an Ancient Vampire Hunter coughs loudly.","keyword":"ancient","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"an Ancient Vampire Hunter tells you, \"Beware, an ancient nosferatu clan\"","keyword":"ancient","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"an Ancient Vampire Hunter tells you, \"Greetings Traveller!\"","keyword":"ancient","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"an Ancient Vampire Hunter tells you, \"The clan is very powerful, too powerful\"","keyword":"ancient","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"an Ancient Vampire Hunter tells you, \"Would you care to help me?\"","keyword":"ancient","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"an Ancient Vampire Hunter tells you, \"has overrun this peaceful valley.\"","keyword":"ancient","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"an Ancient Vampire Hunter tells you, \"to purge in my old age...\"","keyword":"ancient","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"an Elaevyan town guard arrives from the east.","keyword":"elaevyan","kill_level":76,"wins":4,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"an Elaevyan town guard arrives from the north.","keyword":"elaevyan","kill_level":77,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"an Elaevyan town guard arrives from the south.","keyword":"elaevyan","kill_level":70,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"an Elaevyan town guard arrives from the west.","keyword":"elaevyan","kill_level":68,"wins":3,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"an aligator arrives from the southeast.","keyword":"aligator","kill_level":21,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"an aligator arrives from the west.","keyword":"arrives","kill_level":null,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"an ancient acolyte arrives from the north.","keyword":"ancient","kill_level":38,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"an ancient acolyte arrives from the south.","keyword":"ancient","kill_level":25,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"an ancient acolyte arrives from the southwest.","keyword":"ancient","kill_level":25,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"an elephant arrives from the east.","keyword":"elephant","kill_level":37,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"an elephant arrives from the north.","keyword":"elephant","kill_level":35,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"an elephant arrives from the west.","keyword":"elephant","kill_level":36,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"an elven guard of Mistwood tells you, \"What do you want here?\"","keyword":"elven","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"an ogre grunts like a pig.","keyword":"ogre","kill_level":null,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"an ogre mage says, \"I'll need this for the adventure ahead.\"","keyword":"ogre","kill_level":26,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"an ogre mage tells you, \"Adventurer, leave us be.\"","keyword":"ogre","kill_level":43,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"an ogre mage tells you, \"We don't want a confrontation...\"","keyword":"ogre","kill_level":43,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"an ogre mage utters the words, 'gpuzre'.","keyword":"ogre","kill_level":26,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"an ogre raises a meaty fist and slams it into your midsection!","keyword":"ogre","kill_level":null,"wins":0,"flees":0,"deaths":1,"source":"mobs.html"}
+{"mob":"an ogre says, \"Here...catch!\"","keyword":"ogre","kill_level":null,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"an ogre says, \"Intruder! Die!\"","keyword":"ogre","kill_level":null,"wins":0,"flees":0,"deaths":1,"source":"mobs.html"}
+{"mob":"an ogre snarls angrily.","keyword":"ogre","kill_level":null,"wins":0,"flees":0,"deaths":1,"source":"mobs.html"}
+{"mob":"an ogre warrior grins mischieviously at you!","keyword":"ogre","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"an ogre warrior laughs.","keyword":"ogre","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"an ogre warrior licks the blood from his blade.","keyword":"ogre","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"an ogre warrior says, \"Dont you know evil runs wild throughout these parts?\"","keyword":"ogre","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"an ogre warrior says, \"What brings you here?\"","keyword":"ogre","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"an ogre warrior says, \"maybe you should tuck tail and run and let\"","keyword":"ogre","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"an ogre warrior says, \"the bigger boys take on the battle...\"","keyword":"ogre","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"an ogre warrior snickers softly.","keyword":"ogre","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"an orc arrives from above.","keyword":"orc","kill_level":11,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"an orc arrives from the west.","keyword":"orc","kill_level":24,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"an orc sentry yawns.","keyword":"orc","kill_level":24,"wins":0,"flees":1,"deaths":0,"source":"mobs.html"}
+{"mob":"an orcish guard mutters distractedly.","keyword":"guard","kill_level":45,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"an orcish guard smiles happily.","keyword":"guard","kill_level":45,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"an orcish shaman beams as a powerful blessing is laid upon him.","keyword":"shaman","kill_level":null,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"an orcish shaman is blessed with a protection from evil.","keyword":"shaman","kill_level":null,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"an orcish shaman utters the words, 'abrazak'.","keyword":"shaman","kill_level":null,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"an orcish shaman utters the words, 'fido'.","keyword":"shaman","kill_level":null,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"an orcish shaman utters the words, 'sfainfrauai'.","keyword":"shaman","kill_level":null,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"an orog arrives from above.","keyword":"orog","kill_level":17,"wins":3,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"an orog arrives from below.","keyword":"orog","kill_level":10,"wins":4,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"an orog arrives from the east.","keyword":"orog","kill_level":22,"wins":6,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"an orog arrives from the west.","keyword":"orog","kill_level":44,"wins":4,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"an orog leaves down.","keyword":"orog","kill_level":2,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"an ox Mooooooooooooooooooooooooos like a cow.","keyword":"ox","kill_level":null,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"an ox got one of its hooves hacked off in the battle.","keyword":"ox","kill_level":23,"wins":3,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"an ox looks at you dumbly.","keyword":"ox","kill_level":18,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"an ox swishes its tail.","keyword":"ox","kill_level":18,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"an untamed horse arrives from the east.","keyword":"untamed","kill_level":35,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"an untamed horse arrives from the north.","keyword":"untamed","kill_level":70,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"an untamed horse arrives from the northwest.","keyword":"untamed","kill_level":30,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"locusts arrives from the east.","keyword":"locusts","kill_level":18,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"locusts arrives from the northeast.","keyword":"locusts","kill_level":45,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"locusts arrives from the southwest.","keyword":"locusts","kill_level":18,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"locusts arrives from the west.","keyword":"locusts","kill_level":24,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"small village child arrives from the east.","keyword":"small","kill_level":21,"wins":1,"flees":0,"deaths":1,"source":"mobs.html"}
+{"mob":"the Arch-Mage Mellorn looks up.","keyword":"arch-mage","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the Arch-Mage Mellorn says, \"Hello Cartobot. I'm at your service. Please state your errand.\"","keyword":"arch-mage","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the Arch-Mage Mellorn tells you, \"Hello Cartobot. I'm at your service. Please state your errand.\"","keyword":"arch-mage","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the Keeper of the Garden says, \"Welcome to my garden.\"","keyword":"keeper","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the Keeper of the Garden says, \"Would you like to hear the story of this place?\"","keyword":"keeper","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the Keeper of the Garden smiles at you and says, \"How fare thee on this fine day, Cartobot?\"","keyword":"keeper","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the Keeper of the Garden smiles happily.","keyword":"keeper","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the Keeper of the Soul gazes into the horizon, silent, watching.","keyword":"keeper","kill_level":22,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the Keeper of the Soul peers at you quizzically.","keyword":"keeper","kill_level":22,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the Keeper of the Soul smiles at you.","keyword":"keeper","kill_level":22,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the Keeper of the Soul tells you, \"Answer me this riddle, and the greatest path\"","keyword":"keeper","kill_level":22,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the Keeper of the Soul tells you, \"I have been waiting, Cartobot.\"","keyword":"keeper","kill_level":22,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the Keeper of the Soul tells you, \"I have forests, but no trees. \"","keyword":"keeper","kill_level":22,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the Keeper of the Soul tells you, \"I have mountains, but not one stone. \"","keyword":"keeper","kill_level":22,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the Keeper of the Soul tells you, \"I have oceans, but no fish. \"","keyword":"keeper","kill_level":22,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the Keeper of the Soul tells you, \"I have towns, but no houses. \"","keyword":"keeper","kill_level":22,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the Keeper of the Soul tells you, \"of these Towers shall be opened for you.\"","keyword":"keeper","kill_level":22,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the Matriach glares icily at you, you feel cold to your bones.","keyword":"matriach","kill_level":49,"wins":147,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the Matriach says, \"and WHAT are you doing, barging in here? without being summoned ?!?\"","keyword":"matriach","kill_level":45,"wins":3,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the Matriach says, \"well ... OUT with it !\"","keyword":"matriach","kill_level":46,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the Matriach taps her foot impatiently.","keyword":"matriach","kill_level":46,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the Monk arrives from the northeast.","keyword":"monk","kill_level":39,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the Monk arrives from the northwest.","keyword":"monk","kill_level":38,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the Monk arrives from the southeast.","keyword":"monk","kill_level":39,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the Monk looks disgruntled.","keyword":"monk","kill_level":42,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the Monk mumbles to himself.","keyword":"monk","kill_level":42,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the Monk says, \"Pray for forgiveness! \"","keyword":"monk","kill_level":47,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the Monk says, \"That Abbot...\"","keyword":"monk","kill_level":42,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the Monk says, \"The time is at hand. The Dragons of Doom are near!\"","keyword":"monk","kill_level":47,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the Monk says, \"having to take wine to the fools...\"","keyword":"monk","kill_level":42,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the Monk tells you, \"Stop your mindless massacre. Go back to your own. Be dutiful Son!\"","keyword":"monk","kill_level":47,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the arrogant man arrives from the east.","keyword":"arrogant","kill_level":42,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the brown fox arrives from the east.","keyword":"fox","kill_level":75,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the brown fox arrives from the north.","keyword":"fox","kill_level":71,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the brown fox arrives from the south.","keyword":"fox","kill_level":69,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the brown fox arrives from the west.","keyword":"fox","kill_level":74,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the drunken sailor arrives from the southwest.","keyword":"drunken","kill_level":46,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the drunken sailor leaves east.","keyword":"drunken","kill_level":41,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the drunken sailor leaves southwest.","keyword":"drunken","kill_level":43,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the froghemoth bobs up and down a bit, then returns to its sedentary position.","keyword":"froghemoth","kill_level":75,"wins":58,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the ghost of a rat floats in from the northwest.","keyword":"ghost","kill_level":21,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the ghost of a rat floats in from the southeast.","keyword":"ghost","kill_level":null,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the ghost of a rat floats in from the southwest.","keyword":"ghost","kill_level":25,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the girl arrives from the north.","keyword":"girl","kill_level":35,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the girl arrives from the south.","keyword":"girl","kill_level":41,"wins":0,"flees":1,"deaths":0,"source":"mobs.html"}
+{"mob":"the girl arrives from the west.","keyword":"girl","kill_level":39,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the goat arrives from the south.","keyword":"goat","kill_level":32,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the goat munches on something.","keyword":"goat","kill_level":37,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the goat says, \"Baaah!\"","keyword":"goat","kill_level":32,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the goblin footsoldier arrives from the east.","keyword":"goblin","kill_level":24,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the goblin footsoldier arrives from the north.","keyword":"footsoldier","kill_level":18,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the goblin footsoldier arrives from the west.","keyword":"goblin","kill_level":32,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the goblin footsoldier leaves east.","keyword":"footsoldier","kill_level":10,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the goblin recruit arrives from the east.","keyword":"goblin","kill_level":44,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the goblin recruit arrives from the north.","keyword":"recruit","kill_level":39,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the goblin recruit arrives from the south.","keyword":"recruit","kill_level":14,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the goblin recruit arrives from the west.","keyword":"recruit","kill_level":18,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the goblin shocktrooper arrives from the south.","keyword":"goblin","kill_level":18,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the keeps cook looks you up and down.","keyword":"cook","kill_level":44,"wins":84,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the keeps cook says, \"Uk oeytha tatha le tawst Qithleqel , val guzur nil ngeyvt HES\"","keyword":"cook","kill_level":46,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the keeps cook says, \"uk hel oeytha ngusthystlur ga... VE Hes\"","keyword":"cook","kill_level":44,"wins":6,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the keeps cook taps his foot impatiently.","keyword":"cook","kill_level":46,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the man going back says, \"I'm going back.\"","keyword":"man","kill_level":18,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the miller arrives from the south.","keyword":"miller","kill_level":43,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the miller crosses the bridge carrying a heavy sack.","keyword":"miller","kill_level":43,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the old man arrives from the south.","keyword":"old","kill_level":37,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the peace keeper arrives from the east.","keyword":"peace","kill_level":47,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the peace keeper arrives from the north.","keyword":"peace","kill_level":45,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the peace keeper arrives from the northeast.","keyword":"peace","kill_level":47,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the peace keeper arrives from the south.","keyword":"peace","kill_level":46,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the peace keeper arrives from the southeast.","keyword":"peace","kill_level":53,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the peace keeper arrives from the west.","keyword":"peace","kill_level":54,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the ruffian arrives from the east.","keyword":"ruffian","kill_level":35,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the ruffian arrives from the south.","keyword":"ruffian","kill_level":39,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the slavemaster arrives from the east.","keyword":"slavemaster","kill_level":24,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the slavemaster's lackey arrives from the north.","keyword":"lackey","kill_level":45,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the slavemaster's lackey arrives from the west.","keyword":"lackey","kill_level":16,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the storyteller says, \"Greetings neighbour. Did you by any chance have news from Dell?\"","keyword":"storyteller","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the storyteller says, \"Strange thing that girl's disappearence. More to it than most know.\"","keyword":"storyteller","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the storyteller says, \"but now I am talking too much.\"","keyword":"storyteller","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the storyteller shrugs helplessly.","keyword":"storyteller","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the storyteller smiles and starts to humm.","keyword":"storyteller","kill_level":27,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the student arrives from the east.","keyword":"student","kill_level":31,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the student arrives from the north.","keyword":"student","kill_level":38,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the student arrives from the northwest.","keyword":"student","kill_level":37,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the student arrives from the south.","keyword":"student","kill_level":45,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the tower clerk mutters distractedly.","keyword":"clerk","kill_level":34,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the tower clerk says, \"Ehwo Sathueys Iststwuqihls gio minno kythnath.\"","keyword":"clerk","kill_level":46,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the tower clerk says, \"Vthaalurs owe sawqega le na Givys Lesath.\"","keyword":"clerk","kill_level":44,"wins":80,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the tower clerk says, \"stthegusang ga vala, stthegusang ga stthaluva.\"","keyword":"clerk","kill_level":34,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the tower clerk sneers down his nose at you.","keyword":"clerk","kill_level":49,"wins":95,"flees":1,"deaths":1,"source":"mobs.html"}
+{"mob":"the townsman arrives from the east.","keyword":"townsman","kill_level":44,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the townsman arrives from the north.","keyword":"townsman","kill_level":43,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the townsman arrives from the northwest.","keyword":"townsman","kill_level":43,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the townsman arrives from the south.","keyword":"townsman","kill_level":44,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the townsman arrives from the west.","keyword":"townsman","kill_level":46,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the visitor arrives from the west.","keyword":"visitor","kill_level":58,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the woman arrives from the east.","keyword":"woman","kill_level":41,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the woman arrives from the north.","keyword":"woman","kill_level":41,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the woman arrives from the northwest.","keyword":"woman","kill_level":40,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the woman arrives from the south.","keyword":"woman","kill_level":68,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"the woman arrives from the west.","keyword":"woman","kill_level":42,"wins":0,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"velvet ants arrives from the northeast.","keyword":"velvet","kill_level":45,"wins":2,"flees":0,"deaths":0,"source":"mobs.html"}
+{"mob":"velvet ants arrives from the southwest.","keyword":"velvet","kill_level":24,"wins":1,"flees":0,"deaths":0,"source":"mobs.html"}
