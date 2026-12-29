@@ -1166,6 +1166,52 @@ def get_cartobot_area_intelligence(
     items = db.list_cartobot_items(area_name=area_name)
     passages = db.list_cartobot_passages()
 
+    # Enrich the established Cartobot intelligence view with the exact dated archive
+    # telemetry. These fields remain source-labelled observations, never live mechanics.
+    archive_tables = {
+        str(row["name"])
+        for row in db.conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
+    }
+    if "cartobot_repository_records" in archive_tables:
+        death_vnums: set[int] = set()
+        visit_counts: dict[int, int] = {}
+        danger_flags: dict[int, str] = {}
+        for row in db.conn.execute(
+            "SELECT dataset, record_json FROM cartobot_repository_records "
+            "WHERE dataset IN ('death_rooms', 'rooms')"
+        ).fetchall():
+            try:
+                payload = json.loads(row["record_json"] or "{}")
+            except (TypeError, ValueError):
+                continue
+            vnum = _safe_int(payload.get("vnum"))
+            if vnum is None:
+                continue
+            if row["dataset"] == "death_rooms":
+                death_vnums.add(vnum)
+            else:
+                visit_counts[vnum] = max(0, _safe_int(payload.get("visits"), 0) or 0)
+                danger_flags[vnum] = str(payload.get("flags") or "")
+        for room in rooms:
+            vnum = int(room.get("vnum") or 0)
+            room["archive_death_room"] = vnum in death_vnums
+            room["archive_visit_count"] = visit_counts.get(vnum)
+            room["archive_source_flags"] = danger_flags.get(vnum, "")
+            room["archive_telemetry_provenance"] = "cartobot_dashboard_snapshot_2026-12-28"
+    repository_map_assets: list[dict[str, Any]] = []
+    if "cartobot_repository_map_assets" in archive_tables:
+        sql = (
+            "SELECT asset_path, asset_type, area_slug, source_url, panel, heading, "
+            "content_sha256, byte_size FROM cartobot_repository_map_assets"
+        )
+        params: tuple[Any, ...] = ()
+        if area_name:
+            slug = re.sub(r"[^a-z0-9]+", "_", area_name.lower()).strip("_")
+            sql += " WHERE area_slug=?"
+            params = (slug,)
+        sql += " ORDER BY asset_path"
+        repository_map_assets = [dict(row) for row in db.conn.execute(sql, params).fetchall()]
+
     if area_name:
         alow = area_name.strip().lower()
         areas = [a for a in areas if str(a.get("area") or "").strip().lower() == alow]
@@ -1192,6 +1238,8 @@ def get_cartobot_area_intelligence(
         "items": items,
         "passages": passages,
         "discrepancies": discrepancies,
+        "repository_map_assets": repository_map_assets,
+        "historical_dashboard_snapshot": db.get_kv("cartobot_repository_dashboard"),
         "latest_snapshot": db.get_latest_cartobot_snapshot(),
     }
 
