@@ -660,7 +660,7 @@ def get_repository_room_telemetry(
 
 
 def get_repository_mob_prior(db: BotDatabase, mob_name: str) -> Optional[dict[str, Any]]:
-    """Find an exact-name/keyword historical Cartobot mob prior; never fuzzy-match unrelated mobs."""
+    """Return an unambiguous exact-name or exact-keyword historical mob prior."""
     raw = re.sub(r"^\s*(?:a|an|the)\s+", "", str(mob_name or ""), flags=re.IGNORECASE).strip()
     wanted = re.sub(r"[^a-z0-9]+", " ", raw.lower()).strip()
     if not wanted:
@@ -674,22 +674,28 @@ def get_repository_mob_prior(db: BotDatabase, mob_name: str) -> Optional[dict[st
         "SELECT mob_line, keyword, kill_level, wins, flees, deaths, notes, snapshot_id "
         "FROM cartobot_mobs"
     ).fetchall()
-    best: Optional[dict[str, Any]] = None
-    best_rank = -1
+    exact_line_matches: list[dict[str, Any]] = []
+    keyword_matches: list[dict[str, Any]] = []
     for row in rows:
         keyword = re.sub(r"[^a-z0-9]+", " ", str(row["keyword"] or "").lower()).strip()
         line = str(row["mob_line"] or "")
         line_name = re.sub(r"^\s*(?:a|an|the)\s+", "", line, flags=re.IGNORECASE)
         line_name = re.sub(r"\s+(?:is|are)\s+here\.?\s*$", "", line_name, flags=re.IGNORECASE)
         normalized_line = re.sub(r"[^a-z0-9]+", " ", line_name.lower()).strip()
-        rank = 2 if keyword and keyword == wanted else (1 if normalized_line == wanted else 0)
-        if rank > best_rank:
-            best_rank = rank
-            best = dict(row)
-    if best_rank <= 0 or best is None:
+        record = dict(row)
+        if normalized_line == wanted:
+            exact_line_matches.append(record)
+        elif keyword and keyword == wanted:
+            keyword_matches.append(record)
+    # Prefer one exact full-line match. A shared keyword (e.g. "guard") is not
+    # enough to identify a species or variant, so ambiguous keyword matches fail closed.
+    matches = exact_line_matches if len(exact_line_matches) == 1 else (
+        keyword_matches if not exact_line_matches and len(keyword_matches) == 1 else []
+    )
+    if len(matches) != 1:
         return None
     return {
-        **best,
+        **matches[0],
         "provenance": "cartobot_historical_archive",
         "is_live_verified": False,
     }
