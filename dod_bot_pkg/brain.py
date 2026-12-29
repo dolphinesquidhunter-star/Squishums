@@ -785,6 +785,27 @@ class BotBrain:
         self.integration._last_area = init_st.get("room_area")
         self.integration._last_level = int(init_st["level"]) if init_st.get("level") is not None else None
 
+        # Local repository knowledge is ready before the bridge begins serving. This path
+        # is offline-only: no MUD commands, credentials, or remote Cartobot requests.
+        self.repository_knowledge_summary: dict[str, Any] = {}
+        try:
+            from dod_bot_pkg.repository_knowledge import import_cartobot_repository_archive
+
+            self.repository_knowledge_summary = import_cartobot_repository_archive(self.db)
+        except Exception as exc:
+            self.repository_knowledge_summary = {"status": "error", "error": str(exc)}
+            logger.exception("Local Cartobot repository knowledge import failed")
+
+        # Existing help, class-skill, player and Cartobot-source importers remain canonical.
+        # Reuse them at construction so a fresh brain does not require a manual import step.
+        try:
+            self.startup_knowledge_summary = self.assimilate_repository_knowledge(
+                include_remote_sync=False
+            )
+        except Exception as exc:
+            self.startup_knowledge_summary = {"status": "error", "error": str(exc)}
+            logger.exception("Local startup knowledge assimilation failed")
+
     def bind_command_gate(self, gate: CommandGate) -> CommandGate:
         """Bind a CommandGate consistently across BotBrain and every participating subsystem."""
         self.gate = gate
@@ -1756,7 +1777,7 @@ class BotBrain:
         except asyncio.CancelledError:
             pass
 
-    def assimilate_repository_knowledge(self) -> dict[str, Any]:
+    def assimilate_repository_knowledge(self, *, include_remote_sync: bool = True) -> dict[str, Any]:
         """Idempotently assimilate empirical logs, egg.txt, Cartobot bundle/disk sources, and all 13-class slist Lv1-100 unlocks."""
         import hashlib as _hashlib
         from pathlib import Path as _Path
@@ -1849,10 +1870,11 @@ class BotBrain:
         except Exception as exc:
             logger.debug("Skipping Cartobot bundle import (%s)", exc)
 
-        try:
-            self.cartobot_web_sync_summary = self.cartobot_sync.sync_if_due()
-        except Exception as exc:
-            logger.debug("Skipping Cartobot web sync (%s)", exc)
+        if include_remote_sync:
+            try:
+                self.cartobot_web_sync_summary = self.cartobot_sync.sync_if_due()
+            except Exception as exc:
+                logger.debug("Skipping Cartobot web sync (%s)", exc)
         try:
             if _synced_new_knowledge or not self.db.get_kv("knowledge_world_intel_synced_v1"):
                 self.world_intel.sync_to_knowledge_manager(self.knowledge)
