@@ -137,6 +137,37 @@ class RepositoryKnowledgeTests(unittest.TestCase):
             finally:
                 db.close()
 
+    def test_full_checked_in_archive_is_retained_offline(self) -> None:
+        root = Path(__file__).resolve().parents[1]
+        db = BotDatabase(":memory:")
+        try:
+            result = import_cartobot_repository_archive(db, root_dir=root)
+            self.assertEqual(result["status"], "imported")
+            expected = {
+                "areas": 46,
+                "rooms": 2587,
+                "mobs": 1243,
+                "items": 737,
+                "death_rooms": 1336,
+                "unexplored_exit_rooms": 42,
+            }
+            self.assertEqual(result["records"], expected)
+            self.assertEqual(db.conn.execute(
+                "SELECT COUNT(*) FROM cartobot_repository_map_assets WHERE asset_type='screenshot'"
+            ).fetchone()[0], 124)
+            self.assertEqual(db.conn.execute(
+                "SELECT COUNT(*) FROM cartobot_repository_map_assets WHERE asset_type='map_svg'"
+            ).fetchone()[0], 46)
+            self.assertEqual(db.conn.execute(
+                "SELECT COUNT(*) FROM cartobot_repository_records WHERE dataset='rooms'"
+            ).fetchone()[0], 2587)
+            dashboard = db.get_kv("cartobot_repository_dashboard")
+            self.assertEqual(dashboard["historical_player_snapshot"]["kills"], 33123)
+            self.assertEqual(dashboard["historical_player_snapshot"]["deaths"], 76)
+            self.assertEqual(import_cartobot_repository_archive(db, root_dir=root)["status"], "unchanged")
+        finally:
+            db.close()
+
     def test_missing_archive_does_not_claim_success(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             db = BotDatabase(Path(tmp) / "brain.sqlite")
