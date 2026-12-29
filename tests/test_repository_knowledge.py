@@ -8,6 +8,7 @@ from pathlib import Path
 
 from dod_bot_pkg.db import BotDatabase
 from dod_bot_pkg.repository_knowledge import (
+    LEDGER_KEY,
     get_repository_knowledge_status,
     import_cartobot_repository_archive,
 )
@@ -175,6 +176,18 @@ class RepositoryKnowledgeTests(unittest.TestCase):
                 result = import_cartobot_repository_archive(db, root_dir=tmp)
                 self.assertEqual(result["status"], "unavailable")
                 self.assertEqual(get_repository_knowledge_status(db)["status"], "not_imported")
+                db.set_kv(LEDGER_KEY, {
+                    "importer_version": "cartobot_repository_archive_v1",
+                    "archive_sha256": "previously-imported",
+                    "snapshot_id": "persisted-snapshot",
+                    "source_files": 1,
+                    "source_units": 1,
+                    "map_assets": 1,
+                    "records": {},
+                })
+                cached = import_cartobot_repository_archive(db, root_dir=tmp)
+                self.assertEqual(cached["status"], "cached")
+                self.assertEqual(cached["snapshot_id"], "persisted-snapshot")
             finally:
                 db.close()
 
