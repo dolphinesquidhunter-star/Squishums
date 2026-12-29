@@ -1,6 +1,6 @@
 """Verification tests for Sprint 1-5 knowledge assimilation & audit gap closures:
 - Cartobot (3) precedence & fallback status reporting
-- BotBrain.assimilate_repository_knowledge() preloading all 13 DoD slist classes, egg.txt, and Cartobot deltas
+- BotBrain opening an already-populated local knowledge database without startup importers
 - Permanent light protection (Eye of Hilorex never displaced by burnable torch)
 - HELP TRAIN disabled pre-gate preventing wasted trainer trips
 - Boss HIT_MARGIN (2.5x one-round lethal burst) danger & readiness gate
@@ -484,6 +484,19 @@ class KnowledgeAssimilationFixesTests(unittest.TestCase):
         cfg = BotConfig(db_path=self.db_path, remort_auto_enabled=True)
         brain = BotBrain(config=cfg, clock=self.mono, wall_clock=self.wall)
         try:
+            # This scenario exercises the runtime against an already-provisioned DB.
+            # Seed a compact explicit Warrior skill fixture instead of importing slist.
+            for skill_level, skill_name in (
+                (1, "kick"),
+                (10, "bash"),
+                (25, "rescue"),
+                (50, "disarm"),
+                (75, "shield block"),
+                (80, "charge"),
+                (90, "whirlwind"),
+            ):
+                brain.db.upsert_skill("Warrior", "skill", skill_level, skill_name, 100)
+
             train_body = "The train command is no longer functional."
             brain.db.upsert_help_topic("TRAIN", 1, ["TRAIN"], "TRAIN", body_raw_ansi=train_body, body_plain=train_body)
             self.assertEqual(brain.supplies.required_scroll_int(19), None)
