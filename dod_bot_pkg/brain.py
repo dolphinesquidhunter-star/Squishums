@@ -785,26 +785,6 @@ class BotBrain:
         self.integration._last_area = init_st.get("room_area")
         self.integration._last_level = int(init_st["level"]) if init_st.get("level") is not None else None
 
-        # Local repository knowledge is ready before the bridge begins serving. This path
-        # is offline-only: no MUD commands, credentials, or remote Cartobot requests.
-        self.repository_knowledge_summary: dict[str, Any] = {}
-        try:
-            from dod_bot_pkg.repository_knowledge import import_cartobot_repository_archive
-
-            self.repository_knowledge_summary = import_cartobot_repository_archive(self.db)
-        except Exception as exc:
-            self.repository_knowledge_summary = {"status": "error", "error": str(exc)}
-            logger.exception("Local Cartobot repository knowledge import failed")
-
-        # Existing help, class-skill, player and Cartobot-source importers remain canonical.
-        # Reuse them at construction so a fresh brain does not require a manual import step.
-        try:
-            self.startup_knowledge_summary = self.assimilate_repository_knowledge(
-                include_remote_sync=False
-            )
-        except Exception as exc:
-            self.startup_knowledge_summary = {"status": "error", "error": str(exc)}
-            logger.exception("Local startup knowledge assimilation failed")
 
     def bind_command_gate(self, gate: CommandGate) -> CommandGate:
         """Bind a CommandGate consistently across BotBrain and every participating subsystem."""
@@ -3891,9 +3871,38 @@ class BotBrain:
             except asyncio.CancelledError:
                 pass
 
+    def load_local_repository_knowledge(self) -> dict[str, Any]:
+        """Load the checked-in knowledge corpus before the bridge accepts gameplay sessions.
+
+        This is idempotent and offline-only. It reuses the existing help/class/Cartobot
+        importers and never issues MUD commands or performs remote Cartobot synchronization.
+        """
+        prior = getattr(self, "startup_knowledge_summary", None)
+        if isinstance(prior, dict) and prior.get("status") == "ready":
+            return prior
+        from dod_bot_pkg.repository_knowledge import import_cartobot_repository_archive
+
+        self.repository_knowledge_summary = import_cartobot_repository_archive(self.db)
+        self.startup_knowledge_summary = self.assimilate_repository_knowledge(
+            include_remote_sync=False
+        )
+        self.startup_knowledge_summary = {
+            "status": "ready",
+            "repository_archive": self.repository_knowledge_summary,
+            "existing_importers": self.startup_knowledge_summary,
+        }
+        return self.startup_knowledge_summary
+
     async def run(self) -> None:
         if self._simulation_isolated:
             raise RuntimeError("Refusing live bridge server bind in simulation_isolated mode.")
+        try:
+            self.load_local_repository_knowledge()
+        except Exception as exc:
+            # Keep the service available, but expose an explicit degraded status instead
+            # of pretending that a partial/failed knowledge import succeeded.
+            self.startup_knowledge_summary = {"status": "error", "error": str(exc)}
+            logger.exception("Offline repository knowledge bootstrap failed")
         is_loopback = str(self._bridge_host).strip().lower() in ("127.0.0.1", "::1", "localhost")
         if not is_loopback and not self._bridge_token:
             raise RuntimeError(
