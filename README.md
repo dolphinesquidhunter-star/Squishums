@@ -1,4 +1,4 @@
-# Cartobot: Dawn of Demise explorer bot
+Dawn of Demise explorer bot
 
 An autonomous bot that logs in to Dawn of Demise (`tdod.org:4000`) as **Cartobot**
 (a Half-Troll Warrior), maps every room it can reach, and levels up.
