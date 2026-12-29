@@ -91,6 +91,110 @@ def _unit_metadata(path: Path, raw: bytes) -> dict[str, Any]:
     return result
 
 
+
+VALID_DISPOSITIONS = {
+    "useful", "duplicate", "irrelevant_with_reason",
+    "conflicting", "ambiguous", "parse_failure",
+}
+
+
+def _calculate_disposition_metrics(
+    entries: list[dict[str, Any]],
+    external_sources: list[dict[str, Any]],
+    records: list[dict[str, Any]],
+) -> dict[str, Any]:
+    sources: dict[str, dict[str, Any]] = {
+        str(item["path"]): item for item in entries
+    }
+    sources.update({str(item["source_id"]): item for item in external_sources})
+    intervals: dict[str, list[tuple[int, int]]] = {}
+    accounted = 0
+    useful = 0
+    integrated = 0
+    unresolved = 0
+
+    for index, record in enumerate(records, start=1):
+        source_id = str(record.get("source_id") or record.get("path") or "")
+        if source_id not in sources:
+            raise ValueError(f"Disposition {index} references unknown source {source_id!r}")
+        source = sources[source_id]
+        start = int(record.get("start_unit", 0))
+        end = int(record.get("end_unit", 0))
+        unit_count = int(source["unit_count"])
+        if start < 1 or end < start or end > unit_count:
+            raise ValueError(f"Disposition {index} has invalid range {start}-{end} for {source_id}")
+        disposition = str(record.get("disposition") or "")
+        if disposition not in VALID_DISPOSITIONS:
+            raise ValueError(f"Disposition {index} has invalid status {disposition!r}")
+        if disposition != "useful" and not str(record.get("reason") or "").strip():
+            raise ValueError(f"Disposition {index} needs a reason for {disposition}")
+        if "path" in source and record.get("source_sha256") != source.get("sha256"):
+            raise ValueError(f"Disposition {index} has stale or missing source_sha256 for {source_id}")
+        if record.get("unit_kind") != source.get("unit_kind"):
+            raise ValueError(f"Disposition {index} has wrong unit_kind for {source_id}")
+
+        spans = intervals.setdefault(source_id, [])
+        for prior_start, prior_end in spans:
+            if start <= prior_end and end >= prior_start:
+                raise ValueError(f"Disposition {index} overlaps {source_id} units {prior_start}-{prior_end}")
+        spans.append((start, end))
+        span_count = end - start + 1
+        accounted += span_count
+        if disposition == "useful":
+            useful += span_count
+            functional_status = str(record.get("functional_status") or "pending")
+            if functional_status in {"conflicting", "ambiguous"}:
+                unresolved += span_count
+            if functional_status in {"offline_verified", "live_verified"}:
+                if not str(record.get("consumer") or "").strip():
+                    raise ValueError(f"Disposition {index} needs a runtime consumer for verified integration")
+                if not record.get("verification"):
+                    raise ValueError(f"Disposition {index} needs verification references for verified integration")
+                integrated += span_count
+        elif disposition in {"conflicting", "ambiguous"}:
+            unresolved += span_count
+
+    total = sum(int(item["unit_count"]) for item in sources.values())
+    unprocessed = total - accounted
+    source_percent = round((accounted / total) * 100.0, 2) if total else 100.0
+    denominator_complete = accounted == total and unresolved == 0
+    functional_percent = (
+        round((integrated / useful) * 100.0, 2)
+        if denominator_complete and useful > 0
+        else None
+    )
+    return {
+        "accounted_units": accounted,
+        "total_units": total,
+        "unprocessed_units": unprocessed,
+        "source_accounting_percent": source_percent,
+        "useful_evidence_units_dispositioned": useful,
+        "functionally_integrated_units": integrated,
+        "unresolved_units": unresolved,
+        "functional_integration_denominator_complete": denominator_complete,
+        "functional_integration_percent": functional_percent,
+        "note": "Only non-overlapping ranges with a valid disposition count. Functional integration is withheld until every source unit is dispositioned and all conflicts/ambiguities are resolved.",
+    }
+
+
+def _read_disposition_ledger(root: Path) -> tuple[Path, list[dict[str, Any]]]:
+    ledger_path = root / "project_knowledge" / "EVIDENCE_DISPOSITIONS.jsonl"
+    if not ledger_path.exists():
+        return ledger_path, []
+    records: list[dict[str, Any]] = []
+    for line_number, line in enumerate(ledger_path.read_text(encoding="utf-8").splitlines(), start=1):
+        if not line.strip():
+            continue
+        try:
+            value = json.loads(line)
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"Invalid disposition JSON at line {line_number}: {exc}") from exc
+        if not isinstance(value, dict):
+            raise ValueError(f"Disposition line {line_number} must be a JSON object")
+        records.append(value)
+    return ledger_path, records
+
+
 def build_inventory(root: Path) -> dict[str, Any]:
     tracked = _git("ls-files", "-z").split("\0")
     paths = sorted(p for p in tracked if p and is_evidence_path(p))
@@ -130,6 +234,8 @@ def build_inventory(root: Path) -> dict[str, Any]:
     ]
     external_units = sum(int(item["unit_count"]) for item in external_sources)
     total_units = tracked_units + external_units
+    ledger_path, disposition_records = _read_disposition_ledger(root)
+    disposition_metrics = _calculate_disposition_metrics(entries, external_sources, disposition_records)
     git_files = set(tracked)
     return {
         "schema_version": 1,
@@ -137,16 +243,18 @@ def build_inventory(root: Path) -> dict[str, Any]:
         "branch": _git("branch", "--show-current"),
         "commit": _git("rev-parse", "HEAD"),
         "inventory_method": "git ls-files; SHA-256 of exact tracked bytes; line, JSONL-record, JSON-document, archive-member, or asset units by file type",
-        "semantic_disposition": {
-            "accounted_units": 0,
-            "total_units": total_units,
-            "unprocessed_units": total_units,
-            "source_accounting_percent": 0.0,
-            "note": "Artifact inventory is not semantic review. No unit is counted as dispositioned by this script alone.",
+        "disposition_ledger": {
+            "path": str(ledger_path.relative_to(root)),
+            "exists": ledger_path.exists(),
+            "record_count": len(disposition_records),
         },
+        "semantic_disposition": disposition_metrics,
         "functional_integration": {
-            "percent": None,
-            "note": "Not measurable until useful-evidence units and their denominator are dispositioned and traced through the runtime.",
+            "percent": disposition_metrics["functional_integration_percent"],
+            "useful_units": disposition_metrics["useful_evidence_units_dispositioned"],
+            "verified_units": disposition_metrics["functionally_integrated_units"],
+            "denominator_complete": disposition_metrics["functional_integration_denominator_complete"],
+            "note": "A percentage is reported only after complete source accounting and resolution of all ambiguous/conflicting units.",
         },
         "files": entries,
         "external_sources": external_sources,
@@ -203,7 +311,12 @@ def main() -> int:
         f"{report['semantic_disposition']['total_units']} "
         f"({report['semantic_disposition']['source_accounting_percent']:.1f}%)"
     )
-    print("functional_integration=unmeasured (useful-evidence denominator not established)")
+    print(
+        "functional_integration="
+        + (str(report["functional_integration"]["percent"]) + "%")
+        if report["functional_integration"]["percent"] is not None
+        else "unmeasured (source accounting or useful-evidence denominator incomplete)"
+    )
     return 0
 
 
