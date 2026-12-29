@@ -34,7 +34,7 @@ COMMAND_RE = re.compile(
     r"eat|drink|recite|cast|kill|flee|supplicate|say|emote|withdraw|deposit|"
     r"sell|fill|pour|give|ask|answer|follow|group|assist|push|pull|climb|fly|"
     r"swim|enter|leave|close|lock|knock|mount|dismount|advance|quaff|heal|"
-    r"pray|sit|tell|config|set)\b(?:\s+.*)?$",
+    r"pray|sit|tell)\b(?:\s+.*)?$",
     re.IGNORECASE,
 )
 
