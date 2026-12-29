@@ -1,0 +1,104 @@
+name: Capture Dawn of Demise area-map screenshots
+
+on:
+  push:
+    branches:
+      - cartobot/site-capture-2026-12-28
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  capture:
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Check out archive branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Chromium
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install playwright
+          python -m playwright install --with-deps chromium
+
+      - name: Capture every rendered area-map panel
+        run: |
+          python - <<'PY'
+          import json, re, time
+          from pathlib import Path
+          from urllib.parse import urljoin, urlparse
+          from playwright.sync_api import sync_playwright
+
+          base = "https://gangien8000.ngrok.app/maps/map.html"
+          out = Path("knowledge/cartobot/site-capture/2026-12-28/maps/screenshots")
+          out.mkdir(parents=True, exist_ok=True)
+          manifest = {"map_index": base, "captured_at_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "areas": [], "errors": []}
+
+          with sync_playwright() as p:
+              browser = p.chromium.launch()
+              page = browser.new_page(viewport={"width": 1800, "height": 1200}, device_scale_factor=1)
+              page.goto(base, wait_until="domcontentloaded", timeout=90000)
+              hrefs = page.locator("a[href$='.html']").evaluate_all("(els) => els.map(a => a.href)")
+              urls = sorted({u for u in hrefs if urlparse(u).path.startswith("/maps/") and not urlparse(u).path.endswith("/map.html")})
+              if len(urls) != 46:
+                  manifest["errors"].append({"page": base, "error": f"Expected 46 area links; found {len(urls)}"})
+
+              for url in urls:
+                  slug = Path(urlparse(url).path).stem
+                  folder = out / slug
+                  folder.mkdir(parents=True, exist_ok=True)
+                  record = {"area_slug": slug, "source_url": url, "screenshots": []}
+                  try:
+                      page.goto(url, wait_until="domcontentloaded", timeout=90000)
+                      page.locator("svg").first.wait_for(state="visible", timeout=60000)
+                      page.wait_for_timeout(300)
+                      # Remove only Cartobot-specific overlay classes; retain the original map geometry and room/exits.
+                      page.locator("svg .danger, svg .unexplored").evaluate_all("(els) => els.forEach(e => e.classList.remove('danger', 'unexplored'))")
+                      headings = page.locator("h2").all_text_contents()
+                      svgs = page.locator("svg")
+                      for i in range(svgs.count()):
+                          heading = headings[i].strip() if i < len(headings) else f"panel-{i+1}"
+                          m = re.search(r"Region\s*(\d+)\s*[·-]\s*floor\s*(-?\d+)", heading, re.I)
+                          if m:
+                              suffix = f"region-{m.group(1)}-floor-{m.group(2)}"
+                          else:
+                              suffix = f"panel-{i+1:02d}"
+                          filename = f"{slug}-{suffix}.png"
+                          target = folder / filename
+                          svgs.nth(i).screenshot(path=str(target), animations="disabled", timeout=60000)
+                          record["screenshots"].append({"file": str(target), "panel": i+1, "heading": heading})
+                      if not record["screenshots"]:
+                          raise RuntimeError("No SVG map panels were rendered")
+                  except Exception as exc:
+                      manifest["errors"].append({"page": url, "error": str(exc)})
+                  manifest["areas"].append(record)
+
+              browser.close()
+
+          manifest["screenshot_count"] = sum(len(a["screenshots"]) for a in manifest["areas"])
+          (out / "manifest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+          print(json.dumps({"areas": len(manifest["areas"]), "screenshots": manifest["screenshot_count"], "errors": manifest["errors"]}, indent=2))
+          PY
+
+      - name: Commit screenshots to archive branch
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add knowledge/cartobot/site-capture/2026-12-28/maps/screenshots
+          if git diff --cached --quiet; then
+            echo "No screenshot files were produced."
+          else
+            git commit -m "Add rendered screenshots for all area maps"
+            git push origin HEAD:${{ github.ref_name }}
+          fi
