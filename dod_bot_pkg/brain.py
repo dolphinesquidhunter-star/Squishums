@@ -3763,6 +3763,9 @@ class BotBrain:
         """Inspect the already-open local knowledge database; never import or fetch source files."""
         domains = {
             "help_topics": "help_topics",
+            "help_archive": "help_entry_archive",
+            "hlist_manifest": "hlist_manifest",
+            "commands": "command_registry",
             "class_skills": "skills",
             "class_profiles": "skills",
             "rooms": "rooms",
@@ -3817,6 +3820,9 @@ class BotBrain:
         populated = {name: count for name, count in counts.items() if count > 0}
         required_minimums = {
             "help_topics": 1,
+            "help_archive": 1,
+            "hlist_manifest": 1,
+            "commands": 1,
             "class_skills": 1,
             "class_profiles": 13,
             "areas": 1,
