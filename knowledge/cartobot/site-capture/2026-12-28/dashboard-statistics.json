@@ -1,0 +1,80 @@
+{
+  "source_url": "https://gangien8000.ngrok.app/index.html",
+  "captured_at": "2026-12-28 20:28:45",
+  "page_built": "2026-12-28 20:29",
+  "historical_player_snapshot": {
+    "captured_at": "2026-12-28 18:21:07",
+    "level": 84,
+    "kills": 33123,
+    "deaths": 76,
+    "experience_earned": 128942601,
+    "rooms_mapped": 2587,
+    "areas_visited": 46,
+    "unexplored_exits": 144,
+    "currency_copper": 571,
+    "deity": "Aer'isalia",
+    "favor": "loved",
+    "note": "Earlier dashboard snapshot retained as historical. The refreshed index page did not expose these summary fields; do not treat as current."
+  },
+  "most_killed_mobs": [
+    {
+      "mob": "An orc thief is sneaking around here.",
+      "wins": 2385
+    },
+    {
+      "mob": "A hobgoblin is standing here, eyeing you suspiciously.",
+      "wins": 654
+    },
+    {
+      "mob": "A carrion crawler is foraging for food.",
+      "wins": 482
+    },
+    {
+      "mob": "A young hobgoblin wanders about muttering.",
+      "wins": 475
+    },
+    {
+      "mob": "A boalisk snake slithers towards you.",
+      "wins": 455
+    },
+    {
+      "mob": "A traveling merchant stands here.",
+      "wins": 450
+    },
+    {
+      "mob": "A lizardman is lurking throughout the area.",
+      "wins": 380
+    },
+    {
+      "mob": "A little girl is frolicking about.",
+      "wins": 379
+    },
+    {
+      "mob": "An older lady stands here, concerned.",
+      "wins": 363
+    },
+    {
+      "mob": "A giant sized ant moves cautiously about the area.",
+      "wins": 353
+    }
+  ],
+  "known_passages": [
+    {
+      "destination": "Blackmoor",
+      "price": "1 electrum",
+      "paid_to": "drarec",
+      "from_room": 2207,
+      "taken": "yes"
+    },
+    {
+      "destination": "Myrlith Isle",
+      "price": "1 electrum",
+      "paid_to": "umeaf",
+      "from_room": 50827,
+      "taken": "no"
+    }
+  ],
+  "excluded": [
+    "character skill names and learned percentages"
+  ]
+}
