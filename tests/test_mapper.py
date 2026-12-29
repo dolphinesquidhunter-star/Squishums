@@ -1,4 +1,5 @@
 import asyncio
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -17,6 +18,50 @@ class TestWorldMapper(unittest.TestCase):
     def tearDown(self) -> None:
         self.db.close()
         self.tmp.cleanup()
+
+    def test_hunting_route_penalizes_historical_death_room_without_changing_default_routes(self) -> None:
+        start = self.db.upsert_room(1, "Start", "Test Area", visited=True)
+        death = self.db.upsert_room(2, "Historical Death Room", "Test Area", visited=True)
+        safe = self.db.upsert_room(4, "Safe Detour", "Test Area", visited=True)
+        goal = self.db.upsert_room(3, "Goal", "Test Area", visited=True)
+        self.db.upsert_room_exit(from_room_key=start, direction="east", to_room_key=death, verified=True)
+        self.db.upsert_room_exit(from_room_key=death, direction="east", to_room_key=goal, verified=True)
+        self.db.upsert_room_exit(from_room_key=start, direction="north", to_room_key=safe, verified=True)
+        self.db.upsert_room_exit(from_room_key=safe, direction="east", to_room_key=goal, verified=True)
+        self.db.conn.execute(
+            """
+            CREATE TABLE cartobot_repository_records (
+                dataset TEXT NOT NULL,
+                record_key TEXT NOT NULL,
+                source_path TEXT NOT NULL,
+                source_url TEXT,
+                record_json TEXT NOT NULL,
+                snapshot_id TEXT NOT NULL,
+                PRIMARY KEY(dataset, record_key)
+            )
+            """
+        )
+        self.db.conn.execute(
+            """
+            INSERT INTO cartobot_repository_records
+                (dataset, record_key, source_path, source_url, record_json, snapshot_id)
+            VALUES ('death_rooms', '2', 'data/death-rooms.jsonl', 'fixture://death-room',
+                    ?, 'fixture-snapshot')
+            """,
+            (json.dumps({"vnum": 2, "name": "Historical Death Room"}),),
+        )
+        self.db.conn.commit()
+
+        default_path = find_shortest_path(self.db, start, goal, avoid_dangerous=True)
+        cautious_path = find_shortest_path(
+            self.db,
+            start,
+            goal,
+            avoid_dangerous=True,
+            repository_death_room_penalty=100,
+        )
+        self.assertEqual(default_path, [("east", death), ("east", goal)])
+        self.assertEqual(cautious_path, [("north", safe), ("east", goal)])
 
     def test_100_rooms_exploration_and_refused_move_blocked(self) -> None:
         # Linear world 1..100 connected east/west, plus a permanently blocked 'north' wall in room 1
