@@ -32,20 +32,10 @@ jobs:
               raise SystemExit(f"SQLite integrity_check failed: {result}")
           print("SQLite integrity_check: ok")
           PY
-      - name: Publish as a versioned GitHub release asset
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPOSITORY: ${{ github.repository }}
-          TARGET_SHA: ${{ github.sha }}
-        run: |
-          tag="persistent-knowledge-db-2026-12-29"
-          if ! gh release view "$tag" --repo "$REPOSITORY" >/dev/null 2>&1; then
-            gh release create "$tag" dod_master.db \
-              --repo "$REPOSITORY" \
-              --target "$TARGET_SHA" \
-              --title "Persistent gameplay knowledge database (2026-12-29)" \
-              --notes "Verified SQLite database supplied for Squishums persistent local knowledge. SHA-256: 07ce7c30e940f35a3e21f72ca13df5bc44af034047af88476583fbc03fe43712. This release asset is the original database; it is not merged into source control."
-          else
-            gh release upload "$tag" dod_master.db --repo "$REPOSITORY" --clobber
-          fi
-          gh release view "$tag" --repo "$REPOSITORY" --json assets --jq '.assets[] | select(.name == "dod_master.db") | [.name,.size,.url] | @tsv'
+      - name: Upload database to repository Actions artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: dod-master-database
+          path: dod_master.db
+          if-no-files-found: error
+          retention-days: 90
