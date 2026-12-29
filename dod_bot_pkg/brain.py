@@ -3894,7 +3894,10 @@ class BotBrain:
         )
         importer_summary = self.startup_knowledge_summary
         self.startup_knowledge_summary = {
-            "status": "ready" if importer_summary.get("status") == "ready" else "partial",
+            "status": "ready" if (
+                importer_summary.get("status") == "ready"
+                and self.repository_knowledge_summary.get("status") in ("imported", "unchanged")
+            ) else "partial",
             "repository_archive": self.repository_knowledge_summary,
             "existing_importers": importer_summary,
         }
