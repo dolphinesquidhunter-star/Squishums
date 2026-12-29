@@ -623,16 +623,25 @@ def find_shortest_path(
         try:
             from dod_bot_pkg.repository_knowledge import get_repository_room_telemetry
 
-            vnums = {
-                int(meta.get("vnum"))
-                for meta in room_meta.values()
-                if meta.get("vnum") is not None
-            }
-            archive_telemetry = get_repository_room_telemetry(db, vnums=vnums)
-            for meta in room_meta.values():
+            room_vnums: dict[str, int] = {}
+            for room_key, meta in room_meta.items():
                 vnum = meta.get("vnum")
-                if vnum is not None and int(vnum) in archive_telemetry:
-                    meta.update(archive_telemetry[int(vnum)])
+                if vnum is None:
+                    # The verified-only adjacency cache predates Cartobot metadata and
+                    # omits vnum; room keys preserve it as the leading component.
+                    try:
+                        vnum = int(str(room_key).split("::", 1)[0])
+                    except (TypeError, ValueError):
+                        vnum = None
+                if vnum is not None:
+                    room_vnums[str(room_key)] = int(vnum)
+                    meta["vnum"] = int(vnum)
+            archive_telemetry = get_repository_room_telemetry(
+                db, vnums=set(room_vnums.values())
+            )
+            for room_key, vnum in room_vnums.items():
+                if vnum in archive_telemetry:
+                    room_meta[room_key].update(archive_telemetry[vnum])
         except Exception:
             # Archive telemetry is advisory; pathfinding remains operational if absent.
             pass
