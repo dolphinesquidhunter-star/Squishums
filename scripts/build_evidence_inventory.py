@@ -113,6 +113,7 @@ def _calculate_disposition_metrics(
     accounted = 0
     useful = 0
     integrated = 0
+    live_verified = 0
     unresolved = 0
 
     for index, record in enumerate(records, start=1):
@@ -145,9 +146,9 @@ def _calculate_disposition_metrics(
         if disposition == "useful":
             useful += span_count
             functional_status = str(record.get("functional_status") or "pending")
-            if functional_status in {"conflicting", "ambiguous"}:
-                unresolved += span_count
-            if functional_status in {"offline_verified", "live_verified"}:
+            if functional_status not in {"pending", "integrated", "exercised", "offline_verified"}:
+                raise ValueError(f"Disposition {index} has invalid functional_status {functional_status!r}")
+            if functional_status == "offline_verified":
                 required_fields = ("consumer", "runtime_path", "provenance")
                 missing = [name for name in required_fields if not str(record.get(name) or "").strip()]
                 if missing:
@@ -157,6 +158,13 @@ def _calculate_disposition_metrics(
                 if not record.get("verification"):
                     raise ValueError(f"Disposition {index} needs verification references for verified integration")
                 integrated += span_count
+            live_status = str(record.get("live_status") or "not_attempted")
+            if live_status not in {"not_attempted", "blocked", "live_verified"}:
+                raise ValueError(f"Disposition {index} has invalid live_status {live_status!r}")
+            if live_status == "live_verified":
+                if not record.get("live_verification"):
+                    raise ValueError(f"Disposition {index} needs live_verification references")
+                live_verified += span_count
         elif disposition in {"conflicting", "ambiguous"}:
             unresolved += span_count
 
@@ -169,6 +177,11 @@ def _calculate_disposition_metrics(
         if denominator_complete and useful > 0
         else None
     )
+    live_percent = (
+        round((live_verified / useful) * 100.0, 2)
+        if denominator_complete and useful > 0
+        else None
+    )
     return {
         "accounted_units": accounted,
         "total_units": total,
@@ -176,6 +189,8 @@ def _calculate_disposition_metrics(
         "source_accounting_percent": source_percent,
         "useful_evidence_units_dispositioned": useful,
         "functionally_integrated_units": integrated,
+        "live_verified_units": live_verified,
+        "live_verification_percent": live_percent,
         "unresolved_units": unresolved,
         "functional_integration_denominator_complete": denominator_complete,
         "functional_integration_percent": functional_percent,
@@ -258,9 +273,15 @@ def build_inventory(root: Path) -> dict[str, Any]:
         "functional_integration": {
             "percent": disposition_metrics["functional_integration_percent"],
             "useful_units": disposition_metrics["useful_evidence_units_dispositioned"],
-            "verified_units": disposition_metrics["functionally_integrated_units"],
+            "offline_verified_units": disposition_metrics["functionally_integrated_units"],
             "denominator_complete": disposition_metrics["functional_integration_denominator_complete"],
-            "note": "A percentage is reported only after complete source accounting and resolution of all ambiguous/conflicting units.",
+            "note": "Offline functional integration is reported only after complete source accounting and resolution of all ambiguous/conflicting units.",
+        },
+        "live_verification": {
+            "percent": disposition_metrics["live_verification_percent"],
+            "verified_units": disposition_metrics["live_verified_units"],
+            "useful_units": disposition_metrics["useful_evidence_units_dispositioned"],
+            "note": "Live verification is separate from offline integration and requires explicit live evidence references.",
         },
         "files": entries,
         "external_sources": external_sources,
