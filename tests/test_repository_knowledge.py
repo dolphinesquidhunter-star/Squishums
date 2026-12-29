@@ -10,6 +10,8 @@ from dod_bot_pkg.db import BotDatabase
 from dod_bot_pkg.repository_knowledge import (
     LEDGER_KEY,
     get_repository_knowledge_status,
+    get_repository_mob_prior,
+    get_repository_room_telemetry,
     import_cartobot_repository_archive,
 )
 
@@ -98,6 +100,15 @@ class RepositoryKnowledgeTests(unittest.TestCase):
                     "SELECT wins FROM cartobot_mobs WHERE mob_key LIKE 'repo-mob:%'").fetchone()[0], 8)
                 self.assertEqual(db.conn.execute(
                     "SELECT COUNT(*) FROM cartobot_repository_records WHERE dataset='death_rooms'").fetchone()[0], 1)
+                telemetry = get_repository_room_telemetry(db, vnums={100})
+                self.assertTrue(telemetry[100]["archive_death_room"])
+                self.assertEqual(telemetry[100]["archive_visit_count"], 17)
+                self.assertEqual(telemetry[100]["archive_source_flags"], "danger")
+                prior = get_repository_mob_prior(db, "goblin")
+                self.assertIsNotNone(prior)
+                self.assertEqual(prior["kill_level"], 12)
+                self.assertFalse(prior["is_live_verified"])
+                self.assertIsNone(get_repository_mob_prior(db, "unrelated dragon"))
                 catalogue_item = db.conn.execute(
                     "SELECT needs_review, source FROM items WHERE name='a test sword'"
                 ).fetchone()
