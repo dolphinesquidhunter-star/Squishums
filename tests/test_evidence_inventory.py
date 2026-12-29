@@ -6,7 +6,7 @@ import unittest
 import zipfile
 from pathlib import Path
 
-from scripts.build_evidence_inventory import _unit_metadata, is_evidence_path
+from scripts.build_evidence_inventory import _calculate_disposition_metrics, _unit_metadata, is_evidence_path
 
 
 class EvidenceInventoryTests(unittest.TestCase):
@@ -27,6 +27,69 @@ class EvidenceInventoryTests(unittest.TestCase):
         self.assertEqual(meta["unit_kind"], "jsonl_record")
         self.assertEqual(meta["unit_count"], 3)
         self.assertEqual(meta["parse_failures"], 1)
+
+    def test_disposition_ranges_calculate_separate_source_and_functional_coverage(self) -> None:
+        entries = [
+            {"path": "log.txt", "unit_count": 3, "unit_kind": "line", "sha256": "source-hash"}
+        ]
+        external = [
+            {"source_id": "issue-thread", "unit_count": 2, "unit_kind": "discussion_item"}
+        ]
+        records = [
+            {
+                "path": "log.txt", "source_sha256": "source-hash", "unit_kind": "line",
+                "start_unit": 1, "end_unit": 1, "disposition": "useful",
+                "functional_status": "offline_verified", "consumer": "StreamParser",
+                "runtime_path": "source -> parser -> BotBrain",
+                "provenance": "log.txt:1", "verification": ["test_replay_case"],
+            },
+            {
+                "path": "log.txt", "source_sha256": "source-hash", "unit_kind": "line",
+                "start_unit": 2, "end_unit": 3, "disposition": "duplicate",
+                "reason": "Exact duplicate of the canonical source record at log.txt:1",
+            },
+            {
+                "source_id": "issue-thread", "unit_kind": "discussion_item",
+                "start_unit": 1, "end_unit": 2, "disposition": "irrelevant_with_reason",
+                "reason": "Discussion metadata already captured by the canonical issue body.",
+            },
+        ]
+        metrics = _calculate_disposition_metrics(entries, external, records)
+        self.assertEqual(metrics["accounted_units"], 5)
+        self.assertEqual(metrics["total_units"], 5)
+        self.assertEqual(metrics["source_accounting_percent"], 100.0)
+        self.assertEqual(metrics["useful_evidence_units_dispositioned"], 1)
+        self.assertEqual(metrics["functionally_integrated_units"], 1)
+        self.assertEqual(metrics["functional_integration_percent"], 100.0)
+
+    def test_functional_percentage_is_withheld_until_source_accounting_is_complete(self) -> None:
+        entries = [
+            {"path": "log.txt", "unit_count": 3, "unit_kind": "line", "sha256": "source-hash"}
+        ]
+        metrics = _calculate_disposition_metrics(
+            entries,
+            [],
+            [{
+                "path": "log.txt", "source_sha256": "source-hash", "unit_kind": "line",
+                "start_unit": 1, "end_unit": 1, "disposition": "useful",
+                "functional_status": "offline_verified", "consumer": "StreamParser",
+                "runtime_path": "source -> parser -> BotBrain",
+                "provenance": "log.txt:1", "verification": ["test_replay_case"],
+            }],
+        )
+        self.assertEqual(metrics["source_accounting_percent"], 33.33)
+        self.assertIsNone(metrics["functional_integration_percent"])
+
+    def test_disposition_ranges_reject_overlap_and_stale_source_hash(self) -> None:
+        entry = {"path": "log.txt", "unit_count": 2, "unit_kind": "line", "sha256": "current"}
+        base = {
+            "path": "log.txt", "source_sha256": "current", "unit_kind": "line",
+            "start_unit": 1, "end_unit": 1, "disposition": "useful",
+        }
+        with self.assertRaisesRegex(ValueError, "overlaps"):
+            _calculate_disposition_metrics([entry], [], [base, {**base}])
+        with self.assertRaisesRegex(ValueError, "stale or missing"):
+            _calculate_disposition_metrics([entry], [], [{**base, "source_sha256": "old"}])
 
     def test_zip_counts_files_not_directory_entries(self) -> None:
         with tempfile.TemporaryDirectory() as td:
