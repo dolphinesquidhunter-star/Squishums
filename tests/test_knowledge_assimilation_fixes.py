@@ -86,33 +86,37 @@ class KnowledgeAssimilationFixesTests(unittest.TestCase):
             self.assertTrue(c3_stat["cartobot_3_present"])
             self.assertEqual(c3_stat["cartobot_3_status"], "present")
 
-    def test_02_assimilate_repository_knowledge_preloads_all_slist_classes_and_ledger(self) -> None:
+    def test_02_brain_uses_existing_local_knowledge_without_importing_sources(self) -> None:
         cfg = BotConfig(db_path=self.db_path)
         brain = BotBrain(config=cfg, clock=self.mono, wall_clock=self.wall)
         try:
-            summary1 = brain.assimilate_repository_knowledge()
-            slist1 = summary1.get("slist") or {}
-            self.assertTrue(slist1.get("imported"))
-            self.assertGreaterEqual(len(slist1.get("classes") or []), 12)
+            empty = brain.inspect_persistent_knowledge()
+            self.assertEqual(empty["status"], "empty")
+            self.assertFalse(empty["runtime_importers_used"])
+            self.assertFalse(empty["remote_fetches_used"])
 
-            rows = brain.db.conn.execute(
-                "SELECT DISTINCT class FROM skills"
-            ).fetchall()
-            cls_set = {str(r["class"]).strip().lower() for r in rows}
-            for expected in ("warrior", "cleric", "mage", "paladin", "psionicist", "thief", "ranger"):
-                self.assertIn(expected, cls_set)
-
-            cb_ledger = brain.db.get_kv("cartobot_bundle_import_ledger") or {}
-            self.assertFalse(cb_ledger.get("cartobot_3_present"))
-            self.assertEqual(cb_ledger.get("cartobot_3_status"), "absent_on_disk_using_fallback")
-            self.assertTrue(bool(cb_ledger.get("effective_source_hash")))
-
-            # Idempotent second call
-            summary2 = brain.assimilate_repository_knowledge()
-            self.assertFalse((summary2.get("slist") or {}).get("imported"))
-            self.assertEqual((summary2.get("slist") or {}).get("reason"), "already_up_to_date")
+            brain.db.upsert_help_topic(
+                primary_keyword="WARRIOR",
+                min_level=0,
+                aliases=["WARRIOR"],
+                keywords_raw="WARRIOR",
+                body_plain="Warriors are trained fighters.",
+            )
+            populated = brain.inspect_persistent_knowledge()
+            self.assertEqual(populated["status"], "ready")
+            self.assertGreater(populated["domain_counts"]["help_topics"], 0)
         finally:
             brain.db.close()
+
+        # Reopening the same SQLite file exposes the exact same knowledge immediately.
+        reopened = BotBrain(config=cfg, clock=self.mono, wall_clock=self.wall)
+        try:
+            status = reopened.inspect_persistent_knowledge()
+            self.assertEqual(status["status"], "ready")
+            self.assertGreater(status["domain_counts"]["help_topics"], 0)
+            self.assertFalse(status["runtime_importers_used"])
+        finally:
+            reopened.db.close()
 
     def test_03_permanent_light_protected_against_burnable_torch(self) -> None:
         cfg = BotConfig(db_path=self.db_path)
@@ -460,7 +464,6 @@ class KnowledgeAssimilationFixesTests(unittest.TestCase):
         cfg = BotConfig(db_path=self.db_path, remort_auto_enabled=True)
         brain = BotBrain(config=cfg, clock=self.mono, wall_clock=self.wall)
         try:
-            brain.assimilate_repository_knowledge()
             train_body = "The train command is no longer functional."
             brain.db.upsert_help_topic("TRAIN", 1, ["TRAIN"], "TRAIN", body_raw_ansi=train_body, body_plain=train_body)
             self.assertEqual(brain.supplies.required_scroll_int(19), None)
