@@ -14,7 +14,7 @@ Squishums opens one persistent local SQLite database (`dod_master.db`) and makes
 - Existing live observation and learning systems may add newly observed facts to the same database during gameplay. This is learning from the running game, not a prerequisite corpus import.
 - The same database is used by KnowledgeManager, WorldIntelligenceEngine, mapper, hunting, survival, combat, equipment, skills, quests, supplies and TaskPlanner. No second runtime knowledge store is introduced.
 
-An empty database is not treated as ready: the brain reports it and blocks autonomous start. A partially populated database reports exact missing domains; it is never labelled complete.
+An empty or partially populated database is not treated as ready: the brain reports exact missing domains and blocks autonomous start. Only a database with every required domain populated can authorize autonomous gameplay.
 
 ## Local database contents
 
@@ -77,7 +77,7 @@ Runtime consumers query the same open database:
 - Boss danger uses archived mob statistics only as fallback evidence when current local level/consider evidence is absent.
 - Planner context can expose archived room, mob and item discovery evidence; historical item leads are never equip-eligible by themselves.
 
-`BotBrain.inspect_persistent_knowledge()` is a read-only startup check. It reports per-domain row counts, missing required domains and required-domain coverage. It does not populate any table. Autonomous start is blocked when the database is empty.
+`BotBrain.inspect_persistent_knowledge()` is a read-only startup check. It reports per-domain row counts, missing required domains and required-domain coverage. It does not populate any table. Autonomous start is blocked unless every required knowledge domain is populated.
 
 ## Important packaging gap — not yet complete
 
