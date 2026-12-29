@@ -661,7 +661,7 @@ def get_repository_room_telemetry(
 
 def get_repository_mob_prior(db: BotDatabase, mob_name: str) -> Optional[dict[str, Any]]:
     """Find an exact-name/keyword historical Cartobot mob prior; never fuzzy-match unrelated mobs."""
-    raw = re.sub(r"^\\s*(?:a|an|the)\\s+", "", str(mob_name or ""), flags=re.IGNORECASE).strip()
+    raw = re.sub(r"^\s*(?:a|an|the)\\s+", "", str(mob_name or ""), flags=re.IGNORECASE).strip()
     wanted = re.sub(r"[^a-z0-9]+", " ", raw.lower()).strip()
     if not wanted:
         return None
@@ -679,8 +679,8 @@ def get_repository_mob_prior(db: BotDatabase, mob_name: str) -> Optional[dict[st
     for row in rows:
         keyword = re.sub(r"[^a-z0-9]+", " ", str(row["keyword"] or "").lower()).strip()
         line = str(row["mob_line"] or "")
-        line_name = re.sub(r"^\\s*(?:a|an|the)\\s+", "", line, flags=re.IGNORECASE)
-        line_name = re.sub(r"\\s+(?:is|are)\\s+here\\.?\\s*$", "", line_name, flags=re.IGNORECASE)
+        line_name = re.sub(r"^\s*(?:a|an|the)\\s+", "", line, flags=re.IGNORECASE)
+        line_name = re.sub(r"\s+(?:is|are)\\s+here\\.?\\s*$", "", line_name, flags=re.IGNORECASE)
         normalized_line = re.sub(r"[^a-z0-9]+", " ", line_name.lower()).strip()
         rank = 2 if keyword and keyword == wanted else (1 if normalized_line == wanted else 0)
         if rank > best_rank:
