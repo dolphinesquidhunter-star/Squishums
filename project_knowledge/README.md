@@ -18,3 +18,4 @@ This directory is the durable project handover and evidence index for Squishums 
 - [Knowledge integration ledger](KNOWLEDGE_INTEGRATION_LEDGER.md)
 - [Unresolved questions](UNRESOLVED_QUESTIONS.md)
 - [Verification status](VERIFICATION_STATUS.md)
+- [Evidence inventory generator](../scripts/build_evidence_inventory.py) — reproducible tracked-source hashes and unit counts; not a semantic-disposition claim.
