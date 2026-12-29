@@ -59,6 +59,15 @@ class MudletLogDirectionTests(unittest.TestCase):
         self.assertEqual(result["command_response_pairs"], [])
         self.assertEqual(result["records"][1]["record_type"], "unpaired_inbound")
 
+    def test_config_which_option_is_a_server_prompt_not_an_outbound_command(self) -> None:
+        result = classify_log_text(
+            "[BOT|64/64hp 146/146m day Room:<#1730>] >\\nConfig which option?",
+            "kzi.txt",
+        )
+        self.assertEqual(result["command_response_pairs"], [])
+        self.assertEqual(result["records"][1]["direction"], "inbound")
+        self.assertEqual(result["records"][1]["record_type"], "unpaired_inbound")
+
 
 if __name__ == "__main__":
     unittest.main()
