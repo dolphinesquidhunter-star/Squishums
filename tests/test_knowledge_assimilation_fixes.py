@@ -92,6 +92,17 @@ class KnowledgeAssimilationFixesTests(unittest.TestCase):
         try:
             empty = brain.inspect_persistent_knowledge()
             self.assertEqual(empty["status"], "empty")
+            for table in (
+                "cartobot_repository_sources",
+                "cartobot_repository_records",
+                "cartobot_repository_map_assets",
+            ):
+                self.assertIsNotNone(
+                    brain.db.conn.execute(
+                        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+                        (table,),
+                    ).fetchone()
+                )
             self.assertFalse(empty["runtime_importers_used"])
             self.assertFalse(empty["remote_fetches_used"])
 
