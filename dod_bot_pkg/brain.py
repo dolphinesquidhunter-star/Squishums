@@ -1816,6 +1816,11 @@ class BotBrain:
     def start_autonomous_if_ready(self) -> None:
         if self.kill_switch_active or not self.is_bridge_connected():
             return
+        knowledge_status = getattr(self, "startup_knowledge_summary", None)
+        if isinstance(knowledge_status, dict) and knowledge_status.get("status") == "empty":
+            self.panel_alert = "Persistent local knowledge database is empty; autonomous gameplay blocked."
+            self.engage_botstop("persistent_knowledge_empty")
+            return
         if self.active_transport_mode() == "dev_telnet_research" or self.runtime_phase == "dev_research":
             logger.warning("Blocked autonomous gameplay start during development-only direct Telnet research phase.")
             return
