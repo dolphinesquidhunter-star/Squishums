@@ -113,6 +113,30 @@ class RepositoryKnowledgeTests(unittest.TestCase):
             finally:
                 db.close()
 
+    def test_archive_does_not_downgrade_existing_identified_item(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._fixture(root)
+            db = BotDatabase(root / "brain.sqlite")
+            try:
+                db.upsert_item(
+                    name="a test sword",
+                    keywords="test sword",
+                    item_type="weapon",
+                    raw_identify_text="Verified local identify output",
+                    needs_review=False,
+                )
+                import_cartobot_repository_archive(db, root_dir=root)
+                rows = db.conn.execute(
+                    "SELECT needs_review, raw_identify_text FROM items WHERE LOWER(name)=LOWER(?)",
+                    ("a test sword",),
+                ).fetchall()
+                self.assertEqual(len(rows), 1)
+                self.assertEqual(rows[0]["needs_review"], 0)
+                self.assertEqual(rows[0]["raw_identify_text"], "Verified local identify output")
+            finally:
+                db.close()
+
     def test_missing_archive_does_not_claim_success(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             db = BotDatabase(Path(tmp) / "brain.sqlite")
