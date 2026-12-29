@@ -109,7 +109,27 @@ def build_inventory(root: Path) -> dict[str, Any]:
         entry = {"path": rel, "category": category, **_unit_metadata(path, raw)}
         entries.append(entry)
 
-    total_units = sum(int(item["unit_count"]) for item in entries)
+    tracked_units = sum(int(item["unit_count"]) for item in entries)
+    external_sources = [
+        {
+            "source_id": "github_issue_2",
+            "url": "https://github.com/dolphinesquidhunter-star/Squishums/issues/2",
+            "unit_kind": "discussion_item",
+            "unit_count": 3,
+            "disposition": "UNPROCESSED",
+            "note": "Issue body plus two comments; conversation evidence is not a tracked file.",
+        },
+        {
+            "source_id": "github_pr_3",
+            "url": "https://github.com/dolphinesquidhunter-star/Squishums/pull/3",
+            "unit_kind": "review_artifact",
+            "unit_count": 2,
+            "disposition": "UNPROCESSED",
+            "note": "PR description and patch; commit metadata is provenance, not an additional evidence unit.",
+        },
+    ]
+    external_units = sum(int(item["unit_count"]) for item in external_sources)
+    total_units = tracked_units + external_units
     git_files = set(tracked)
     return {
         "schema_version": 1,
@@ -129,8 +149,33 @@ def build_inventory(root: Path) -> dict[str, Any]:
             "note": "Not measurable until useful-evidence units and their denominator are dispositioned and traced through the runtime.",
         },
         "files": entries,
+        "external_sources": external_sources,
+        "unavailable_or_untracked_sources": [
+            {
+                "source_id": "local_dod_master_db",
+                "status": "NOT_TRACKED_OR_AVAILABLE_IN_REPOSITORY",
+                "note": "The project notes refer to a local runtime SQLite database; no database file is tracked in this repository snapshot.",
+            },
+            {
+                "source_id": "cartobot_src_3",
+                "status": "REPORTED_ABSENT",
+                "note": "Project notes identify Cartobot (3) as absent on disk; available Cartobot source files are fallbacks.",
+            },
+            {
+                "source_id": "local_credentials",
+                "status": "INTENTIONALLY_NOT_TRACKED",
+                "note": "Credentials are excluded from source inventory and must never be added to the repository.",
+            },
+            {
+                "source_id": "prior_chat_corrections",
+                "status": "NOT_YET_SEPARATELY_LEDGERED",
+                "note": "Only corrections preserved in tracked project notes and GitHub discussions are covered by this baseline; prior conversation sources need explicit provenance entries before claiming complete accounting.",
+            },
+        ],
         "summary": {
             "file_count": len(entries),
+            "tracked_file_unit_count": tracked_units,
+            "external_discussion_unit_count": external_units,
             "unit_count": total_units,
             "parse_failures": sum(int(item["parse_failures"]) for item in entries),
             "tracked_database_files": sorted(
