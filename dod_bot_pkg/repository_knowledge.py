@@ -371,6 +371,14 @@ def import_cartobot_repository_archive(
                 str(item.get("identified_text") or ""),
             ) if part
         )
+        # Never downgrade an existing locally identified item merely because the
+        # archive has a weaker description of the same name.
+        existing_item = db.conn.execute(
+            "SELECT item_key FROM items WHERE LOWER(name)=LOWER(?) LIMIT 1",
+            (item_name,),
+        ).fetchone()
+        if existing_item:
+            continue
         db.upsert_item(
             name=item_name,
             keywords=item_name,
