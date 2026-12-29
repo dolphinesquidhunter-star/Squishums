@@ -614,6 +614,88 @@ def _sha256_text(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8", errors="replace")).hexdigest()
 
 
+_TOWN_BLACKMOOR_RE = re.compile(r"\btown\s+of\s+blackmoor\b", re.IGNORECASE)
+
+
+def is_town_of_blackmoor(area_name: Optional[str]) -> bool:
+    """True if `area_name` refers to Town of Blackmoor (guarded against town danger-flag conflation)."""
+    a = str(area_name or "").strip()
+    if not a:
+        return False
+    return bool(_TOWN_BLACKMOOR_RE.search(a) or a.lower() == "blackmoor")
+
+
+def sanitize_cartobot_room_flags(area_name: Optional[str], raw_flags: str) -> str:
+    """Keep raw metadata transparent while guarding Town of Blackmoor against false combat-danger tags."""
+    flags = str(raw_flags or "").strip()
+    if not flags:
+        return ""
+    if is_town_of_blackmoor(area_name):
+        tokens = [t.strip() for t in re.split(r"[,;/|\s]+", flags) if t.strip()]
+        cleaned: list[str] = []
+        for t in tokens:
+            if t.lower() in ("danger", "dangerous"):
+                cleaned.append("town_caution_ignored")
+            else:
+                cleaned.append(t)
+        return ",".join(dict.fromkeys(cleaned))
+    return flags
+
+
+def get_cartobot_area_intelligence(
+    db: BotDatabase, area_name: Optional[str] = None
+) -> dict[str, Any]:
+    """Return offline-available intelligence summary from persisted Cartobot tables."""
+    areas = db.list_cartobot_areas()
+    rooms = db.list_cartobot_rooms(area=area_name)
+    mobs = db.list_cartobot_mobs()
+    items = db.list_cartobot_items(area_name=area_name)
+    passages = db.list_cartobot_passages()
+
+    if area_name:
+        alow = area_name.strip().lower()
+        areas = [a for a in areas if str(a.get("area") or "").strip().lower() == alow]
+        mobs = [
+            m for m in mobs
+            if any(str(g).strip().lower() == alow for g in (m.get("guessed_areas") or []))
+        ]
+
+    vnums = {int(r["vnum"]) for r in rooms}
+    exits = [
+        e for e in db.list_cartobot_exits()
+        if (not area_name)
+        or int(e["from_vnum"]) in vnums
+        or (e.get("to_vnum") is not None and int(e["to_vnum"]) in vnums)
+    ]
+    discrepancies = [
+        d for d in db.list_cartobot_discrepancies(limit=5000)
+        if (not area_name) or (d.get("vnum") is not None and int(d["vnum"]) in vnums)
+    ]
+    return {
+        "area_name": area_name,
+        "areas": areas,
+        "rooms": rooms,
+        "exits": exits,
+        "mobs": mobs,
+        "items": items,
+        "passages": passages,
+        "discrepancies": discrepancies,
+        "latest_snapshot": db.get_latest_cartobot_snapshot(),
+    }
+
+
+def load_cartobot_web_cache(db: BotDatabase) -> dict[str, Any]:
+    """Load persisted Cartobot snapshot summary safely from DB without network I/O."""
+    summary = db.get_cartobot_world_summary()
+    latest = summary.get("latest_snapshot")
+    return {
+        "cached": bool(summary["counts"].get("cartobot_rooms", 0) > 0 or summary["counts"].get("cartobot_areas", 0) > 0),
+        "latest_snapshot": latest,
+        "counts": summary["counts"],
+        "discrepancies_by_category": summary["discrepancies_by_category"],
+    }
+
+
 def _is_ascii_map_line(line: str) -> bool:
     stripped = line.rstrip()
     if len(stripped.strip()) < 3:
@@ -3471,7 +3553,6 @@ class WorldIntelligenceEngine:
         Never overwrites empirical `live_observation` entries, filters AFK player rows via
         `is_non_mob_entity`, and guards Town of Blackmoor against false `danger` hazards.
         """
-        from dod_bot_pkg.cartobot_web import is_town_of_blackmoor, sanitize_cartobot_room_flags
         from dod_bot_pkg.parser import is_non_mob_entity
 
         counts = {"areas": 0, "mobs": 0, "items": 0, "passages": 0}
@@ -3606,8 +3687,6 @@ class WorldIntelligenceEngine:
 
     def get_cartobot_priors(self, area_name: Optional[str] = None) -> dict[str, Any]:
         """Return offline-cached Cartobot world priors cleanly without network calls."""
-        from dod_bot_pkg.cartobot_web import get_cartobot_area_intelligence
-
         return get_cartobot_area_intelligence(self.db, area_name=area_name)
 
     def sync_to_knowledge_manager(

@@ -5,12 +5,18 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import type { AddressInfo } from 'node:net';
+import { spawnSync } from 'node:child_process';
 import {
+  buildDriveFileUrl,
+  buildDriveSearchQuery,
   buildLocalBrainUrl,
+  extractBearerToken,
   normalizeOperationalState,
   resolveBridgeSettings,
+  resolveSafeTargetDbPath,
   syncAndValidateUnbundledAssets,
   validateControlPayload,
+  validateDriveImportPayload,
 } from '../serverOps';
 import { createWorkbenchApp } from '../server';
 
@@ -238,4 +244,217 @@ test('syncAndValidateUnbundledAssets warns on absent src/assets, throws on missi
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('Drive validators enforce Bearer tokens, safe queries, fileId regex, and workspace confinement', () => {
+  assert.equal(extractBearerToken(undefined), null);
+  assert.equal(extractBearerToken('Basic abc'), null);
+  assert.equal(extractBearerToken('Bearer short'), null);
+  assert.equal(extractBearerToken('Bearer ya29.valid_token_1234567890'), 'ya29.valid_token_1234567890');
+
+  assert.match(buildDriveSearchQuery(''), /dod_master/);
+  assert.equal(
+    buildDriveSearchQuery("dod'master\\test"),
+    "trashed = false and name contains 'dod\\'master\\\\test'"
+  );
+
+  assert.equal(
+    buildDriveFileUrl('1AbCdEfGhIjKlMnOp', { alt: 'media' }),
+    'https://www.googleapis.com/drive/v3/files/1AbCdEfGhIjKlMnOp?alt=media'
+  );
+  assert.throws(() => buildDriveFileUrl('../bad', { alt: 'media' }));
+
+  const valid = validateDriveImportPayload({
+    fileId: '1AbCdEfGhIjKlMnOp',
+    fileName: 'subdir/dod_master.db',
+    overwriteConfirmed: false,
+  });
+  assert.equal(valid.ok, true);
+  if (valid.ok) {
+    assert.equal(valid.payload.fileName, 'dod_master.db');
+  }
+
+  const badExt = validateDriveImportPayload({
+    fileId: '1AbCdEfGhIjKlMnOp',
+    fileName: 'secret.txt',
+  });
+  assert.equal(badExt.ok, false);
+
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'dod-path-confine-'));
+  try {
+    assert.equal(resolveSafeTargetDbPath(tmpRoot, undefined, {}), path.join(path.resolve(tmpRoot), 'dod_master.db'));
+    if (process.platform !== 'win32') {
+      assert.equal(
+        resolveSafeTargetDbPath(tmpRoot, undefined, { DOD_DB_PATH: 'C:\\Users\\shotu\\Desktop\\DodBot' }),
+        path.join(path.resolve(tmpRoot), 'dod_master.db')
+      );
+      assert.equal(
+        resolveSafeTargetDbPath(tmpRoot, undefined, { DOD_DB_PATH: 'C:\\Users\\shotu\\Desktop\\DodBot\\custom.db' }),
+        path.join(path.resolve(tmpRoot), 'custom.db')
+      );
+    }
+    assert.throws(() => resolveSafeTargetDbPath(tmpRoot, '../outside.db'));
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+test('Drive HTTP routes enforce Bearer auth, verify staged SQLite read-only, require overwrite confirm, and create backups', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dod-drive-http-'));
+  const repoRoot = process.cwd();
+  const dbPath = path.join(dir, 'dod_master.db');
+  fs.writeFileSync(
+    path.join(dir, 'dod_profiles.json'),
+    JSON.stringify({ active_character: 'loriska', profiles: { loriska: { name: 'Loriska' } } }),
+    'utf8'
+  );
+  fs.symlinkSync(path.join(repoRoot, 'dod_bot_pkg'), path.join(dir, 'dod_bot_pkg'));
+
+  // Build a real temporary Squishums DB outside target path as Drive download fixture
+  const fixtureDbPath = path.join(dir, 'fixture_source.db');
+  const pyBuild = spawnSync(
+    'python3',
+    [
+      '-B',
+      '-c',
+      'import sys; from dod_bot_pkg.db import BotDatabase; db = BotDatabase(sys.argv[1]); db.conn.execute("UPDATE character_state SET char_name=?, level=? WHERE id=1", ("Loriska", 5)); db.conn.commit(); db.close()',
+      fixtureDbPath,
+    ],
+    { cwd: repoRoot, encoding: 'utf8' }
+  );
+  assert.equal(pyBuild.status, 0, pyBuild.stderr);
+  const validDbBytes = fs.readFileSync(fixtureDbPath);
+  fs.unlinkSync(fixtureDbPath);
+
+  const originalFetch = globalThis.fetch;
+  let serveCorruptBytes = false;
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+    const urlStr = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    if (urlStr.startsWith('https://www.googleapis.com/drive/v3/files')) {
+      if (urlStr.includes('alt=media')) {
+        const bodyBytes = serveCorruptBytes ? Buffer.from('not-sqlite-data') : validDbBytes;
+        return new Response(bodyBytes, { status: 200 });
+      }
+      if (urlStr.includes('/1ValidDriveFileId99')) {
+        return new Response(
+          JSON.stringify({ id: '1ValidDriveFileId99', name: 'dod_master.db', size: String(validDbBytes.length) }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          files: [
+            {
+              id: '1ValidDriveFileId99',
+              name: 'dod_master.db',
+              mimeType: 'application/octet-stream',
+              size: String(validDbBytes.length),
+              modifiedTime: '2026-12-28T00:00:00Z',
+              parents: ['folder_1'],
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+    return originalFetch(input, init);
+  }) as typeof fetch;
+
+  const srv = await startTestServer(dir, 49992, dbPath);
+  try {
+    // 1. Missing Bearer token fails cleanly
+    const unauthList = await originalFetch(`${srv.baseUrl}/api/drive/files`);
+    assert.equal(unauthList.status, 401);
+
+    // 2. Listing returns Drive candidate cleanly
+    const authList = await originalFetch(`${srv.baseUrl}/api/drive/files?q=dod_master`, {
+      headers: { Authorization: 'Bearer ya29.test_drive_token_12345' },
+    });
+    assert.equal(authList.status, 200);
+    const listJson = (await authList.json()) as { ok?: boolean; files?: Array<{ id: string }>; targetDbExists?: boolean };
+    assert.equal(listJson.ok, true);
+    assert.equal(listJson.files?.[0]?.id, '1ValidDriveFileId99');
+    assert.equal(listJson.targetDbExists, false);
+
+    // 3. Invalid bytes rejected at staging verification (422) without creating target DB
+    serveCorruptBytes = true;
+    const corruptRes = await originalFetch(`${srv.baseUrl}/api/drive/import`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'DoD-Workbench',
+        Authorization: 'Bearer ya29.test_drive_token_12345',
+      },
+      body: JSON.stringify({
+        fileId: '1ValidDriveFileId99',
+        fileName: 'dod_master.db',
+        overwriteConfirmed: false,
+      }),
+    });
+    assert.equal(corruptRes.status, 422);
+    assert.equal(fs.existsSync(dbPath), false);
+
+    // 4. Valid SQLite DB passes verification and copies cleanly to dod_master.db
+    serveCorruptBytes = false;
+    const okRes = await originalFetch(`${srv.baseUrl}/api/drive/import`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'DoD-Workbench',
+        Authorization: 'Bearer ya29.test_drive_token_12345',
+      },
+      body: JSON.stringify({
+        fileId: '1ValidDriveFileId99',
+        fileName: 'dod_master.db',
+        overwriteConfirmed: false,
+      }),
+    });
+    assert.equal(okRes.status, 200);
+    const okBody = (await okRes.json()) as {
+      ok?: boolean;
+      sha256?: string;
+      verification?: { integrity_check?: string };
+    };
+    assert.equal(okBody.ok, true);
+    assert.equal(okBody.verification?.integrity_check, 'ok');
+    assert.equal(fs.existsSync(dbPath), true);
+
+    // 5. Re-importing without overwriteConfirmed=true returns 409; with true creates backup first
+    const gateRes = await originalFetch(`${srv.baseUrl}/api/drive/import`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'DoD-Workbench',
+        Authorization: 'Bearer ya29.test_drive_token_12345',
+      },
+      body: JSON.stringify({
+        fileId: '1ValidDriveFileId99',
+        fileName: 'dod_master.db',
+        overwriteConfirmed: false,
+      }),
+    });
+    assert.equal(gateRes.status, 409);
+
+    const overwriteRes = await originalFetch(`${srv.baseUrl}/api/drive/import`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'DoD-Workbench',
+        Authorization: 'Bearer ya29.test_drive_token_12345',
+      },
+      body: JSON.stringify({
+        fileId: '1ValidDriveFileId99',
+        fileName: 'dod_master.db',
+        overwriteConfirmed: true,
+      }),
+    });
+    assert.equal(overwriteRes.status, 200);
+    const overwriteBody = (await overwriteRes.json()) as { backupPath?: string | null };
+    assert.ok(overwriteBody.backupPath && fs.existsSync(overwriteBody.backupPath));
+  } finally {
+    globalThis.fetch = originalFetch;
+    await srv.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 

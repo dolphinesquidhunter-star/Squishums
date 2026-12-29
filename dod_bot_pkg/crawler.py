@@ -731,6 +731,8 @@ class MasterCrawler:
                     level=e["level"],
                     name=e["name"],
                     adept_pct=e["adept_pct"],
+                    min_pos=e.get("min_pos"),
+                    required_style=e.get("required_style"),
                 )
             self.db.set_class_crawl_status(
                 cls_name, "done", last_character_class=char_class

@@ -459,7 +459,7 @@ class AreaReadinessManager:
             st = self.db.get_character_state()
             if st.get("level") is not None:
                 eff_lvl = int(st["level"])
-        from dod_bot_pkg.cartobot_importer import get_cartobot_avoid_advisory_for_vnum
+        from dod_bot_pkg.knowledge import get_cartobot_avoid_advisory_for_vnum
 
         return get_cartobot_avoid_advisory_for_vnum(
             self.db,
@@ -469,7 +469,7 @@ class AreaReadinessManager:
 
     def get_cartobot_area_advisory(self, area_name: str) -> dict[str, Any]:
         """Return offline Cartobot area metadata & safe Blackmoor-guarded hazard advisory."""
-        from dod_bot_pkg.cartobot_web import get_cartobot_area_intelligence, is_town_of_blackmoor
+        from dod_bot_pkg.world_intelligence import get_cartobot_area_intelligence, is_town_of_blackmoor
 
         intel = get_cartobot_area_intelligence(self.db, area_name=area_name)
         areas = intel.get("areas") or []

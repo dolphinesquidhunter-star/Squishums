@@ -892,6 +892,8 @@ CREATE TABLE IF NOT EXISTS skills (
     level INTEGER NOT NULL,
     name TEXT NOT NULL,
     adept_pct INTEGER NOT NULL,
+    min_pos TEXT,
+    required_style TEXT,
     updated_at TEXT NOT NULL,
     PRIMARY KEY(class, type, name)
 );
@@ -3533,6 +3535,7 @@ class BotDatabase:
         had_mob_encounters = "mob_encounters" in pre_existing_tables
         self.conn.executescript(SCHEMA_SQL)
         self._migrate_character_state_columns()
+        self._migrate_skills_columns()
         self._migrate_character_skills_columns()
         self._migrate_unknown_lines_columns()
         self._migrate_areas_columns()
@@ -3793,6 +3796,16 @@ class BotDatabase:
         if self._wall_clock is not None:
             return float(self._wall_clock())
         return time.time()
+
+    def _migrate_skills_columns(self) -> None:
+        existing = {
+            row["name"]
+            for row in self.conn.execute("PRAGMA table_info(skills)").fetchall()
+        }
+        if "min_pos" not in existing:
+            self.conn.execute("ALTER TABLE skills ADD COLUMN min_pos TEXT")
+        if "required_style" not in existing:
+            self.conn.execute("ALTER TABLE skills ADD COLUMN required_style TEXT")
 
     def _migrate_character_skills_columns(self) -> None:
         existing = {
@@ -5649,6 +5662,28 @@ class BotDatabase:
                 """
             )
             counts["rooms"] = int(cur.rowcount or 0)
+        except sqlite3.Error:
+            pass
+        try:
+            cur = self.conn.execute(
+                """
+                DELETE FROM mob_drops
+                WHERE LOWER(mob_name) = 'loriska'
+                """
+            )
+            counts["mob_drops"] = int(cur.rowcount or 0)
+        except sqlite3.Error:
+            pass
+        try:
+            cur = self.conn.execute(
+                """
+                DELETE FROM items
+                WHERE LOWER(COALESCE(origin_mob, '')) = 'loriska'
+                   OR LOWER(name) = 'a pool of spilled blood'
+                   OR name LIKE 'QP=%'
+                """
+            )
+            counts["items"] = int(cur.rowcount or 0)
         except sqlite3.Error:
             pass
         self.invalidate_edges_cache()
@@ -7551,18 +7586,30 @@ class BotDatabase:
         return row is not None
 
     def upsert_skill(
-        self, class_name: str, entry_type: str, level: int, name: str, adept_pct: int
+        self,
+        class_name: str,
+        entry_type: str,
+        level: int,
+        name: str,
+        adept_pct: int,
+        *,
+        min_pos: Optional[str] = None,
+        required_style: Optional[str] = None,
     ) -> None:
+        clean_pos = str(min_pos).strip() if min_pos else None
+        clean_style = str(required_style).strip() if required_style else None
         self.conn.execute(
             """
-            INSERT INTO skills (class, type, level, name, adept_pct, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?)
+            INSERT INTO skills (class, type, level, name, adept_pct, min_pos, required_style, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(class, type, name) DO UPDATE SET
                 level = excluded.level,
                 adept_pct = excluded.adept_pct,
+                min_pos = COALESCE(excluded.min_pos, skills.min_pos),
+                required_style = COALESCE(excluded.required_style, skills.required_style),
                 updated_at = excluded.updated_at
             """,
-            (class_name, entry_type, level, name, adept_pct, utc_now_iso()),
+            (class_name, entry_type, level, name, adept_pct, clean_pos, clean_style, utc_now_iso()),
         )
         self.conn.commit()
 

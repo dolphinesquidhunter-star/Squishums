@@ -2092,9 +2092,7 @@ class KnowledgeManager:
         limit: int = 500,
     ) -> list[dict[str, Any]]:
         """Query persisted Cartobot source-bundle claims by category, provenance origin, or vnum."""
-        from dod_bot_pkg.cartobot_importer import query_imported_cartobot_knowledge as _query_cb
-
-        return _query_cb(
+        return query_imported_cartobot_knowledge(
             self,
             category=category,
             origin=origin,
@@ -2104,9 +2102,7 @@ class KnowledgeManager:
 
     def get_cartobot_import_summary(self) -> dict[str, Any]:
         """Return persisted summary of Cartobot source-bundle claims and import ledger."""
-        from dod_bot_pkg.cartobot_importer import get_cartobot_import_summary as _summary_cb
-
-        return _summary_cb(self)
+        return get_cartobot_import_summary(self)
 
     def import_egg_file(
         self,
@@ -4227,23 +4223,108 @@ def query_imported_cartobot_knowledge(
     vnum: Optional[int] = None,
     limit: int = 500,
 ) -> list[dict[str, Any]]:
-    """Query persisted Cartobot source-bundle claims."""
-    from dod_bot_pkg.cartobot_importer import query_imported_cartobot_knowledge as _query_cb
-
-    return _query_cb(
-        target,
-        category=category,
-        origin=origin,
-        vnum=vnum,
-        limit=limit,
+    """Query persisted Cartobot source-bundle claims from SQLite without external source files."""
+    db = target.db if isinstance(target, KnowledgeManager) else target
+    claims = db.query_knowledge_claims(
+        domain=category.strip().lower() if category else None,
+        include_inactive=False,
+        include_evidence=False,
+        limit=max(1, int(limit)),
     )
+    out: list[dict[str, Any]] = []
+    want_origin = origin.strip().lower() if origin else None
+    for c in claims:
+        if c.get("source_table") != "cartobot_source_bundle":
+            continue
+        meta = c.get("metadata") or {}
+        if want_origin and str(meta.get("knowledge_origin") or "").lower() != want_origin:
+            continue
+        if vnum is not None:
+            eff = c.get("effects") or {}
+            v_lo = eff.get("vnum_min")
+            v_hi = eff.get("vnum_max")
+            in_range = v_lo is not None and v_hi is not None and int(v_lo) <= int(vnum) <= int(v_hi)
+            in_any_ranges = any(
+                isinstance(r, (list, tuple)) and len(r) == 2 and int(r[0]) <= int(vnum) <= int(r[1])
+                for r in (eff.get("vnum_ranges") or [])
+            )
+            in_text = f"#{int(vnum)}" in str(c.get("source_text") or "")
+            if not (in_range or in_any_ranges or in_text):
+                continue
+        out.append(c)
+    return out
+
+
+def get_cartobot_avoid_advisory_for_vnum(
+    target: KnowledgeManager | BotDatabase,
+    vnum: int,
+    *,
+    player_level: Optional[int] = None,
+) -> list[dict[str, Any]]:
+    """Return unverified Cartobot hazard/avoid-range advisories matching `vnum` (plus REOPEN_MARGIN)."""
+    hazards = query_imported_cartobot_knowledge(target, category="world_hazard", vnum=vnum, limit=200)
+    advisories: list[dict[str, Any]] = []
+    for c in hazards:
+        eff = c.get("effects") or {}
+        until_lvl = eff.get("avoid_until_level")
+        eff_reopen = eff.get("effective_reopen_level") or (int(until_lvl) + 2 if until_lvl is not None else None)
+        advisory_active = (
+            player_level is None
+            or eff_reopen is None
+            or int(player_level) < int(eff_reopen)
+        )
+        advisories.append(
+            {
+                "subject": c["subject"],
+                "vnum_min": eff.get("vnum_min"),
+                "vnum_max": eff.get("vnum_max"),
+                "avoid_until_level": until_lvl,
+                "effective_reopen_level": eff_reopen,
+                "advisory_active": advisory_active,
+                "verified_locally": False,
+                "knowledge_origin": (c.get("metadata") or {}).get("knowledge_origin"),
+                "source_text": c["source_text"],
+            }
+        )
+    return advisories
 
 
 def get_cartobot_import_summary(target: KnowledgeManager | BotDatabase) -> dict[str, Any]:
-    """Return persisted summary of Cartobot source-bundle claims and import ledger."""
-    from dod_bot_pkg.cartobot_importer import get_cartobot_import_summary as _summary_cb
-
-    return _summary_cb(target)
+    """Return persisted DB summary of all Cartobot-integrated knowledge (across restarts)."""
+    db = target.db if isinstance(target, KnowledgeManager) else target
+    rows = db.conn.execute(
+        """
+        SELECT domain, source_type, verification_status, is_ambiguous, metadata_json
+        FROM knowledge_claims
+        WHERE active = 1 AND source_table = 'cartobot_source_bundle'
+        """
+    ).fetchall()
+    by_cat: dict[str, int] = {}
+    by_origin: dict[str, int] = {}
+    by_src_type: dict[str, int] = {}
+    verified_locally_true = 0
+    for r in rows:
+        dom = str(r["domain"])
+        by_cat[dom] = by_cat.get(dom, 0) + 1
+        st = str(r["source_type"])
+        by_src_type[st] = by_src_type.get(st, 0) + 1
+        try:
+            meta = json.loads(r["metadata_json"] or "{}")
+        except Exception:
+            meta = {}
+        org = str(meta.get("knowledge_origin") or "unverified")
+        by_origin[org] = by_origin.get(org, 0) + 1
+        if meta.get("verified_locally"):
+            verified_locally_true += 1
+    ledger = db.get_kv("cartobot_bundle_import_ledger")
+    return {
+        "total_active_cartobot_claims": len(rows),
+        "by_category": dict(sorted(by_cat.items())),
+        "by_origin": dict(sorted(by_origin.items())),
+        "by_source_type": dict(sorted(by_src_type.items())),
+        "verified_locally_true_count": verified_locally_true,
+        "ledger": ledger,
+    }
 
 
 if __name__ == "__main__":

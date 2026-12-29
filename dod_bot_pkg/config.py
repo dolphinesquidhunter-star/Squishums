@@ -14,7 +14,7 @@ import logging
 import os
 import re
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Any, Mapping, Optional
 
 logger = logging.getLogger("dod_config")
@@ -300,6 +300,10 @@ def resolve_mud_connection_config(
     }
 
 
+_WIN_DRIVE_OR_UNC_RE = re.compile(r"^(?:[A-Za-z]:[\\/]|\\\\)")
+_DB_FILE_SUFFIXES = frozenset({".db", ".sqlite", ".sqlite3"})
+
+
 def resolve_db_path(
     config: Optional[BotConfig] = None,
     *,
@@ -315,14 +319,35 @@ def resolve_db_path(
         if cfg.env_file
         else (Path(cfg.profiles_path).parent / ".env")
     )
+    base_dir = (
+        default_env_path.parent
+        if default_env_path.parent and str(default_env_path.parent) not in ("", ".")
+        else None
+    )
     merged = _merged_env(default_env_path, env=env)
     env_db = str(merged.get("DOD_DB_PATH") or "").strip()
     if env_db:
-        cand = Path(env_db)
-        if not cand.is_absolute() and default_env_path.parent and str(default_env_path.parent) not in ("", "."):
-            return default_env_path.parent / cand
-        return cand
-    return Path(cfg.db_path or "dod_master.db")
+        if os.name != "nt" and _WIN_DRIVE_OR_UNC_RE.match(env_db):
+            win_leaf = PureWindowsPath(env_db).name.strip()
+            if win_leaf and Path(win_leaf).suffix.lower() in _DB_FILE_SUFFIXES:
+                return (base_dir / win_leaf) if base_dir is not None else Path(win_leaf)
+            logger.warning(
+                "Ignoring unmappable Windows directory DOD_DB_PATH=%r on POSIX; falling back to %r.",
+                env_db,
+                cfg.db_path or "dod_master.db",
+            )
+        else:
+            cand = Path(env_db)
+            if not cand.is_absolute() and base_dir is not None:
+                cand = base_dir / cand
+            if cand.is_dir():
+                default_name = Path(cfg.db_path or "dod_master.db").name or "dod_master.db"
+                return cand / default_name
+            return cand
+    fallback = Path(cfg.db_path or "dod_master.db")
+    if not fallback.is_absolute() and base_dir is not None and (base_dir / fallback).is_file():
+        return base_dir / fallback
+    return fallback
 
 
 def redact_secrets(text: str, secrets: list[str]) -> str:

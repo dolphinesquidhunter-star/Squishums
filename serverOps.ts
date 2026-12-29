@@ -387,3 +387,155 @@ export function syncAndValidateUnbundledAssets(
   };
 }
 
+export const DRIVE_FILE_ID_RE = /^[A-Za-z0-9_-]{8,128}$/;
+export const MAX_DRIVE_DOWNLOAD_BYTES = 512 * 1024 * 1024;
+
+export function extractBearerToken(authorizationHeader: unknown): string | null {
+  if (typeof authorizationHeader !== 'string') {
+    return null;
+  }
+  const match = /^\s*Bearer\s+([A-Za-z0-9._~+/-]+=*)\s*$/i.exec(authorizationHeader);
+  if (!match) {
+    return null;
+  }
+  const token = match[1].trim();
+  if (token.length < 16 || token.length > 4096) {
+    return null;
+  }
+  return token;
+}
+
+export function buildDriveSearchQuery(rawQuery?: string): string {
+  const cleaned = typeof rawQuery === 'string' ? rawQuery.trim().slice(0, 80) : '';
+  const safeEscaped = cleaned.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+  if (!safeEscaped) {
+    return "trashed = false and (name contains 'dod_master' or name contains '.db' or name contains '.sqlite' or name contains '.zip')";
+  }
+  return `trashed = false and name contains '${safeEscaped}'`;
+}
+
+export function classifyDriveFileKind(name: string): 'sqlite' | 'wal' | 'shm' | 'archive' | 'other' {
+  const low = name.trim().toLowerCase();
+  if (low.endsWith('.db-wal')) {
+    return 'wal';
+  }
+  if (low.endsWith('.db-shm')) {
+    return 'shm';
+  }
+  if (low.endsWith('.zip')) {
+    return 'archive';
+  }
+  if (low.endsWith('.db') || low.endsWith('.sqlite') || low.endsWith('.sqlite3')) {
+    return 'sqlite';
+  }
+  return 'other';
+}
+
+export interface ValidatedDriveImportPayload {
+  fileId: string;
+  fileName: string;
+  walFileId: string | null;
+  shmFileId: string | null;
+  overwriteConfirmed: boolean;
+}
+
+export function validateDriveImportPayload(
+  rawBody: unknown
+): { ok: true; payload: ValidatedDriveImportPayload } | { ok: false; error: string } {
+  if (!rawBody || typeof rawBody !== 'object') {
+    return { ok: false, error: 'Request body must be a JSON object.' };
+  }
+  const body = rawBody as Record<string, unknown>;
+  const fileId = typeof body.fileId === 'string' ? body.fileId.trim() : '';
+  if (!DRIVE_FILE_ID_RE.test(fileId)) {
+    return { ok: false, error: 'Invalid Google Drive fileId.' };
+  }
+
+  const rawFileName = typeof body.fileName === 'string' ? path.basename(body.fileName.trim()) : 'dod_master.db';
+  const fileName = rawFileName || 'dod_master.db';
+  const kind = classifyDriveFileKind(fileName);
+  if (kind !== 'sqlite' && kind !== 'archive') {
+    return {
+      ok: false,
+      error: 'Selected Google Drive file must be a .db, .sqlite, .sqlite3, or .zip archive.',
+    };
+  }
+
+  let walFileId: string | null = null;
+  if (body.walFileId !== undefined && body.walFileId !== null && body.walFileId !== '') {
+    if (typeof body.walFileId !== 'string' || !DRIVE_FILE_ID_RE.test(body.walFileId.trim())) {
+      return { ok: false, error: 'Invalid companion WAL fileId.' };
+    }
+    walFileId = body.walFileId.trim();
+  }
+
+  let shmFileId: string | null = null;
+  if (body.shmFileId !== undefined && body.shmFileId !== null && body.shmFileId !== '') {
+    if (typeof body.shmFileId !== 'string' || !DRIVE_FILE_ID_RE.test(body.shmFileId.trim())) {
+      return { ok: false, error: 'Invalid companion SHM fileId.' };
+    }
+    shmFileId = body.shmFileId.trim();
+  }
+
+  const overwriteConfirmed = body.overwriteConfirmed === true;
+
+  return {
+    ok: true,
+    payload: {
+      fileId,
+      fileName,
+      walFileId,
+      shmFileId,
+      overwriteConfirmed,
+    },
+  };
+}
+
+export function resolveSafeTargetDbPath(
+  rootDir: string,
+  dbPathOverride?: string,
+  env: NodeJS.ProcessEnv = process.env
+): string {
+  const resolvedRoot = path.resolve(rootDir);
+  if (dbPathOverride && dbPathOverride.trim()) {
+    const candidate = path.resolve(resolvedRoot, dbPathOverride.trim());
+    if (!candidate.startsWith(resolvedRoot + path.sep)) {
+      throw new Error('Target DB path escapes workspace root.');
+    }
+    return candidate;
+  }
+  const fileVals = parseEnvFileValues(path.join(resolvedRoot, '.env'));
+  const rawEnvDb = String(env.DOD_DB_PATH ?? fileVals.DOD_DB_PATH ?? '').trim();
+  if (rawEnvDb) {
+    if (process.platform !== 'win32' && /^(?:[A-Za-z]:[\\/]|\\\\)/.test(rawEnvDb)) {
+      const winLeaf = path.win32.basename(rawEnvDb).trim();
+      const winExt = path.extname(winLeaf).toLowerCase();
+      if (winLeaf && (winExt === '.db' || winExt === '.sqlite' || winExt === '.sqlite3')) {
+        return path.join(resolvedRoot, winLeaf);
+      }
+      return path.join(resolvedRoot, 'dod_master.db');
+    }
+    const candidate = path.resolve(resolvedRoot, rawEnvDb);
+    if (!candidate.startsWith(resolvedRoot + path.sep) && candidate !== resolvedRoot) {
+      throw new Error('Configured DOD_DB_PATH escapes workspace root.');
+    }
+    if (candidate === resolvedRoot || (fs.existsSync(candidate) && fs.statSync(candidate).isDirectory())) {
+      return path.join(candidate, 'dod_master.db');
+    }
+    return candidate;
+  }
+  return path.join(resolvedRoot, 'dod_master.db');
+}
+
+export function buildDriveFileUrl(fileId: string, queryParams: Record<string, string>): string {
+  if (!DRIVE_FILE_ID_RE.test(fileId)) {
+    throw new Error('Invalid Google Drive fileId.');
+  }
+  const url = new URL(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}`);
+  for (const [k, v] of Object.entries(queryParams)) {
+    url.searchParams.set(k, v);
+  }
+  return url.toString();
+}
+
+

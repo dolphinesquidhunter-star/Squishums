@@ -137,6 +137,15 @@ class OperationalInfraTests(unittest.TestCase):
                 resolve_db_path(cfg, env={"DOD_DB_PATH": "override.db"}, explicit_db_path="cli.db").name,
                 "cli.db",
             )
+            if os.name != "nt":
+                self.assertEqual(
+                    resolve_db_path(cfg, env={"DOD_DB_PATH": r"C:\Users\shotu\Desktop\DodBot"}).name,
+                    "dod_master.db",
+                )
+                self.assertEqual(
+                    resolve_db_path(cfg, env={"DOD_DB_PATH": r"C:\Users\shotu\Desktop\DodBot\custom_master.db"}),
+                    root / "custom_master.db",
+                )
 
             sw = switch_active_character_profile(root / "dod_profiles.json", "kaelindra")
             self.assertEqual(sw["previous_active_character"], "loriska")

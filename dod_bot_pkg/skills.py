@@ -625,8 +625,8 @@ class SkillsManager:
             practice_verified = bool(cur_row.get("practice_verified")) if cur_row else False
             failed_reason = cur_row.get("practice_failed_reason") if cur_row else None
             deferred_until = cur_row.get("deferred_until_utc") if cur_row else None
-            min_pos = cur_row.get("min_pos") if cur_row else None
-            required_style = cur_row.get("required_style") if cur_row else None
+            min_pos = (cur_row.get("min_pos") if cur_row else None) or sk.get("min_pos")
+            required_style = (cur_row.get("required_style") if cur_row else None) or sk.get("required_style")
             is_deferred = bool(deferred_until is not None and float(deferred_until) > now_utc)
             if is_deferred and not include_deferred:
                 continue
@@ -831,6 +831,8 @@ class SkillsManager:
                             level=int(ent.get("level") or 1),
                             name=str(ent["name"]),
                             adept_pct=int(ent.get("adept_pct") or 95),
+                            min_pos=ent.get("min_pos"),
+                            required_style=ent.get("required_style"),
                         )
                         total_upserted += 1
                 synced_classes.append(one_cls)

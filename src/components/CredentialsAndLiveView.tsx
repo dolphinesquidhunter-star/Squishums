@@ -16,6 +16,7 @@ import {
   Unplug,
   UserCheck,
 } from 'lucide-react';
+import { GoogleDriveDbImporter } from './GoogleDriveDbImporter';
 
 interface CharacterStatusEntry {
   profile_id: string;
@@ -541,6 +542,13 @@ export function CredentialsAndLiveView() {
 
   return (
     <div className="space-y-8">
+      {!db?.exists && (
+        <GoogleDriveDbImporter
+          dbExists={false}
+          onImported={fetchStatus}
+        />
+      )}
+
       <section className="bg-white border border-slate-200 rounded-lg p-6 space-y-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
@@ -829,6 +837,13 @@ export function CredentialsAndLiveView() {
           </div>
         )}
       </section>
+
+      {db?.exists && (
+        <GoogleDriveDbImporter
+          dbExists={true}
+          onImported={fetchStatus}
+        />
+      )}
 
       <section className="bg-white border border-slate-200 rounded-lg p-6">
         <div className="flex flex-wrap items-start justify-between gap-4 mb-5">
