@@ -1,0 +1,46 @@
+name: Issue 2 evidence and replay checks
+
+on:
+  push:
+    branches:
+      - "issue-2/**"
+  pull_request:
+    paths:
+      - "dod_bot_pkg/replay_sim.py"
+      - "dod_bot_pkg/egg_importer.py"
+      - "scripts/**"
+      - "tests/test_replay_and_simulation.py"
+      - "tests/test_post_impl_defect_verification.py"
+      - "tests/test_evidence_inventory.py"
+      - "project_knowledge/**"
+      - ".github/workflows/issue-2-evidence-checks.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  offline-evidence-checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build reproducible evidence inventory
+        run: python scripts/build_evidence_inventory.py --output artifacts/evidence-inventory.json
+      - name: Test evidence inventory
+        run: python -m unittest discover -s tests -p 'test_evidence_inventory.py' -v
+      - name: Test directional replay
+        run: python -m unittest discover -s tests -p 'test_replay_and_simulation.py' -v
+      - name: Test help import and regression verification
+        run: python -m unittest discover -s tests -p 'test_post_impl_defect_verification.py' -v
+      - name: Compile Python sources
+        run: python -m compileall -q dod_bot_pkg scripts tests
+      - name: Upload inventory artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: issue-2-evidence-inventory
+          path: artifacts/evidence-inventory.json
+          if-no-files-found: error
