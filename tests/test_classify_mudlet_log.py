@@ -61,7 +61,7 @@ class MudletLogDirectionTests(unittest.TestCase):
 
     def test_config_which_option_is_a_server_prompt_not_an_outbound_command(self) -> None:
         result = classify_log_text(
-            "[BOT|64/64hp 146/146m day Room:<#1730>] >\\nConfig which option?",
+            "[BOT|64/64hp 146/146m day Room:<#1730>] >\nConfig which option?",
             "kzi.txt",
         )
         self.assertEqual(result["command_response_pairs"], [])
