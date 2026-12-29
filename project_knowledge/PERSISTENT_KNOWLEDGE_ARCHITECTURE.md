@@ -14,7 +14,7 @@ Squishums opens one persistent local SQLite database (`dod_master.db`) and makes
 - Existing live observation and learning systems may add newly observed facts to the same database during gameplay. This is learning from the running game, not a prerequisite corpus import.
 - The same database is used by KnowledgeManager, WorldIntelligenceEngine, mapper, hunting, survival, combat, equipment, skills, quests, supplies and TaskPlanner. No second runtime knowledge store is introduced.
 
-An empty or partially populated database is not treated as ready: the brain reports exact missing domains and blocks autonomous start. Readiness requires all 13 distinct classes, core help/skill/world/item domains, at least 46 areas, 2,587 rooms, 1,243 mobs, 737 items, 5,991 source records, 124 screenshot panels, 46 SVGs and 46 DOT maps in the local database.
+An empty or partially populated database is not treated as ready: the brain reports exact missing domains and blocks autonomous start. Readiness requires populated help topics, archived help bodies, the hlist manifest and command registry; all 13 distinct classes; core skill/world/item domains; at least 46 areas, 2,587 rooms, 1,243 mobs, 737 items, 5,991 source records, 124 screenshot panels, 46 SVGs and 46 DOT maps in the local database.
 
 ## Local database contents
 
