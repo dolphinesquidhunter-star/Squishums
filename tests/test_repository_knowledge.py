@@ -108,6 +108,32 @@ class RepositoryKnowledgeTests(unittest.TestCase):
                 self.assertIsNotNone(prior)
                 self.assertEqual(prior["kill_level"], 12)
                 self.assertFalse(prior["is_live_verified"])
+                db.conn.execute(
+                    """
+                    INSERT INTO cartobot_mobs
+                        (mob_key, mob_line, keyword, kill_level, wins, flees, deaths,
+                         notes, guessed_areas_json, snapshot_id, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        "repo-mob:cave-goblin",
+                        "A cave goblin is here.",
+                        "goblin",
+                        14,
+                        2,
+                        0,
+                        0,
+                        "second variant",
+                        "[]",
+                        "fixture-snapshot",
+                        "2026-12-28T00:00:00Z",
+                    ),
+                )
+                db.conn.commit()
+                self.assertIsNone(get_repository_mob_prior(db, "goblin"))
+                self.assertEqual(
+                    get_repository_mob_prior(db, "cave goblin")["kill_level"], 14
+                )
                 self.assertIsNone(get_repository_mob_prior(db, "unrelated dragon"))
                 catalogue_item = db.conn.execute(
                     "SELECT needs_review, source FROM items WHERE name='a test sword'"
