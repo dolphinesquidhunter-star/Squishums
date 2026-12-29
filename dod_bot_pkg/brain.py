@@ -1763,6 +1763,7 @@ class BotBrain:
         from pathlib import Path as _Path
 
         self.empirical_knowledge_seed_summary = seed_empirical_log_knowledge(self.knowledge)
+        local_import_errors: list[str] = []
         if not self.db.conn.execute(
             "SELECT 1 FROM knowledge_claims WHERE source_table = 'cartobot_source_bundle' LIMIT 1"
         ).fetchone():
@@ -1794,7 +1795,8 @@ class BotBrain:
                 else:
                     _slist_summary = {"imported": False, "reason": "already_up_to_date", "file_hash": _shash}
         except Exception as exc:
-            logger.debug("Skipping startup slist capture import (%s)", exc)
+            local_import_errors.append(f"slist_capture:{exc}")
+            logger.warning("Skipping startup slist capture import (%s)", exc)
         self.slist_import_summary = _slist_summary
 
         try:
@@ -1821,7 +1823,8 @@ class BotBrain:
                     )
                     _synced_new_knowledge = True
         except Exception as exc:
-            logger.debug("Skipping egg.txt import (%s)", exc)
+            local_import_errors.append(f"egg_import:{exc}")
+            logger.warning("Skipping egg.txt import (%s)", exc)
 
         try:
             from dod_bot_pkg.cartobot_importer import (
@@ -1848,7 +1851,8 @@ class BotBrain:
                     )
                     _synced_new_knowledge = True
         except Exception as exc:
-            logger.debug("Skipping Cartobot bundle import (%s)", exc)
+            local_import_errors.append(f"cartobot_bundle_import:{exc}")
+            logger.warning("Skipping Cartobot bundle import (%s)", exc)
 
         if include_remote_sync:
             try:
@@ -1863,6 +1867,8 @@ class BotBrain:
             logger.debug("Skipping WorldIntel->Knowledge sync (%s)", exc)
         self.survival.learn_regen_rooms_from_help()
         return {
+            "status": "ready" if not local_import_errors else "partial",
+            "errors": local_import_errors,
             "slist": self.slist_import_summary,
             "egg": getattr(self, "egg_import_summary", None),
             "cartobot": getattr(self, "cartobot_bundle_import_summary", None),
@@ -3886,10 +3892,11 @@ class BotBrain:
         self.startup_knowledge_summary = self.assimilate_repository_knowledge(
             include_remote_sync=False
         )
+        importer_summary = self.startup_knowledge_summary
         self.startup_knowledge_summary = {
-            "status": "ready",
+            "status": "ready" if importer_summary.get("status") == "ready" else "partial",
             "repository_archive": self.repository_knowledge_summary,
-            "existing_importers": self.startup_knowledge_summary,
+            "existing_importers": importer_summary,
         }
         return self.startup_knowledge_summary
 
