@@ -21,3 +21,5 @@ This directory is the durable project handover and evidence index for Squishums 
 - [Evidence inventory generator](../scripts/build_evidence_inventory.py) — reproducible tracked-source hashes and unit counts; not a semantic-disposition claim.
 - [Historical MUD log classifier](../scripts/classify_mudlet_log.py) — source-ordered direction and explicit command/response pairing without inferring missing commands.
 - [Evidence disposition ledger](EVIDENCE_DISPOSITIONS.md) — range-based semantic dispositions and separate offline/live verification metrics.
+
+- [Persistent local knowledge architecture](PERSISTENT_KNOWLEDGE_ARCHITECTURE.md) — single-store offline startup, archive retention, provenance and runtime-access contract.
