@@ -1,0 +1,166 @@
+#!/usr/bin/env python3
+"""Build a reproducible inventory of tracked Squishums evidence sources.
+
+This inventories artifacts and counts units; it deliberately does not claim that
+an inventoried line/record has been semantically reviewed or integrated.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import subprocess
+import zipfile
+from pathlib import Path
+from typing import Any
+
+ROOT_FILES = {
+    "GPT3.txt", "GPTR.txt", "GPTR2.txt", "2026-12-20#23-05-18.txt",
+    "LL.txt", "kzi.txt", "egg.txt", "areas.txt", "README.md",
+    "cartobot-src (1).zip", "SQUISHUMS_GAMEPLAY_ACCEPTANCE_TESTS.md",
+    "Squishums_Hydrogen_Numbered_Audit_Report.md",
+}
+SOURCE_DIRS = (
+    "docs/", "project_knowledge/", "public/assets/aistudio/",
+    "cartobot/", "knowledge/cartobot/site-capture/2026-12-28/",
+)
+TEXT_SUFFIXES = {".txt", ".md", ".py", ".dot", ".svg", ".sh", ".yml", ".yaml"}
+STRUCTURED_SUFFIXES = {".json", ".jsonl"}
+IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
+EXPECTED_BUT_NOT_TRACKED = (
+    "cartobot-src (3).zip",
+    "dod_local_credentials.json",
+    "dod_master.db",
+)
+
+
+def is_evidence_path(path: str) -> bool:
+    return path in ROOT_FILES or path.startswith(SOURCE_DIRS)
+
+
+def _git(*args: str) -> str:
+    return subprocess.check_output(["git", *args], text=True).strip()
+
+
+def _unit_metadata(path: Path, raw: bytes) -> dict[str, Any]:
+    suffix = path.suffix.lower()
+    result: dict[str, Any] = {
+        "size_bytes": len(raw),
+        "sha256": hashlib.sha256(raw).hexdigest(),
+        "unit_kind": "asset",
+        "unit_count": 1,
+        "parse_failures": 0,
+    }
+    if suffix == ".jsonl":
+        result["unit_kind"] = "jsonl_record"
+        records = [line for line in raw.decode("utf-8-sig").splitlines() if line.strip()]
+        result["unit_count"] = len(records)
+        failures = 0
+        for line in records:
+            try:
+                json.loads(line)
+            except json.JSONDecodeError:
+                failures += 1
+        result["parse_failures"] = failures
+    elif suffix == ".json":
+        result["unit_kind"] = "json_document"
+        try:
+            json.loads(raw.decode("utf-8-sig"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            result["parse_failures"] = 1
+    elif suffix == ".zip":
+        result["unit_kind"] = "archive_member"
+        try:
+            with zipfile.ZipFile(path) as archive:
+                members = [item for item in archive.infolist() if not item.is_dir()]
+                result["unit_count"] = len(members)
+                result["archive_members"] = [
+                    {"name": item.filename, "size_bytes": item.file_size, "crc32": f"{item.CRC:08x}"}
+                    for item in members
+                ]
+        except (OSError, zipfile.BadZipFile) as exc:
+            result["parse_failures"] = 1
+            result["archive_error"] = str(exc)
+    elif suffix in TEXT_SUFFIXES:
+        text = raw.decode("utf-8-sig", errors="replace")
+        result["unit_kind"] = "line"
+        result["unit_count"] = len(text.splitlines())
+        result["decode_replacements"] = text.count("\ufffd")
+    elif suffix in IMAGE_SUFFIXES:
+        result["unit_kind"] = "image_asset"
+    return result
+
+
+def build_inventory(root: Path) -> dict[str, Any]:
+    tracked = _git("ls-files", "-z").split("\0")
+    paths = sorted(p for p in tracked if p and is_evidence_path(p))
+    entries: list[dict[str, Any]] = []
+    for rel in paths:
+        path = root / rel
+        raw = path.read_bytes()
+        category = (
+            "gameplay_or_help_capture" if rel in {
+                "GPT3.txt", "GPTR.txt", "GPTR2.txt",
+                "2026-12-20#23-05-18.txt", "LL.txt", "kzi.txt", "egg.txt",
+            } else "cartobot_reference" if rel.startswith("cartobot/") or rel == "cartobot-src (1).zip"
+            else "world_map_snapshot" if rel.startswith("knowledge/cartobot/site-capture/")
+            else "project_context_or_verification"
+        )
+        entry = {"path": rel, "category": category, **_unit_metadata(path, raw)}
+        entries.append(entry)
+
+    total_units = sum(int(item["unit_count"]) for item in entries)
+    git_files = set(tracked)
+    return {
+        "schema_version": 1,
+        "repository": "dolphinesquidhunter-star/Squishums",
+        "branch": _git("branch", "--show-current"),
+        "commit": _git("rev-parse", "HEAD"),
+        "inventory_method": "git ls-files; SHA-256 of exact tracked bytes; line, JSONL-record, JSON-document, archive-member, or asset units by file type",
+        "semantic_disposition": {
+            "accounted_units": 0,
+            "total_units": total_units,
+            "unprocessed_units": total_units,
+            "source_accounting_percent": 0.0,
+            "note": "Artifact inventory is not semantic review. No unit is counted as dispositioned by this script alone.",
+        },
+        "functional_integration": {
+            "percent": None,
+            "note": "Not measurable until useful-evidence units and their denominator are dispositioned and traced through the runtime.",
+        },
+        "files": entries,
+        "summary": {
+            "file_count": len(entries),
+            "unit_count": total_units,
+            "parse_failures": sum(int(item["parse_failures"]) for item in entries),
+            "tracked_database_files": sorted(
+                p for p in git_files if p.lower().endswith((".db", ".sqlite", ".sqlite3"))
+            ),
+            "expected_but_not_tracked": [
+                {"path": p, "tracked": p in git_files} for p in EXPECTED_BUT_NOT_TRACKED
+            ],
+        },
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--root", type=Path, default=Path.cwd())
+    parser.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args()
+    report = build_inventory(args.root.resolve())
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    args.output.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    print(json.dumps(report["summary"], sort_keys=True))
+    print(
+        "source_accounting="
+        f"{report['semantic_disposition']['accounted_units']}/"
+        f"{report['semantic_disposition']['total_units']} "
+        f"({report['semantic_disposition']['source_accounting_percent']:.1f}%)"
+    )
+    print("functional_integration=unmeasured (useful-evidence denominator not established)")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
