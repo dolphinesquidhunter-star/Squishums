@@ -9,6 +9,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: cartobot-map-screenshots-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   capture:
     if: github.actor != 'github-actions[bot]'
@@ -100,5 +104,6 @@ jobs:
             echo "No screenshot files were produced."
           else
             git commit -m "Add rendered screenshots for all area maps"
+            git pull --rebase origin "${{ github.ref_name }}"
             git push origin HEAD:${{ github.ref_name }}
           fi
