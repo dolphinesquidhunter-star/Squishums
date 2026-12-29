@@ -174,13 +174,13 @@ def parse_egg_file(egg_text: str) -> dict[str, Any]:
             hlist_by_kw[kw] = ent
     compact_hlist_topics: dict[str, list[str]] = {}
     for keyword in hlist_by_kw:
-        compact_hlist_topics.setdefault(re.sub(r"\\s+", "", keyword), []).append(keyword)
+        compact_hlist_topics.setdefault(re.sub(r"\s+, "", keyword), []).append(keyword)
 
     def _canonical_hlist_topic(topic: str) -> str:
         normalized = " ".join(topic.split()).upper()
         if normalized in hlist_by_kw:
             return normalized
-        matches = compact_hlist_topics.get(re.sub(r"\\s+", "", normalized), [])
+        matches = compact_hlist_topics.get(re.sub(r"\s+, "", normalized), [])
         return matches[0] if len(matches) == 1 else normalized
 
     # Parse all help "<TOPIC>" entries from [HELP SWEEPER] session
