@@ -3805,7 +3805,13 @@ class BotBrain:
             "archive_records",
         )
         missing_required = [name for name in required_domains if counts.get(name, 0) == 0]
-        status = "empty" if not populated else ("ready" if not missing_required else "partial")
+        populated_required = [
+            name for name in required_domains if counts.get(name, 0) > 0
+        ]
+        status = (
+            "empty" if not populated_required
+            else ("ready" if not missing_required else "partial")
+        )
         coverage = round(
             100.0 * sum(1 for name in required_domains if counts.get(name, 0) > 0)
             / len(required_domains),
