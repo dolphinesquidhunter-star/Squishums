@@ -30,19 +30,6 @@ class TestWorldMapper(unittest.TestCase):
         self.db.upsert_room_exit(from_room_key=safe, direction="east", to_room_key=goal, verified=True)
         self.db.conn.execute(
             """
-            CREATE TABLE cartobot_repository_records (
-                dataset TEXT NOT NULL,
-                record_key TEXT NOT NULL,
-                source_path TEXT NOT NULL,
-                source_url TEXT,
-                record_json TEXT NOT NULL,
-                snapshot_id TEXT NOT NULL,
-                PRIMARY KEY(dataset, record_key)
-            )
-            """
-        )
-        self.db.conn.execute(
-            """
             INSERT INTO cartobot_repository_records
                 (dataset, record_key, source_path, source_url, record_json, snapshot_id)
             VALUES ('death_rooms', '2', 'data/death-rooms.jsonl', 'fixture://death-room',
