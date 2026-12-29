@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="322" height="992" viewBox="0 0 322 992">
+<title>Cloud City of Ouranos — area map</title>
+<style>.e{stroke:#777;stroke-width:2;fill:none}.r{fill:#e7edf2;stroke:#263746;stroke-width:1.5}.ud{font:11px sans-serif;fill:#15212b;text-anchor:middle}.panel-label{font:14px sans-serif;font-weight:bold;fill:#15212b}</style>
+<rect width="100%" height="100%" fill="#fff"/>
+<text x="8" y="16" class="panel-label">Region 1 · floor 4 · 4 rooms (e.g. A Dwarves Bedroom)</text><svg x="0" y="24" width="204" height="136" viewBox="0 0 204 136"><g><title>#31018 A Dwarves Bedroom
+</title><rect class="r" height="18" rx="3" width="18" x="127" y="93"></rect><text class="ud" x="136" y="106">▼</text></g><g><title>#31020 A Dwarven Bedroom
+</title><rect class="r" height="18" rx="3" width="18" x="25" y="93"></rect><text class="ud" x="34" y="106">▼</text></g><g><title>#31028 A Vacant Bedroom
+</title><rect class="r" height="18" rx="3" width="18" x="161" y="25"></rect><text class="ud" x="170" y="38">▼</text></g><g><title>#31030 A Dwarfs Bedroom
+</title><rect class="r" height="18" rx="3" width="18" x="161" y="93"></rect><text class="ud" x="170" y="106">▼</text></g></svg>
+<text x="8" y="206" class="panel-label">Region 1 · floor 3 · 33 rooms (e.g. Above the Clouds)</text><svg x="0" y="214" width="306" height="374" viewBox="0 0 306 374"><line class="e" x1="34" x2="68" y1="34" y2="34"></line><line class="e" x1="68" x2="102" y1="34" y2="34"></line><line class="e" x1="68" x2="34" y1="34" y2="34"></line><line class="e" x1="102" x2="136" y1="34" y2="34"></line><line class="e" x1="102" x2="68" y1="34" y2="34"></line><line class="e" x1="136" x2="170" y1="34" y2="34"></line><line class="e" x1="136" x2="102" y1="34" y2="34"></line><line class="e" x1="170" x2="204" y1="34" y2="34"></line><line class="e" x1="170" x2="170" y1="34" y2="68"></line><line class="e" x1="170" x2="136" y1="34" y2="34"></line><line class="e" x1="204" x2="170" y1="34" y2="34"></line><line class="e" x1="170" x2="170" y1="68" y2="34"></line><line class="e" x1="170" x2="170" y1="68" y2="102"></line><line class="e" x1="170" x2="170" y1="102" y2="68"></line><line class="e" x1="170" x2="170" y1="102" y2="136"></line><line class="e" x1="170" x2="170" y1="136" y2="102"></line><line class="e" x1="170" x2="170" y1="136" y2="170"></line><line class="e" x1="170" x2="170" y1="170" y2="136"></line><line class="e" x1="170" x2="204" y1="170" y2="170"></line><line class="e" x1="170" x2="170" y1="170" y2="204"></line><line class="e" x1="170" x2="136" y1="170" y2="170"></line><line class="e" x1="204" x2="238" y1="170" y2="170"></line><line class="e" x1="204" x2="204" y1="170" y2="204"></line><line class="e" x1="204" x2="170" y1="170" y2="170"></line><line class="e" x1="170" x2="170" y1="204" y2="170"></line><line class="e" x1="170" x2="238" y1="204" y2="204"></line><line class="e" x1="170" x2="170" y1="204" y2="238"></line><line class="e" x1="170" x2="136" y1="204" y2="204"></line><line class="e" x1="136" x2="170" y1="170" y2="170"></line><line class="e" x1="136" x2="102" y1="170" y2="170"></line><line class="e" x1="238" x2="238" y1="170" y2="136"></line><line class="e" x1="238" x2="272" y1="170" y2="170"></line><line class="e" x1="238" x2="238" y1="170" y2="238"></line><line class="e" x1="238" x2="204" y1="170" y2="170"></line><line class="e" x1="204" x2="204" y1="204" y2="170"></line><line class="e" x1="238" x2="170" y1="204" y2="204"></line><line class="e" x1="170" x2="170" y1="238" y2="204"></line><line class="e" x1="170" x2="170" y1="238" y2="272"></line><line class="e" x1="136" x2="170" y1="204" y2="204"></line><line class="e" x1="102" x2="102" y1="170" y2="136"></line><line class="e" x1="102" x2="136" y1="170" y2="170"></line><line class="e" x1="102" x2="102" y1="170" y2="204"></line><line class="e" x1="102" x2="68" y1="170" y2="170"></line><line class="e" x1="238" x2="238" y1="136" y2="170"></line><line class="e" x1="272" x2="272" y1="170" y2="136"></line><line class="e" x1="272" x2="272" y1="170" y2="204"></line><line class="e" x1="272" x2="238" y1="170" y2="170"></line><line class="e" x1="238" x2="238" y1="238" y2="170"></line><line class="e" x1="170" x2="170" y1="272" y2="238"></line><line class="e" x1="170" x2="170" y1="272" y2="306"></line><line class="e" x1="102" x2="102" y1="136" y2="102"></line><line class="e" x1="102" x2="102" y1="136" y2="170"></line><line class="e" x1="102" x2="102" y1="204" y2="170"></line><line class="e" x1="68" x2="68" y1="170" y2="136"></line><line class="e" x1="68" x2="102" y1="170" y2="170"></line><line class="e" x1="68" x2="68" y1="170" y2="204"></line><line class="e" x1="272" x2="272" y1="136" y2="170"></line><line class="e" x1="272" x2="272" y1="204" y2="170"></line><line class="e" x1="170" x2="170" y1="306" y2="272"></line><line class="e" x1="170" x2="170" y1="306" y2="340"></line><line class="e" x1="102" x2="102" y1="102" y2="136"></line><line class="e" x1="68" x2="68" y1="136" y2="170"></line><line class="e" x1="68" x2="68" y1="204" y2="170"></line><line class="e" x1="170" x2="170" y1="340" y2="306"></line><g><title>#31003 Above the Clouds
+</title><rect class="r" height="18" rx="3" width="18" x="25" y="25"></rect><text class="ud" x="34" y="38">▼</text></g><g><title>#31004 A Golden Pathway
+</title><rect class="r" height="18" rx="3" width="18" x="59" y="25"></rect><text class="ud" x="68" y="38"></text></g><g><title>#31005 Outside the SouthWestern Corner of the City
+</title><rect class="r" height="18" rx="3" width="18" x="93" y="25"></rect><text class="ud" x="102" y="38"></text></g><g><title>#31006 Outside the Southern wall of The City
+</title><rect class="r" height="18" rx="3" width="18" x="127" y="25"></rect><text class="ud" x="136" y="38"></text></g><g><title>#31007 An Intersection of Paths
+</title><rect class="r" height="18" rx="3" width="18" x="161" y="25"></rect><text class="ud" x="170" y="38"></text></g><g><title>#31039 Approaching the Southern Entrance of the City
+</title><rect class="r " height="18" rx="3" width="18" x="195" y="25"></rect><text class="ud" x="204" y="38"></text></g><g><title>#31008 A Southern Pathway
+</title><rect class="r" height="18" rx="3" width="18" x="161" y="59"></rect><text class="ud" x="170" y="72"></text></g><g><title>#31009 Entrance to the Village
+A Stocky Dwarven Guard watches you as you pass
+A light grey wolf growls softly at you.
+A Dwarven Guard looks at you through narrowed eyes.
+A Dwarven Guard says, "because dwarves are fearsome fighters, but want no trouble."
+A Dwarven Guard says, "Stay from the path of violence and youre welcome here."</title><rect class="r" height="18" rx="3" width="18" x="161" y="93"></rect><text class="ud" x="170" y="106"></text></g><g><title>#31010 In the Village of Dulhan
+</title><rect class="r" height="18" rx="3" width="18" x="161" y="127"></rect><text class="ud" x="170" y="140"></text></g><g><title>#31011 Village Centre
+</title><rect class="r" height="18" rx="3" width="18" x="161" y="161"></rect><text class="ud" x="170" y="174"></text></g><g><title>#31021 An Eastern Road in Dulham
+Tarlarin, a Village Elder, studies some papers.
+Tarlarin looks up from the desk at you.
+Tarlarin says, "Gdautargz, ztdurgud. A bad menu murkum..."
+Tarlarin frowns.
+Tarlarin says, "...bit gnaz az u pdabutu kautarg. Pruuzu ruubu."
+Tarlarin looks back down to the desk and the papers on it.</title><rect class="r" height="18" rx="3" width="18" x="195" y="161"></rect><text class="ud" x="204" y="174"></text></g><g><title>#31012 A Southern Road
+</title><rect class="r" height="18" rx="3" width="18" x="161" y="195"></rect><text class="ud" x="170" y="208"></text></g><g><title>#31031 A Western Road in Dulham
+</title><rect class="r" height="18" rx="3" width="18" x="127" y="161"></rect><text class="ud" x="136" y="174"></text></g><g><title>#31022 An Eastern Road in Dulham
+</title><rect class="r" height="18" rx="3" width="18" x="229" y="161"></rect><text class="ud" x="238" y="174"></text></g><g><title>#31024 The Dwarven Blacksmith
+A Powerfully built Dwarf bends a Shield into shape
+A Dwarven Guard wanders around, keeping the peace</title><rect class="r" height="18" rx="3" width="18" x="195" y="195"></rect><text class="ud" x="204" y="208"></text></g><g><title>#31017 A Dwarfs Residence
+</title><rect class="r" height="18" rx="3" width="18" x="229" y="195"></rect><text class="ud" x="238" y="208">▲</text></g><g><title>#31013 Outside the Meeting Chambers
+</title><rect class="r" height="18" rx="3" width="18" x="161" y="229"></rect><text class="ud" x="170" y="242"></text></g><g><title>#31019 A Dwarfs Residence
+A pool of spilled blood lies here.</title><rect class="r" height="18" rx="3" width="18" x="127" y="195"></rect><text class="ud" x="136" y="208">▲</text></g><g><title>#31032 A Western Road in Dulham
+</title><rect class="r" height="18" rx="3" width="18" x="93" y="161"></rect><text class="ud" x="102" y="174"></text></g><g><title>#31025 A Dwarfs Residence
+</title><rect class="r" height="18" rx="3" width="18" x="229" y="127"></rect><text class="ud" x="238" y="140"></text></g><g><title>#31023 The End of the Eastern Street
+</title><rect class="r" height="18" rx="3" width="18" x="263" y="161"></rect><text class="ud" x="272" y="174"></text></g><g><title>#31026 A Dwarfs Residence
+A pool of spilled blood lies here.</title><rect class="r" height="18" rx="3" width="18" x="229" y="229"></rect><text class="ud" x="238" y="242"></text></g><g><title>#31014 A Hallway
+</title><rect class="r" height="18" rx="3" width="18" x="161" y="263"></rect><text class="ud" x="170" y="276"></text></g><g><title>#31033 The Dwarven Weapon Store
+A Stocky Dwarf stands here polishing a sword</title><rect class="r" height="18" rx="3" width="18" x="93" y="127"></rect><text class="ud" x="102" y="140"></text></g><g><title>#31035 Jewels of the Dwarves
+A Short Dwarven Lady stands here awaiting your choices
+A Dwarf staggers round here, obvously drunk
+a Dwarven Drunk tries to wave at you, but spins wildly and almost falls.
+a Dwarven Drunk says, "myug ... menuo bu u baag khazl .. *gak*"</title><rect class="r" height="18" rx="3" width="18" x="93" y="195"></rect><text class="ud" x="102" y="208"></text></g><g><title>#31036 The End of the Western Road
+A Dwarven Guard wanders around, keeping the peace
+A dwarf man cleans and does chores.
+a dwarven villager bows before you.
+a dwarven villager says, "Welcome to my happy home."
+a dwarven villager smiles happily.
+a dwarven villager continues with their work.</title><rect class="r" height="18" rx="3" width="18" x="59" y="161"></rect><text class="ud" x="68" y="174"></text></g><g><title>#31027 a Dwarfs Residence
+</title><rect class="r" height="18" rx="3" width="18" x="263" y="127"></rect><text class="ud" x="272" y="140">▲</text></g><g><title>#31029 A Dwarfs Residence
+</title><rect class="r" height="18" rx="3" width="18" x="263" y="195"></rect><text class="ud" x="272" y="208">▲</text></g><g><title>#31015 Meeting Chambers
+Darigan, a village elder, paces to and fro.
+A Dwarven Guard wanders around, keeping the peace</title><rect class="r" height="18" rx="3" width="18" x="161" y="297"></rect><text class="ud" x="170" y="310"></text></g><g><title>#31034 The Back Room
+</title><rect class="r" height="18" rx="3" width="18" x="93" y="93"></rect><text class="ud" x="102" y="106"></text></g><g><title>#31037 Dwarven Defence
+A Dwarf wearing a Suit of Ornate Mail tends this Store</title><rect class="r" height="18" rx="3" width="18" x="59" y="127"></rect><text class="ud" x="68" y="140"></text></g><g><title>#31038 Dulhan Fruit and Produce
+A Dwarf tries to balance a pile of Fruit here
+This woman dwarf carries muffins across the room</title><rect class="r" height="18" rx="3" width="18" x="59" y="195"></rect><text class="ud" x="68" y="208"></text></g><g><title>#31016 A Storage Room
+</title><rect class="r" height="18" rx="3" width="18" x="161" y="331"></rect><text class="ud" x="170" y="344"></text></g></svg>
+<text x="8" y="634" class="panel-label">Region 1 · floor 2 · 1 rooms (e.g. Cresting the Clouds)</text><svg x="0" y="642" width="68" height="68" viewBox="0 0 68 68"><g><title>#31002 Cresting the Clouds
+</title><rect class="r" height="18" rx="3" width="18" x="25" y="25"></rect><text class="ud" x="34" y="38">▲▼</text></g></svg>
+<text x="8" y="756" class="panel-label">Region 1 · floor 1 · 1 rooms (e.g. A Stairway Just below the Clouds)</text><svg x="0" y="764" width="68" height="68" viewBox="0 0 68 68"><g><title>#31001 A Stairway Just below the Clouds
+</title><rect class="r" height="18" rx="3" width="18" x="25" y="25"></rect><text class="ud" x="34" y="38">▲▼</text></g></svg>
+<text x="8" y="878" class="panel-label">Region 1 · floor 0 · 1 rooms (e.g. A Stairway leading into the clouds)</text><svg x="0" y="886" width="68" height="68" viewBox="0 0 68 68"><g><title>#31000 A Stairway leading into the clouds
+</title><rect class="r" height="18" rx="3" width="18" x="25" y="25"></rect><text class="ud" x="34" y="38">▲▼</text></g></svg>
+</svg>

@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="200" height="1304" viewBox="0 0 200 1304"><title>Vanisias Vengeance map</title><style>.e{stroke:#777;stroke-width:2;fill:none}.r{fill:#e7edf2;stroke:#263746;stroke-width:1.5}.ud{font:11px sans-serif;fill:#15212b;text-anchor:middle}.panel-label{font:14px sans-serif;font-weight:bold;fill:#15212b}</style><rect width="100%" height="100%" fill="#fff"/><text x="8" y="16" class="panel-label">Region 1 · floor 6 · 1 rooms (e.g. The Crows Nest)</text><svg x="0" y="24" width="68" height="68" viewBox="0 0 68 68"><g><title>#9638 The Crows Nest
+The corpse of the crewman lies here.
+A pool of spilled blood lies here. (2)
+The crewman is here, fighting YOU!</title><rect class="r " height="18" rx="3" width="18" x="25" y="25"></rect><text class="ud" x="34" y="38">▼</text></g></svg>
+<text x="8" y="138" class="panel-label">Region 1 · floor 5 · 6 rooms (e.g. The Main Spar)</text><svg x="0" y="146" width="170" height="102" viewBox="0 0 170 102"><line class="e" x1="102" x2="136" y1="68" y2="68"></line><line class="e" x1="102" x2="68" y1="68" y2="68"></line><line class="e" x1="136" x2="102" y1="68" y2="68"></line><line class="e" x1="68" x2="102" y1="68" y2="68"></line><line class="e" x1="68" x2="102" y1="34" y2="34"></line><line class="e" x1="68" x2="34" y1="34" y2="34"></line><line class="e" x1="102" x2="68" y1="34" y2="34"></line><line class="e" x1="34" x2="68" y1="34" y2="34"></line><g><title>#9637 The Main Spar
+A pirate stands here, looking for a fight.</title><rect class="r " height="18" rx="3" width="18" x="93" y="59"></rect><text class="ud" x="102" y="72">▲▼</text></g><g><title>#9640 The Starboard Side Main Spar
+A pool of spilled blood lies here.</title><rect class="r " height="18" rx="3" width="18" x="127" y="59"></rect><text class="ud" x="136" y="72"></text></g><g><title>#9639 The Port Side Main Spar
+The torn-out heart of the crewman is lying here.
+A pool of spilled blood lies here.</title><rect class="r " height="18" rx="3" width="18" x="59" y="59"></rect><text class="ud" x="68" y="72"></text></g><g><title>#9643 The Forsail Spar
+</title><rect class="r " height="18" rx="3" width="18" x="59" y="25"></rect><text class="ud" x="68" y="38">▼</text></g><g><title>#9645 Starboard Side of the Forspar
+</title><rect class="r " height="18" rx="3" width="18" x="93" y="25"></rect><text class="ud" x="102" y="38"></text></g><g><title>#9644 Port Side of the Forspar
+</title><rect class="r " height="18" rx="3" width="18" x="25" y="25"></rect><text class="ud" x="34" y="38"></text></g></svg>
+<text x="8" y="294" class="panel-label">Region 1 · floor 4 · 2 rooms (e.g. Halfway up the Main Mast)</text><svg x="0" y="302" width="102" height="102" viewBox="0 0 102 102"><g><title>#9636 Halfway up the Main Mast
+</title><rect class="r " height="18" rx="3" width="18" x="59" y="59"></rect><text class="ud" x="68" y="72">▲▼</text></g><g><title>#9642 Two Thirds of the Way Up the Formast
+The torn-out heart of the crewman is lying here.
+The corpse of the crewman lies here.
+A pool of spilled blood lies here. (2)
+The sliced-off leg of the crewman is lying here.</title><rect class="r " height="18" rx="3" width="18" x="25" y="25"></rect><text class="ud" x="34" y="38">▲▼</text></g></svg>
+<text x="8" y="450" class="panel-label">Region 1 · floor 3 · 5 rooms (e.g. One Fourth of the Way Up the Main Mast)</text><svg x="0" y="458" width="136" height="136" viewBox="0 0 136 136"><line class="e" x1="102" x2="68" y1="68" y2="102"></line><line class="e" x1="68" x2="102" y1="102" y2="68"></line><line class="e" x1="68" x2="34" y1="102" y2="68"></line><line class="e" x1="34" x2="68" y1="68" y2="102"></line><g><title>#9635 One Fourth of the Way Up the Main Mast
+</title><rect class="r " height="18" rx="3" width="18" x="59" y="59"></rect><text class="ud" x="68" y="72">▲▼</text></g><g><title>#9634 Before the CommandDeck
+</title><rect class="r " height="18" rx="3" width="18" x="93" y="59"></rect><text class="ud" x="102" y="72">▼</text></g><g><title>#9633 The Command Deck
+(Magical) A pirates flag is hang flaps about.
+The ships Captain is standing here manning the wheel.</title><rect class="r " height="18" rx="3" width="18" x="59" y="93"></rect><text class="ud" x="68" y="106"></text></g><g><title>#9641 One Third of the Way Up the Formast
+</title><rect class="r " height="18" rx="3" width="18" x="25" y="25"></rect><text class="ud" x="34" y="38">▲▼</text></g><g><title>#9632 Before the CommandDeck
+A pool of spilled blood lies here.
+A pirate stands here, looking for a fight.</title><rect class="r " height="18" rx="3" width="18" x="25" y="59"></rect><text class="ud" x="34" y="72">▼</text></g></svg>
+<text x="8" y="640" class="panel-label">Region 1 · floor 2 · 12 rooms (e.g. Inside the Cabin)</text><svg x="0" y="648" width="136" height="204" viewBox="0 0 136 204"><line class="e" x1="68" x2="68" y1="170" y2="136"></line><line class="e" x1="68" x2="68" y1="136" y2="102"></line><line class="e" x1="68" x2="102" y1="136" y2="136"></line><line class="e" x1="68" x2="68" y1="136" y2="170"></line><line class="e" x1="68" x2="68" y1="136" y2="102"></line><line class="e" x1="68" x2="68" y1="102" y2="68"></line><line class="e" x1="68" x2="102" y1="102" y2="102"></line><line class="e" x1="68" x2="68" y1="102" y2="136"></line><line class="e" x1="68" x2="68" y1="102" y2="68"></line><line class="e" x1="102" x2="102" y1="136" y2="68"></line><line class="e" x1="102" x2="68" y1="136" y2="136"></line><line class="e" x1="68" x2="68" y1="68" y2="34"></line><line class="e" x1="68" x2="68" y1="68" y2="34"></line><line class="e" x1="102" x2="34" y1="102" y2="102"></line><line class="e" x1="102" x2="34" y1="102" y2="34"></line><line class="e" x1="102" x2="102" y1="68" y2="34"></line><line class="e" x1="102" x2="102" y1="68" y2="136"></line><line class="e" x1="102" x2="68" y1="68" y2="136"></line><line class="e" x1="68" x2="34" y1="34" y2="102"></line><line class="e" x1="68" x2="68" y1="34" y2="68"></line><line class="e" x1="68" x2="34" y1="34" y2="34"></line><line class="e" x1="34" x2="34" y1="102" y2="34"></line><line class="e" x1="34" x2="102" y1="102" y2="102"></line><line class="e" x1="34" x2="102" y1="102" y2="102"></line><line class="e" x1="34" x2="68" y1="102" y2="34"></line><line class="e" x1="34" x2="34" y1="34" y2="102"></line><line class="e" x1="34" x2="102" y1="34" y2="102"></line><line class="e" x1="34" x2="68" y1="34" y2="34"></line><line class="e" x1="102" x2="68" y1="34" y2="136"></line><line class="e" x1="102" x2="102" y1="34" y2="68"></line><line class="e" x1="102" x2="68" y1="34" y2="102"></line><line class="e" x1="34" x2="68" y1="136" y2="68"></line><line class="e" x1="34" x2="68" y1="136" y2="68"></line><g><title>#9620 Inside the Cabin
+</title><rect class="r " height="18" rx="3" width="18" x="59" y="161"></rect><text class="ud" x="68" y="174">▼</text></g><g><title>#9621 The Main Deck
+The torn-out heart of the crewman is lying here.
+The corpse of the crewman is buzzing with flies.</title><rect class="r " height="18" rx="3" width="18" x="59" y="127"></rect><text class="ud" x="68" y="140">▲</text></g><g><title>#9622 The Center of the Deck
+The corpse of the crewman fills the air with a foul stench.
+An elven khopesh lies here.
+The sliced-off leg of the crewman is lying here. (2)
+The corpse of the crewman lies here.
+A pool of spilled blood lies here. (2)</title><rect class="r " height="18" rx="3" width="18" x="59" y="93"></rect><text class="ud" x="68" y="106"></text></g><g><title>#9628 Starbord Broadside
+An old iron shod cannon sits here.</title><rect class="r " height="18" rx="3" width="18" x="93" y="127"></rect><text class="ud" x="102" y="140">▲</text></g><g><title>#9625 Port Broadside
+An old iron shod cannon sits here.</title><rect class="r " height="18" rx="3" width="18" x="59" y="59"></rect><text class="ud" x="68" y="72"></text></g><g><title>#9631 Starboard Broadside
+An old iron shod cannon sits here.</title><rect class="r " height="18" rx="3" width="18" x="93" y="93"></rect><text class="ud" x="102" y="106"></text></g><g><title>#9629 Starboard Broadside
+An old iron shod cannon sits here.</title><rect class="r " height="18" rx="3" width="18" x="93" y="59"></rect><text class="ud" x="102" y="72"></text></g><g><title>#9626 Portbow Broadside
+An old iron shod cannon sits here.
+The torn-out heart of the crewman is lying here.
+The corpse of the crewman lies here.
+A pool of spilled blood lies here.</title><rect class="r " height="18" rx="3" width="18" x="59" y="25"></rect><text class="ud" x="68" y="38"></text></g><g><title>#9623 Below the Formast
+</title><rect class="r " height="18" rx="3" width="18" x="25" y="93"></rect><text class="ud" x="34" y="106">▲</text></g><g><title>#9624 The Bow
+The torn-out heart of the crewman is lying here.
+A pool of spilled blood lies here.</title><rect class="r " height="18" rx="3" width="18" x="25" y="25"></rect><text class="ud" x="34" y="38"></text></g><g><title>#9630 Starboard Broadside
+An old iron shod cannon sits here.</title><rect class="r " height="18" rx="3" width="18" x="93" y="25"></rect><text class="ud" x="102" y="38"></text></g><g><title>#9627 Port Broadside
+An old iron shod cannon sits here.
+A pirate stands here, looking for a fight.</title><rect class="r " height="18" rx="3" width="18" x="25" y="127"></rect><text class="ud" x="34" y="140">▲</text></g></svg>
+<text x="8" y="898" class="panel-label">Region 1 · floor 1 · 6 rooms (e.g. The Aft Gundeck)</text><svg x="0" y="906" width="136" height="170" viewBox="0 0 136 170"><line class="e" x1="68" x2="102" y1="136" y2="102"></line><line class="e" x1="68" x2="34" y1="136" y2="102"></line><line class="e" x1="102" x2="102" y1="102" y2="68"></line><line class="e" x1="102" x2="68" y1="102" y2="136"></line><line class="e" x1="34" x2="34" y1="102" y2="68"></line><line class="e" x1="34" x2="68" y1="102" y2="136"></line><line class="e" x1="34" x2="68" y1="102" y2="136"></line><line class="e" x1="102" x2="102" y1="68" y2="102"></line><line class="e" x1="102" x2="68" y1="68" y2="34"></line><line class="e" x1="34" x2="34" y1="68" y2="102"></line><line class="e" x1="34" x2="68" y1="68" y2="34"></line><line class="e" x1="68" x2="102" y1="34" y2="68"></line><line class="e" x1="68" x2="34" y1="34" y2="68"></line><g><title>#9614 The Aft Gundeck
+</title><rect class="r " height="18" rx="3" width="18" x="59" y="127"></rect><text class="ud" x="68" y="140">▲▼</text></g><g><title>#9619 The Starboard Broadside
+An old iron shod cannon sits here.
+The severed head of the crewman is lying here.</title><rect class="r " height="18" rx="3" width="18" x="93" y="93"></rect><text class="ud" x="102" y="106"></text></g><g><title>#9615 The Port Broadside
+An old iron shod cannon sits here.</title><rect class="r " height="18" rx="3" width="18" x="25" y="93"></rect><text class="ud" x="34" y="106"></text></g><g><title>#9618 The Starboard Broadside
+An old iron shod cannon sits here.</title><rect class="r " height="18" rx="3" width="18" x="93" y="59"></rect><text class="ud" x="102" y="72"></text></g><g><title>#9616 The Port Broadside
+An old iron shod cannon sits here.
+The sliced-off leg of the crewman is lying here.
+The corpse of the crewman lies here.
+A pool of spilled blood lies here.</title><rect class="r " height="18" rx="3" width="18" x="25" y="59"></rect><text class="ud" x="34" y="72"></text></g><g><title>#9617 Bow of the Gundeck
+</title><rect class="r " height="18" rx="3" width="18" x="59" y="25"></rect><text class="ud" x="68" y="38"></text></g></svg>
+<text x="8" y="1122" class="panel-label">Region 1 · floor 0 · 3 rooms (e.g. The Aft Lowerdecks)</text><svg x="0" y="1130" width="68" height="136" viewBox="0 0 68 136"><line class="e" x1="34" x2="34" y1="102" y2="68"></line><line class="e" x1="34" x2="34" y1="68" y2="34"></line><line class="e" x1="34" x2="34" y1="68" y2="102"></line><line class="e" x1="34" x2="34" y1="34" y2="68"></line><g><title>#9611 The Aft Lowerdecks
+</title><rect class="r " height="18" rx="3" width="18" x="25" y="93"></rect><text class="ud" x="34" y="106">▲</text></g><g><title>#9612 The Midsection Lowerdecks
+The lookout is here, watching the horizon.
+The lookout is here, watching the horizon.</title><rect class="r " height="18" rx="3" width="18" x="25" y="59"></rect><text class="ud" x="34" y="72"></text></g><g><title>#9613 The Bow Lowersection
+A pool of spilled blood lies here.</title><rect class="r " height="18" rx="3" width="18" x="25" y="25"></rect><text class="ud" x="34" y="38"></text></g></svg></svg>

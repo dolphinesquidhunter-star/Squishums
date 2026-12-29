@@ -1,46 +1,46 @@
-{"area":"Town of Blackmoor","vnum_range":"16800–17059","rooms":256,"unexplored_exits":2,"danger_rooms":256,"map_format":"dot","raw_columns":["Town of Blackmoor","16800–17059","256","2","256","dot"],"source_url":"https://gangien8000.ngrok.app/areas.html"}
-{"area":"Arravale","vnum_range":"21000–21214","rooms":198,"unexplored_exits":10,"danger_rooms":68,"map_format":"dot","raw_columns":["Arravale","21000–21214","198","10","68","dot"],"source_url":"https://gangien8000.ngrok.app/areas.html"}
-{"area":"Sands of Fire","vnum_range":"6300–6453","rooms":152,"unexplored_exits":1,"danger_rooms":152,"map_format":"dot","raw_columns":["Sands of Fire","6300–6453","152","1","152","dot"],"source_url":"https://gangien8000.ngrok.app/areas.html"}
-{"area":"Hobgoblin Keep","vnum_range":"1600–1732","rooms":126,"unexplored_exits":0,"danger_rooms":16,"map_format":"dot","raw_columns":["Hobgoblin Keep","1600–1732","126","0","16","dot"],"source_url":"https://gangien8000.ngrok.app/areas.html"}
-{"area":"Rock Tunnel Sewers","vnum_range":"90601–90726","rooms":125,"unexplored_exits":0,"danger_rooms":20,"map_format":"dot","raw_columns":["Rock Tunnel Sewers","90601–90726","125","0","20","dot"],"source_url":"https://gangien8000.ngrok.app/areas.html"}
-{"area":"Upper Reaches of Apshai","vnum_range":"16300–16426","rooms":122,"unexplored_exits":1,"danger_rooms":4,"map_format":"dot","raw_columns":["Upper Reaches of Apshai","16300–16426","122","1","4","dot"],"source_url":"https://gangien8000.ngrok.app/areas.html"}
-{"area":"Tunnels under Orborlon","vnum_range":"1000–1099","rooms":100,"unexplored_exits":0,"danger_rooms":61,"map_format":"dot","raw_columns":["Tunnels under Orborlon","1000–1099","100","0","61","dot"],"source_url":"https://gangien8000.ngrok.app/areas.html"}
-{"area":"Myrlith Plains","vnum_range":"4501–4593","rooms":93,"unexplored_exits":0,"danger_rooms":44,"map_format":"dot","raw_columns":["Myrlith Plains","4501–4593","93","0","44","dot"],"source_url":"https://gangien8000.ngrok.app/areas.html"}
-{"area":"Misty Grove of Draywin","vnum_range":"7000–7121","rooms":92,"unexplored_exits":19,"danger_rooms":92,"map_format":"dot","raw_columns":["Misty Grove of Draywin","7000–7121","92","19","92","dot"],"source_url":"https://gangien8000.ngrok.app/areas.html"}
-{"area":"Orc Holdings","vnum_range":"3100–3198","rooms":86,"unexplored_exits":3,"danger_rooms":86,"map_format":"dot","raw_columns":["Orc Holdings","3100–3198","86","3","86","dot"],"source_url":"https://gangien8000.ngrok.app/areas.html"}
-{"area":"High Magus Tower","vnum_range":"18000–18095","rooms":74,"unexplored_exits":7,"danger_rooms":12,"map_format":"dot","raw_columns":["High Magus Tower","18000–18095","74","7","12","dot"],"source_url":"https://gangien8000.ngrok.app/areas.html"}
-{"area":"Empire of Elandra","vnum_range":"70200–70270","rooms":71,"unexplored_exits":0,"danger_rooms":71,"map_format":"dot","raw_columns":["Empire of Elandra","70200–70270","71","0","71","dot"],"source_url":"https://gangien8000.ngrok.app/areas.html"}
-{"area":"Goblin Raiders Camp","vnum_range":"2734–2798","rooms":65,"unexplored_exits":0,"danger_rooms":11,"map_format":"dot","raw_columns":["Goblin Raiders Camp","2734–2798","65","0","11","dot"],"source_url":"https://gangien8000.ngrok.app/areas.html"}
-{"area":"Village of Mistwood","vnum_range":"90801–90887","rooms":62,"unexplored_exits":1,"danger_rooms":0,"map_format":"dot","raw_columns":["Village of Mistwood","90801–90887","62","1","0","dot"],"source_url":"https://gangien8000.ngrok.app/areas.html"}
-{"area":"Isle of Myrlith","vnum_range":"2200–2295","rooms":60,"unexplored_exits":0,"danger_rooms":4,"map_format":"dot","raw_columns":["Isle of Myrlith","2200–2295","60","0","4","dot"],"source_url":"https://gangien8000.ngrok.app/areas.html"}
-{"area":"Town of Knat","vnum_range":"80000–80061","rooms":59,"unexplored_exits":0,"danger_rooms":55,"map_format":"dot","raw_columns":["Town of Knat","80000–80061","59","0","55","dot"],"source_url":"https://gangien8000.ngrok.app/areas.html"}
-{"area":"Willowland","vnum_range":"9995–10105","rooms":59,"unexplored_exits":22,"danger_rooms":59,"map_format":"dot","raw_columns":["Willowland","9995–10105","59","22","59","dot"],"source_url":"https://gangien8000.ngrok.app/areas.html"}
-{"area":"Shadow Wood","vnum_range":"6000–6185","rooms":55,"unexplored_exits":17,"danger_rooms":0,"map_format":"dot","raw_columns":["Shadow Wood","6000–6185","55","17","0","dot"],"source_url":"https://gangien8000.ngrok.app/areas.html"}
-{"area":"Garden, The","vnum_range":"5500–5667","rooms":50,"unexplored_exits":7,"danger_rooms":13,"map_format":"dot","raw_columns":["Garden, The","5500–5667","50","7","13","dot"],"source_url":"https://gangien8000.ngrok.app/areas.html"}
-{"area":"Raylith Mountains","vnum_range":"4000–4049","rooms":50,"unexplored_exits":0,"danger_rooms":50,"map_format":"dot","raw_columns":["Raylith Mountains","4000–4049","50","0","50","dot"],"source_url":"https://gangien8000.ngrok.app/areas.html"}
-{"area":"Lost Civilization","vnum_range":"201–249","rooms":49,"unexplored_exits":1,"danger_rooms":25,"map_format":"dot","raw_columns":["Lost Civilization","201–249","49","1","25","dot"],"source_url":"https://gangien8000.ngrok.app/areas.html"}
-{"area":"Haunted Cliff House","vnum_range":"5100–5199","rooms":48,"unexplored_exits":0,"danger_rooms":13,"map_format":"dot","raw_columns":["Haunted Cliff House","5100–5199","48","0","13","dot"],"source_url":"https://gangien8000.ngrok.app/areas.html"}
-{"area":"Towers Pentad","vnum_range":"3701–3924","rooms":46,"unexplored_exits":1,"danger_rooms":9,"map_format":"dot","raw_columns":["Towers Pentad","3701–3924","46","1","9","dot"],"source_url":"https://gangien8000.ngrok.app/areas.html"}
-{"area":"Scotia","vnum_range":"30000–30087","rooms":45,"unexplored_exits":5,"danger_rooms":37,"map_format":"dot","raw_columns":["Scotia","30000–30087","45","5","37","dot"],"source_url":"https://gangien8000.ngrok.app/areas.html"}
-{"area":"Undiscovered Sanctuary","vnum_range":"9700–9774","rooms":44,"unexplored_exits":3,"danger_rooms":28,"map_format":"dot","raw_columns":["Undiscovered Sanctuary","9700–9774","44","3","28","dot"],"source_url":"https://gangien8000.ngrok.app/areas.html"}
-{"area":"Shadow Wood Forest","vnum_range":"4600–4640","rooms":40,"unexplored_exits":2,"danger_rooms":3,"map_format":"dot","raw_columns":["Shadow Wood Forest","4600–4640","40","2","3","dot"],"source_url":"https://gangien8000.ngrok.app/areas.html"}
-{"area":"Cloud City of Ouranos","vnum_range":"31000–31039","rooms":40,"unexplored_exits":1,"danger_rooms":1,"map_format":"dot","raw_columns":["Cloud City of Ouranos","31000–31039","40","1","1","dot"],"source_url":"https://gangien8000.ngrok.app/areas.html"}
-{"area":"Valley of the Rose","vnum_range":"4968–5082","rooms":36,"unexplored_exits":1,"danger_rooms":36,"map_format":"dot","raw_columns":["Valley of the Rose","4968–5082","36","1","36","dot"],"source_url":"https://gangien8000.ngrok.app/areas.html"}
-{"area":"Vanisias Vengeance","vnum_range":"9611–9645","rooms":35,"unexplored_exits":1,"danger_rooms":35,"map_format":"dot","raw_columns":["Vanisias Vengeance","9611–9645","35","1","35","dot"],"source_url":"https://gangien8000.ngrok.app/areas.html"}
-{"area":"Maidens Voyage - Part 1","vnum_range":"50800–50841","rooms":32,"unexplored_exits":1,"danger_rooms":0,"map_format":"dot","raw_columns":["Maidens Voyage - Part 1","50800–50841","32","1","0","dot"],"source_url":"https://gangien8000.ngrok.app/areas.html"}
-{"area":"Southern Plains of Tyrith","vnum_range":"10550–10581","rooms":32,"unexplored_exits":2,"danger_rooms":22,"map_format":"dot","raw_columns":["Southern Plains of Tyrith","10550–10581","32","2","22","dot"],"source_url":"https://gangien8000.ngrok.app/areas.html"}
-{"area":"Maidens Voyage - Part 2","vnum_range":"50851–50885","rooms":31,"unexplored_exits":2,"danger_rooms":0,"map_format":"dot","raw_columns":["Maidens Voyage - Part 2","50851–50885","31","2","0","dot"],"source_url":"https://gangien8000.ngrok.app/areas.html"}
-{"area":"Becklineon Castle","vnum_range":"70100–70150","rooms":27,"unexplored_exits":7,"danger_rooms":27,"map_format":"dot","raw_columns":["Becklineon Castle","70100–70150","27","7","27","dot"],"source_url":"https://gangien8000.ngrok.app/areas.html"}
-{"area":"Kendermore","vnum_range":"14900–14933","rooms":27,"unexplored_exits":5,"danger_rooms":0,"map_format":"dot","raw_columns":["Kendermore","14900–14933","27","5","0","dot"],"source_url":"https://gangien8000.ngrok.app/areas.html"}
-{"area":"Aaralae Chateau","vnum_range":"14100–14188","rooms":24,"unexplored_exits":10,"danger_rooms":24,"map_format":"dot","raw_columns":["Aaralae Chateau","14100–14188","24","10","24","dot"],"source_url":"https://gangien8000.ngrok.app/areas.html"}
-{"area":"Cremona Chasm","vnum_range":"61000–61057","rooms":18,"unexplored_exits":0,"danger_rooms":0,"map_format":"dot","raw_columns":["Cremona Chasm","61000–61057","18","0","0","dot"],"source_url":"https://gangien8000.ngrok.app/areas.html"}
-{"area":"Temple of the Moon","vnum_range":"70000–70018","rooms":18,"unexplored_exits":2,"danger_rooms":0,"map_format":"dot","raw_columns":["Temple of the Moon","70000–70018","18","2","0","dot"],"source_url":"https://gangien8000.ngrok.app/areas.html"}
-{"area":"Road Workers Camp","vnum_range":"8000–8011","rooms":12,"unexplored_exits":0,"danger_rooms":0,"map_format":"dot","raw_columns":["Road Workers Camp","8000–8011","12","0","0","dot"],"source_url":"https://gangien8000.ngrok.app/areas.html"}
-{"area":"Village of Elaevyan","vnum_range":"1909–1931","rooms":11,"unexplored_exits":6,"danger_rooms":0,"map_format":"dot","raw_columns":["Village of Elaevyan","1909–1931","11","6","0","dot"],"source_url":"https://gangien8000.ngrok.app/areas.html"}
-{"area":"Blackmoor Manor","vnum_range":"400–409","rooms":9,"unexplored_exits":2,"danger_rooms":0,"map_format":"dot","raw_columns":["Blackmoor Manor","400–409","9","2","0","dot"],"source_url":"https://gangien8000.ngrok.app/areas.html"}
-{"area":"Wolves Den(White Wolf HQ)","vnum_range":"55000–55001","rooms":2,"unexplored_exits":0,"danger_rooms":0,"map_format":"dot","raw_columns":["Wolves Den(White Wolf HQ)","55000–55001","2","0","0","dot"],"source_url":"https://gangien8000.ngrok.app/areas.html"}
-{"area":"Old Citadel Ruins","vnum_range":"1197–1198","rooms":2,"unexplored_exits":1,"danger_rooms":2,"map_format":"dot","raw_columns":["Old Citadel Ruins","1197–1198","2","1","2","dot"],"source_url":"https://gangien8000.ngrok.app/areas.html"}
-{"area":"The Arena","vnum_range":"270–270","rooms":1,"unexplored_exits":0,"danger_rooms":0,"map_format":"dot","raw_columns":["The Arena","270–270","1","0","0","dot"],"source_url":"https://gangien8000.ngrok.app/areas.html"}
-{"area":"Karnays Reconciliation","vnum_range":"42000–42000","rooms":1,"unexplored_exits":0,"danger_rooms":0,"map_format":"dot","raw_columns":["Karnays Reconciliation","42000–42000","1","0","0","dot"],"source_url":"https://gangien8000.ngrok.app/areas.html"}
-{"area":"Limbo","vnum_range":"2–2","rooms":1,"unexplored_exits":0,"danger_rooms":0,"map_format":"dot","raw_columns":["Limbo","2–2","1","0","0","dot"],"source_url":"https://gangien8000.ngrok.app/areas.html"}
-{"area":"Daikomu","vnum_range":"27517–27517","rooms":1,"unexplored_exits":1,"danger_rooms":0,"map_format":"dot","raw_columns":["Daikomu","27517–27517","1","1","0","dot"],"source_url":"https://gangien8000.ngrok.app/areas.html"}
+{"area":"Town of Blackmoor","vnum_range":"16800–17059","rooms":256,"map_format":"dot","source_url":"https://gangien8000.ngrok.app/areas.html"}
+{"area":"Arravale","vnum_range":"21000–21214","rooms":198,"map_format":"dot","source_url":"https://gangien8000.ngrok.app/areas.html"}
+{"area":"Sands of Fire","vnum_range":"6300–6453","rooms":152,"map_format":"dot","source_url":"https://gangien8000.ngrok.app/areas.html"}
+{"area":"Hobgoblin Keep","vnum_range":"1600–1732","rooms":126,"map_format":"dot","source_url":"https://gangien8000.ngrok.app/areas.html"}
+{"area":"Rock Tunnel Sewers","vnum_range":"90601–90726","rooms":125,"map_format":"dot","source_url":"https://gangien8000.ngrok.app/areas.html"}
+{"area":"Upper Reaches of Apshai","vnum_range":"16300–16426","rooms":122,"map_format":"dot","source_url":"https://gangien8000.ngrok.app/areas.html"}
+{"area":"Tunnels under Orborlon","vnum_range":"1000–1099","rooms":100,"map_format":"dot","source_url":"https://gangien8000.ngrok.app/areas.html"}
+{"area":"Myrlith Plains","vnum_range":"4501–4593","rooms":93,"map_format":"dot","source_url":"https://gangien8000.ngrok.app/areas.html"}
+{"area":"Misty Grove of Draywin","vnum_range":"7000–7121","rooms":92,"map_format":"dot","source_url":"https://gangien8000.ngrok.app/areas.html"}
+{"area":"Orc Holdings","vnum_range":"3100–3198","rooms":86,"map_format":"dot","source_url":"https://gangien8000.ngrok.app/areas.html"}
+{"area":"High Magus Tower","vnum_range":"18000–18095","rooms":74,"map_format":"dot","source_url":"https://gangien8000.ngrok.app/areas.html"}
+{"area":"Empire of Elandra","vnum_range":"70200–70270","rooms":71,"map_format":"dot","source_url":"https://gangien8000.ngrok.app/areas.html"}
+{"area":"Goblin Raiders Camp","vnum_range":"2734–2798","rooms":65,"map_format":"dot","source_url":"https://gangien8000.ngrok.app/areas.html"}
+{"area":"Village of Mistwood","vnum_range":"90801–90887","rooms":62,"map_format":"dot","source_url":"https://gangien8000.ngrok.app/areas.html"}
+{"area":"Isle of Myrlith","vnum_range":"2200–2295","rooms":60,"map_format":"dot","source_url":"https://gangien8000.ngrok.app/areas.html"}
+{"area":"Town of Knat","vnum_range":"80000–80061","rooms":59,"map_format":"dot","source_url":"https://gangien8000.ngrok.app/areas.html"}
+{"area":"Willowland","vnum_range":"9995–10105","rooms":59,"map_format":"dot","source_url":"https://gangien8000.ngrok.app/areas.html"}
+{"area":"Shadow Wood","vnum_range":"6000–6185","rooms":55,"map_format":"dot","source_url":"https://gangien8000.ngrok.app/areas.html"}
+{"area":"Garden, The","vnum_range":"5500–5667","rooms":50,"map_format":"dot","source_url":"https://gangien8000.ngrok.app/areas.html"}
+{"area":"Raylith Mountains","vnum_range":"4000–4049","rooms":50,"map_format":"dot","source_url":"https://gangien8000.ngrok.app/areas.html"}
+{"area":"Lost Civilization","vnum_range":"201–249","rooms":49,"map_format":"dot","source_url":"https://gangien8000.ngrok.app/areas.html"}
+{"area":"Haunted Cliff House","vnum_range":"5100–5199","rooms":48,"map_format":"dot","source_url":"https://gangien8000.ngrok.app/areas.html"}
+{"area":"Towers Pentad","vnum_range":"3701–3924","rooms":46,"map_format":"dot","source_url":"https://gangien8000.ngrok.app/areas.html"}
+{"area":"Scotia","vnum_range":"30000–30087","rooms":45,"map_format":"dot","source_url":"https://gangien8000.ngrok.app/areas.html"}
+{"area":"Undiscovered Sanctuary","vnum_range":"9700–9774","rooms":44,"map_format":"dot","source_url":"https://gangien8000.ngrok.app/areas.html"}
+{"area":"Shadow Wood Forest","vnum_range":"4600–4640","rooms":40,"map_format":"dot","source_url":"https://gangien8000.ngrok.app/areas.html"}
+{"area":"Cloud City of Ouranos","vnum_range":"31000–31039","rooms":40,"map_format":"dot","source_url":"https://gangien8000.ngrok.app/areas.html"}
+{"area":"Valley of the Rose","vnum_range":"4968–5082","rooms":36,"map_format":"dot","source_url":"https://gangien8000.ngrok.app/areas.html"}
+{"area":"Vanisias Vengeance","vnum_range":"9611–9645","rooms":35,"map_format":"dot","source_url":"https://gangien8000.ngrok.app/areas.html"}
+{"area":"Maidens Voyage - Part 1","vnum_range":"50800–50841","rooms":32,"map_format":"dot","source_url":"https://gangien8000.ngrok.app/areas.html"}
+{"area":"Southern Plains of Tyrith","vnum_range":"10550–10581","rooms":32,"map_format":"dot","source_url":"https://gangien8000.ngrok.app/areas.html"}
+{"area":"Maidens Voyage - Part 2","vnum_range":"50851–50885","rooms":31,"map_format":"dot","source_url":"https://gangien8000.ngrok.app/areas.html"}
+{"area":"Becklineon Castle","vnum_range":"70100–70150","rooms":27,"map_format":"dot","source_url":"https://gangien8000.ngrok.app/areas.html"}
+{"area":"Kendermore","vnum_range":"14900–14933","rooms":27,"map_format":"dot","source_url":"https://gangien8000.ngrok.app/areas.html"}
+{"area":"Aaralae Chateau","vnum_range":"14100–14188","rooms":24,"map_format":"dot","source_url":"https://gangien8000.ngrok.app/areas.html"}
+{"area":"Cremona Chasm","vnum_range":"61000–61057","rooms":18,"map_format":"dot","source_url":"https://gangien8000.ngrok.app/areas.html"}
+{"area":"Temple of the Moon","vnum_range":"70000–70018","rooms":18,"map_format":"dot","source_url":"https://gangien8000.ngrok.app/areas.html"}
+{"area":"Road Workers Camp","vnum_range":"8000–8011","rooms":12,"map_format":"dot","source_url":"https://gangien8000.ngrok.app/areas.html"}
+{"area":"Village of Elaevyan","vnum_range":"1909–1931","rooms":11,"map_format":"dot","source_url":"https://gangien8000.ngrok.app/areas.html"}
+{"area":"Blackmoor Manor","vnum_range":"400–409","rooms":9,"map_format":"dot","source_url":"https://gangien8000.ngrok.app/areas.html"}
+{"area":"Wolves Den(White Wolf HQ)","vnum_range":"55000–55001","rooms":2,"map_format":"dot","source_url":"https://gangien8000.ngrok.app/areas.html"}
+{"area":"Old Citadel Ruins","vnum_range":"1197–1198","rooms":2,"map_format":"dot","source_url":"https://gangien8000.ngrok.app/areas.html"}
+{"area":"The Arena","vnum_range":"270–270","rooms":1,"map_format":"dot","source_url":"https://gangien8000.ngrok.app/areas.html"}
+{"area":"Karnays Reconciliation","vnum_range":"42000–42000","rooms":1,"map_format":"dot","source_url":"https://gangien8000.ngrok.app/areas.html"}
+{"area":"Limbo","vnum_range":"2–2","rooms":1,"map_format":"dot","source_url":"https://gangien8000.ngrok.app/areas.html"}
+{"area":"Daikomu","vnum_range":"27517–27517","rooms":1,"map_format":"dot","source_url":"https://gangien8000.ngrok.app/areas.html"}

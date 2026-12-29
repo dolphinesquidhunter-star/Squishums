@@ -1,0 +1,120 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="492" height="572" viewBox="0 0 492 572"><title>Willowland map</title><style>.e{stroke:#777;stroke-width:2;fill:none}.r{fill:#e7edf2;stroke:#263746;stroke-width:1.5}.ud{font:11px sans-serif;fill:#15212b;text-anchor:middle}.panel-label{font:14px sans-serif;font-weight:bold;fill:#15212b}</style><rect width="100%" height="100%" fill="#fff"/><text x="8" y="16" class="panel-label">Region 1 · floor 0 · 59 rooms (e.g. The Bridge)</text><svg x="0" y="24" width="476" height="510" viewBox="0 0 476 510"><line class="e" x1="34" x2="34" y1="34" y2="68"></line><line class="e" x1="34" x2="34" y1="68" y2="34"></line><line class="e" x1="34" x2="34" y1="68" y2="102"></line><line class="e" x1="34" x2="34" y1="102" y2="68"></line><line class="e" x1="34" x2="34" y1="102" y2="136"></line><line class="e" x1="34" x2="34" y1="136" y2="102"></line><line class="e" x1="34" x2="68" y1="136" y2="136"></line><line class="e" x1="68" x2="102" y1="136" y2="136"></line><line class="e" x1="68" x2="34" y1="136" y2="136"></line><line class="e" x1="102" x2="136" y1="136" y2="136"></line><line class="e" x1="102" x2="68" y1="136" y2="136"></line><line class="e" x1="136" x2="136" y1="136" y2="170"></line><line class="e" x1="136" x2="102" y1="136" y2="136"></line><line class="e" x1="136" x2="136" y1="170" y2="136"></line><line class="e" x1="136" x2="136" y1="170" y2="204"></line><line class="e" x1="136" x2="136" y1="204" y2="170"></line><line class="e" x1="136" x2="102" y1="204" y2="204"></line><line class="e" x1="102" x2="136" y1="204" y2="204"></line><line class="e" x1="102" x2="102" y1="204" y2="238"></line><line class="e" x1="102" x2="102" y1="238" y2="204"></line><line class="e" x1="102" x2="136" y1="238" y2="238"></line><line class="e" x1="102" x2="102" y1="238" y2="272"></line><line class="e" x1="136" x2="170" y1="238" y2="238"></line><line class="e" x1="136" x2="102" y1="238" y2="238"></line><line class="e" x1="102" x2="102" y1="272" y2="238"></line><line class="e" x1="102" x2="102" y1="272" y2="306"></line><line class="e" x1="170" x2="204" y1="238" y2="238"></line><line class="e" x1="170" x2="136" y1="238" y2="238"></line><line class="e" x1="102" x2="102" y1="306" y2="272"></line><line class="e" x1="102" x2="136" y1="306" y2="306"></line><line class="e" x1="204" x2="204" y1="238" y2="272"></line><line class="e" x1="204" x2="170" y1="238" y2="238"></line><line class="e" x1="136" x2="136" y1="306" y2="340"></line><line class="e" x1="136" x2="102" y1="306" y2="306"></line><line class="e" x1="204" x2="204" y1="272" y2="238"></line><line class="e" x1="204" x2="238" y1="272" y2="272"></line><line class="e" x1="136" x2="136" y1="340" y2="306"></line><line class="e" x1="136" x2="102" y1="340" y2="340"></line><line class="e" x1="238" x2="272" y1="272" y2="272"></line><line class="e" x1="238" x2="204" y1="272" y2="272"></line><line class="e" x1="102" x2="136" y1="340" y2="340"></line><line class="e" x1="102" x2="102" y1="340" y2="374"></line><line class="e" x1="272" x2="306" y1="272" y2="272"></line><line class="e" x1="272" x2="238" y1="272" y2="272"></line><line class="e" x1="102" x2="102" y1="374" y2="340"></line><line class="e" x1="102" x2="102" y1="374" y2="408"></line><line class="e" x1="306" x2="306" y1="272" y2="238"></line><line class="e" x1="306" x2="272" y1="272" y2="272"></line><line class="e" x1="102" x2="102" y1="408" y2="374"></line><line class="e" x1="102" x2="102" y1="408" y2="442"></line><line class="e" x1="306" x2="340" y1="238" y2="238"></line><line class="e" x1="306" x2="306" y1="238" y2="272"></line><line class="e" x1="102" x2="102" y1="442" y2="408"></line><line class="e" x1="102" x2="136" y1="442" y2="442"></line><line class="e" x1="340" x2="374" y1="238" y2="238"></line><line class="e" x1="340" x2="306" y1="238" y2="238"></line><line class="e" x1="136" x2="170" y1="442" y2="442"></line><line class="e" x1="136" x2="102" y1="442" y2="442"></line><line class="e" x1="374" x2="408" y1="238" y2="238"></line><line class="e" x1="374" x2="340" y1="238" y2="238"></line><line class="e" x1="170" x2="204" y1="442" y2="442"></line><line class="e" x1="170" x2="136" y1="442" y2="442"></line><line class="e" x1="408" x2="408" y1="238" y2="204"></line><line class="e" x1="408" x2="442" y1="238" y2="238"></line><line class="e" x1="408" x2="374" y1="238" y2="238"></line><line class="e" x1="204" x2="204" y1="442" y2="408"></line><line class="e" x1="204" x2="238" y1="442" y2="442"></line><line class="e" x1="204" x2="204" y1="442" y2="476"></line><line class="e" x1="204" x2="170" y1="442" y2="442"></line><line class="e" x1="408" x2="408" y1="204" y2="170"></line><line class="e" x1="408" x2="408" y1="204" y2="238"></line><line class="e" x1="442" x2="442" y1="238" y2="272"></line><line class="e" x1="442" x2="408" y1="238" y2="238"></line><line class="e" x1="204" x2="238" y1="408" y2="408"></line><line class="e" x1="204" x2="204" y1="408" y2="442"></line><line class="e" x1="204" x2="170" y1="408" y2="408"></line><line class="e" x1="238" x2="204" y1="442" y2="442"></line><line class="e" x1="204" x2="204" y1="476" y2="442"></line><line class="e" x1="408" x2="408" y1="170" y2="204"></line><line class="e" x1="442" x2="442" y1="272" y2="238"></line><line class="e" x1="442" x2="442" y1="272" y2="306"></line><line class="e" x1="238" x2="204" y1="408" y2="408"></line><line class="e" x1="170" x2="204" y1="408" y2="408"></line><line class="e" x1="442" x2="442" y1="306" y2="272"></line><line class="e" x1="442" x2="442" y1="306" y2="340"></line><line class="e" x1="442" x2="442" y1="340" y2="306"></line><line class="e" x1="442" x2="408" y1="340" y2="340"></line><line class="e" x1="408" x2="442" y1="340" y2="340"></line><line class="e" x1="408" x2="408" y1="340" y2="374"></line><line class="e" x1="408" x2="408" y1="374" y2="340"></line><line class="e" x1="408" x2="408" y1="374" y2="408"></line><line class="e" x1="408" x2="408" y1="408" y2="374"></line><line class="e" x1="408" x2="374" y1="408" y2="408"></line><line class="e" x1="374" x2="408" y1="408" y2="408"></line><line class="e" x1="374" x2="340" y1="408" y2="408"></line><line class="e" x1="340" x2="340" y1="408" y2="374"></line><line class="e" x1="340" x2="374" y1="408" y2="408"></line><line class="e" x1="340" x2="340" y1="408" y2="442"></line><line class="e" x1="340" x2="306" y1="408" y2="408"></line><line class="e" x1="340" x2="340" y1="374" y2="340"></line><line class="e" x1="340" x2="340" y1="374" y2="408"></line><line class="e" x1="340" x2="306" y1="374" y2="374"></line><line class="e" x1="340" x2="340" y1="442" y2="408"></line><line class="e" x1="306" x2="272" y1="408" y2="408"></line><line class="e" x1="340" x2="340" y1="340" y2="374"></line><line class="e" x1="306" x2="306" y1="374" y2="340"></line><line class="e" x1="306" x2="340" y1="374" y2="374"></line><line class="e" x1="272" x2="272" y1="408" y2="442"></line><line class="e" x1="306" x2="306" y1="340" y2="306"></line><line class="e" x1="306" x2="306" y1="340" y2="374"></line><line class="e" x1="272" x2="68" y1="442" y2="442"></line><line class="e" x1="306" x2="306" y1="306" y2="340"></line><line class="e" x1="68" x2="238" y1="442" y2="442"></line><g><title>#9995 The Bridge
+Floyd the Pink Flamingo is here flailing his wings about
+Floyd sguwa il Qithleqel
+Floyd shakes his head in response to your question.
+Floyd says, "Tu U ig Kwaaqath's lthiuhang stuhf Kwigure owe go esse us Kweong"
+Floyd tells you, "Sawqega le na thaiwg ane Suwwes Qithleqel"
+Floyd tells you, "stwaisa lifa luga le thaing na Qywwaluh Qeithng qaketha qehluhyur"
+Floyd tells you, "Oey gio kuhng na uhkethgilueh natha ysakyw eh oeyth sheythhaos"
+Floyd tells you, "Testa oeyth lthibaws tatha suww qa gema kthyulkyw owe ahsheoiqwa"</title><rect class="r " height="18" rx="3" width="18" x="25" y="25"></rect><text class="ud" x="34" y="38"></text></g><g><title>#9996 Entrance to Peck Village
+</title><rect class="r " height="18" rx="3" width="18" x="25" y="59"></rect><text class="ud" x="34" y="72"></text></g><g><title>#9997 Center of Village
+A big brown acorn lies here
+(Wild-eyed) A Weredog sniffs at the ground here
+(Wild-eyed) A Weredog sniffs at the ground here
+A Weredog snarls at you, for some reason.
+A Weredog pounces on you, pinning you to the ground.
+You parry A Weredog's attack.
+A Weredog's bite scratches you.
+You parry A Weredog's attack.</title><rect class="r " height="18" rx="3" width="18" x="25" y="93"></rect><text class="ud" x="34" y="106"></text></g><g><title>#10025 Southern Edge of Square
+(Wild-eyed) A Weredog sniffs at the ground here
+(Wild-eyed) A Weredog sniffs at the ground here
+A Weredog snarls at you, for some reason.
+A Weredog pounces on you, pinning you to the ground.
+You parry A Weredog's attack.
+You parry A Weredog's attack.
+A Weredog's bite nicks you!
+A Weredog snarls at you, for some reason.</title><rect class="r " height="18" rx="3" width="18" x="25" y="127"></rect><text class="ud" x="34" y="140"></text></g><g><title>#10026 Trail to the Crossroads
+</title><rect class="r " height="18" rx="3" width="18" x="59" y="127"></rect><text class="ud" x="68" y="140"></text></g><g><title>#10027 Trail to the Crossroads
+</title><rect class="r " height="18" rx="3" width="18" x="93" y="127"></rect><text class="ud" x="102" y="140"></text></g><g><title>#10028 Trail to the Crossroads
+</title><rect class="r " height="18" rx="3" width="18" x="127" y="127"></rect><text class="ud" x="136" y="140"></text></g><g><title>#10029 Wall of Showers
+A cascading waterfall tumbles down a cliff here</title><rect class="r " height="18" rx="3" width="18" x="127" y="161"></rect><text class="ud" x="136" y="174"></text></g><g><title>#10030 On to the Crossroads
+</title><rect class="r " height="18" rx="3" width="18" x="127" y="195"></rect><text class="ud" x="136" y="208"></text></g><g><title>#10031 Approaching the Crossroads
+</title><rect class="r " height="18" rx="3" width="18" x="93" y="195"></rect><text class="ud" x="102" y="208"></text></g><g><title>#10032 At the Crossroads
+An Apprentice Armorsmith sits upon the wagon
+An Apprentice Armorsmith stywws na siveh le i maest owe tests ngesh.
+An Apprentice Armorsmith opens the door.
+An Apprentice Armorsmith says, "Tyththo Tyththo!! maast thuvtl yst owe val oeyth ithgeth thastvilyaang stuwa Y siul"
+An Apprentice Armorsmith says, "Heqengo qih gahng oeyth acyustgahl wufa Ithhewng na Ithgethsgun"
+An Apprentice Armorsmith beckons you follow him through rain, snow, dragons' lairs and even *gulp* lag.</title><rect class="r " height="18" rx="3" width="18" x="93" y="229"></rect><text class="ud" x="102" y="242"></text></g><g><title>#10033 West Tavern Road
+</title><rect class="r " height="18" rx="3" width="18" x="127" y="229"></rect><text class="ud" x="136" y="242"></text></g><g><title>#10105 Trail on the Plains
+</title><rect class="r " height="18" rx="3" width="18" x="93" y="263"></rect><text class="ud" x="102" y="276"></text></g><g><title>#10034 West Tavern Road
+</title><rect class="r " height="18" rx="3" width="18" x="161" y="229"></rect><text class="ud" x="170" y="242"></text></g><g><title>#10104 Edge of Battlefield
+A Vahlkarian Mercenary looks for his next opponent.</title><rect class="r " height="18" rx="3" width="18" x="93" y="297"></rect><text class="ud" x="102" y="310"></text></g><g><title>#10037 Bend in West Tavern Road
+</title><rect class="r " height="18" rx="3" width="18" x="195" y="229"></rect><text class="ud" x="204" y="242"></text></g><g><title>#10100 On the Battlefield
+</title><rect class="r " height="18" rx="3" width="18" x="127" y="297"></rect><text class="ud" x="136" y="310"></text></g><g><title>#10038 At the Woodlot Tavern
+(Wild-eyed) A Vahlkarian soldier is here looking for YOU!!!
+A Vahlkarian Soldier scowls angrily at you.
+A Vahlkarian Soldier says, "U saaf na qiqo vuthw nao qiww na "Githfang" eha."
+A Vahlkarian Soldier says, "Tiba oey saah tath Qithleqel?"</title><rect class="r " height="18" rx="3" width="18" x="195" y="263"></rect><text class="ud" x="204" y="276"></text></g><g><title>#10096 On the Battlefield
+</title><rect class="r " height="18" rx="3" width="18" x="127" y="331"></rect><text class="ud" x="136" y="344"></text></g><g><title>#10041 East Tavern Road
+</title><rect class="r " height="18" rx="3" width="18" x="229" y="263"></rect><text class="ud" x="238" y="276"></text></g><g><title>#10093 Middle of the Plains
+</title><rect class="r " height="18" rx="3" width="18" x="93" y="331"></rect><text class="ud" x="102" y="344"></text></g><g><title>#10042 Middle of Tavern Road
+</title><rect class="r " height="18" rx="3" width="18" x="263" y="263"></rect><text class="ud" x="272" y="276"></text></g><g><title>#10092 Southern End of Battlefield
+</title><rect class="r " height="18" rx="3" width="18" x="93" y="365"></rect><text class="ud" x="102" y="378"></text></g><g><title>#10043 Beginning of East Tavern Road
+</title><rect class="r " height="18" rx="3" width="18" x="297" y="263"></rect><text class="ud" x="306" y="276"></text></g><g><title>#10091 Trail on the Plains
+</title><rect class="r " height="18" rx="3" width="18" x="93" y="399"></rect><text class="ud" x="102" y="412"></text></g><g><title>#10044 Southern Field
+</title><rect class="r " height="18" rx="3" width="18" x="297" y="229"></rect><text class="ud" x="306" y="242"></text></g><g><title>#10090 Junction
+</title><rect class="r " height="18" rx="3" width="18" x="93" y="433"></rect><text class="ud" x="102" y="446"></text></g><g><title>#10045 Middle of Hay Field
+</title><rect class="r " height="18" rx="3" width="18" x="331" y="229"></rect><text class="ud" x="340" y="242"></text></g><g><title>#10089 Sloping Path
+</title><rect class="r " height="18" rx="3" width="18" x="127" y="433"></rect><text class="ud" x="136" y="446"></text></g><g><title>#10046 Eastern Hay Field
+</title><rect class="r " height="18" rx="3" width="18" x="365" y="229"></rect><text class="ud" x="374" y="242"></text></g><g><title>#10087 Western Edge of Village
+</title><rect class="r " height="18" rx="3" width="18" x="161" y="433"></rect><text class="ud" x="170" y="446"></text></g><g><title>#10047 Junction
+</title><rect class="r " height="18" rx="3" width="18" x="399" y="229"></rect><text class="ud" x="408" y="242"></text></g><g><title>#10079 Center of Village
+</title><rect class="r " height="18" rx="3" width="18" x="195" y="433"></rect><text class="ud" x="204" y="446"></text></g><g><title>#10048 Path to Razzelle Lake
+</title><rect class="r " height="18" rx="3" width="18" x="399" y="195"></rect><text class="ud" x="408" y="208"></text></g><g><title>#10057 Beginning of Mountain Path
+</title><rect class="r " height="18" rx="3" width="18" x="433" y="229"></rect><text class="ud" x="442" y="242"></text></g><g><title>#10080 North Lodge
+An Elite Vahlkarian militiaman is here searching for YOU!!!
+A Vahlkarian Elite Militiaman lowers his head, stamps his foot three times and runs toward you screaming..
+You parry A Vahlkarian Elite Militiaman's attack.
+You parry A Vahlkarian Elite Militiaman's attack.
+A Vahlkarian Elite Militiaman DISARMS you!
+You dodge A Vahlkarian Elite Militiaman's attack.</title><rect class="r " height="18" rx="3" width="18" x="195" y="399"></rect><text class="ud" x="204" y="412"></text></g><g><title>#10078 East Side
+</title><rect class="r " height="18" rx="3" width="18" x="229" y="433"></rect><text class="ud" x="238" y="446"></text></g><g><title>#10083 South Lodge
+You parry AN Elite Tierraslean Militiaman's attack.
+You parry AN Elite Tierraslean Militiaman's attack.
+AN Elite Tierraslean Militiaman's kick grazes you.
+You dodge AN Elite Tierraslean Militiaman's attack.
+AN Elite Tierraslean Militiaman utters the words, 'yzzbrunsozgg'.
+You grow feeble from a powerful curse.</title><rect class="r " height="18" rx="3" width="18" x="195" y="467"></rect><text class="ud" x="204" y="480"></text></g><g><title>#10049 At the Lake
+An Elite Vahlkarian militiaman is here seaching for YOU!!!
+A Vahlkarian Elite Militiaman tells you, "We finally caught the Peck and the baby."
+A Vahlkarian Elite Militiaman tells you, "They are in the mountain camp as we speak."</title><rect class="r " height="18" rx="3" width="18" x="399" y="161"></rect><text class="ud" x="408" y="174"></text></g><g><title>#10058 Mountain Trail
+</title><rect class="r " height="18" rx="3" width="18" x="433" y="263"></rect><text class="ud" x="442" y="276"></text></g><g><title>#10081 Eastern Room
+A Unit Commander is here searching for something.
+Unit Commander is shrouded in flowing shadow and light.
+Unit Commander tells you, "Hey you there!"
+Unit Commander tells you, "Get this report to Captain Krill in Galadorn A.S.A.P."
+Unit Commander gives you a Field Report.
+Unit Commander tells you, "It is vital that you get this report to him."
+Unit Commander tells you, "Good luck and travel with darkness"</title><rect class="r " height="18" rx="3" width="18" x="229" y="399"></rect><text class="ud" x="238" y="412"></text></g><g><title>#10082 Western Room
+An Elite Vahlkarian militiaman is here searching for YOU!!!
+A Vahlkarian Elite Militiaman tells you, "Hey you there!!"
+A Vahlkarian Elite Militiaman tells you, "We are searching for a Dicini baby that bears the mark."
+A Vahlkarian Elite Militiaman tells you, "If you should find her, bring her to Queen Bavmorta."
+A Vahlkarian Elite Militiaman tells you, "Good luck and travel in Darkness"</title><rect class="r " height="18" rx="3" width="18" x="161" y="399"></rect><text class="ud" x="170" y="412"></text></g><g><title>#10059 Mountain Trail
+</title><rect class="r " height="18" rx="3" width="18" x="433" y="297"></rect><text class="ud" x="442" y="310"></text></g><g><title>#10060 Bend in the Trail
+</title><rect class="r " height="18" rx="3" width="18" x="433" y="331"></rect><text class="ud" x="442" y="344"></text></g><g><title>#10061 More Climbing
+</title><rect class="r " height="18" rx="3" width="18" x="399" y="331"></rect><text class="ud" x="408" y="344"></text></g><g><title>#10062 At the Top
+</title><rect class="r " height="18" rx="3" width="18" x="399" y="365"></rect><text class="ud" x="408" y="378"></text></g><g><title>#10063 Bend at the Top
+</title><rect class="r " height="18" rx="3" width="18" x="399" y="399"></rect><text class="ud" x="408" y="412"></text></g><g><title>#10064 Edge of Vahlkarian Camp
+An Elite Vahlkarian militiaman is here seaching for YOU!!!
+A Vahlkarian Elite Militiaman tells you how truly glad he is that you are here.
+A Vahlkarian Elite Militiaman tells you, "We had a small problem here last night."
+A Vahlkarian Elite Militiaman tells you, "It seems that the Peck and the baby escaped sometime druing the night."</title><rect class="r " height="18" rx="3" width="18" x="365" y="399"></rect><text class="ud" x="374" y="412"></text></g><g><title>#10065 Center of Camp
+</title><rect class="r " height="18" rx="3" width="18" x="331" y="399"></rect><text class="ud" x="340" y="412"></text></g><g><title>#10066 Hiding behind Rock
+</title><rect class="r " height="18" rx="3" width="18" x="331" y="365"></rect><text class="ud" x="340" y="378"></text></g><g><title>#10072 Behind Tent
+</title><rect class="r " height="18" rx="3" width="18" x="331" y="433"></rect><text class="ud" x="340" y="446"></text></g><g><title>#10074 Sliding
+</title><rect class="r " height="18" rx="3" width="18" x="297" y="399"></rect><text class="ud" x="306" y="412"></text></g><g><title>#10067 Behind a Tent
+</title><rect class="r " height="18" rx="3" width="18" x="331" y="331"></rect><text class="ud" x="340" y="344"></text></g><g><title>#10069 Another Boulder
+An Elite Vahlkarian militiaman is here seaching for YOU!!!
+A Vahlkarian Elite Militiaman says, "Don't tell anyone, the Peck and the baby got away last night."
+A Vahlkarian Elite Militiaman says, "If you find her, bring her to Queen Bavmorta."</title><rect class="r " height="18" rx="3" width="18" x="297" y="365"></rect><text class="ud" x="306" y="378"></text></g><g><title>#10075 Still Sliding
+</title><rect class="r " height="18" rx="3" width="18" x="263" y="399"></rect><text class="ud" x="272" y="412"></text></g><g><title>#10070 Behind the Royal Tent
+</title><rect class="r " height="18" rx="3" width="18" x="297" y="331"></rect><text class="ud" x="306" y="344"></text></g><g><title>#10076 Around the Boulder
+</title><rect class="r " height="18" rx="3" width="18" x="263" y="433"></rect><text class="ud" x="272" y="446"></text></g><g><title>#10071 Inside Royal Tent
+Princess Sorsha stands here poised to attack.
+Sorsha blinks at you in confusion.
+Sorsha wants you to show some interest and is flirting with you.
+Sorsha says, "Do you think I am attractive?"</title><rect class="r " height="18" rx="3" width="18" x="297" y="297"></rect><text class="ud" x="306" y="310"></text></g><g><title>#10077 Base of the Mountain
+</title><rect class="r " height="18" rx="3" width="18" x="59" y="433"></rect><text class="ud" x="68" y="446"></text></g></svg></svg>

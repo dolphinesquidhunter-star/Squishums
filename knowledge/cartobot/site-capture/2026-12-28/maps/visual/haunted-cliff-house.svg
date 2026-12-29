@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="254" height="1006" viewBox="0 0 254 1006">
+<title>Haunted Cliff House — area map</title>
+<style>.e{stroke:#777;stroke-width:2;fill:none}.r{fill:#e7edf2;stroke:#263746;stroke-width:1.5}.ud{font:11px sans-serif;fill:#15212b;text-anchor:middle}.panel-label{font:14px sans-serif;font-weight:bold;fill:#15212b}</style>
+<rect width="100%" height="100%" fill="#fff"/>
+<text x="8" y="16" class="panel-label">Region 1 · floor 2 · 1 rooms (e.g. Attic)</text><svg x="0" y="24" width="68" height="68" viewBox="0 0 68 68"><g><title>#5141 Attic
+A pool of spilled blood lies here. (4)
+The corpse of a stirge lies here. (3)</title><rect class="r " height="18" rx="3" width="18" x="25" y="25"></rect><text class="ud" x="34" y="38">▼</text></g></svg>
+<text x="8" y="138" class="panel-label">Region 1 · floor 1 · 17 rooms (e.g. Gallery)</text><svg x="0" y="146" width="238" height="204" viewBox="0 0 238 204"><line class="e" x1="102" x2="102" y1="136" y2="102"></line><line class="e" x1="102" x2="136" y1="136" y2="136"></line><line class="e" x1="102" x2="68" y1="136" y2="136"></line><line class="e" x1="102" x2="102" y1="102" y2="68"></line><line class="e" x1="102" x2="136" y1="102" y2="102"></line><line class="e" x1="102" x2="102" y1="102" y2="136"></line><line class="e" x1="136" x2="170" y1="136" y2="136"></line><line class="e" x1="136" x2="136" y1="136" y2="170"></line><line class="e" x1="136" x2="102" y1="136" y2="136"></line><line class="e" x1="68" x2="102" y1="136" y2="136"></line><line class="e" x1="68" x2="68" y1="136" y2="170"></line><line class="e" x1="68" x2="34" y1="136" y2="136"></line><line class="e" x1="102" x2="102" y1="68" y2="34"></line><line class="e" x1="102" x2="136" y1="68" y2="68"></line><line class="e" x1="102" x2="102" y1="68" y2="102"></line><line class="e" x1="136" x2="102" y1="102" y2="102"></line><line class="e" x1="170" x2="204" y1="136" y2="136"></line><line class="e" x1="170" x2="170" y1="136" y2="170"></line><line class="e" x1="170" x2="136" y1="136" y2="136"></line><line class="e" x1="136" x2="136" y1="170" y2="136"></line><line class="e" x1="68" x2="68" y1="170" y2="136"></line><line class="e" x1="34" x2="68" y1="136" y2="136"></line><line class="e" x1="34" x2="34" y1="136" y2="170"></line><line class="e" x1="102" x2="102" y1="34" y2="68"></line><line class="e" x1="136" x2="102" y1="68" y2="68"></line><line class="e" x1="204" x2="204" y1="136" y2="170"></line><line class="e" x1="204" x2="170" y1="136" y2="136"></line><line class="e" x1="170" x2="170" y1="170" y2="136"></line><line class="e" x1="34" x2="34" y1="170" y2="136"></line><line class="e" x1="204" x2="204" y1="170" y2="136"></line><g><title>#5125 Gallery
+</title><rect class="r " height="18" rx="3" width="18" x="93" y="127"></rect><text class="ud" x="102" y="140">▼</text></g><g><title>#5134 Hallway
+</title><rect class="r" height="18" rx="3" width="18" x="93" y="93"></rect><text class="ud" x="102" y="106"></text></g><g><title>#5135 Hallway
+</title><rect class="r " height="18" rx="3" width="18" x="127" y="127"></rect><text class="ud" x="136" y="140"></text></g><g><title>#5126 Hallway
+</title><rect class="r" height="18" rx="3" width="18" x="59" y="127"></rect><text class="ud" x="68" y="140"></text></g><g><title>#5161 Patio
+The sliced-off leg of a giant ant is lying here.
+A pool of spilled blood lies here.</title><rect class="r " height="18" rx="3" width="18" x="59" y="93"></rect><text class="ud" x="68" y="106">▼</text></g><g><title>#5133 Hallway
+</title><rect class="r" height="18" rx="3" width="18" x="93" y="59"></rect><text class="ud" x="102" y="72"></text></g><g><title>#5130 Bedroom
+A large wooden chest sits here. Its timbers are cracked and broken.</title><rect class="r" height="18" rx="3" width="18" x="127" y="93"></rect><text class="ud" x="136" y="106"></text></g><g><title>#5136 Hallway
+</title><rect class="r" height="18" rx="3" width="18" x="161" y="127"></rect><text class="ud" x="170" y="140"></text></g><g><title>#5140 Bedroom
+The spilled guts of a large black spider makes you lose your appetite.
+A pool of spilled blood lies here. (2)
+The severed head of a large black spider is lying here.
+The corpse of a large black spider lies here.</title><rect class="r " height="18" rx="3" width="18" x="127" y="161"></rect><text class="ud" x="136" y="174"></text></g><g><title>#5129 Master Bedroom
+A termite and worm infested armoire lies here.
+A pool of spilled blood lies here.</title><rect class="r" height="18" rx="3" width="18" x="59" y="161"></rect><text class="ud" x="68" y="174"></text></g><g><title>#5127 End of the Hallway
+</title><rect class="r" height="18" rx="3" width="18" x="25" y="127"></rect><text class="ud" x="34" y="140"></text></g><g><title>#5132 Landing
+</title><rect class="r" height="18" rx="3" width="18" x="93" y="25"></rect><text class="ud" x="102" y="38">▲▼</text></g><g><title>#5131 Storage Room
+</title><rect class="r" height="18" rx="3" width="18" x="127" y="59"></rect><text class="ud" x="136" y="72"></text></g><g><title>#5137 End of Hallway
+</title><rect class="r" height="18" rx="3" width="18" x="195" y="127"></rect><text class="ud" x="204" y="140"></text></g><g><title>#5139 Bedroom
+The severed head of a giant ant is lying here.
+A pool of spilled blood lies here. (4)
+The severed head of a goblin warrior is lying here.
+The spilled guts of a goblin warrior makes you lose your appetite.</title><rect class="r" height="18" rx="3" width="18" x="161" y="161"></rect><text class="ud" x="170" y="174"></text></g><g><title>#5128 Western Bedroom
+The severed head of a giant ant is lying here.
+A pool of spilled blood lies here.</title><rect class="r " height="18" rx="3" width="18" x="25" y="161"></rect><text class="ud" x="34" y="174"></text></g><g><title>#5138 Eastern Bedroom
+</title><rect class="r" height="18" rx="3" width="18" x="195" y="161"></rect><text class="ud" x="204" y="174"></text></g></svg>
+<text x="8" y="396" class="panel-label">Region 1 · floor 0 · 28 rooms (e.g. Before the gate)</text><svg x="0" y="404" width="204" height="374" viewBox="0 0 204 374"><line class="e" x1="102" x2="102" y1="204" y2="170"></line><line class="e" x1="102" x2="102" y1="204" y2="238"></line><line class="e" x1="102" x2="102" y1="170" y2="136"></line><line class="e" x1="102" x2="136" y1="170" y2="170"></line><line class="e" x1="102" x2="102" y1="170" y2="204"></line><line class="e" x1="102" x2="68" y1="170" y2="170"></line><line class="e" x1="102" x2="102" y1="238" y2="204"></line><line class="e" x1="102" x2="102" y1="238" y2="272"></line><line class="e" x1="102" x2="102" y1="136" y2="102"></line><line class="e" x1="102" x2="136" y1="136" y2="136"></line><line class="e" x1="102" x2="102" y1="136" y2="170"></line><line class="e" x1="102" x2="68" y1="136" y2="136"></line><line class="e" x1="136" x2="136" y1="170" y2="102"></line><line class="e" x1="136" x2="102" y1="170" y2="170"></line><line class="e" x1="68" x2="68" y1="170" y2="102"></line><line class="e" x1="68" x2="102" y1="170" y2="170"></line><line class="e" x1="102" x2="102" y1="272" y2="238"></line><line class="e" x1="102" x2="102" y1="272" y2="306"></line><line class="e" x1="102" x2="102" y1="102" y2="68"></line><line class="e" x1="102" x2="170" y1="102" y2="102"></line><line class="e" x1="102" x2="102" y1="102" y2="136"></line><line class="e" x1="102" x2="34" y1="102" y2="102"></line><line class="e" x1="136" x2="170" y1="136" y2="136"></line><line class="e" x1="136" x2="136" y1="136" y2="204"></line><line class="e" x1="136" x2="102" y1="136" y2="136"></line><line class="e" x1="68" x2="68" y1="136" y2="68"></line><line class="e" x1="68" x2="102" y1="136" y2="136"></line><line class="e" x1="68" x2="68" y1="136" y2="204"></line><line class="e" x1="68" x2="34" y1="136" y2="136"></line><line class="e" x1="136" x2="136" y1="102" y2="68"></line><line class="e" x1="136" x2="136" y1="102" y2="170"></line><line class="e" x1="136" x2="102" y1="102" y2="68"></line><line class="e" x1="68" x2="68" y1="102" y2="34"></line><line class="e" x1="68" x2="68" y1="102" y2="170"></line><line class="e" x1="102" x2="102" y1="306" y2="272"></line><line class="e" x1="102" x2="102" y1="306" y2="340"></line><line class="e" x1="102" x2="102" y1="68" y2="34"></line><line class="e" x1="102" x2="136" y1="68" y2="102"></line><line class="e" x1="102" x2="102" y1="68" y2="102"></line><line class="e" x1="170" x2="102" y1="102" y2="102"></line><line class="e" x1="34" x2="102" y1="102" y2="102"></line><line class="e" x1="170" x2="170" y1="136" y2="170"></line><line class="e" x1="170" x2="136" y1="136" y2="136"></line><line class="e" x1="136" x2="136" y1="204" y2="136"></line><line class="e" x1="136" x2="170" y1="204" y2="170"></line><line class="e" x1="68" x2="68" y1="68" y2="136"></line><line class="e" x1="68" x2="68" y1="204" y2="136"></line><line class="e" x1="34" x2="68" y1="136" y2="136"></line><line class="e" x1="136" x2="136" y1="68" y2="102"></line><line class="e" x1="136" x2="34" y1="68" y2="68"></line><line class="e" x1="68" x2="34" y1="34" y2="68"></line><line class="e" x1="68" x2="68" y1="34" y2="102"></line><line class="e" x1="102" x2="102" y1="340" y2="306"></line><line class="e" x1="102" x2="136" y1="34" y2="34"></line><line class="e" x1="102" x2="102" y1="34" y2="68"></line><line class="e" x1="170" x2="170" y1="170" y2="136"></line><line class="e" x1="170" x2="136" y1="170" y2="204"></line><line class="e" x1="34" x2="136" y1="68" y2="68"></line><line class="e" x1="34" x2="68" y1="68" y2="34"></line><line class="e" x1="136" x2="102" y1="34" y2="34"></line><g><title>#5100 Before the gate
+A member of the Knat Town Militia is watching the house.
+Will Stoutly says, "Boy, am I glad to see you!"
+Will Stoutly says, "Did the town council send you?"</title><rect class="r" height="18" rx="3" width="18" x="93" y="195"></rect><text class="ud" x="102" y="208"></text></g><g><title>#5101 Front of a Mansion
+</title><rect class="r " height="18" rx="3" width="18" x="93" y="161"></rect><text class="ud" x="102" y="174"></text></g><g><title>#5196 On an Overgrown Trail
+</title><rect class="r" height="18" rx="3" width="18" x="93" y="229"></rect><text class="ud" x="102" y="242"></text></g><g><title>#5110 Entrance Hall
+</title><rect class="r" height="18" rx="3" width="18" x="93" y="127"></rect><text class="ud" x="102" y="140">▲</text></g><g><title>#5109 Southeast Corner of the Yard
+</title><rect class="r " height="18" rx="3" width="18" x="127" y="161"></rect><text class="ud" x="136" y="174"></text></g><g><title>#5102 Southwest Corner of the Yard
+</title><rect class="r" height="18" rx="3" width="18" x="59" y="161"></rect><text class="ud" x="68" y="174"></text></g><g><title>#5197 North of the Knat River
+</title><rect class="r" height="18" rx="3" width="18" x="93" y="263"></rect><text class="ud" x="102" y="276"></text></g><g><title>#5123 North Hallway
+</title><rect class="r" height="18" rx="3" width="18" x="93" y="93"></rect><text class="ud" x="102" y="106"></text></g><g><title>#5121 Eastern Hallway
+</title><rect class="r" height="18" rx="3" width="18" x="127" y="127"></rect><text class="ud" x="136" y="140"></text></g><g><title>#5111 West Wing Hall
+</title><rect class="r" height="18" rx="3" width="18" x="59" y="127"></rect><text class="ud" x="68" y="140"></text></g><g><title>#5108 East Yard
+</title><rect class="r " height="18" rx="3" width="18" x="127" y="93"></rect><text class="ud" x="136" y="106">▼</text></g><g><title>#5103 West Yard
+</title><rect class="r" height="18" rx="3" width="18" x="59" y="93"></rect><text class="ud" x="68" y="106">▲</text></g><g><title>#5198 On a Bridge Over the River Knat
+</title><rect class="r" height="18" rx="3" width="18" x="93" y="297"></rect><text class="ud" x="102" y="310"></text></g><g><title>#5124 North East Hallway
+</title><rect class="r" height="18" rx="3" width="18" x="93" y="59"></rect><text class="ud" x="102" y="72"></text></g><g><title>#5116 Withdrawing Room
+</title><rect class="r" height="18" rx="3" width="18" x="161" y="93"></rect><text class="ud" x="170" y="106"></text></g><g><title>#5115 Dining Room
+</title><rect class="r" height="18" rx="3" width="18" x="25" y="93"></rect><text class="ud" x="34" y="106"></text></g><g><title>#5122 End of hallway
+A pool of spilled blood lies here.</title><rect class="r" height="18" rx="3" width="18" x="161" y="127"></rect><text class="ud" x="170" y="140"></text></g><g><title>#5119 A Room of Unknown Purpose
+</title><rect class="r" height="18" rx="3" width="18" x="127" y="195"></rect><text class="ud" x="136" y="208"></text></g><g><title>#5113 Study
+</title><rect class="r" height="18" rx="3" width="18" x="59" y="59"></rect><text class="ud" x="68" y="72"></text></g><g><title>#5112 Library
+</title><rect class="r " height="18" rx="3" width="18" x="59" y="195"></rect><text class="ud" x="68" y="208"></text></g><g><title>#5114 Sunroom
+A pile of refuse lies here.
+An eye stares blankly back at you from the ground.
+The corpse of a goblin warrior lies here.
+A pool of spilled blood lies here.</title><rect class="r" height="18" rx="3" width="18" x="25" y="127"></rect><text class="ud" x="34" y="140"></text></g><g><title>#5107 Northeast Corner of the Yard
+A pool of spilled blood lies here.</title><rect class="r" height="18" rx="3" width="18" x="127" y="59"></rect><text class="ud" x="136" y="72"></text></g><g><title>#5105 Northwest Corner of the Yard
+</title><rect class="r " height="18" rx="3" width="18" x="59" y="25"></rect><text class="ud" x="68" y="38"></text></g><g><title>#5199 Before the Knat Bridge
+</title><rect class="r" height="18" rx="3" width="18" x="93" y="331"></rect><text class="ud" x="102" y="344"></text></g><g><title>#5117 Kitchen
+</title><rect class="r" height="18" rx="3" width="18" x="93" y="25"></rect><text class="ud" x="102" y="38">▲</text></g><g><title>#5120 A Room of Unknown Purpose
+</title><rect class="r" height="18" rx="3" width="18" x="161" y="161"></rect><text class="ud" x="170" y="174"></text></g><g><title>#5106 Backyard
+</title><rect class="r " height="18" rx="3" width="18" x="25" y="59"></rect><text class="ud" x="34" y="72"></text></g><g><title>#5118 Scullery
+Hideous screams, as if a soul in torment, rise from the darkness
+below.</title><rect class="r" height="18" rx="3" width="18" x="127" y="25"></rect><text class="ud" x="136" y="38">▼</text></g></svg>
+<text x="8" y="824" class="panel-label">Region 1 · floor -1 · 2 rooms (e.g. Inside the well)</text><svg x="0" y="832" width="68" height="136" viewBox="0 0 68 136"><g><title>#5104 Inside the well
+A crevice in the well wall can be seen here.
+A pool of spilled blood lies here.</title><rect class="r" height="18" rx="3" width="18" x="25" y="93"></rect><text class="ud" x="34" y="106">▲</text></g><g><title>#5142 Winecellar
+The rotting corpse of an armored warrior is sprawled here.
+A pool of spilled blood lies here.</title><rect class="r " height="18" rx="3" width="18" x="25" y="25"></rect><text class="ud" x="34" y="38">▲</text></g></svg>
+</svg>

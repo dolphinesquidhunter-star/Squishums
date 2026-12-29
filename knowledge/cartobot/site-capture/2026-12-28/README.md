@@ -1,47 +1,52 @@
-# Cartobot website knowledge archive
+# Dawn of Demise world-knowledge archive
 
-This directory contains **information extracted from the Cartobot website only**. It intentionally excludes the linked Cartobot source-code ZIP.
+This is a dated extraction of **game-world information displayed by the Cartobot dashboard**. It excludes the linked Cartobot source-code ZIP and removes player-specific telemetry that is not reusable world knowledge.
 
 - Website: https://gangien8000.ngrok.app/
 - Capture date: 2026-12-28
-- Git branch: `cartobot/site-capture-2026-12-28`
+- Branch: `cartobot/site-capture-2026-12-28`
 
-## Captured website data
+## Cleaned datasets
 
-| Dataset | Records | File | Notes |
+| Dataset | Records | File | Contents |
 |---|---:|---|---|
-| Player dashboard | 1 page | [raw/index.md](raw/index.md) | Player stats, passages, skills, top mob kills |
-| Areas | 46 | [data/areas.jsonl](data/areas.jsonl) | Vnum ranges, room counts, unexplored exits, danger rooms |
-| Rooms | 2,587 | [data/vnums.jsonl](data/vnums.jsonl) | Vnum, name, area, exits, flags, visits; raw source columns retained |
-| Mobs | 1,243 | [data/mobs.jsonl](data/mobs.jsonl) | Mob description, keyword, kill level, wins, flees, deaths; raw columns retained |
-| Items | 745 | [data/items.jsonl](data/items.jsonl) | Item name, source/how, location, price/count, identification text; raw columns retained |
-| Map directory and region/floor index | 1 page | [raw/map.md](raw/map.md) | Global map overview and all region/floor summaries |
-| Area map topology | 46 maps | [maps/ALL_AREA_MAPS.dot](maps/ALL_AREA_MAPS.dot) | Combined Graphviz DOT text, separated by source URL |
-| Raw page text | 6 pages | [raw/](raw/) | Human-readable Markdown captures |
+| Areas | 46 | [data/areas.jsonl](data/areas.jsonl) | Area name, vnum range, mapped-room count, map format |
+| Rooms | 2,587 | [data/vnums.jsonl](data/vnums.jsonl) | Vnum, room name, area, exits, reusable structural flags |
+| Mobs | 1,243 | [data/mobs.jsonl](data/mobs.jsonl) | Mob description and keyword |
+| Items / sources | 737 | [data/items.jsonl](data/items.jsonl) | Item description, source type, location, price/count and identification text |
+| Map topology | 46 maps | [maps/ALL_AREA_MAPS.dot](maps/ALL_AREA_MAPS.dot) | Original area graph topology from website-linked map data |
+| Visual map exports | 46 areas | [maps/visual/](maps/visual/) | Original embedded SVG map panels combined into one SVG per area |
+| PNG map screenshots | 124 panels across 46 areas | [maps/screenshots/](maps/screenshots/) | Actual Chromium screenshots of every rendered region/floor SVG panel; [manifest](maps/screenshots/manifest.json) |
 
-## Data quality notes
+## Deliberately excluded as Cartobot-specific
 
-- The JSONL files retain each table row's `raw_columns` array and `source_url`, including rows with omitted optional cells. Normalized values are convenience fields; the raw columns are the authoritative transcription.
-- Room table rows may omit exits and/or flags. Missing cells are represented as empty strings in normalized fields; visit counts are taken from the final source column.
-- Mob table contains 1,243 rows. The earlier browser inspection's 365 figure was incomplete and is superseded by this full table extraction.
-- Item table contains 745 rows. The site's “745 sources” label describes the number of item/source rows; some items have multiple source rows or no identification text.
-- Area table contains 46 rows. The earlier preliminary 45-area count was incomplete.
-- Area maps are archived as original Graphviz DOT topology, not inferred reconstructions. Each block in `ALL_AREA_MAPS.dot` begins with its original map URL.
-- Four browser screenshots were captured during inspection (map index, room table, one area map, and its DOT page), but the browser's screenshot facility did not expose downloadable image files. Therefore **no screenshot files are claimed to be present in this repository**. The 46 DOT map files preserve the actual topology data, but do not substitute for screenshots.
-- The linked source-code ZIP was deliberately not downloaded or archived, per the user's instruction.
+- Player identity, level, XP, kill/death totals, currency and deity/favor state.
+- Character skill names and skill percentages.
+- Room visit counts and the Cartobot-specific `danger` classification.
+- Area-level unexplored-exit and danger-room counts.
+- Mob kill-level estimates and Cartobot win/flee/death counts.
+- Five item-table rows that were actually the named player/avatar being listed as an item source.
 
-## Suggested use in Squishums
+Reusable room flags such as `no-fight` and `healer` are retained. Mob descriptions and item-source locations are retained as world observations, but must still be checked against live game state before use.
 
-Treat this as a dated external-world snapshot. Parse the room exits and DOT graph into the existing world/navigation model only after comparing identifiers and edge semantics with the current SQLite knowledge database. Preserve provenance and conflicts; do not overwrite newer live observations. The mob kill level is Cartobot's historical estimate, not a guaranteed safe target for another character. Item source/price/identification data should remain separate from verified current inventory or shop availability.
+## Visual map archive
+
+Each `maps/visual/<area>.svg` is built from the **actual SVG map panels embedded in that area's website page**, preserving room geometry, exits, vertical-exit markers, room IDs, names and floor/region groupings. Cartobot-specific dialogue lines and death-state coloring are removed.
+
+Both visual formats are now present: the SVGs preserve the original map geometry as scalable vectors, and **124 actual PNG screenshots** were captured in Chromium from every rendered region/floor panel across all 46 area pages. The screenshots are grouped by area under `maps/screenshots/`; the manifest lists each page, panel heading and file. Cartobot-specific danger/unexplored overlays were removed before capture while preserving room geometry, labels and exits.
+
+## Data-quality and integration notes
+
+- Every JSONL record retains its source URL.
+- Room exits are preserved as rendered strings, including direction and destination vnum. Unknown/locked exits remain explicit text and must not be treated as traversable.
+- The map SVGs preserve region/floor panel order. The combined DOT file retains source map boundaries as comments.
+- This is a dated site snapshot, not a claim that every shop, item location, mob, or passage is currently present.
+- Do not use this archive alone to infer combat safety, current mob strength, or character-specific target readiness.
+- Reconcile room and exit identifiers with the existing Squishums SQLite knowledge store before ingestion. Preserve source provenance and resolve conflicts rather than overwriting newer live evidence.
 
 ## Files
 
-- [Initial inventory and source notes](INITIAL_CAPTURE.md)
-- [Player dashboard text](raw/index.md)
-- [Area table text](raw/areas.md)
-- [Room table text](raw/vnums.md)
-- [Mob table text](raw/mobs.md)
-- [Item table text](raw/items.md)
-- [Map index and region/floor summary](raw/map.md)
-- [Normalized data](data/)
-- [All area map topology](maps/ALL_AREA_MAPS.dot)
+- [Initial inventory and capture scope](INITIAL_CAPTURE.md)
+- [Clean machine-readable datasets](data/)
+- [All 46 map topology graphs](maps/ALL_AREA_MAPS.dot)
+- [All 46 visual area maps](maps/visual/)
