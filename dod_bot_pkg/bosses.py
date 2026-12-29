@@ -618,6 +618,9 @@ class BossEngine:
         mob_dict = dict(mob_row) if mob_row else {}
         consider_text = mob_dict.get("consider_text")
         mob_level = mob_dict.get("mob_level")
+        tier, consider_weight, far_stronger, parsed_lvl = self.evaluate_consider(consider_text)
+        if mob_level is None and parsed_lvl is not None:
+            mob_level = parsed_lvl
 
         # Historical Cartobot kill-level and encounter counts are weak priors only.
         # Current local consider/level data always wins; archive values never become
@@ -629,19 +632,12 @@ class BossEngine:
             archive_prior = get_repository_mob_prior(self.db, mob_name)
         except Exception:
             archive_prior = None
+        reasons_from_archive = False
         if mob_level is None and mob_dict.get("kill_level") is None and archive_prior:
             archive_level = archive_prior.get("kill_level")
             if archive_level is not None:
                 mob_level = int(archive_level)
                 reasons_from_archive = True
-            else:
-                reasons_from_archive = False
-        else:
-            reasons_from_archive = False
-
-        tier, consider_weight, far_stronger, parsed_lvl = self.evaluate_consider(consider_text)
-        if mob_level is None and parsed_lvl is not None:
-            mob_level = parsed_lvl
 
         reasons: list[str] = []
         if consider_text:
