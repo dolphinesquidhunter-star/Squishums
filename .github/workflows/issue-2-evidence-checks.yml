@@ -11,6 +11,7 @@ on:
       - "dod_bot_pkg/repository_knowledge.py"
       - "dod_bot_pkg/cartobot_web.py"
       - "dod_bot_pkg/brain.py"
+      - "dod_bot_pkg/db.py"
       - "dod_bot_pkg/bosses.py"
       - "dod_bot_pkg/hunting.py"
       - "dod_bot_pkg/mapper.py"
@@ -19,6 +20,7 @@ on:
       - "tests/test_repository_decision_integration.py"
       - "tests/test_bosses.py"
       - "tests/test_mapper.py"
+      - "tests/test_knowledge_assimilation_fixes.py"
       - "scripts/**"
       - "*.txt"
       - "tests/test_replay_and_simulation.py"
@@ -54,8 +56,10 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_classify_mudlet_log.py' -v
       - name: Test evidence inventory and dispositions
         run: python -m unittest discover -s tests -p 'test_evidence_inventory.py' -v
-      - name: Test durable offline repository knowledge import
+      - name: Test repository archive storage APIs (offline tooling only)
         run: python -m unittest discover -s tests -p 'test_repository_knowledge.py' -v
+      - name: Test no-import persistent brain startup contract
+        run: python -m unittest discover -s tests -p 'test_knowledge_assimilation_fixes.py' -v
       - name: Test archive-to-decision integration
         run: |
           python -m unittest discover -s tests -p 'test_repository_decision_integration.py' -v
