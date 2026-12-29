@@ -76,5 +76,24 @@
   ],
   "excluded": [
     "character skill names and learned percentages"
-  ]
+  ],
+  "world_statistics": {
+    "rooms": 2587,
+    "total_room_visits": 1687213,
+    "rooms_with_danger_flag": 1309,
+    "map_marked_death_rooms": 1336,
+    "areas": 46,
+    "area_danger_room_count_sum": 1336,
+    "area_unexplored_exit_count_sum": 144,
+    "mob_rows": 1243,
+    "mob_wins": 20098,
+    "mob_flees": 127,
+    "mob_deaths": 41,
+    "mobs_without_numeric_kill_level": 57,
+    "notes": [
+      "Room-table danger flags and map death-room markers are distinct fields.",
+      "Mob deaths are separate from the player's historical death count.",
+      "Kill level is the source bot's estimate, not a universal combat threshold."
+    ]
+  }
 }
