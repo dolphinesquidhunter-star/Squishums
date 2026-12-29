@@ -14,6 +14,7 @@ on:
       - "dod_bot_pkg/bosses.py"
       - "dod_bot_pkg/hunting.py"
       - "dod_bot_pkg/mapper.py"
+      - "dod_bot_pkg/planner.py"
       - "tests/test_repository_knowledge.py"
       - "tests/test_repository_decision_integration.py"
       - "tests/test_bosses.py"
