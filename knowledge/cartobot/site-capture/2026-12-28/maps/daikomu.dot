@@ -1,0 +1,8 @@
+// Source: https://gangien8000.ngrok.app/maps/daikomu.dot
+// Captured: 2026-12-28
+digraph "Daikomu" {
+node [shape=box,fontsize=9];
+r27517 [label="#27517 Entrance to the Daikomu"];
+a\_shadow\_wood [label="to Shadow Wood",shape=ellipse,style=dashed];
+r27517 -> a\_shadow\_wood [label="e",fontsize=7,style=dashed];
+}
