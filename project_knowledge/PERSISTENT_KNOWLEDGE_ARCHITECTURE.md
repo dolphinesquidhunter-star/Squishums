@@ -1,91 +1,92 @@
-# Persistent local knowledge architecture (Issue #2, Phase 2)
+# Persistent local knowledge architecture (Issue #2, no-import runtime)
 
-## Objective
+## Non-negotiable runtime contract
 
-Squishums must start with a durable, queryable local knowledge base. It must not depend on a manual import step, a remote Cartobot website, a live MUD connection, or a network service to remember what it has already learned. The canonical runtime store remains the existing SQLite `dod_master.db`; this work does not introduce a second database or replace BotBrain, KnowledgeManager, WorldIntelligenceEngine, or the existing subsystem managers.
+Squishums opens one persistent local SQLite database (`dod_master.db`) and makes decisions from the records already stored there. The brain must not need an importer, source-file scan, crawler, remote Cartobot service, or MUD help crawl to acquire its starting knowledge.
 
-## Startup contract
+- The local SQLite database is the operational source of truth.
+- The BotBrain opens that database before accepting bridge sessions.
+- SQLite schema creation/migrations may create missing tables and columns; they do not populate game knowledge from repository files.
+- Startup performs a read-only domain-count/coverage inspection. It does not parse `egg.txt`, logs, slist captures, Cartobot bundles, JSONL, DOT, SVG or PNG source files.
+- Startup does not invoke `assimilate_repository_knowledge`, `import_cartobot_repository_archive`, `egg_importer`, `cartobot_importer`, or `import_slist_capture`.
+- Startup does not issue `help <class>` or `areas` commands to acquire baseline knowledge.
+- Remote Cartobot sync is not a prerequisite for startup or gameplay.
+- Existing live observation and learning systems may add newly observed facts to the same database during gameplay. This is learning from the running game, not a prerequisite corpus import.
+- The same database is used by KnowledgeManager, WorldIntelligenceEngine, mapper, hunting, survival, combat, equipment, skills, quests, supplies and TaskPlanner. No second runtime knowledge store is introduced.
 
-1. Resolve the configured local SQLite path using the existing configuration rules.
-2. Open the existing database and run its existing schema migrations and integrity checks.
-3. Before the bridge begins accepting gameplay sessions, run the local-only knowledge bootstrap.
-4. Import the checked-in Cartobot archive through an idempotent, SHA-256 keyed importer.
-5. Reuse the existing egg/help, class-skill, player-knowledge, empirical-seed, Cartobot-source and WorldIntelligence synchronization paths. Do not duplicate their domain tables or invent new command definitions.
-6. Keep remote Cartobot synchronization separate and optional. It is never required for startup or offline decisions.
-7. Continue to use the existing CommandGate as the sole outbound command path. Loading knowledge never sends a MUD command.
+An empty database is not treated as ready: the brain reports it and blocks autonomous start. A partially populated database reports exact missing domains; it is never labelled complete.
 
-If the local bootstrap fails, the bot records an explicit degraded/error status and logs the failure. It must not silently report the corpus as ready. The existing bridge, kill switch, CommandGate, session isolation and emergency stop behavior remain authoritative.
+## Local database contents
 
-## One-store data model
+The canonical database must retain both normalized decision-ready data and the original source evidence needed to explain it.
 
-The SQLite database contains the canonical structured runtime tables plus repository evidence tables:
+Core gameplay knowledge:
+- Help topics and full help bodies, aliases, hlist/command captures and command semantics.
+- All 13 class profiles, class-specific skill/spell unlocks and level/practice requirements.
+- Areas, rooms, exits, topology, conditional/locked/incomplete exit state, and map observations.
+- Mobs, mob levels/consider evidence, encounter outcomes, kill/death/flee statistics and danger assessments.
+- Items, identify text, structured stats, acquisition sources, prices, restrictions, slots and equipment history.
+- Character state, progression, quests, lessons, discoveries, contradictions, evidence provenance and learned outcomes.
+- Cartobot historical room/mob/item/passages data, visit counts, death-room markers, unexplored-exit markers and dated dashboard statistics.
+- Exact original map DOT/SVG/PNG bytes, including all map screenshots, where present in the persistent database.
 
-- `cartobot_repository_sources`: source path, SHA-256, byte size, unit count/type, importer version and snapshot.
-- `cartobot_repository_records`: exact JSON source records for areas, rooms, mobs, items, death rooms, unexplored-exit markers and dashboard snapshot, with original source path/URL.
-- `cartobot_repository_map_assets`: exact bytes of every map DOT, SVG and PNG screenshot, with content hash, area, panel/heading and source URL.
-- Existing `cartobot_areas`, `cartobot_rooms`, `cartobot_exits`, `cartobot_mobs`, `cartobot_items` and `cartobot_passages`: normalized data for existing Cartobot consumers.
-- Existing `help_topics`, verbatim help captures, `hlist_manifest`, `skills`, `knowledge_claims`, `knowledge_evidence`, `knowledge_contradictions`, `discovery_facts`, `rooms`, `room_exits`, `mobs`, `items`, and other gameplay tables: the established knowledge and runtime model.
-- Cartobot-discovered items are also exposed in the existing `items` catalogue as `needs_review=1` discovery leads. The equipment manager already blocks review-required items. If an item of the same name already exists locally, the archive importer leaves it untouched so historical text cannot downgrade an identified item.
+The schema includes:
+- Existing runtime tables such as `help_topics`, `skills`, `rooms`, `room_exits`, `areas`, `mobs`, `items`, `knowledge_claims`, `knowledge_evidence`, `knowledge_contradictions`, `discovery_facts` and related gameplay tables.
+- `cartobot_areas`, `cartobot_rooms`, `cartobot_exits`, `cartobot_mobs`, `cartobot_items` and `cartobot_passages`.
+- `cartobot_repository_sources`, `cartobot_repository_records` and `cartobot_repository_map_assets` for exact source provenance and binary map retention.
 
-Repository records and binary assets are retained separately from normalized rows so normalization never destroys source evidence. The source ledger is content-addressed; identical source sets do not repeatedly import. Changed sources are reprocessed without deleting prior empirical evidence.
+The repository evidence tables are now part of the core `SCHEMA_SQL` in `dod_bot_pkg/db.py`. They are available in every database created or opened by the brain; their presence does not mean the records have been populated.
 
-## Cartobot archive coverage
+## Archive snapshot and trust rules
 
-The 2026-12-28 archive is treated as historical observational evidence, not as a source of timeless game rules:
+The 2026-12-28 Cartobot archive records the following captured scope:
 
-| Source | Captured scope | Runtime treatment |
-|---|---:|---|
-| Areas | 46 | Normalized area rows and original source records |
-| Rooms | 2,587 | Room topology, visits, raw flags and source record |
-| Mobs | 1,243 | Kill-level estimates, wins, flees, deaths and notes |
-| Items/sources | 737 | Location, acquisition method, price/count and identify text |
-| Death-room markers | 1,336 | Separate source dataset; exposed as archive telemetry, not conflated with raw room flags |
-| Unexplored-exit markers | 42 | Separate rendered-marker subset; not confused with area aggregate of 144 |
-| Dashboard | 1 dated snapshot | Historical player statistics and aggregate telemetry |
-| Topology | 46 area maps plus aggregate map | Parsed topology plus original DOT assets |
-| Visual exports | 46 SVGs | Original vector assets retained |
-| Screenshots | 124 panels | Exact PNG bytes retained in SQLite for offline retrieval |
+| Source | Captured scope |
+|---|---:|
+| Areas | 46 |
+| Rooms | 2,587 |
+| Mobs | 1,243 |
+| Items/sources | 737 |
+| Death-room markers | 1,336 |
+| Unexplored-exit markers | 42 |
+| Dashboard | 1 dated snapshot |
+| DOT topology maps | 46 area maps plus aggregate map |
+| SVG exports | 46 |
+| PNG screenshot panels | 124 |
 
-The 1,309 source danger flags and 1,336 map death-room markers are distinct. Town of Blackmoor's source danger classification is retained in the raw evidence records even though the existing importer deliberately suppresses its dangerous-room count in the combat-facing Cartobot area table. Mob kill-level values remain estimates; wins/flees/deaths are historical Cartobot telemetry, not character-independent combat guarantees. Dashboard player statistics remain explicitly dated historical values.
+These figures describe the repository snapshot, not verified row counts in every user's local database.
 
-## Knowledge trust and decision rules
+- Historical Cartobot observations, help documentation, user corrections, live observations, inferred mechanics and verified mechanics remain separate evidence classes.
+- Preserve source path, source URL, source hash, snapshot date and record identity.
+- Conflicts remain visible; old archive data must not overwrite newer live facts.
+- Death-room markers and source danger flags are distinct evidence.
+- Mob kill-level estimates and encounter counts are historical priors, not universal guarantees.
+- Item source/location/identify text is a discovery lead, not proof an item is currently obtainable, safe, wearable or better.
+- Existing equipment, consumable, class/race, slot, identify and CommandGate safety checks remain authoritative.
+- Map images and DOT/SVG assets are reference evidence; a visual line alone does not prove a currently traversable exit.
 
-- Help documentation, source-code analysis, Cartobot observations, historical logs, user corrections, live observations and verified mechanics remain distinct evidence classes.
-- Original source records, hashes and line/record provenance must be retained.
-- Conflicts are preserved and linked; do not silently overwrite live observations with older external data.
-- Unknown, locked and incomplete exits are not traversable.
-- Cartobot kill levels and danger/death markers are risk indicators, not authoritative universal thresholds.
-- Item source/location/identify text is discovery information, not proof that an item is currently obtainable, wearable, safe, or better than equipped gear.
-- Equipment decisions must continue to use existing identification, class/race restrictions, slot legality, full-set scoring and safety gates.
-- Consumables and commands not sufficiently verified remain blocked from autonomous use.
-- Screenshots and DOT/SVG maps are retained as retrievable offline evidence. Visual presence alone does not establish a confirmed live exit.
+## Runtime access and decisions
 
-## Runtime access
+Runtime consumers query the same open database:
+- `get_repository_records(db, dataset, ...)` retrieves exact archive records.
+- `list_repository_map_assets(db, ...)` retrieves retained map assets.
+- `get_historical_dashboard_snapshot(db)` retrieves the dated statistics snapshot.
+- `get_repository_room_telemetry(db, vnums=...)` exposes visit counts, source flags, death-room and unexplored-exit markers as archive evidence.
+- `get_repository_mob_prior(db, mob_name)` exposes an exact-match historical mob prior.
+- Hunting uses archive room telemetry as advisory target/route scoring; it does not rewrite live room danger.
+- Boss danger uses archived mob statistics only as fallback evidence when current local level/consider evidence is absent.
+- Planner context can expose archived room, mob and item discovery evidence; historical item leads are never equip-eligible by themselves.
 
-The archive importer exposes:
-- `get_repository_records(db, dataset, ...)` for exact source-backed records.
-- `list_repository_map_assets(db, area_slug=..., asset_type=..., include_content=True)` for offline map assets.
-- `get_historical_dashboard_snapshot(db)` for the dated dashboard snapshot.
-- `get_repository_knowledge_status(db)` for import status and coverage.
+`BotBrain.inspect_persistent_knowledge()` is a read-only startup check. It reports per-domain row counts, missing required domains and required-domain coverage. It does not populate any table. Autonomous start is blocked when the database is empty.
 
-The established Cartobot intelligence view is enriched with archive death-room markers, visit counts, raw flags, historical dashboard values and map-asset metadata. Consumers can still use the existing normalized Cartobot tables.
+## Important packaging gap — not yet complete
+
+The repository's `.gitignore` excludes `*.db`, and this branch does not contain a pre-populated `dod_master.db` artifact. Therefore, removing runtime importers does not magically place the checked-in source corpus into a brand-new database. Existing local databases retain their stored knowledge; a fresh installation currently reports missing/empty domains until a pre-populated database is supplied.
+
+The remaining deliverable is a versioned, pre-populated SQLite database distributed alongside the bot (or installed as the user's existing local database) with all accepted repository knowledge already resident. The bot must only open that database. It must not build it from source files on launch. This PR does not claim that this database artifact has been produced or that all archive records are present in every local database.
 
 ## What this phase proves—and does not prove
 
-This phase adds automatic local bootstrap and durable storage for the dated Cartobot world archive. It does **not** claim that every line of every repository log/help file has been semantically dispositioned, that every useful fact has been exercised through a gameplay decision, or that the bot is live-verified. Those remain explicit Issue #2 acceptance criteria tracked by the source inventory, disposition ledger, runtime traces and evidence-derived replay tests.
+This phase removes repository/help/class/Cartobot importer execution from the BotBrain startup and login-startup paths, adds read-only local database coverage inspection, and makes archive evidence tables part of the canonical schema. It also connects available archive evidence to hunting, routing, danger and planning decisions.
 
-The next integration work must connect each useful claim to the exact retrieval API and planner/decision consumer, then exercise it through the actual BotBrain path with outbound commands intercepted. Full source-accounting and functional-integration percentages must remain separate and must not be inferred from import counts.
-
-
-## Phase 2B — archive evidence reaches autonomous decisions
-
-The archive is no longer only queryable storage. These existing decision paths now consume it:
-
-- `get_repository_room_telemetry(db, vnums=...)` returns separate, provenance-labelled visit counts, source flags, death-room markers and unexplored-exit markers.
-- `HuntingManager._forbidden_room_keys()` attaches those observations to room candidates without rewriting local `rooms.dangerous` or turning an archive marker into a live-verified hazard.
-- `HuntingManager.find_target_spawn_locations()` and `find_mob_room_destination()` apply a substantial risk penalty to historical death rooms and a small familiarity bonus to rooms with archived visit evidence.
-- `find_shortest_path(..., repository_death_room_penalty=...)` allows hunting routes to prefer an alternate corridor around a historically marked death room. The default remains zero so unrelated navigation behavior is unchanged; escape and other callers retain their existing semantics.
-- `get_repository_mob_prior(db, mob_name)` performs exact keyword/name matching only. `BossEngine.compute_mob_danger()` uses archive kill-level/win/flee/death data as a weak historical prior only when local mob level/consider data is absent; local observations take precedence and archive values are not written into the live `mobs` table.
-- `TaskPlanner._build_decision_knowledge_context()` includes compact archived room evidence, active-target mob priors and nearby item discovery leads. Item leads are explicitly marked `equip_eligible=false`; the existing identification/restriction/equipment safety gates remain authoritative.
-
-The new tests exercise archive retrieval, hunting metadata, death-room route selection, and historical mob danger priors. These are offline decision-path tests, not proof of live-game mechanics or full autonomous end-to-end operation.
+It does not yet prove that a fresh checkout includes a populated database, that every source unit has been semantically dispositioned, or that every useful fact has been exercised through safe offline replay. Live verification remains separate. Issue #2 stays open until the database artifact, source accounting, functional integration, offline replay and explicitly authorized live verification meet their acceptance criteria.
