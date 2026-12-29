@@ -1,6 +1,8 @@
 name: Publish persistent gameplay database
 
 on:
+  push:
+    branches: [issue-2/persistent-local-knowledge]
   pull_request:
     types: [opened, synchronize, reopened]
     branches: [main, "issue-2/phase1-replay-accounting"]
@@ -34,7 +36,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
-          TARGET_SHA: ${{ github.event.pull_request.head.sha }}
+          TARGET_SHA: ${{ github.sha }}
         run: |
           tag="persistent-knowledge-db-2026-12-29"
           if ! gh release view "$tag" --repo "$REPOSITORY" >/dev/null 2>&1; then
