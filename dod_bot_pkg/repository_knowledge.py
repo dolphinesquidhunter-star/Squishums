@@ -267,6 +267,8 @@ def import_cartobot_repository_archive(
     # DOT exports contribute topology omitted from the rendered vnums table. They never
     # replace the source room table's titles, flags, visit counts, or other observations.
     for path in dot_paths:
+        if path.stem.upper() == "ALL_AREA_MAPS":
+            continue  # retain the aggregate graph as an asset; don't mislabel it as one area
         rel = path.relative_to(root).as_posix()
         area_slug = path.stem
         parsed = parse_cartobot_dot_map(
@@ -319,13 +321,22 @@ def import_cartobot_repository_archive(
             "structured_stats": {},
         })
 
+    passages = []
+    for row in dashboard.get("known_passages") or []:
+        passages.append({
+            "destination": row.get("destination"),
+            "price_text": row.get("price"),
+            "npc_name": row.get("paid_to"),
+            "from_vnum": row.get("from_room"),
+            "taken_flag": str(row.get("taken") or "").strip().lower() in ("yes", "true", "1"),
+        })
     snapshot_payload = {
         "areas": areas,
         "rooms": rooms,
         "exits": exits,
         "mobs": mobs,
         "items": items,
-        "passages": dashboard.get("known_passages") or [],
+        "passages": passages,
     }
     # The established importer has its own SAVEPOINT, preserves local empirical rooms,
     # and marks the Cartobot layer as unverified. Raw archive rows are retained below.
@@ -464,3 +475,83 @@ def get_repository_knowledge_status(db: BotDatabase) -> dict[str, Any]:
         "map_assets_by_type": {str(row["asset_type"]): int(row["n"]) for row in assets},
         "map_asset_bytes": sum(int(row["bytes"] or 0) for row in assets),
     }
+
+
+def get_repository_records(
+    db: BotDatabase,
+    dataset: str,
+    *,
+    record_key: Optional[str] = None,
+    limit: int = 5000,
+) -> list[dict[str, Any]]:
+    """Retrieve original repository evidence records without losing source field semantics."""
+    exists = db.conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='cartobot_repository_records'"
+    ).fetchone()
+    if not exists:
+        return []
+    sql = "SELECT dataset, record_key, source_path, source_url, record_json, snapshot_id FROM cartobot_repository_records WHERE dataset=?"
+    args: list[Any] = [str(dataset)]
+    if record_key is not None:
+        sql += " AND record_key=?"
+        args.append(str(record_key))
+    sql += " ORDER BY record_key LIMIT ?"
+    args.append(max(1, min(int(limit), 20000)))
+    result = []
+    for row in db.conn.execute(sql, args).fetchall():
+        try:
+            payload = json.loads(row["record_json"])
+        except (TypeError, ValueError):
+            payload = {}
+        result.append({
+            "dataset": row["dataset"],
+            "record_key": row["record_key"],
+            "source_path": row["source_path"],
+            "source_url": row["source_url"],
+            "snapshot_id": row["snapshot_id"],
+            "record": payload,
+        })
+    return result
+
+
+def list_repository_map_assets(
+    db: BotDatabase,
+    *,
+    area_slug: Optional[str] = None,
+    asset_type: Optional[str] = None,
+    include_content: bool = False,
+    limit: int = 1000,
+) -> list[dict[str, Any]]:
+    """List offline map assets; optionally return their exact stored bytes."""
+    exists = db.conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='cartobot_repository_map_assets'"
+    ).fetchone()
+    if not exists:
+        return []
+    sql = (
+        "SELECT asset_path, asset_type, area_slug, source_url, panel, heading, "
+        "content_sha256, byte_size, snapshot_id"
+        + (", content" if include_content else "")
+        + " FROM cartobot_repository_map_assets WHERE 1=1"
+    )
+    args: list[Any] = []
+    if area_slug:
+        sql += " AND area_slug=?"
+        args.append(area_slug)
+    if asset_type:
+        sql += " AND asset_type=?"
+        args.append(asset_type)
+    sql += " ORDER BY asset_path LIMIT ?"
+    args.append(max(1, min(int(limit), 5000)))
+    return [
+        {**dict(row), **({"content": bytes(row["content"])} if include_content else {})}
+        for row in db.conn.execute(sql, args).fetchall()
+    ]
+
+
+def get_historical_dashboard_snapshot(db: BotDatabase) -> Optional[dict[str, Any]]:
+    """Return the dated Cartobot dashboard snapshot; callers must not treat it as live state."""
+    payload = db.get_kv("cartobot_repository_dashboard")
+    if not isinstance(payload, dict):
+        return None
+    return payload
