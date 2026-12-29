@@ -13,6 +13,7 @@ on:
       - "tests/test_replay_and_simulation.py"
       - "tests/test_post_impl_defect_verification.py"
       - "tests/test_evidence_inventory.py"
+      - "tests/test_classify_mudlet_log.py"
       - "project_knowledge/**"
       - ".github/workflows/issue-2-evidence-checks.yml"
   workflow_dispatch:
