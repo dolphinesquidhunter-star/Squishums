@@ -8,6 +8,10 @@ on:
     paths:
       - "dod_bot_pkg/replay_sim.py"
       - "dod_bot_pkg/egg_importer.py"
+      - "dod_bot_pkg/repository_knowledge.py"
+      - "dod_bot_pkg/cartobot_web.py"
+      - "dod_bot_pkg/brain.py"
+      - "tests/test_repository_knowledge.py"
       - "scripts/**"
       - "*.txt"
       - "tests/test_replay_and_simulation.py"
@@ -43,6 +47,8 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_classify_mudlet_log.py' -v
       - name: Test evidence inventory and dispositions
         run: python -m unittest discover -s tests -p 'test_evidence_inventory.py' -v
+      - name: Test durable offline repository knowledge import
+        run: python -m unittest discover -s tests -p 'test_repository_knowledge.py' -v
       - name: Test directional replay
         run: python -m unittest discover -s tests -p 'test_replay_and_simulation.py' -v
       - name: Test help import and regression verification
