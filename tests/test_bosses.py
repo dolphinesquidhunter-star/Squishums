@@ -60,6 +60,51 @@ class TestBossEnginePart2(unittest.TestCase):
             raw_text="Suggested Level : 50\nMobiles : Deadly\nOverall : Deadly\n",
         )
 
+    def test_cartobot_archive_mob_prior_informs_danger_without_overwriting_live_mob(self) -> None:
+        self.db.update_character_vitals(
+            char_name="Archive Tester",
+            class_name="Warrior",
+            level=10,
+            hp_cur=200,
+            hp_max=200,
+        )
+        self.db.conn.execute(
+            """
+            INSERT INTO cartobot_mobs
+                (mob_key, mob_line, keyword, kill_level, wins, flees, deaths,
+                 notes, guessed_areas_json, snapshot_id, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                "archive:goblin",
+                "A goblin is here.",
+                "goblin",
+                10,
+                0,
+                1,
+                1,
+                "historical archive observation",
+                "[]",
+                "cartobot-repository:test",
+                "2026-12-28T00:00:00Z",
+            ),
+        )
+        self.db.conn.commit()
+
+        gate = CommandGate(self.db, lambda _cmd: asyncio.sleep(0, result=[]), clock=self.clock)
+        surv = SurvivalPlanner(self.db, gate, clock=self.clock)
+        bosses = BossEngine(self.db, gate, surv, clock=self.clock)
+        danger = bosses.compute_mob_danger("goblin")
+
+        self.assertEqual(danger.historical_kill_level, 13)
+        self.assertTrue(any("cartobot_historical_prior" in reason for reason in danger.reasons))
+        self.assertIsNone(self.db.get_mob("goblin"))
+
+        # A current local level/consider observation takes precedence over the archive.
+        self.db.upsert_mob(name="goblin", mob_level=4, consider_text="The goblin is much weaker than you.")
+        live_danger = bosses.compute_mob_danger("goblin")
+        self.assertEqual(live_danger.mob_level, 4)
+
     def test_max_burst_and_special_attacks_detected_from_saved_log(self) -> None:
         self._seed_rating_and_catalog()
         r_lair = self.db.upsert_room(500, "Volcanic Heart", "Dragon Spire", visited=True)
