@@ -108,6 +108,35 @@ class TestRepositoryIndexRuntimeAdapter(unittest.TestCase):
         route = self.store.find_route(21000, 21001)
         self.assertEqual(route["directions"], ["south"])
 
+    def test_normalized_shop_results_preserve_separate_historical_vendor_hints(self):
+        self.conn.executescript("""
+        CREATE TABLE shops(
+            shop_key TEXT PRIMARY KEY,shopkeeper TEXT NOT NULL,room_key TEXT,
+            room_vnum INTEGER,area TEXT,raw_list_text TEXT,updated_at TEXT NOT NULL
+        );
+        CREATE TABLE shop_items(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,shop_key TEXT NOT NULL,item_name TEXT NOT NULL,
+            price INTEGER NOT NULL,currency TEXT NOT NULL DEFAULT 'gold',level INTEGER,
+            qty_text TEXT,raw_line TEXT NOT NULL,updated_at TEXT NOT NULL
+        );
+        INSERT INTO shops VALUES('live-shop','Knat Merchant','live-room',80060,'Town of Knat','live list','now');
+        INSERT INTO shop_items(shop_key,item_name,price,currency,raw_line,updated_at)
+            VALUES('live-shop','fresh bread',2,'copper','fresh bread 2 copper','now');
+        """)
+        result = self.store.search_shops("Knat")
+        self.assertEqual([shop["shop_key"] for shop in result["shops"]], ["live-shop"])
+        self.assertEqual([item["item_name"] for item in result["shop_items"]], ["fresh bread"])
+        self.assertTrue(result["historical_populated"])
+        self.assertEqual(result["historical_shops"][0]["room_vnum"], 80061)
+        self.assertIsNone(result["historical_shops"][0]["shopkeeper"])
+        self.assertEqual(result["historical_shop_items"][0]["item_name"], "a bag of seeds")
+        self.assertEqual(
+            result["historical_shop_items"][0]["verification_status"], "not_live_verified"
+        )
+        self.assertEqual(
+            result["historical_evidence_class"], "historical_cartobot_vendor_stock"
+        )
+
     def test_populated_normalized_table_does_not_hide_legacy_only_records(self):
         self.conn.execute("""
             CREATE TABLE issue2_cartobot_records(
