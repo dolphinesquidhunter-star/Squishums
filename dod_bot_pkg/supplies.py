@@ -2219,11 +2219,11 @@ class SuppliesManager:
             role = str(c.get("role") or "").lower()
             mapped_role = "mana_restore" if role in ("mana_restore", "psi_restore") else role
             if mapped_role not in deficits:
-                continue
+                        continue
             if c.get("item_key") == "scarlet_embrace" and not scarlet_ok:
-                continue
+                        continue
             if bool(c.get("order_only")) and not order_ok:
-                continue
+                        continue
             is_actionable = False
             if c.get("source_type") == "shop" and c.get("source_room_key"):
                 # Cached price/stock only nominates a candidate; live list and funds are
@@ -2299,15 +2299,15 @@ class SuppliesManager:
 
             for c in cands:
                 if c.get("item_key") == "scarlet_embrace" and not scarlet_ok:
-                    continue
+                        continue
                 if bool(c.get("order_only")) and not order_ok:
-                    continue
+                        continue
                 safety_c = self.classify_consumable_safety(c, is_order_member=order_ok)
                 if safety_c.get("safety_status") in ("known_fatal", "verified_harmful", "conflicting"):
-                    continue
+                        continue
                 blocked_c, _ = self.is_consumable_blocked(c["item_key"])
                 if blocked_c:
-                    continue
+                        continue
                 if str(c.get("item_type") or "").lower() == "scroll":
                     ok_s, _ = self.can_recite_scroll(c["item_key"], item_level=c.get("item_level"))
                     if not ok_s:
@@ -2355,11 +2355,11 @@ class SuppliesManager:
                         continue
                     kw = c["keyword"]
                     try:
-                    inventory_before = await self._refresh_live_inventory_for_purchase()
-                    if inventory_before is None:
+                        inventory_before = await self._refresh_live_inventory_for_purchase()
+                        if inventory_before is None:
                         continue
-                    item_name_for_delta = str(live_offer["item_name"])
-                    count_before = self._inventory_item_count(inventory_before, item_name_for_delta)
+                        item_name_for_delta = str(live_offer["item_name"])
+                        count_before = self._inventory_item_count(inventory_before, item_name_for_delta)
                         res, _, shop_shut = await execute_buy_exact(
                             self.gate,
                             live_offer["item_name"],
@@ -2371,12 +2371,12 @@ class SuppliesManager:
                                 clk = getattr(self.gate, "_clock", None)
                                 now_clk = clk() if clk is not None else self._now_utc()
                                 self.gate._cooldowns[shop_key_cd.lower()] = (1, now_clk + 300.0)
-                            continue
+                        continue
                         if res is None:
-                            continue
+                        continue
                         joined_buy = "\n".join(strip_ansi(l) for l in (res.lines or []))
                         if SHOP_BUY_REFUSE_RE.search(joined_buy) or not SHOP_BUY_CONFIRM_RE.search(joined_buy):
-                            continue
+                        continue
                         if res.outcome == "ok":
                             inventory_after = await self._refresh_live_inventory_for_purchase()
                             if (
@@ -2387,7 +2387,7 @@ class SuppliesManager:
                                     "Shop buy confirmation lacked a verified inventory increase for %s; "
                                     "leaving purchase accounting unchanged", item_name_for_delta
                                 )
-                                continue
+                        continue
                             self._debit_currency(live_price, cur_unit)
                             self.db.upsert_consumable(
                                 item_key=c["item_key"],
