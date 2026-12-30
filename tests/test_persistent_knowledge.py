@@ -321,7 +321,29 @@ class TestPlannerPersistentArchiveIntegration(unittest.TestCase):
             );
             INSERT INTO botbrain_repository_fts VALUES
               ('knowledge/world.jsonl','captured_gameplay_knowledge','', '1','1',
-               'fireball mage spell source capture');
+               'fireball mage spell source capture'),
+              ('@gitref/old/cartobot-src (1).zip','archive_member_reference','cartobot/dodbot.py','1','1',
+               'stale_cartobot_marker'),
+              ('@gitref/old/cartobot/dodbot.py','repository_text','','1','1',
+               'stale_cartobot_marker'),
+              ('@gitref/old/cartobot/README.md','gameplay_reference_or_project_document','','1','1',
+               'stale_cartobot_marker'),
+              ('@gitref/old/public/assets/aistudio/cartobot_source_bundle_1__4dd07eea.txt',
+               'repository_text','','1','1','stale_cartobot_marker'),
+              ('@gitref/current/cartobot-src (3).zip','archive_member_reference','cartobot/dodbot.py','1','1',
+               'current_cartobot_marker'),
+              ('@gitref/current/cartobot/dodbot.py','repository_text','','1','1',
+               'current_cartobot_marker');
+            CREATE TABLE botbrain_repository_files(
+              source_path TEXT,content_sha256 TEXT
+            );
+            INSERT INTO botbrain_repository_files VALUES
+              ('@gitref/old/cartobot/dodbot.py',
+               '5cee6256790f1c6bca523c2c66a3fa8f6d7999e9092e7cb74213af8ec54bd087'),
+              ('@gitref/old/cartobot/README.md',
+               'c82fd780567fa3d056631dca55cb07fcf6a6fc3dc1d04baa360c43b0f33f57b4'),
+              ('@gitref/current/cartobot/dodbot.py',
+               '55c33865c5026f8f42b7eb7bce53c82b1318ce0746c2399e4795c69e64567a05');
         """)
         db_hits = self.store.search_all_knowledge("fireball mage", limit=5)
         self.assertTrue(db_hits)
@@ -331,6 +353,21 @@ class TestPlannerPersistentArchiveIntegration(unittest.TestCase):
         self.assertTrue(repo_hits)
         self.assertEqual(repo_hits[0]["source_path"], "knowledge/world.jsonl")
         self.assertEqual(repo_hits[0]["verification_status"], "reference_only_requires_domain_validation")
+        stale_hits = self.store.search_repository_sources(
+            "stale_cartobot_marker", limit=20, include_engineering=True
+        )
+        self.assertEqual(stale_hits, [])
+        historical_hits = self.store.search_repository_sources(
+            "stale_cartobot_marker", limit=20,
+            include_engineering=True, include_superseded_cartobot=True,
+        )
+        self.assertEqual(len(historical_hits), 4)
+        self.assertTrue(all(hit["superseded"] for hit in historical_hits))
+        current_hits = self.store.search_repository_sources(
+            "current_cartobot_marker", limit=20, include_engineering=True
+        )
+        self.assertEqual(len(current_hits), 2)
+        self.assertTrue(all(not hit["superseded"] for hit in current_hits))
 
     def test_operational_database_without_cartobot_tables_is_safe_and_searchable(self):
         conn = sqlite3.connect(":memory:")
