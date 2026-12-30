@@ -11,7 +11,7 @@ FORBIDDEN_MODULES = {
     "db_import_verify.py",
 }
 FORBIDDEN_FUNCTIONS = {
-    "import_slist_capture", "import_cartobot_web_snapshot",
+    "import_slist_capture", "import_cartobot_web_snapshot", "sync_slist_for_character",
     "extract_db_archive_safely", "consolidate_staged_wal_snapshot",
     "seed_player_knowledge", "seed_empirical_log_knowledge",
     "seed_cartobot_knowledge", "seed_player_claims",
@@ -42,6 +42,12 @@ class ZeroImporterContractTests(unittest.TestCase):
                         if alias.name in FORBIDDEN_IMPORTS:
                             violations.append(f"{path.relative_to(ROOT)}:{node.lineno}:import {alias.name}")
         self.assertEqual(violations, [])
+
+    def test_startup_has_no_knowledge_capture_or_class_slist_preload(self) -> None:
+        brain = (PACKAGE / "brain.py").read_text(encoding="utf-8")
+        skills = (PACKAGE / "skills.py").read_text(encoding="utf-8")
+        self.assertNotIn("_startup_minimal_knowledge", brain)
+        self.assertNotIn("sync_slist_for_character", skills)
 
     def test_no_google_drive_database_importer_surface_remains(self) -> None:
         forbidden = (
