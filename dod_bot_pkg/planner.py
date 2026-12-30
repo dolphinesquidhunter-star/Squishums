@@ -145,6 +145,45 @@ class TaskPlanner:
         hunt_g = self._query_unified(hunt_target, domain="combat_encounter", entity_type="mob", category="mob", player_state=player_state) if hunt_target else {}
         cls_g = self._query_unified(cls_name, domain="mechanic", entity_type="class", player_state=player_state) if cls_name else {}
 
+        # Pull the actual persistent area/room graph and binary map references into
+        # this planning cycle. The references remain Cartobot/database evidence;
+        # this does not promote them to live-verified exits or observations.
+        persistent_world: dict[str, Any] = {}
+        if self.world_intel is not None and hasattr(self.world_intel, "get_persistent_world_context"):
+            room_vnum = player_state.get("room_vnum")
+            if room_vnum is None:
+                room_key_text = str(player_state.get("room_key") or "")
+                room_match = re.search(r"(?:#|room[:=_-]?)(\\d+)\\b", room_key_text, re.IGNORECASE)
+                room_vnum = int(room_match.group(1)) if room_match else None
+            query_terms = list(dict.fromkeys(x for x in (hunt_target, cls_name) if x))
+            for term in query_terms or [cur_area]:
+                if not term:
+                    continue
+                try:
+                    part = self.world_intel.get_persistent_world_context(
+                        area_name=cur_area or None,
+                        room_vnum=int(room_vnum) if room_vnum is not None else None,
+                        query=str(term),
+                        limit=8,
+                    )
+                    if not persistent_world:
+                        persistent_world = dict(part)
+                        persistent_world["searched_domains"] = {}
+                    for domain, rows in (part.get("searched_domains") or {}).items():
+                        existing = persistent_world["searched_domains"].setdefault(domain, [])
+                        seen = {
+                            (row.get("id"), row.get("name"), row.get("item_name"), row.get("primary_keyword"))
+                            for row in existing
+                        }
+                        for row in rows:
+                            key = (row.get("id"), row.get("name"), row.get("item_name"), row.get("primary_keyword"))
+                            if key not in seen:
+                                existing.append(row)
+                                seen.add(key)
+                except Exception:
+                    # A missing optional table or stale capture must not break planning.
+                    continue
+
         uncertainties: list[str] = []
         hazards: list[str] = []
         for label, g in (("area", area_g), ("hunt_target", hunt_g), ("class", cls_g)):
@@ -185,6 +224,21 @@ class TaskPlanner:
             "guided_area_count": len((guided or {}).get("areas") or []),
             "guided_ability_count": len((guided or {}).get("abilities") or []),
             "guided_quest_count": len((guided or {}).get("quests") or []),
+            "persistent_world_knowledge": {
+                "area_resolved": bool((persistent_world.get("area") or {}).get("resolved")),
+                "current_room_vnum": persistent_world.get("current_room_vnum"),
+                "room_count": len(persistent_world.get("rooms") or []),
+                "exit_count": len(persistent_world.get("exits") or []),
+                "cartobot_item_lead_count": len(persistent_world.get("items") or []),
+                "cartobot_mob_lead_count": len(persistent_world.get("mobs") or []),
+                "map_asset_ids": [x.get("asset_id") for x in (persistent_world.get("map_assets") or [])],
+                "map_assets": (persistent_world.get("map_assets") or [])[:8],
+                "searched_domain_counts": {
+                    name: len(rows) for name, rows in (persistent_world.get("searched_domains") or {}).items()
+                },
+                "evidence_class": persistent_world.get("evidence_class"),
+                "local_verification_performed": False,
+            } if persistent_world else {},
         }
 
     def get_knowledge_guided_priorities(self, player_state: dict[str, Any]) -> dict[str, Any]:
@@ -232,6 +286,9 @@ class TaskPlanner:
                     if ug.get("avoid_mob"):
                         entry["avoid_mob"] = True
         res["knowledge_context"] = self._build_decision_knowledge_context(player_state, guided=res)
+        persistent_context = dict(res["knowledge_context"].get("persistent_world_knowledge") or {})
+        res["persistent_world_knowledge"] = persistent_context
+        res["map_assets"] = list(persistent_context.get("map_assets") or [])
         return res
 
     def assess_character_progression(
