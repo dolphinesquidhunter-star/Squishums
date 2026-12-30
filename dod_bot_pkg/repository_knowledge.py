@@ -731,20 +731,31 @@ def rebuild_search_index(db: BotDatabase) -> dict[str, int]:
 
     for r in db.conn.execute("SELECT * FROM cartobot_items").fetchall():
         ik = str(r["item_key"])
+        item_columns = set(r.keys())
+        # Older operational schemas store the original how_obtained/mob_source
+        # fields but not the derived seller_category column. Recompute the same
+        # conservative label from those retained source facts; do not require a
+        # destructive migration or drop the original source payload.
+        seller_category = (
+            r["seller_category"] if "seller_category" in item_columns
+            else classify_seller_category(
+                r["how_obtained"], seller_name=r["mob_source"]
+            )
+        )
         _add(
             f"cb_item:{ik}",
             "items",
             "cartobot_items",
             ik,
-            f"{r['item_name']} [{r['seller_category']}]",
-            f"Item={r['item_name']}; SellerCategory={r['seller_category']}; How={r['how_obtained'] or ''}; "
+            f"{r['item_name']} [{seller_category}]",
+            f"Item={r['item_name']}; SellerCategory={seller_category}; How={r['how_obtained'] or ''}; "
             f"Area={r['area_name'] or ''}; Room=#{r['room_vnum'] or '?'} {r['room_title'] or ''}; "
             f"Price={r['price_text'] or ''}; Identified={r['identified_text'] or ''}",
             provenance="cartobot_historical_archive",
             confidence=0.42,
             verification_status="unverified",
             captured_at=r["updated_at"],
-            metadata={"seller_category": r["seller_category"], "room_vnum": r["room_vnum"]},
+            metadata={"seller_category": seller_category, "room_vnum": r["room_vnum"]},
         )
 
     for r in db.conn.execute("SELECT * FROM quests").fetchall():
