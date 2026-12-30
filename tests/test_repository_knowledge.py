@@ -131,7 +131,33 @@ class TestRepositoryKnowledgeIntegration(unittest.TestCase):
         self.assertTrue(telemetry[101]["archive_death_room"])
         self.assertTrue(telemetry[101]["archive_unexplored_exit_room"])
         self.assertEqual(telemetry[101]["archive_visit_count"], 17)
+        self.assertEqual(telemetry[101]["archive_name"], "Fixture Entrance")
+        self.assertEqual(telemetry[101]["archive_area"], "Fixture Area")
+        self.assertEqual(telemetry[101]["archive_exits"], "north 102")
+        self.assertEqual(telemetry[101]["verification_status"], "historical_unverified_not_live_room_state")
         self.assertEqual(telemetry[101]["provenance"], "cartobot_repository_snapshot")
+
+        self.db.conn.execute("""
+            CREATE TABLE cartobot_repository_exit_observations(
+              snapshot_id TEXT,source_exit_id INTEGER,from_vnum INTEGER,direction TEXT,
+              to_vnum INTEGER,is_locked INTEGER,is_incomplete INTEGER,raw_token TEXT,
+              conflict_status TEXT,local_verified INTEGER,last_verified_ts TEXT,
+              PRIMARY KEY(snapshot_id,source_exit_id)
+            )
+        """)
+        self.db.conn.execute(
+            "INSERT INTO cartobot_repository_exit_observations VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+            ("fixture-snapshot", 1, 101, "north", 102, 0, 0, "north->102",
+             "unverified", 0, None),
+        )
+        exits = repo.get_exit_observations(from_vnum=101, direction="north")
+        self.assertEqual(len(exits), 1)
+        self.assertEqual(exits[0]["to_vnum"], 102)
+        self.assertFalse(exits[0]["is_live_verified"])
+        self.assertEqual(
+            exits[0]["verification_status"],
+            "historical_unverified_not_route_authority",
+        )
 
         # The Cartobot source remains separate from locally observed rooms/exits.
         self.assertEqual(self.db.conn.execute("SELECT COUNT(*) FROM rooms").fetchone()[0], 0)
@@ -154,6 +180,31 @@ class TestRepositoryKnowledgeIntegration(unittest.TestCase):
         # This archived kill-level is higher than the test character's level. It must
         # remain visible so the planner can apply a conservative historical caution.
         self.assertEqual(context["target_mob"][0]["min_level"], 8)
+
+    def test_historical_dashboard_is_exposed_without_becoming_current_player_state(self):
+        import_cartobot_repository_archive(self.db, root_dir=self.root)
+        historical = {
+            "historical_player_snapshot": {
+                "kills": 33123, "deaths": 76, "rooms_mapped": 2587,
+                "note": "Earlier snapshot; not current player state.",
+            },
+            "world_statistics": {
+                "map_marked_death_rooms": 1336,
+                "total_room_visits": 1687213,
+                "mob_wins": 20098,
+            },
+            "excluded": ["character skill names and learned percentages"],
+        }
+        self.db.set_kv("cartobot_repository_dashboard", historical)
+        status = KnowledgeRepository(self.db).get_status()
+        self.assertTrue(status["dashboard_available"])
+        self.assertEqual(status["dashboard_summary"], historical)
+        self.assertEqual(
+            status["dashboard_verification_status"],
+            "historical_snapshot_not_current_player_state",
+        )
+        self.assertTrue(status["archive_imported"])
+        self.assertGreater(status["domain_search_documents"], 0)
 
     def test_repeat_ingestion_is_idempotent_and_preserves_asset_hashes(self):
         first = import_cartobot_repository_archive(self.db, root_dir=self.root)
