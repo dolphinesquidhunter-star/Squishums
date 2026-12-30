@@ -243,6 +243,8 @@ def ingest_repository(conn,repo_root):
                                     add_repo_chunk(conn,rel,"archive_member_reference",info.filename,no,a,b,chunk)
                                     n+=1; nc+=1
                                 na+=1
+                except (OSError, zipfile.BadZipFile):
+                    reason += "; ZIP member scan failed"
         conn.execute("INSERT OR REPLACE INTO botbrain_repository_files(source_path,git_commit,git_blob_sha,"
                      "content_sha256,byte_size,mime_type,category,disposition,disposition_reason,line_count,"
                      "indexed_chunks,blob_sha256,indexed_at_utc) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
