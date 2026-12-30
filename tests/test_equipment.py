@@ -549,5 +549,46 @@ class TestEquipmentManager(unittest.TestCase):
 
 
 
+    def test_server_text_inventory_lifecycle_observer_records_only_positive_evidence(self) -> None:
+        """Synthetic offline test for drop, consume, equip, destroy, disarm, pickup and death evidence."""
+        gate = CommandGate(self.db, lambda c: asyncio.sleep(0, result=[]), clock=self.clock)
+        eq = EquipmentManager(self.db, gate, SurvivalPlanner(self.db, gate, clock=self.clock))
+        self.db.upsert_equipped_gear(
+            slot="wield", item_key=None, item_name="a steel longsword",
+            keyword="longsword", score=10.0,
+        )
+
+        observed = [
+            eq.observe_inventory_lifecycle_line("You drop a silver ring."),
+            eq.observe_inventory_lifecycle_line("You quaff a healing potion."),
+            eq.observe_inventory_lifecycle_line("You wear a mithril breastplate."),
+            eq.observe_inventory_lifecycle_line("A glass dagger shatters into pieces."),
+            eq.observe_inventory_lifecycle_line("The goblin disarms you, knocking your weapon to the ground."),
+            eq.observe_inventory_lifecycle_line("A goblin picks up a steel longsword."),
+            eq.observe_inventory_lifecycle_line("You recover your corpse."),
+            eq.observe_inventory_lifecycle_line("You have been slain by a cave troll."),
+        ]
+        self.assertEqual(
+            [x["event_type"] for x in observed if x],
+            ["drop", "consume", "equip", "destroy", "disarm", "mob_pickup", "recover", "death"],
+        )
+        self.assertEqual(observed[0]["item_name"], "silver ring")
+        self.assertEqual(observed[1]["item_name"], "healing potion")
+        self.assertEqual(observed[3]["item_name"], "a glass dagger")
+        self.assertEqual(observed[4]["item_name"], "a steel longsword")
+        self.assertEqual(observed[4]["room_key"], self.room_key)
+
+        events = self.db.get_inventory_events(limit=30)
+        by_type = {x["event_type"]: x for x in events}
+        self.assertEqual(by_type["disarm"]["details"]["floor_tracking"], "weapon_disarmed_to_floor")
+        self.assertEqual(by_type["disarm"]["details"]["last_observed_wielded_item"], "a steel longsword")
+        self.assertEqual(by_type["mob_pickup"]["mob_name"], "A goblin")
+        self.assertTrue(by_type["mob_pickup"]["evidence_excerpt"])
+        self.assertTrue(by_type["death"]["details"]["recovery_required"])
+        self.assertIn("a steel longsword", [x["item_name"] for x in by_type["death"]["details"]["last_equipment_snapshot"]])
+        self.assertIsNone(eq.observe_inventory_lifecycle_line("I might drop the ring later."))
+
+
+
 if __name__ == "__main__":
     unittest.main()
