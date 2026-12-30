@@ -103,14 +103,21 @@ class KnowledgeAssimilationFixesTests(unittest.TestCase):
             summary1 = brain.assimilate_repository_knowledge()
             slist1 = summary1.get("slist") or {}
             self.assertTrue(slist1.get("imported"))
-            self.assertGreaterEqual(len(slist1.get("classes") or []), 12)
+            expected_classes = {
+                "mage", "cleric", "thief", "warrior", "vampire", "druid", "ranger",
+                "augurer", "paladin", "assassin", "demon", "angel", "psionicist",
+            }
+            imported_classes = slist1.get("classes") or {}
+            self.assertEqual({name.lower() for name in imported_classes}, expected_classes)
+            self.assertTrue(all(int(count) > 0 for count in imported_classes.values()))
+            self.assertGreater(int(slist1.get("total_entries") or 0), 0)
+            self.assertIn("psioncist", [str(x).lower() for x in slist1.get("skipped_typos") or []])
 
             rows = brain.db.conn.execute(
                 "SELECT DISTINCT class FROM skills"
             ).fetchall()
             cls_set = {str(r["class"]).strip().lower() for r in rows}
-            for expected in ("warrior", "cleric", "mage", "paladin", "psionicist", "thief", "ranger"):
-                self.assertIn(expected, cls_set)
+            self.assertTrue(expected_classes.issubset(cls_set))
 
             cb_ledger = brain.db.get_kv("cartobot_bundle_import_ledger") or {}
             self.assertTrue(cb_ledger.get("cartobot_3_present"))
