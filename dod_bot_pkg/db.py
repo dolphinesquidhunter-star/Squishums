@@ -8080,11 +8080,11 @@ class BotDatabase:
         # A per-character practice row may omit these fields; never let that
         # omission silently make a position-restricted ability usable.
         min_pos = (
-            (slist_row.get("min_pos") if slist_row else None)
+            (slist_row["min_pos"] if slist_row else None)
             or (cs_row.get("min_pos") if cs_row else None)
         )
         req_style = (
-            (slist_row.get("required_style") if slist_row else None)
+            (slist_row["required_style"] if slist_row else None)
             or (cs_row.get("required_style") if cs_row else None)
         )
         eff_pos = position if position is not None else st.get("position")
