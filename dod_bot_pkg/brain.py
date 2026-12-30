@@ -1471,6 +1471,8 @@ class BotBrain:
         self.orchestrator.panel_alert = alert_msg
         self.orchestrator.current_task = "PAUSED_NO_RESPONSE"
         self.orchestrator.current_reason = alert_msg
+        if getattr(self, "crawler", None) is not None:
+            self.crawler.pause("no_game_responses")
         self.db.set_kv("kill_switch_active", True)
         current = asyncio.current_task()
         if (
@@ -3050,6 +3052,8 @@ class BotBrain:
                 self._mudlet_enabled_flag = True
                 self.kill_switch_active = False
                 self.db.set_kv("kill_switch_active", False)
+                if getattr(self, "crawler", None) is not None:
+                    self.crawler.resume()
                 self.start_autonomous_if_ready()
                 await self.orchestrator.push_status_now()
             elif action == "botverify":
@@ -3576,6 +3580,8 @@ class BotBrain:
                     self._mudlet_enabled_flag = True
                     self.kill_switch_active = False
                     self.db.set_kv("kill_switch_active", False)
+                    if getattr(self, "crawler", None) is not None:
+                        self.crawler.resume()
                     self.start_autonomous_if_ready()
                     await self.orchestrator.push_status_now()
                     await self._write_http_json(
