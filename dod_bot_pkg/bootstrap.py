@@ -1252,7 +1252,11 @@ class BootstrapManager:
                         probe_err = rres.failure_reason or "recall_probe_refused"
                     elif "1 -- hilorex" in r_low or "hilorex" in r_low:
                         if probe_cmd.endswith(" 1"):
-                            if ("recall point set" in r_low or "set to" in r_low or "hilorex" in r_low) and "choose recall" not in r_low:
+                            if (
+                                ("recall point set" in r_low or "set to" in r_low or "recall point is now" in r_low)
+                                and "choose recall" not in r_low
+                                and "select recall" not in r_low
+                            ):
                                 chosen_cmd = probe_cmd
                             else:
                                 probe_err = "recall_1_unconfirmed"
@@ -1265,7 +1269,11 @@ class BootstrapManager:
                                 sel_res.outcome == "ok"
                                 and sel_low
                                 and not any(tok in sel_low for tok in bad_recall_tokens)
-                                and ("recall" in sel_low or "hilorex" in sel_low or "set" in sel_low)
+                                and (
+                                    "recall point set" in sel_low
+                                    or "set to" in sel_low
+                                    or "recall point is now" in sel_low
+                                )
                             ):
                                 chosen_cmd = f"{probe_cmd} -> 1"
                             else:
