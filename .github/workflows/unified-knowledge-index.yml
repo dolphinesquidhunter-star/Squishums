@@ -64,6 +64,8 @@ jobs:
             dod_bot_pkg/cartobot_web.py \
             dod_bot_pkg/skills.py \
             dod_bot_pkg/db_verify.py
+      - name: Enforce zero-importer contract
+        run: python -m unittest discover -s tests -p 'test_zero_importer_contract.py' -v
       - name: Test read-only persistent knowledge access
         run: python -m unittest discover -s tests -p 'test_persistent_knowledge.py' -v
       - name: Test BotBrain does not ingest or mutate knowledge at startup
