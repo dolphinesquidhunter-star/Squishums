@@ -446,5 +446,108 @@ class TestEquipmentManager(unittest.TestCase):
 
 
 
+    def test_inventory_and_equipment_snapshots_are_character_scoped(self) -> None:
+        """Synthetic offline regression: one character never inherits another's state."""
+        self.db.set_inventory_snapshot([{"name": "an Aldric-only ring", "keyword": "ring"}])
+        self.db.upsert_equipped_gear(
+            slot="finger", item_key=None, item_name="an Aldric-only ring",
+            keyword="ring", score=12.0,
+        )
+        with self.assertRaises(ValueError):
+            self.db.record_inventory_event(
+                "equip", status="confirmed", item_name="an Aldric-only ring"
+            )
+        self.db.record_inventory_event(
+            "equip",
+            status="confirmed",
+            item_name="an Aldric-only ring",
+            evidence_excerpt="Synthetic fixture: explicit wear confirmation.",
+        )
+
+        self.db.update_character_vitals(char_name="Mira")
+        self.assertEqual(self.db.get_inventory_snapshot(), [])
+        self.assertEqual(self.db.get_equipped_gear(), [])
+        self.db.set_inventory_snapshot([{"name": "a Mira-only shield", "keyword": "shield"}])
+        self.db.upsert_equipped_gear(
+            slot="shield", item_key=None, item_name="a Mira-only shield",
+            keyword="shield", score=8.0,
+        )
+
+        self.db.update_character_vitals(char_name="Aldric")
+        self.assertEqual(
+            self.db.get_inventory_snapshot(),
+            [{"name": "an Aldric-only ring", "keyword": "ring"}],
+        )
+        self.assertEqual(
+            [g["item_name"] for g in self.db.get_equipped_gear()],
+            ["an Aldric-only ring"],
+        )
+        events = self.db.get_inventory_events(event_type="equip", status="confirmed")
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0]["item_name"], "an Aldric-only ring")
+        self.assertEqual(events[0]["character_name"], "Aldric")
+
+        self.db.update_character_vitals(char_name="Mira")
+        self.assertEqual(
+            self.db.get_inventory_snapshot(),
+            [{"name": "a Mira-only shield", "keyword": "shield"}],
+        )
+        self.assertEqual(
+            [g["item_name"] for g in self.db.get_equipped_gear()],
+            ["a Mira-only shield"],
+        )
+
+    def test_complete_equipment_listing_replaces_stale_character_slots(self) -> None:
+        """Synthetic offline regression: only a complete equipment header may clear stale slots."""
+        self.db.upsert_equipped_gear(
+            slot="head", item_key=None, item_name="an old iron helm",
+            keyword="helm", score=1.0,
+        )
+        self.db.upsert_equipped_gear(
+            slot="body", item_key=None, item_name="an old bronze breastplate",
+            keyword="breastplate", score=1.0,
+        )
+        gate = CommandGate(self.db, lambda c: asyncio.sleep(0, result=[]), clock=self.clock)
+        eq = EquipmentManager(self.db, gate, SurvivalPlanner(self.db, gate, clock=self.clock))
+
+        worn = eq.parse_equipment_output([
+            "You are using:",
+            "<wielded> a verified steel longsword",
+        ])
+
+        self.assertEqual(worn, {"wield": "a verified steel longsword"})
+        current = self.db.get_equipped_gear()
+        self.assertEqual(len(current), 1)
+        self.assertEqual(current[0]["slot"], "wield")
+        self.assertEqual(current[0]["item_name"], "a verified steel longsword")
+        snapshots = self.db.get_inventory_events(event_type="equipment_snapshot")
+        self.assertEqual(len(snapshots), 1)
+        self.assertEqual(snapshots[0]["status"], "observed")
+
+    def test_loot_is_not_reported_picked_up_without_positive_server_text(self) -> None:
+        """Synthetic offline regression: transport success alone cannot confirm a pickup."""
+        sent: list[str] = []
+
+        async def transport(command: str) -> list[str]:
+            sent.append(command)
+            return ["You don't see that item here."]
+
+        gate = CommandGate(self.db, transport, clock=self.clock)
+        surv = SurvivalPlanner(self.db, gate, clock=self.clock)
+        eq = EquipmentManager(self.db, gate, surv)
+        result = asyncio.run(
+            eq.pickup_and_identify_loot("a test ring", from_corpse=False)
+        )
+
+        self.assertFalse(result["picked_up"])
+        self.assertFalse(result["identified"])
+        self.assertEqual(result["reason"], "unconfirmed_get_response")
+        self.assertEqual(sent, ["get ring"])
+        events = self.db.get_inventory_events(event_type="loot", status="unconfirmed")
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0]["item_name"], "a test ring")
+
+
+
 if __name__ == "__main__":
     unittest.main()
