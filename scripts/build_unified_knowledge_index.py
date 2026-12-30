@@ -30,13 +30,30 @@ def quote_id(name: str) -> str:
     return '"' + name.replace('"','""') + '"'
 
 def redacted(text: str) -> str:
-    pats = (
-      r"(?i)(\b(?:password|passwd|passphrase|api[_ -]?key|access[_ -]?token|refresh[_ -]?token|authorization)\b\s*[:=]\s*)([^\s,;]+)",
-      r"(?i)(\b(?:DOD_[A-Z0-9_]*(?:PASSWORD|TOKEN|SECRET|KEY)|OPENAI_API_KEY|GOOGLE_API_KEY)\s*=\s*)([^\s]+)",
+    """Redact credential values from plain text, JSON, config, and log formats."""
+    patterns = (
+        # Unquoted key/value and shell assignment forms.
+        r"(?i)(\b(?:password|passwd|passphrase|api[_ -]?key|access[_ -]?token|"
+        r"refresh[_ -]?token|client[_ -]?secret|authorization)\b\s*[:=]\s*)([^\s,;]+)",
+        # JSON/YAML quoted keys and quoted or unquoted scalar values.
+        r"(?i)([\"']?(?:password|passwd|passphrase|api[_ -]?key|access[_ -]?token|"
+        r"refresh[_ -]?token|client[_ -]?secret|authorization)[\"']?\s*:\s*[\"']?)([^\"',;\s}\]]+)",
+        # HTTP bearer authorization: preserve the scheme, redact the actual token.
+        r"(?i)(authorization\s*[:=]\s*Bearer\s+)([^\s,;]+)",
+        # Common environment variable credential names.
+        r"(?i)(\b(?:DOD_[A-Z0-9_]*(?:PASSWORD|TOKEN|SECRET|KEY)|"
+        r"OPENAI_API_KEY|GOOGLE_API_KEY|GITHUB_TOKEN|GH_TOKEN)\s*=\s*)([^\s]+)",
     )
-    for pattern in pats:
+    for pattern in patterns:
         text = re.sub(pattern, r"\1[REDACTED]", text)
+    text = re.sub(
+        r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----",
+        "[PRIVATE KEY REDACTED]",
+        text,
+        flags=re.DOTALL,
+    )
     return text
+
 
 def sensitive_path(path: str) -> bool:
     low = path.lower().replace("\\","/")
