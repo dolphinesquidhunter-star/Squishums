@@ -2247,7 +2247,8 @@ class WorldIntelligenceEngine:
         allowed_tables = {
             "mob_drops", "shops", "shop_items", "items", "skills", "help_topics",
             "quest_catalog", "quests", "quest_patterns", "quest_givers",
-            "class_refill_methods", "trainer_locations", "trainers",
+            "class_refill_methods", "class_crawl_status", "npc_instructions",
+            "race_class_allowed", "trainer_locations", "trainers",
             "rooms", "room_exits",
         }
         if table not in allowed_tables:
@@ -2399,11 +2400,14 @@ class WorldIntelligenceEngine:
             "items": ("name", "keywords", "wear_location", "origin_mob", "spells_line"),
             "skills": ("class", "type", "name"),
             "help_topics": ("primary_keyword", "keywords_raw", "body_plain"),
-            "quest_catalog": ("name", "target_mob", "target_item", "target_area"),
-            "quests": ("name", "raw_line", "target_mob", "target_item", "target_area"),
-            "quest_patterns": ("name", "pattern", "target_mob", "target_item"),
-            "quest_givers": ("name", "mob_name", "area"),
-            "class_refill_methods": ("class_name", "method", "description"),
+            "quest_catalog": ("title", "keyword", "story_text", "raw_text", "linked_areas_json", "linked_mobs_json"),
+            "quests": ("name", "raw_line", "target_mob", "target_item", "target_area", "rewards_text"),
+            "quest_patterns": ("quest_type", "pattern_regex", "source_help_keyword", "entity_groups_json"),
+            "quest_givers": ("mob_name", "area", "trigger_text", "requested_phrase"),
+            "class_refill_methods": ("class_name", "command", "resource_type", "source"),
+            "class_crawl_status": ("class_name", "status", "refusal_message"),
+            "npc_instructions": ("npc", "text", "phrase", "context"),
+            "race_class_allowed": ("race_name", "class_name", "source_help_topic"),
             "trainer_locations": ("trainer_name", "area", "room_vnum", "trainer_type"),
             "trainers": ("name", "area", "room_vnum", "class_name"),
         }
