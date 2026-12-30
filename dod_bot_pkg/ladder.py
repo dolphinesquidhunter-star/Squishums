@@ -624,6 +624,13 @@ class AreaLadderManager:
                     "reason": f"unverified_exit:{canon}_not_in_{cur_key}",
                     "steps": steps_taken,
                 }
+            if not bool(exits[canon].get("verified")):
+                return {
+                    "arrived": False,
+                    "verified": False,
+                    "reason": f"unverified_exit:{canon}_edge_not_verified",
+                    "steps": steps_taken,
+                }
             if exits[canon].get("blocked_reason"):
                 return {
                     "arrived": False,
