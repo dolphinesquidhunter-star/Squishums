@@ -905,9 +905,14 @@ class PersistentKnowledgeStore:
         return results[:cap]
 
     def search_repository_sources(
-        self, query: str, *, limit: int = 20, include_engineering: bool = False
+        self,
+        query: str,
+        *,
+        limit: int = 20,
+        include_engineering: bool = False,
+        include_superseded_cartobot: bool = False,
     ) -> list[dict[str, Any]]:
-        """Search only repository source files and archive members with exact line provenance."""
+        """Search repository files with provenance; superseded Cartobot (1) sources are opt-in only."""
         tokens = list(dict.fromkeys(re.findall(r"[a-z0-9_]{2,}", str(query or "").lower())))[:12]
         if not tokens or not self._table_exists("botbrain_repository_fts"):
             return []
@@ -917,23 +922,82 @@ class PersistentKnowledgeStore:
         args: list[Any] = [match_expr]
         if not include_engineering:
             clauses.append("category NOT IN ('engineering_source','engineering_test','configuration_or_identity')")
+
+        file_columns = (
+            self._columns("botbrain_repository_files")
+            if self._table_exists("botbrain_repository_files")
+            else set()
+        )
+        has_file_hashes = {"source_path", "content_sha256"}.issubset(file_columns)
+        if not include_superseded_cartobot:
+            # Preserve old sources in the sidecar, but never let them outrank the
+            # user's authoritative Cartobot (3) bundle in normal retrieval.
+            clauses.append("source_path NOT LIKE ?")
+            args.append("%cartobot-src (1).zip%")
+            clauses.append("source_path NOT LIKE ?")
+            args.append("%cartobot_source_bundle_1__4dd07eea.txt%")
+            if has_file_hashes:
+                clauses.append(
+                    "NOT EXISTS (SELECT 1 FROM botbrain_repository_files AS rf "
+                    "WHERE rf.source_path=botbrain_repository_fts.source_path "
+                    "AND rf.content_sha256 IN (?, ?))"
+                )
+                args.extend([
+                    "5cee6256790f1c6bca523c2c66a3fa8f6d7999e9092e7cb74213af8ec54bd087",
+                    "c82fd780567fa3d056631dca55cb07fcf6a6fc3dc1d04baa360c43b0f33f57b4",
+                ])
+            else:
+                # Without the file inventory we cannot prove that these two
+                # direct paths have been replaced by source (3), so fail closed.
+                clauses.append("source_path NOT LIKE ?")
+                args.append("%/cartobot/dodbot.py")
+                clauses.append("source_path NOT LIKE ?")
+                args.append("%/cartobot/README.md")
+
+        source_hash_select = (
+            "(SELECT rf.content_sha256 FROM botbrain_repository_files AS rf "
+            "WHERE rf.source_path=botbrain_repository_fts.source_path LIMIT 1) AS source_sha256"
+            if has_file_hashes else "NULL AS source_sha256"
+        )
         try:
             rows = self.conn.execute(
-                "SELECT source_path,category,archive_entry,line_start,line_end,content "
-                "FROM botbrain_repository_fts WHERE " + " AND ".join(clauses) +
-                " ORDER BY bm25(botbrain_repository_fts) LIMIT ?",
+                "SELECT source_path,category,archive_entry,line_start,line_end,content,"
+                + source_hash_select
+                + " FROM botbrain_repository_fts WHERE " + " AND ".join(clauses)
+                + " ORDER BY bm25(botbrain_repository_fts) LIMIT ?",
                 (*args, cap),
             ).fetchall()
         except sqlite3.Error:
             return []
-        return [{
-            "source_path": row["source_path"], "category": row["category"],
-            "archive_entry": row["archive_entry"],
-            "line_start": row["line_start"], "line_end": row["line_end"],
-            "content": str(row["content"] or "")[:2400],
-            "source_kind": "repository_source",
-            "verification_status": "reference_only_requires_domain_validation",
-        } for row in rows]
+        results: list[dict[str, Any]] = []
+        superseded_hashes = {
+            "5cee6256790f1c6bca523c2c66a3fa8f6d7999e9092e7cb74213af8ec54bd087",
+            "c82fd780567fa3d056631dca55cb07fcf6a6fc3dc1d04baa360c43b0f33f57b4",
+        }
+        for row in rows:
+            source_path = str(row["source_path"] or "")
+            source_sha256 = str(row["source_sha256"] or "") or None
+            superseded = (
+                "cartobot-src (1).zip" in source_path
+                or "cartobot_source_bundle_1__4dd07eea.txt" in source_path
+                or source_sha256 in superseded_hashes
+            )
+            results.append({
+                "source_path": source_path,
+                "category": row["category"],
+                "archive_entry": row["archive_entry"],
+                "line_start": row["line_start"],
+                "line_end": row["line_end"],
+                "content": str(row["content"] or "")[:2400],
+                "source_sha256": source_sha256,
+                "source_kind": "repository_source",
+                "superseded": bool(superseded),
+                "verification_status": (
+                    "historical_superseded_cartobot_source"
+                    if superseded else "reference_only_requires_domain_validation"
+                ),
+            })
+        return results
 
     def decision_context(
         self, *, area: Optional[str] = None, room_vnum: Optional[int] = None,
