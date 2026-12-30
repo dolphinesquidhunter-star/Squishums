@@ -1973,7 +1973,11 @@ class BossEngine:
         if hp_cur < min_hp_req:
             failed.append(f"hp_{hp_cur}_below_4x_burst_{min_hp_req}")
 
-        if res_max > 0 and res_cur < res_max:
+        if res_max <= 0:
+            failed.append("resource_max_unknown")
+        elif res_cur < 0 or res_cur > res_max:
+            failed.append("resource_current_invalid")
+        elif res_cur < res_max:
             failed.append(f"resource_{res_cur}_below_full_{res_max}")
 
         active_buffs = {str(b).lower() for b in (self.db.get_kv("active_buffs", []) or [])}
@@ -1989,7 +1993,12 @@ class BossEngine:
         if not corpse_ok:
             failed.append("corpse_risk_not_accepted")
 
-        if target_room_key:
+        if not target_room_key:
+            failed.append("target_room_unknown")
+        else:
+            target_room = self.db.get_room(target_room_key)
+            if not target_room:
+                failed.append("target_room_missing")
             t_exits = self.db.get_room_exits(target_room_key)
             if not any(
                 e.get("verified") and not e.get("is_locked") and not e.get("blocked_reason")
@@ -2030,6 +2039,7 @@ class BossEngine:
         min_heals: Optional[int] = None,
         max_kills: int = 10,
         accept_corpse_risk: bool = True,
+        target_room_key: Optional[str] = None,
     ) -> dict[str, Any]:
         """Farm Ankheg: enter -> fight (NO flee; heal at flee_hp) -> leave -> repeat until XP collapse or <5 heals."""
         req_heals = int(min_heals if min_heals is not None else self.ankheg_farm_min_heals)
@@ -2038,6 +2048,7 @@ class BossEngine:
             min_heals=req_heals,
             accept_corpse_risk=accept_corpse_risk,
             player_state=st0,
+            target_room_key=target_room_key,
         )
         if not readiness["ready"]:
             return {
@@ -2072,6 +2083,7 @@ class BossEngine:
                 min_heals=req_heals,
                 accept_corpse_risk=accept_corpse_risk,
                 player_state=self.db.get_character_state(),
+                target_room_key=target_room_key,
             )
             if not iter_readiness["ready"]:
                 if any(c.startswith("heals_") for c in iter_readiness["failed_checks"]):
