@@ -210,6 +210,53 @@ class TestAreaLadderAndKnatSurvey(unittest.TestCase):
         self.assertFalse(unconfirmed["arrived"])
         self.assertFalse(unconfirmed["verified"])
 
+    def test_route_hint_refuses_when_current_room_has_no_recorded_exits(self) -> None:
+        room_key = self.db.upsert_room(901, "Unmapped Room", "Unknown Area", visited=True)
+        self.db.update_character_vitals(room_vnum=901, room_title="Unmapped Room", room_area="Unknown Area", room_key=room_key)
+        sent: list[str] = []
+
+        async def transport(cmd: str) -> list[str]:
+            sent.append(cmd)
+            return ["You cannot go that way."]
+
+        stack = self._build_stack(transport)
+        result = asyncio.run(
+            stack["ladder"].follow_route_hint(
+                "Some Destination", mapper=stack["mapper"], route_hint="north"
+            )
+        )
+        self.assertFalse(result["arrived"])
+        self.assertFalse(result["verified"])
+        self.assertIn("unverified_exit", result["reason"])
+        self.assertEqual(sent, [])
+
+    def test_transport_dock_cue_without_matching_destination_is_not_arrival(self) -> None:
+        origin = self.db.upsert_room(910, "Harbor", "Knat", visited=True)
+        wrong = self.db.upsert_room(911, "Unrelated Dock", "Other Area", visited=True)
+        self.db.update_character_vitals(room_vnum=910, room_title="Harbor", room_area="Knat", room_key=origin)
+
+        async def transport(cmd: str) -> list[str]:
+            if cmd == "board ship":
+                self.db.update_character_vitals(room_vnum=911, room_title="Unrelated Dock", room_area="Other Area", room_key=wrong)
+                return ["The ship pulls away.", "We have docked."]
+            return ["Unrelated Dock", "Exits: east"]
+
+        stack = self._build_stack(transport)
+        result = asyncio.run(
+            stack["mapper"].board_transport({
+                "room_key": origin,
+                "transport_type": "ship",
+                "board_command": "board ship",
+                "dest_area": "Tropical Forest",
+                "dest_room_key": "expected-destination",
+                "fare_copper": 0,
+            })
+        )
+        self.assertTrue(result["boarded"])
+        self.assertFalse(result["docked"])
+        self.assertFalse(result["verified"])
+        self.assertEqual(result["reason"], "destination_not_verified")
+
     def test_planner_leaves_keep_when_xp_drops_or_level_exceeds_leave_keep_level(self) -> None:
         r_keep = self.db.upsert_room(1607, "Courtyard", "Hobgoblin Keep", visited=True)
         self.db.upsert_area("Hobgoblin Keep", level_range="1-12", raw_line="Hobgoblin Keep 1-12", rec_min_level=1, rec_max_level=12)
