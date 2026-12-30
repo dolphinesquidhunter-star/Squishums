@@ -2,10 +2,10 @@
 
 Issue: [#2 — Integrate gameplay evidence into Botbrain with measurable coverage and replay verification](https://github.com/dolphinesquidhunter-star/Squishums/issues/2)
 
-**Assessment timestamp (UTC, canonical):** 2026-12-30T02:04:44Z.  
-**Supplementary local timestamp:** 2026-12-29T21:04:44-05:00 [America/Detroit].  
+**Assessment timestamp (UTC, canonical):** 2026-12-30T02:04:44Z.
+**Supplementary local timestamp:** 2026-12-29T21:04:44-05:00 [America/Detroit].
 **Timestamp basis:** time service returned `2026-12-29T20:04:44-06:00`; converted to UTC before rendering the declared `America/Detroit` zone. No historical timestamp has been backdated.
-**Applicable standard:** [ACCEPTANCE_EVIDENCE_STANDARD.md](./ACCEPTANCE_EVIDENCE_STANDARD.md).  
+**Applicable standard:** [ACCEPTANCE_EVIDENCE_STANDARD.md](./ACCEPTANCE_EVIDENCE_STANDARD.md).
 **Workstream gate:** **BLOCKED**. The six original Issue #2 criteria and fifteen additional AUDIT, INGESTION and RUNTIME INTEGRATION criteria are individually listed below (21 total). All are BLOCKED; none is PASS.
 
 ## Status summary
