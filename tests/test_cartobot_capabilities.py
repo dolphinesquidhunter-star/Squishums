@@ -441,8 +441,12 @@ class TestCartobotCapabilities(unittest.TestCase):
                 return ["You hold a wooden torch."]
             if cmd == "sleep":
                 return ["You are too feverish to sleep."]
-            if cmd in ("rest", "wake", "stand"):
-                return ["Ok."]
+            if cmd == "wake":
+                return ["You wake and climb to your feet."]
+            if cmd == "stand":
+                return ["You are already standing."]
+            if cmd == "rest":
+                return ["You sit down and rest."]
             return ["Ok."]
 
         gate = CommandGate(self.db, transport, clock=self.clock)
