@@ -16,6 +16,9 @@ on:
       - tests/test_brain.py
       - tests/test_equipment.py
       - tests/test_command_gate.py
+      - project_knowledge/ISSUE_2_CRITERION_EVIDENCE_LEDGER.md
+      - project_knowledge/INDEPENDENT_WORKSTREAM_REGISTER.md
+      - scripts/validate_issue2_criterion_ledger.py
       - .github/workflows/issue2-functional-tests.yml
   pull_request:
     branches:
@@ -32,6 +35,9 @@ on:
       - tests/test_brain.py
       - tests/test_equipment.py
       - tests/test_command_gate.py
+      - project_knowledge/ISSUE_2_CRITERION_EVIDENCE_LEDGER.md
+      - project_knowledge/INDEPENDENT_WORKSTREAM_REGISTER.md
+      - scripts/validate_issue2_criterion_ledger.py
       - .github/workflows/issue2-functional-tests.yml
 
 permissions:
@@ -61,5 +67,9 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_brain.py' -v
       - name: Compile modified runtime modules
         run: python -m py_compile dod_bot_pkg/config.py dod_bot_pkg/db.py dod_bot_pkg/brain.py dod_bot_pkg/planner.py dod_bot_pkg/persistent_knowledge.py dod_bot_pkg/equipment.py tests/test_persistent_knowledge.py tests/test_equipment.py
+      - name: Validate the 21-group evidence ledger
+        run: python scripts/validate_issue2_criterion_ledger.py --root "$GITHUB_WORKSPACE"
+      - name: Compile the ledger validator
+        run: python -m py_compile scripts/validate_issue2_criterion_ledger.py
       - name: Check diff whitespace
         run: git diff --check origin/main...HEAD
