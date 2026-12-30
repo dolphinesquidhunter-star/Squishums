@@ -63,6 +63,11 @@ EmitStatusFn = Callable[[dict[str, Any]], Awaitable[None]]
 class BotOrchestrator:
     """Main decision loop coordinator enforcing priority, #botstop, stuck recovery, and status pushes."""
 
+    @staticmethod
+    def _transport_trip_verified(result: dict[str, Any]) -> bool:
+        """A transport action is navigation success only after boarding and verified docking."""
+        return bool(result.get("boarded") and result.get("docked") and result.get("verified"))
+
     def __init__(
         self,
         *,
@@ -2240,8 +2245,9 @@ class BotOrchestrator:
                 move_failed = not bool(port_res.get("traversed"))
             elif action == "board_transport" and self.mapper is not None and hasattr(self.mapper, "board_transport"):
                 ship_res = await self.mapper.board_transport(meta_tr.get("transport") or plan.target)
-                steps = 1 if ship_res.get("boarded") else 0
-                move_failed = not bool(ship_res.get("boarded"))
+                trip_verified = self._transport_trip_verified(ship_res)
+                steps = 1 if trip_verified else 0
+                move_failed = not trip_verified
             elif action == "room_trigger" and self.mapper is not None and hasattr(self.mapper, "execute_room_special_trigger"):
                 trig_res = await self.mapper.execute_room_special_trigger(
                     room_key=player_state.get("room_key"),
