@@ -348,6 +348,28 @@ class TestGorstalYigosAndAnkhegHazard(unittest.TestCase):
         self.assertFalse(ok_pen)
         self.assertIn("xp_penalty", why_pen)
 
+        # Adaptive farm readiness must not treat missing resource maxima or
+        # an unknown target room as safe defaults.
+        uncertain = dict(self.db.get_character_state())
+        uncertain["resource_max"] = 0
+        uncertain["resource_cur"] = 0
+        readiness = bosses.evaluate_ankheg_farm_readiness(
+            min_heals=0,
+            accept_corpse_risk=True,
+            player_state=uncertain,
+            target_room_key=None,
+        )
+        self.assertIn("resource_max_unknown", readiness["failed_checks"])
+        self.assertIn("target_room_unknown", readiness["failed_checks"])
+
+        missing_room = bosses.evaluate_ankheg_farm_readiness(
+            min_heals=0,
+            accept_corpse_risk=True,
+            player_state=self.db.get_character_state(),
+            target_room_key="not-a-real-room",
+        )
+        self.assertIn("target_room_missing", missing_room["failed_checks"])
+
 
 if __name__ == "__main__":
     unittest.main()
