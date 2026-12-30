@@ -221,6 +221,30 @@ class TestRepositoryKnowledgeIntegration(unittest.TestCase):
         listed = repo.list_repository_files(category="gameplay_visual_or_map_asset")
         self.assertEqual(listed[0]["source_path"], "maps/test.png")
 
+    def test_embedded_database_asset_is_hash_verified_and_retrievable(self):
+        create_unified_index_schema(self.db.conn)
+        payload = b"\x89PNG\r\n\x1a\nembedded-database-map"
+        sha = hashlib.sha256(payload).hexdigest()
+        self.db.conn.execute(
+            "INSERT INTO botbrain_knowledge_binary_assets("
+            "source_table,source_key,source_column,content_sha256,byte_size,media_type,"
+            "content,evidence_class,indexed_at_utc) VALUES(?,?,?,?,?,?,?,?,?)",
+            ("issue2_cartobot_assets","asset_id=map-1","content",sha,len(payload),
+             "image/png",sqlite3.Binary(payload),"gameplay_knowledge_candidate",
+             "2026-12-30T00:00:00Z"),
+        )
+        repo = KnowledgeRepository(self.db)
+        row = repo.get_database_binary_asset_bytes(
+            "issue2_cartobot_assets","asset_id=map-1","content"
+        )
+        self.assertEqual(row["content"], payload)
+        self.assertEqual(row["content_sha256"], sha)
+        self.assertEqual(row["media_type"], "image/png")
+        listed = repo.list_database_binary_assets(
+            source_table="issue2_cartobot_assets"
+        )
+        self.assertEqual(listed[0]["byte_size"], len(payload))
+
     def test_readonly_query_template_rejects_mutations(self):
         self.db.conn.execute(
             "INSERT INTO squishums_query_templates(query_key,description,sql_text) "
