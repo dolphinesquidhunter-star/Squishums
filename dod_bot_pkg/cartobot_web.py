@@ -132,4 +132,3 @@ def reconcile_cartobot_with_local(
             else:
                 counts["exit_conflicts"] += 1
     return counts
-
