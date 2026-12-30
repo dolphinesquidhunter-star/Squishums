@@ -493,6 +493,7 @@ class BotBrain:
             gate=self.gate,
             equipment=self.equipment,
             report_path=self.config.supplies_report_path,
+            auto_seed=False,
             knowledge=self.knowledge,
             world_intel=self.world_intel,
             wall_clock=self._wall_clock,
@@ -549,6 +550,7 @@ class BotBrain:
             config=self.config,
             clock=self._clock,
             knowledge=self.knowledge,
+            auto_seed=False,
             world_intel=self.world_intel,
         )
         self.knat_survey = KnatSurveyManager(
