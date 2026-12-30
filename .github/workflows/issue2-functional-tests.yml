@@ -15,6 +15,7 @@ on:
       - tests/test_area_readiness_and_world_mapping.py
       - tests/test_hobgoblin_keep.py
       - tests/test_bosses.py
+      - tests/test_run_analyzer.py
       - src/components/GoogleDriveDbImporter.tsx
       - src/lib/driveImport.ts
       - src/lib/driveImport.test.ts
