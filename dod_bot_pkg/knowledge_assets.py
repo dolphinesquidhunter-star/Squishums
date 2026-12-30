@@ -202,6 +202,30 @@ def import_map_assets(
         raise ValueError(f"no supported map/screenshot assets found under {maps_root}")
 
     area_by_slug, room_vnums = _load_location_index(db)
+    screenshot_metadata: dict[str, dict[str, Any]] = {}
+    screenshot_manifest = maps_root / "screenshots" / "manifest.json"
+    if screenshot_manifest.is_file():
+        manifest_payload = json.loads(screenshot_manifest.read_text(encoding="utf-8"))
+        for area in manifest_payload.get("areas", []):
+            area_slug = str(area.get("area_slug") or "").strip().lower()
+            for shot in area.get("screenshots", []):
+                try:
+                    rel = Path(str(shot.get("file") or "")).relative_to(
+                        "knowledge/cartobot/site-capture/2026-12-28"
+                    ).as_posix()
+                except ValueError:
+                    continue
+                heading = str(shot.get("heading") or "")
+                floor_match = re.search(r"\\bfloor\\s+(-?\\d+)", heading, re.IGNORECASE)
+                region_match = re.search(r"\\bRegion\\s+(\\d+)", heading, re.IGNORECASE)
+                screenshot_metadata[rel] = {
+                    "area_slug_from_manifest": area_slug,
+                    "source_url": shot.get("source_url") or area.get("source_url"),
+                    "panel": shot.get("panel"),
+                    "heading": heading,
+                    "region": int(region_match.group(1)) if region_match else None,
+                    "floor": int(floor_match.group(1)) if floor_match else None,
+                }
     records: list[dict[str, Any]] = []
     rejected: list[dict[str, str]] = []
     counts = {"inserted": 0, "new_version": 0, "unchanged": 0}
@@ -239,6 +263,12 @@ def import_map_assets(
                     "byte_size": len(data),
                     "location_status": location["location_status"],
                 })
+                if relative_path in screenshot_metadata:
+                    metadata["screenshot_manifest"] = screenshot_metadata[relative_path]
+                    # Only use the manifest slug when it matches the path-derived slug.
+                    manifest_slug = screenshot_metadata[relative_path].get("area_slug_from_manifest")
+                    if location.get("area_slug") and manifest_slug == location.get("area_slug"):
+                        metadata["location_status"] = "exact_area_with_manifest_panel_floor"
                 result = db.upsert_knowledge_asset(
                     asset_id=asset_id,
                     source_path=relative_path,
