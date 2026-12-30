@@ -2312,3 +2312,10 @@ This section records subsequent implementation work without changing the origina
 - Added direct sleep-pattern tests and `test_generic_sleep_and_rest_acknowledgements_do_not_change_posture`, which verifies generic `Ok.` responses do not mutate a standing character's posture.
 - Commits: `5af8a354` (runtime), `54e0faae` (tests). `tests/test_survival.py` is already included in the functional workflow filter.
 - This strict text recognition may reject legitimate server wording not yet captured in fixtures; do not broaden it without transcript evidence.
+
+
+### Ankheg farm cycle reachability audit — 2026-12-30
+- Caller trace across `brain.py`, `planner.py`, `orchestrator.py`, `supervisor.py`, and `ladder.py` found no production call site for `BossEngine.run_ankheg_farm_cycle`. The method is defined and directly exercised by tests, but the autonomous decision loop does not currently schedule it by that method name.
+- Therefore the mapper-confirmed Ankheg cycle improvements are helper-level safety coverage, not evidence that autonomous play will actually invoke the cycle. Do not claim Ankheg farming is integrated into live autonomous progression based on these tests.
+- Hydrogen follow-up: decide whether this is intended as a directly schedulable planner action or merely a research/test utility. If it should be operational, add an explicit planner/orchestrator task path with readiness gates, current target/room identity, verified mapper entry/exit, stop/recovery behavior, and an end-to-end planner test proving the task is selected and invoked. Do not call the cycle from arbitrary boss encounters or bypass the normal CommandGate/supervisor flow.
+- Status: confirmed integration gap; no runtime change made pending the intended task semantics.
