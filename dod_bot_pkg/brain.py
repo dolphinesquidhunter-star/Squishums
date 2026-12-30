@@ -476,6 +476,7 @@ class BotBrain:
             blood=self.blood,
             knowledge=self.knowledge,
             world_intel=self.world_intel,
+            persistent_knowledge=self.persistent_knowledge,
             wall_clock=self._wall_clock,
         )
         self.equipment = EquipmentManager(
