@@ -387,13 +387,21 @@ def import_cartobot_repository_archive(
         ).fetchone()
         if existing_item:
             continue
+        # The current operational items schema intentionally has no seller_category
+        # column. Preserve that source-only classification verbatim in the historical
+        # evidence text and full cartobot_repository_records payload instead of passing
+        # an unsupported keyword or mutating the operational schema.
+        seller_hint = str(item.get("seller_category") or "").strip()
+        if seller_hint:
+            evidence_text = (evidence_text + "; " if evidence_text else "") + (
+                "historical seller/acquisition category: " + seller_hint
+            )
         db.upsert_item(
             name=item_name,
             keywords=item_name,
             item_type="cartobot_unverified",
             raw_identify_text=evidence_text or "Historical Cartobot item/source observation.",
             source="cartobot_repository_archive",
-            seller_category=item.get("seller_category"),
             origin_mob=item.get("mob_source"),
             needs_review=True,
             review_reason=(
