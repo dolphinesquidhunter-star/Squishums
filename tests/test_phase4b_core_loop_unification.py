@@ -694,7 +694,7 @@ class TestPhase4BCoreLoopUnification(unittest.TestCase):
     # ------------------------------------------------------------------
     # Req 7 & 8: Live login-prompt attach + already-logged-in attach + Phase 3B seeding in BotBrain.__init__
     # ------------------------------------------------------------------
-    def test_brain_init_seeds_phase3b_idempotently_and_handles_live_login_attach(self) -> None:
+    def test_brain_init_does_not_seed_knowledge_and_handles_live_login_attach(self) -> None:
         profiles_path = Path(self.tmp.name) / "dod_profiles.json"
         creds_path = Path(self.tmp.name) / "dod_local_credentials.json"
         profiles_path.write_text(
@@ -720,25 +720,19 @@ class TestPhase4BCoreLoopUnification(unittest.TestCase):
             non_combat_max_delay=0.0,
         )
 
-        # Req 8: Fresh BotBrain.__init__ idempotently seeds 26 Phase 3B claims
+        # Startup must not seed any knowledge claims; the supplied DB is authoritative.
         brain1 = BotBrain(cfg, clock=self.mono, wall_clock=self.utc)
         try:
-            self.assertEqual(brain1.knowledge_seed_summary["claims_created"], 26)
-            self.assertEqual(brain1.knowledge_seed_summary["claims_duplicate"], 0)
-            self.assertEqual(brain1.knowledge_seed_summary["claims_unchanged"], 0)
-            all_claims = brain1.db.query_knowledge_claims(limit=100)
-            self.assertEqual(len(all_claims), 26)
-            self.assertTrue(all(c["verification_status"] in ("unverified", "ambiguous") for c in all_claims))
+            self.assertFalse(hasattr(brain1, "knowledge_seed_summary"))
+            self.assertEqual(len(brain1.db.query_knowledge_claims(limit=100)), 0)
         finally:
             brain1.db.close()
 
         # Restarting BotBrain on same DB creates 0 new/duplicate claims (26 unchanged)
         brain2 = BotBrain(cfg, clock=self.mono, wall_clock=self.utc)
         try:
-            self.assertEqual(brain2.knowledge_seed_summary["claims_created"], 0)
-            self.assertEqual(brain2.knowledge_seed_summary["claims_duplicate"], 0)
-            self.assertEqual(brain2.knowledge_seed_summary["claims_unchanged"], 26)
-            self.assertEqual(len(brain2.db.query_knowledge_claims(limit=100)), 26)
+            self.assertFalse(hasattr(brain2, "knowledge_seed_summary"))
+            self.assertEqual(len(brain2.db.query_knowledge_claims(limit=100)), 0)
 
             # Req 7A: Attached with initially_logged_in=True, then MUD emits live login prompt
             sent_cmds: list[str] = []

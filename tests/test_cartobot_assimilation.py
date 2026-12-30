@@ -23,7 +23,6 @@ from dod_bot_pkg.hunting import HuntingManager
 from dod_bot_pkg.knowledge import (
     KnowledgeManager,
     get_claims_by_knowledge_origin,
-    seed_cartobot_knowledge,
 )
 from dod_bot_pkg.ladder import KnatSurveyManager
 from dod_bot_pkg.learning import LearningEngine
@@ -259,27 +258,25 @@ class TestCartobotAssimilation(unittest.TestCase):
         flee_suppressed, _ = combat.should_flee()
         self.assertFalse(flee_suppressed)
 
-    # 3. Provenance preservation for Cartobot vs empirical knowledge
-    def test_03_cartobot_knowledge_seeding_and_provenance_isolation(self) -> None:
+    # 3. Provenance preservation without a bulk seed/import API
+    def test_03_explicit_cartobot_claims_preserve_origin_and_unverified_status(self) -> None:
         km = KnowledgeManager(self.db)
-        sum1 = seed_cartobot_knowledge(km)
-        self.assertGreaterEqual(sum1["claims_created"], 15)
-        # Idempotent re-seed does not duplicate
-        sum2 = seed_cartobot_knowledge(km)
-        self.assertEqual(sum2["claims_created"], 0)
-
-        tested = get_claims_by_knowledge_origin(self.db, "cartobot_tested")
-        inferred = get_claims_by_knowledge_origin(self.db, "inferred")
-        unverified = get_claims_by_knowledge_origin(self.db, "unverified")
-        documented = get_claims_by_knowledge_origin(self.db, "documented")
-        self.assertGreaterEqual(len(tested), 1)
-        self.assertGreaterEqual(len(inferred), 1)
-        self.assertGreaterEqual(len(unverified), 1)
-        self.assertGreaterEqual(len(documented), 1)
-        # Every seeded claim keeps non-empirical provenance distinct from live empirical measurements
-        for c in tested + inferred + unverified + documented:
-            self.assertNotEqual(c["source_type"], "empirical")
-            self.assertFalse(bool((c.get("metadata") or {}).get("verified_locally")))
+        origins = ("cartobot_tested", "inferred", "unverified", "documented")
+        for origin in origins:
+            km.submit_player_claim(
+                f"Reference note for {origin}.", player_name="fixture",
+                subject=f"fixture {origin}", domain="reference",
+                metadata={"knowledge_origin": origin, "verified_locally": False},
+                is_ambiguous=(origin in ("inferred", "unverified")),
+            )
+        for origin in origins:
+            claims = [
+                claim for claim in get_claims_by_knowledge_origin(self.db, origin)
+                if claim.get("subject") == f"fixture {origin}"
+            ]
+            self.assertEqual(len(claims), 1)
+            self.assertNotEqual(claims[0]["source_type"], "empirical")
+            self.assertFalse(bool((claims[0].get("metadata") or {}).get("verified_locally")))
 
     # 4. Mapper: Limbo #2 escape, hallucination freeze, search bounds, 3-tuple portal unpack
     def test_04_mapper_limbo_escape_halluc_freeze_search_and_portal(self) -> None:
@@ -463,10 +460,26 @@ class TestCartobotAssimilation(unittest.TestCase):
         )
         gate = CommandGate(
             self.db,
-            lambda c: asyncio.sleep(0, result=["Come back later, we are closed for the night."] if c.startswith("buy") else ["Ok."]),
+            lambda c: asyncio.sleep(
+                0,
+                result=(
+                    ["You are carrying (0/20): nothing."] if c == "inventory"
+                    else ["10 copper a scroll of healing"] if c == "list"
+                    else ["Gold: 100"] if c == "score"
+                    else ["Come back later, we are closed for the night."] if c.startswith("buy")
+                    else ["Ok."]
+                ),
+            ),
             clock=self.clock,
         )
-        sup = SuppliesManager(self.db, gate, wall_clock=self.utc_clock)
+        equipment = EquipmentManager(self.db, gate)
+        sup = SuppliesManager(self.db, gate, equipment=equipment, wall_clock=self.utc_clock)
+        async def inventory_snapshot() -> list[dict[str, str]]:
+            return []
+        sup._refresh_live_inventory_for_purchase = inventory_snapshot  # isolate shop-closed cooldown behavior
+        async def wallet_snapshot() -> int:
+            return 10000
+        sup._refresh_live_wallet_for_purchase = wallet_snapshot  # isolate cooldown behavior from wallet parser
         asyncio.run(sup.restock_supplies())
         self.assertTrue(gate.is_on_cooldown(f"supplies:shop_shut:{r_shop}".lower()))
 

@@ -308,6 +308,34 @@ class TestSkillsManager(unittest.TestCase):
         plan = mgr.build_combat_rotation()
         self.assertIn("magic missile", plan.combat_actions[0].command_template)
 
+
+    def test_class_slist_min_position_is_used_when_character_row_omits_it(self) -> None:
+        self.db.update_character_vitals(
+            char_name="Loriska", class_name="Cleric", level=10,
+            position="fighting", in_combat=1,
+        )
+        self.db.upsert_skill(
+            "Cleric", "Spell", 5, "create spring", 95, min_pos="standing"
+        )
+        self.db.upsert_character_skill(
+            char_name="Loriska", class_name="Cleric", skill_type="Spell",
+            skill_name="create spring", unlocked_level=5, current_pct=90,
+            adept_pct=95, category="survival",
+        )
+        blocked = self.db.evaluate_skill_usability(
+            "Cleric", "create spring", 10, char_name="Loriska"
+        )
+        self.assertFalse(blocked["usable"])
+        self.assertEqual(blocked["reason"], "incompatible_position")
+        self.assertEqual(blocked["min_pos"], "standing")
+
+        self.db.update_character_vitals(position="standing", in_combat=0)
+        allowed = self.db.evaluate_skill_usability(
+            "Cleric", "create spring", 10, char_name="Loriska"
+        )
+        self.assertTrue(allowed["usable"])
+        self.assertEqual(allowed["reason"], "usable")
+
     def test_unpractised_zero_pct_excluded_across_runtime_callers_and_rotation(self) -> None:
         from dod_bot_pkg.area_readiness import AreaReadinessManager
         from dod_bot_pkg.blood import BloodManager

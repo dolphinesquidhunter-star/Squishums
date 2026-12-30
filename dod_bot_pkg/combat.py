@@ -290,8 +290,10 @@ class CombatEngine:
         world_intel: Optional[Any] = None,
         wall_clock: Optional[Callable[[], float]] = None,
         default_observation_source: str = "replay",
+        persistent_knowledge: Optional[Any] = None,
     ) -> None:
         self.db = db
+        self.persistent_knowledge = persistent_knowledge or db
         self.gate = gate
         self.survival = survival
         self.catalogue = catalogue or CatalogueManager(
@@ -386,7 +388,7 @@ class CombatEngine:
         try:
             from dod_bot_pkg.knowledge_access import get_repository_mob_prior
 
-            repo_mob_prior = get_repository_mob_prior(self.db, mob_name)
+            repo_mob_prior = get_repository_mob_prior(self.persistent_knowledge, mob_name)
         except Exception:
             repo_mob_prior = None
 

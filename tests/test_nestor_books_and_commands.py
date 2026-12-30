@@ -83,6 +83,85 @@ class TestNestorBooksAndCommands(unittest.TestCase):
         self.db.close()
         self.tmp.cleanup()
 
+    def test_supplies_live_shop_offer_rejects_cached_stock_and_room_race(self) -> None:
+        room_key = self.db.get_character_state().get("room_key")
+        sent: list[str] = []
+
+        async def transport(cmd: str) -> list[str]:
+            sent.append(cmd)
+            if cmd == "list":
+                return ["5 copper an apple"]
+            return []
+
+        gate = CommandGate(self.db, transport, clock=self.clock)
+        supplies = SuppliesManager(self.db, gate)
+        offer = asyncio.run(supplies._verify_live_shop_offer(room_key, "apple"))
+        self.assertEqual(offer, {"item_name": "an apple", "price": 5, "currency": "copper"})
+        self.assertEqual(sent, ["list"])
+
+        async def changing_transport(cmd: str) -> list[str]:
+            if cmd == "list":
+                self.db.update_character_vitals(room_key="different-room")
+                return ["5 copper an apple"]
+            return []
+
+        gate2 = CommandGate(self.db, changing_transport, clock=self.clock)
+        supplies2 = SuppliesManager(self.db, gate2)
+        rejected = asyncio.run(supplies2._verify_live_shop_offer(room_key, "apple"))
+        self.assertIsNone(rejected)
+
+    def test_supplies_purchase_inventory_refresh_requires_authoritative_header(self) -> None:
+        responses = {
+            "inventory": ["You are carrying (1/20):", "a silver sword"],
+        }
+        gate = CommandGate(self.db, lambda cmd: asyncio.sleep(0, result=responses.get(cmd, [])), clock=self.clock)
+        equipment = EquipmentManager(self.db, gate)
+        supplies = SuppliesManager(self.db, gate, equipment=equipment)
+        items = asyncio.run(supplies._refresh_live_inventory_for_purchase())
+        self.assertIsNotNone(items)
+        assert items is not None
+        self.assertEqual(supplies._inventory_item_count(items, "the silver sword"), 1)
+        gate2 = CommandGate(self.db, lambda cmd: asyncio.sleep(0, result=["Ok."]), clock=self.clock)
+        supplies2 = SuppliesManager(self.db, gate2, equipment=EquipmentManager(self.db, gate2))
+        self.assertIsNone(asyncio.run(supplies2._refresh_live_inventory_for_purchase()))
+
+    def test_purchase_wallet_refresh_replaces_stale_balance_and_fails_closed(self) -> None:
+        self.db.update_character_vitals(gold=99, total_copper=9900)
+        self.db.set_kv("currency_breakdown", {"gold": 99, "total_copper": 9900})
+        gate = CommandGate(self.db, lambda cmd: asyncio.sleep(0, result=["Gold: 0"] if cmd == "score" else []), clock=self.clock)
+        supplies = SuppliesManager(self.db, gate)
+        wallet = asyncio.run(supplies._refresh_live_wallet_for_purchase())
+        self.assertEqual(wallet, 0)
+        self.assertFalse(supplies.can_afford(1, "copper"))
+        gate2 = CommandGate(self.db, lambda cmd: asyncio.sleep(0, result=["You are in a room."]), clock=self.clock)
+        supplies2 = SuppliesManager(self.db, gate2)
+        self.assertIsNone(asyncio.run(supplies2._refresh_live_wallet_for_purchase()))
+
+    def test_score_currency_formats_replace_stale_balances_and_breakdown(self) -> None:
+        supplies = SuppliesManager(self.db, CommandGate(self.db, lambda cmd: asyncio.sleep(0, result=[]), clock=self.clock))
+        self.db.set_kv("currency_breakdown", {"gold": 99, "total_copper": 9900})
+        self.db.update_character_vitals(gold=99, total_copper=9900)
+        supplies.parse_score_stats(["Gold: 7"])
+        state = self.db.get_character_state()
+        self.assertEqual(state.get("gold"), 7)
+        self.assertEqual(state.get("total_copper"), 700)
+        self.assertEqual(self.db.get_kv("currency_breakdown")["source"], "gold_only")
+
+        self.db.set_kv("currency_breakdown", {"gold": 99, "total_copper": 9900})
+        supplies.parse_score_stats(["Total Copper: 43"])
+        state = self.db.get_character_state()
+        self.assertEqual(state.get("gold"), 0)
+        self.assertEqual(state.get("total_copper"), 43)
+        self.assertEqual(self.db.get_kv("currency_breakdown"), {"source": "total_copper", "total_copper": 43})
+
+        supplies.parse_score_stats(["Gold: 0"])
+        self.assertFalse(supplies._has_hilorex_copper_or_unobserved())
+
+        supplies.parse_score_stats(["Platinum: 1", "Gold: 2", "Silver: 3", "Copper: 4"])
+        state = self.db.get_character_state()
+        self.assertEqual(state.get("total_copper"), 734)
+        self.assertEqual(self.db.get_kv("currency_breakdown")["total_copper"], 734)
+
     def test_command_registry_essential_topics_and_immortal_refusal_no_loop(self) -> None:
         for req in ("read", "recite", "drop", "where", "affects", "pcolors", "immprompt"):
             self.assertIn(req, ESSENTIAL_HELP_TOPICS)
@@ -212,7 +291,7 @@ class TestNestorBooksAndCommands(unittest.TestCase):
 
         gate = CommandGate(self.db, transport, clock=self.clock)
         surv = SurvivalPlanner(self.db, gate, clock=self.clock)
-        sup = SuppliesManager(self.db, gate)
+        sup = SuppliesManager(self.db, gate, auto_seed=True)
 
         # 1. Seeded unverified -> never usable before live verification!
         seeded = {r["item_key"]: r for r in self.db.get_all_consumables(include_empty=True)}

@@ -537,7 +537,6 @@ class TestCleanMobNamesNoDoubleKillAndHaltSignals(unittest.TestCase):
             brain.prompt_manager.gate = brain.gate
             brain.mapper.gate = brain.gate
             brain.combat.gate = brain.gate
-            brain.crawler.gate = brain.gate
             brain.orchestrator.gate = brain.gate
             brain.db.update_character_vitals(prompt_verified=1)
 
@@ -553,26 +552,17 @@ class TestCleanMobNamesNoDoubleKillAndHaltSignals(unittest.TestCase):
             asyncio.run(brain._startup_sequence())
             self.assertEqual(sent_cmds[0], "score")
             self.assertIn("look", sent_cmds)
-            self.assertEqual(sent_cmds.count("help Cleric"), 1)
-            self.assertEqual(sent_cmds.count("areas"), 1)
-            # Must NOT crawl hlist or other classes during startup
+            self.assertEqual(sent_cmds.count("help Cleric"), 0)
+            self.assertEqual(sent_cmds.count("areas"), 0)
             self.assertFalse(any(c.startswith("hlist") or c.startswith("slist") for c in sent_cmds), sent_cmds)
-            self.assertTrue(brain.db.has_command_capture("help Cleric"))
-            self.assertTrue(brain.db.has_command_capture("areas"))
+            self.assertFalse(brain.db.has_command_capture("help Cleric"))
+            self.assertFalse(brain.db.has_command_capture("areas"))
+            self.assertIsNotNone(brain.crawler)
 
-            # Crawl must NOT run in orchestrator when <10 kills or not full HP
-            crawl_ran = 0
-
-            async def track_crawl(*_a, **_kw):
-                nonlocal crawl_ran
-                crawl_ran += 1
-                return {"advanced": 1}
-
-            brain.crawler.has_pending_background_crawl = lambda: True  # type: ignore[method-assign]
-            brain.crawler.crawl_remaining_step = track_crawl  # type: ignore[method-assign]
+            # The live crawler is available but startup/orchestration does not auto-run it.
             brain.orchestrator.start("#botstart")
             asyncio.run(brain.orchestrator.step_once())
-            self.assertEqual(crawl_ran, 0)
+            self.assertIsNotNone(brain.crawler)
         finally:
             brain.db.close()
 

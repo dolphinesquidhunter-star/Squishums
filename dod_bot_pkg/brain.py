@@ -40,8 +40,10 @@ from dod_bot_pkg.bosses import BossEngine
 from dod_bot_pkg.catalogue import CatalogueManager
 from dod_bot_pkg.combat import CombatEngine
 from dod_bot_pkg.command_gate import CommandGate, DIRECTION_COMMANDS
+from dod_bot_pkg.crawler import MasterCrawler
 from dod_bot_pkg.config import (
     BotConfig,
+    KNOWN_CLASSES,
     is_placeholder_profile,
     load_active_character_session,
     redact_secrets,
@@ -51,7 +53,6 @@ from dod_bot_pkg.config import (
     resolve_persistent_knowledge_path,
     scrub_log_text,
 )
-from dod_bot_pkg.crawler import MasterCrawler
 from dod_bot_pkg.db import BotDatabase
 from dod_bot_pkg.equipment import EquipmentManager
 from dod_bot_pkg.hunting import (
@@ -60,12 +61,7 @@ from dod_bot_pkg.hunting import (
     record_npc_instruction_from_line,
 )
 from dod_bot_pkg.integration import BotIntegrationHub
-from dod_bot_pkg.knowledge import (
-    KnowledgeManager,
-    seed_cartobot_knowledge,
-    seed_empirical_log_knowledge,
-    seed_player_knowledge,
-)
+from dod_bot_pkg.knowledge import KnowledgeManager
 from dod_bot_pkg.persistent_knowledge import PersistentKnowledgeStore
 from dod_bot_pkg.knowledge_access import KnowledgeRepository
 from dod_bot_pkg.ladder import AreaLadderManager, KnatSurveyManager
@@ -287,6 +283,7 @@ class BotBrain:
         capture_recorder: Optional[Any] = None,
         require_existing_db: bool = False,
         verify_db_integrity: bool = False,
+        require_populated_knowledge: bool = False,
     ) -> None:
         self.config = config or BotConfig()
         configured_knowledge_path = resolve_persistent_knowledge_path(self.config)
@@ -303,14 +300,18 @@ class BotBrain:
         self._simulation_isolated: bool = bool(simulation_isolated)
         self._sim_transport_send = sim_transport_send
         self._capture_recorder = capture_recorder
+        self._require_existing_db = bool(require_existing_db)
+        self._verify_db_integrity = bool(verify_db_integrity)
+        self._require_populated_knowledge = bool(require_populated_knowledge)
+        self.startup_knowledge_summary: Optional[dict[str, Any]] = None
         self._shutdown_event: Optional[asyncio.Event] = None
         self.db = BotDatabase(
             self.config.db_path,
             wall_clock=self._wall_clock,
             require_existing=require_existing_db,
             verify_integrity=verify_db_integrity,
+            initialize_schema=not require_existing_db,
         )
-        self.knowledge_repo = KnowledgeRepository(self.db)
         self.parser = StreamParser()
 
         self.writer: Optional[asyncio.StreamWriter] = None
@@ -416,22 +417,13 @@ class BotBrain:
             if self.persistent_knowledge_path is not None
             else PersistentKnowledgeStore(self.db)  # in-memory DB only
         )
-        self.knowledge_seed_summary = seed_player_knowledge(self.knowledge)
+        # Repository queries share the same read-only knowledge source as the planner.
+        self.knowledge_repo = KnowledgeRepository(self.persistent_knowledge)
+        # Knowledge is queried from the pre-populated database. Runtime startup must
+        # never seed, import, rebuild, or synchronize repository/source archives.
         self.world_intel = WorldIntelligenceEngine(self.db, wall_clock=self._wall_clock)
         self.run_analyzer.knowledge = self.knowledge
         self.run_analyzer.world_intel = self.world_intel
-        self.cartobot_bundle_import_summary: Optional[dict[str, Any]] = None
-        from dod_bot_pkg.cartobot_web import CartobotSyncConfig, CartobotSyncManager
-
-        self.cartobot_sync = CartobotSyncManager(
-            self.db,
-            config=CartobotSyncConfig(
-                enabled=bool(getattr(self.config, "cartobot_sync_enabled", True)),
-            ),
-            clock=self._clock,
-            world_intel=self.world_intel,
-        )
-        self.cartobot_web_sync_summary: Optional[dict[str, Any]] = None
         self.survival = SurvivalPlanner(
             db=self.db,
             gate=self.gate,
@@ -443,6 +435,7 @@ class BotBrain:
             world_intel=self.world_intel,
         )
         self.prompt_manager = PromptManager(db=self.db, gate=self.gate)
+        # Live in-game help/SLIST discovery remains available; external corpus importers are removed.
         self.crawler = MasterCrawler(
             db=self.db,
             gate=self.gate,
@@ -483,6 +476,7 @@ class BotBrain:
             blood=self.blood,
             knowledge=self.knowledge,
             world_intel=self.world_intel,
+            persistent_knowledge=self.persistent_knowledge,
             wall_clock=self._wall_clock,
         )
         self.equipment = EquipmentManager(
@@ -493,12 +487,14 @@ class BotBrain:
             knowledge=self.knowledge,
             world_intel=self.world_intel,
             wall_clock=self._wall_clock,
+            persistent_knowledge=self.persistent_knowledge,
         )
         self.supplies = SuppliesManager(
             db=self.db,
             gate=self.gate,
             equipment=self.equipment,
             report_path=self.config.supplies_report_path,
+            auto_seed=False,
             knowledge=self.knowledge,
             world_intel=self.world_intel,
             wall_clock=self._wall_clock,
@@ -517,6 +513,7 @@ class BotBrain:
             run_analyzer=self.run_analyzer,
             knowledge=self.knowledge,
             world_intel=self.world_intel,
+            persistent_knowledge=self.persistent_knowledge,
         )
         self.supplies.bosses = self.bosses
         self.catalogue.supplies = self.supplies
@@ -547,6 +544,7 @@ class BotBrain:
             area_readiness=self.area_readiness,
             knowledge=self.knowledge,
             world_intel=self.world_intel,
+            persistent_knowledge=self.persistent_knowledge,
         )
         self.survival.mapper = self.mapper
         self.ladder = AreaLadderManager(
@@ -555,6 +553,7 @@ class BotBrain:
             config=self.config,
             clock=self._clock,
             knowledge=self.knowledge,
+            auto_seed=False,
             world_intel=self.world_intel,
         )
         self.knat_survey = KnatSurveyManager(
@@ -592,6 +591,7 @@ class BotBrain:
             knowledge=self.knowledge,
             area_readiness=self.area_readiness,
             world_intel=self.world_intel,
+            persistent_knowledge=self.persistent_knowledge,
         )
         self.learning = LearningEngine(
             db=self.db,
@@ -665,6 +665,7 @@ class BotBrain:
             world_intel=self.world_intel,
             ankheg_min_level=self.config.ankheg_min_level,
             wall_clock=self._wall_clock,
+            persistent_knowledge=self.persistent_knowledge,
         )
         self.bootstrap = BootstrapManager(
             db=self.db,
@@ -1473,11 +1474,12 @@ class BotBrain:
         alert_msg = "NO GAME RESPONSES: check prompt or connection"
         self.panel_alert = alert_msg
         self.kill_switch_active = True
-        self.crawler.pause("no_game_responses")
         self.orchestrator.stop("no_game_responses", kill_switch=True)
         self.orchestrator.panel_alert = alert_msg
         self.orchestrator.current_task = "PAUSED_NO_RESPONSE"
         self.orchestrator.current_reason = alert_msg
+        if getattr(self, "crawler", None) is not None:
+            self.crawler.pause("no_game_responses")
         self.db.set_kv("kill_switch_active", True)
         current = asyncio.current_task()
         if (
@@ -1634,52 +1636,187 @@ class BotBrain:
             "failed_steps": failed_steps,
         }
 
-    async def _startup_minimal_knowledge(self) -> None:
-        """Fix 8: Run `help <my class>` and `areas` ONCE at startup and save raw captures."""
-        st = self.db.get_character_state()
-        char_class = str(st.get("class_name") or "").strip()
-        cmds_to_run: list[tuple[Optional[str], str]] = []
-        if char_class:
-            cls_cmd = f"help '{char_class}'" if " " in char_class else f"help {char_class}"
-            cmds_to_run.append((char_class.upper(), cls_cmd))
-        cmds_to_run.append((None, "areas"))
+    _PERSISTENT_KNOWLEDGE_THRESHOLDS: dict[str, int] = {
+        "skills": 1000,
+        "skills_classes": 13,
+        "slist_classes_done": 13,
+        "help_topics": 700,
+        "hlist_max_level_covered": 100,
+        "help_entry_archive": 700,
+        "hlist_manifest": 700,
+        "command_capabilities": 100,
+        "areas": 150,
+        "rooms": 1,
+        "mobs": 1,
+        "items": 1,
+        "quests": 1,
+        "knowledge_claims": 100,
+        "world_knowledge_entries": 100,
+        "quest_catalog": 1,
+        "quest_givers": 1,
+        "shops": 1,
+        "shop_items": 1,
+        "npc_instructions": 1,
+    }
 
-        for help_kw, cmd in cmds_to_run:
-            if (
-                self.kill_switch_active
-                or not self.login.is_logged_in
-                or self.consecutive_capture_timeouts > 0
-            ):
-                break
-            if self.db.has_command_capture(cmd):
-                continue
+    def inspect_persistent_knowledge(self) -> dict[str, Any]:
+        """Inspect the pre-populated database without importing or changing source knowledge."""
+        counts: dict[str, int] = {}
+        table_queries = (
+            ("skills", "SELECT COUNT(*) FROM skills"),
+            ("skills_classes", "SELECT COUNT(DISTINCT LOWER(class)) FROM skills"),
+            ("slist_classes_done", "SELECT COUNT(DISTINCT LOWER(class_name)) FROM class_crawl_status WHERE LOWER(status) = 'done'"),
+            ("help_topics", "SELECT COUNT(*) FROM help_topics"),
+            ("hlist_max_level_covered", "SELECT COALESCE(MAX(max_level_covered), 0) FROM crawl_coverage WHERE crawl_name = 'hlist'"),
+            ("help_entry_archive", "SELECT COUNT(*) FROM help_entry_archive"),
+            ("hlist_manifest", "SELECT COUNT(*) FROM hlist_manifest"),
+            ("command_capabilities", "SELECT COUNT(*) FROM command_capabilities"),
+            ("areas", "SELECT COUNT(*) FROM areas"),
+            ("rooms", "SELECT COUNT(*) FROM rooms"),
+            ("mobs", "SELECT COUNT(*) FROM mobs"),
+            ("items", "SELECT COUNT(*) FROM items"),
+            ("quests", "SELECT COUNT(*) FROM quests"),
+            ("cartobot_areas", "SELECT COUNT(*) FROM cartobot_areas"),
+            ("cartobot_rooms", "SELECT COUNT(*) FROM cartobot_rooms"),
+            ("cartobot_exits", "SELECT COUNT(*) FROM cartobot_exits"),
+            ("cartobot_mobs", "SELECT COUNT(*) FROM cartobot_mobs"),
+            ("cartobot_items", "SELECT COUNT(*) FROM cartobot_items"),
+            ("cartobot_repository_records", "SELECT COUNT(*) FROM cartobot_repository_records"),
+            ("knowledge_claims", "SELECT COUNT(*) FROM knowledge_claims"),
+            ("world_knowledge_entries", "SELECT COUNT(*) FROM world_knowledge_entries"),
+            ("quest_catalog", "SELECT COUNT(*) FROM quest_catalog"),
+            ("quest_givers", "SELECT COUNT(*) FROM quest_givers"),
+            ("shops", "SELECT COUNT(*) FROM shops"),
+            ("shop_items", "SELECT COUNT(*) FROM shop_items"),
+            ("npc_instructions", "SELECT COUNT(*) FROM npc_instructions"),
+            ("squishums_search_documents", "SELECT COUNT(*) FROM squishums_search_documents"),
+            ("squishums_query_templates", "SELECT COUNT(*) FROM squishums_query_templates"),
+        )
+        for key, sql in table_queries:
             try:
-                res = await self.gate.send(
-                    cmd, cooldown_key=f"startup:{cmd.lower()}", respect_cooldown=False
-                )
-                if res.outcome == "ok" and res.lines:
-                    raw_ansi = "\n".join(res.lines)
-                    plain_lines = [strip_ansi(l) for l in res.lines]
-                    plain = "\n".join(plain_lines)
-                    self.db.save_command_capture(cmd, raw_ansi, plain)
-                    if help_kw is not None:
-                        self.db.upsert_help_topic(
-                            primary_keyword=help_kw,
-                            min_level=0,
-                            aliases=[help_kw],
-                            keywords_raw=help_kw,
-                            body_raw_ansi=raw_ansi,
-                            body_plain=plain,
-                        )
-                    elif cmd == "areas" and hasattr(self.crawler, "_ingest_generic_index_lines"):
-                        try:
-                            self.crawler._ingest_generic_index_lines("areas", res.lines, plain_lines)
-                        except Exception:
-                            pass
-                    if getattr(self, "integration", None) is not None:
-                        self.integration.emit("discovery_updated", {"command": cmd, "topic": help_kw}, source="brain")
-            except Exception as exc:
-                logger.info("Skipping startup %s (%s)", cmd, exc)
+                row = self.db.conn.execute(sql).fetchone()
+                counts[key] = int(row[0]) if row else 0
+            except Exception:
+                counts[key] = 0
+        for asset_type in ("map_svg", "map_dot", "screenshot"):
+            try:
+                row = self.db.conn.execute(
+                    "SELECT COUNT(*) FROM cartobot_repository_map_assets WHERE asset_type = ?",
+                    (asset_type,),
+                ).fetchone()
+                counts[asset_type] = int(row[0]) if row else 0
+            except Exception:
+                counts[asset_type] = 0
+        class_rows = self.db.conn.execute(
+            """
+            SELECT LOWER(class) AS class_name, COUNT(*) AS row_count,
+                   MIN(level) AS min_level, MAX(level) AS max_level
+            FROM skills GROUP BY LOWER(class)
+            """
+        ).fetchall()
+        skills_class_coverage = {
+            str(row["class_name"]): {
+                "rows": int(row["row_count"] or 0),
+                "min_level": int(row["min_level"] or 0),
+                "max_level": int(row["max_level"] or 0),
+            }
+            for row in class_rows
+        }
+        expected_classes = {str(name).strip().lower() for name in KNOWN_CLASSES}
+        missing_skill_classes = sorted(expected_classes - set(skills_class_coverage))
+        completed_slist_classes = {
+            str(row[0]).strip().lower()
+            for row in self.db.conn.execute(
+                "SELECT class_name FROM class_crawl_status WHERE LOWER(status) = 'done'"
+            ).fetchall()
+        }
+        missing_slist_classes = sorted(expected_classes - completed_slist_classes)
+        missing = [
+            f"{metric}:{int(counts.get(metric, 0))}<{minimum}"
+            for metric, minimum in self._PERSISTENT_KNOWLEDGE_THRESHOLDS.items()
+            if int(counts.get(metric, 0)) < int(minimum)
+        ]
+        if missing_skill_classes:
+            missing.append("skills_missing_classes:" + ",".join(missing_skill_classes))
+        if missing_slist_classes:
+            missing.append("slist_incomplete_classes:" + ",".join(missing_slist_classes))
+        repository_counts: dict[str, int] = {}
+        repository_conn = self.persistent_knowledge.conn
+        for key, table in (
+            ("cartobot_areas", "cartobot_areas"),
+            ("cartobot_rooms", "cartobot_rooms"),
+            ("cartobot_exits", "cartobot_exits"),
+            ("cartobot_mobs", "cartobot_mobs"),
+            ("cartobot_items", "cartobot_items"),
+            ("cartobot_repository_records", "cartobot_repository_records"),
+            ("cartobot_repository_map_assets", "cartobot_repository_map_assets"),
+            ("search_documents", "squishums_search_documents"),
+            ("query_templates", "squishums_query_templates"),
+        ):
+            try:
+                row = repository_conn.execute(
+                    "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=?",
+                    (table,),
+                ).fetchone()
+                if row and int(row[0]):
+                    value = repository_conn.execute(
+                        f"SELECT COUNT(*) FROM \"{table}\""
+                    ).fetchone()
+                    repository_counts[key] = int(value[0]) if value else 0
+                else:
+                    repository_counts[key] = 0
+            except Exception:
+                repository_counts[key] = 0
+        for asset_type in ("map_svg", "map_dot", "screenshot"):
+            try:
+                row = repository_conn.execute(
+                    "SELECT COUNT(*) FROM cartobot_repository_map_assets WHERE asset_type = ?",
+                    (asset_type,),
+                ).fetchone()
+                repository_counts[asset_type] = int(row[0]) if row else 0
+            except Exception:
+                repository_counts[asset_type] = 0
+        repository_thresholds = {
+            "cartobot_areas": 46,
+            "cartobot_rooms": 2500,
+            "cartobot_exits": 6000,
+            "cartobot_mobs": 800,
+            "cartobot_items": 700,
+            "cartobot_repository_records": 5900,
+            "map_svg": 46,
+            "map_dot": 15,
+            "screenshot": 124,
+            "cartobot_repository_map_assets": 185,
+            "search_documents": 1000,
+            "query_templates": 5,
+        }
+        repository_missing = [
+            f"{key}:{repository_counts.get(key, 0)}<{minimum}"
+            for key, minimum in repository_thresholds.items()
+            if repository_counts.get(key, 0) < minimum
+        ]
+        # Repository/Cartobot evidence belongs to the configured read-only
+        # knowledge store, not necessarily the operational gameplay database.
+        # Keep it a startup requirement, but report it under its own namespace.
+        missing.extend(f"repository_{item}" for item in repository_missing)
+        return {
+            "status": "ready" if not missing else ("empty" if not any(counts.values()) else "partial"),
+            "ready": not missing,
+            "missing": missing,
+            "counts": counts,
+            "repository_counts": repository_counts,
+            "repository_thresholds": repository_thresholds,
+            "repository_missing": repository_missing,
+            "repository_coverage_ready": not repository_missing,
+            "skills_class_coverage": skills_class_coverage,
+            "missing_skill_classes": missing_skill_classes,
+            "missing_slist_classes": missing_slist_classes,
+            "thresholds": dict(self._PERSISTENT_KNOWLEDGE_THRESHOLDS),
+            "repository_available": bool(
+                getattr(self, "knowledge_repo", None)
+                and getattr(self.knowledge_repo, "available", False)
+            ),
+        }
 
     async def _startup_sequence(self) -> None:
         try:
@@ -1734,14 +1871,6 @@ class BotBrain:
                 ):
                     await self._inspect_eq_inv_and_room()
 
-            # 4. Run `help <my class>` and `areas` ONCE (no full essential/hlist crawl before hunting)
-            if (
-                self.login.is_logged_in
-                and not self.kill_switch_active
-                and self.consecutive_capture_timeouts == 0
-            ):
-                await self._startup_minimal_knowledge()
-
             if (
                 self.login.is_logged_in
                 and not self.kill_switch_active
@@ -1769,123 +1898,12 @@ class BotBrain:
                 and not self.kill_switch_active
                 and self.consecutive_capture_timeouts == 0
             ):
-                self.assimilate_repository_knowledge()
                 self.self_improver.recheck_blocked_goals()
             if self.login.is_logged_in and not self.kill_switch_active:
                 self.orchestrator.start("#botstart")
                 self.orchestrator.start_background_tasks()
         except asyncio.CancelledError:
             pass
-
-    def assimilate_repository_knowledge(self) -> dict[str, Any]:
-        """Idempotently assimilate empirical logs, egg.txt, Cartobot bundle/disk sources, and all 13-class slist Lv1-100 unlocks."""
-        import hashlib as _hashlib
-        from pathlib import Path as _Path
-
-        self.empirical_knowledge_seed_summary = seed_empirical_log_knowledge(self.knowledge)
-        if not self.db.conn.execute(
-            "SELECT 1 FROM knowledge_claims WHERE source_table = 'cartobot_source_bundle' LIMIT 1"
-        ).fetchone():
-            self.cartobot_knowledge_seed_summary = seed_cartobot_knowledge(self.knowledge)
-        _synced_new_knowledge = False
-        _slist_summary: Optional[dict[str, Any]] = None
-
-        # Preload full Lv1-100 slist unlocks for all 13 DoD classes (idempotent by file hash)
-        try:
-            from dod_bot_pkg.skills import import_slist_capture
-
-            _slist_path = _Path(__file__).resolve().parent.parent / "2026-12-20#23-05-18.txt"
-            if _slist_path.is_file():
-                _shash = _hashlib.sha256(_slist_path.read_bytes()).hexdigest()
-                _sledger = self.db.get_kv("slist_capture_import_ledger")
-                if not isinstance(_sledger, dict) or _sledger.get("file_hash") != _shash:
-                    _slist_summary = import_slist_capture(self.db, capture_path=_slist_path)
-                    if _slist_summary.get("imported"):
-                        self.db.set_kv(
-                            "slist_capture_import_ledger",
-                            {
-                                "file_hash": _shash,
-                                "path": str(_slist_path),
-                                "classes": _slist_summary.get("classes"),
-                                "total_entries": _slist_summary.get("total_entries"),
-                            },
-                        )
-                        _synced_new_knowledge = True
-                else:
-                    _slist_summary = {"imported": False, "reason": "already_up_to_date", "file_hash": _shash}
-        except Exception as exc:
-            logger.debug("Skipping startup slist capture import (%s)", exc)
-        self.slist_import_summary = _slist_summary
-
-        try:
-            from dod_bot_pkg.egg_importer import (
-                EGG_IMPORTER_VERSION,
-                import_egg_knowledge,
-                resolve_egg_path,
-            )
-
-            _egg_ledger = self.db.get_kv("egg_import_ledger")
-            _epath = resolve_egg_path()
-            if _epath.exists():
-                _egg_hash = _hashlib.sha256(_epath.read_bytes()).hexdigest()
-                if (
-                    not isinstance(_egg_ledger, dict)
-                    or _egg_ledger.get("importer_version") != EGG_IMPORTER_VERSION
-                    or _egg_ledger.get("file_hash") != _egg_hash
-                ):
-                    self.egg_import_summary = import_egg_knowledge(
-                        self.knowledge,
-                        egg_path=_epath,
-                        run_indexers=True,
-                        world_intel=self.world_intel,
-                    )
-                    _synced_new_knowledge = True
-        except Exception as exc:
-            logger.debug("Skipping egg.txt import (%s)", exc)
-
-        try:
-            from dod_bot_pkg.cartobot_importer import (
-                CARTOBOT_IMPORTER_VERSION,
-                compute_cartobot_effective_source_hash,
-                import_cartobot_bundle,
-                resolve_cartobot_bundle_path,
-            )
-
-            _ledger = self.db.get_kv("cartobot_bundle_import_ledger")
-            _bpath = resolve_cartobot_bundle_path()
-            if _bpath.exists():
-                _bhash = _hashlib.sha256(_bpath.read_bytes()).hexdigest()
-                _eff_hash = compute_cartobot_effective_source_hash(_bpath, _bhash)
-                if (
-                    not isinstance(_ledger, dict)
-                    or _ledger.get("importer_version") != CARTOBOT_IMPORTER_VERSION
-                    or _ledger.get("bundle_hash") != _bhash
-                    or _ledger.get("effective_source_hash") != _eff_hash
-                ):
-                    self.cartobot_bundle_import_summary = import_cartobot_bundle(
-                        self.knowledge,
-                        bundle_path=_bpath,
-                    )
-                    _synced_new_knowledge = True
-        except Exception as exc:
-            logger.debug("Skipping Cartobot bundle import (%s)", exc)
-
-        try:
-            self.cartobot_web_sync_summary = self.cartobot_sync.sync_if_due()
-        except Exception as exc:
-            logger.debug("Skipping Cartobot web sync (%s)", exc)
-        try:
-            if _synced_new_knowledge or not self.db.get_kv("knowledge_world_intel_synced_v1"):
-                self.world_intel.sync_to_knowledge_manager(self.knowledge)
-                self.db.set_kv("knowledge_world_intel_synced_v1", True)
-        except Exception as exc:
-            logger.debug("Skipping WorldIntel->Knowledge sync (%s)", exc)
-        self.survival.learn_regen_rooms_from_help()
-        return {
-            "slist": self.slist_import_summary,
-            "egg": getattr(self, "egg_import_summary", None),
-            "cartobot": getattr(self, "cartobot_bundle_import_summary", None),
-        }
 
     async def _reconnect_and_sync_affects(self) -> dict[str, Any]:
         ok = await self.login.ensure_logged_in()
@@ -1959,9 +1977,19 @@ class BotBrain:
         if self.active_transport_mode() == "dev_telnet_research" or self.runtime_phase == "dev_research":
             logger.warning("Blocked autonomous gameplay start during development-only direct Telnet research phase.")
             return
+        if self._require_populated_knowledge or self._require_existing_db or self._verify_db_integrity:
+            self.startup_knowledge_summary = self.inspect_persistent_knowledge()
+            if not self.startup_knowledge_summary.get("ready"):
+                missing_preview = ", ".join(
+                    list(self.startup_knowledge_summary.get("missing") or [])[:6]
+                )
+                self.halt_with_alert(
+                    f"Persistent knowledge incomplete ({missing_preview}); refusing autonomous start.",
+                    reason="persistent_knowledge_incomplete",
+                )
+                return
         self.consecutive_capture_timeouts = 0
         self.panel_alert = ""
-        self.crawler.resume()
         self.orchestrator.kill_switch_active = False
         self.orchestrator.paused_stuck = False
         self.orchestrator.panel_alert = ""
@@ -2350,8 +2378,6 @@ class BotBrain:
                 body_raw_ansi=raw_block,
                 body_plain=unboxed,
             )
-            if hasattr(self, "world_intel") and self.world_intel is not None:
-                self.world_intel.extract_help_entry(topic)
             if hasattr(self, "knowledge") and self.knowledge is not None:
                 self.knowledge.extract_help_topic(
                     {
@@ -3085,6 +3111,8 @@ class BotBrain:
                 self._mudlet_enabled_flag = True
                 self.kill_switch_active = False
                 self.db.set_kv("kill_switch_active", False)
+                if getattr(self, "crawler", None) is not None:
+                    self.crawler.resume()
                 self.start_autonomous_if_ready()
                 await self.orchestrator.push_status_now()
             elif action == "botverify":
@@ -3611,6 +3639,8 @@ class BotBrain:
                     self._mudlet_enabled_flag = True
                     self.kill_switch_active = False
                     self.db.set_kv("kill_switch_active", False)
+                    if getattr(self, "crawler", None) is not None:
+                        self.crawler.resume()
                     self.start_autonomous_if_ready()
                     await self.orchestrator.push_status_now()
                     await self._write_http_json(
@@ -3958,10 +3988,12 @@ async def _run_cli(args: argparse.Namespace) -> None:
         connection_mode="mudlet",
     )
     configure_live_logging(cfg.live_log_path)
+    require_existing = bool(getattr(args, "require_existing_db", False))
     brain = BotBrain(
         cfg,
-        require_existing_db=bool(getattr(args, "require_existing_db", False)),
+        require_existing_db=require_existing,
         verify_db_integrity=True,
+        require_populated_knowledge=require_existing,
     )
     brain._bridge_host = listen_host
     brain._bridge_port = listen_port
@@ -3980,15 +4012,23 @@ if __name__ == "__main__":
     parser.add_argument(
         "--persistent-knowledge-db",
         default=None,
-        help="Optional pre-ingested knowledge sidecar SQLite DB (read-only; or DOD_PERSISTENT_KNOWLEDGE_DB)",
+        help="Optional pre-populated knowledge sidecar SQLite DB (read-only; or DOD_PERSISTENT_KNOWLEDGE_DB)",
     )
     parser.add_argument("--profiles", default=None, help="Profiles JSON path (default dod_profiles.json)")
     parser.add_argument("--credentials", default=None, help="Local credentials JSON path (default dod_local_credentials.json)")
     parser.add_argument("--env-file", default=None, help="Optional .env file path")
     parser.add_argument(
         "--require-existing-db",
+        dest="require_existing_db",
         action="store_true",
-        help="Fail immediately if the target SQLite DB does not already exist instead of creating a new DB",
+        default=True,
+        help="Require an existing, integrity-checked, populated operational knowledge DB (default)",
+    )
+    parser.add_argument(
+        "--allow-empty-db-for-development",
+        dest="require_existing_db",
+        action="store_false",
+        help="Development/test only: allow creation of an empty DB; autonomous start remains unsafe until knowledge is populated",
     )
     _cli_args = parser.parse_args()
     asyncio.run(_run_cli(_cli_args))

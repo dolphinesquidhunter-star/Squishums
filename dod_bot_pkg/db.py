@@ -3563,6 +3563,7 @@ class BotDatabase:
         wall_clock: Optional[Callable[[], float]] = None,
         require_existing: bool = False,
         verify_integrity: bool = False,
+        initialize_schema: bool = True,
     ) -> None:
         self.db_path = str(db_path)
         self._wall_clock = wall_clock
@@ -3594,31 +3595,47 @@ class BotDatabase:
             ).fetchall()
         }
         had_mob_encounters = "mob_encounters" in pre_existing_tables
-        self.conn.executescript(SCHEMA_SQL)
-        self._migrate_character_state_columns()
-        self._migrate_skills_columns()
-        self._migrate_character_skills_columns()
-        self._migrate_unknown_lines_columns()
-        self._migrate_areas_columns()
-        self._migrate_rooms_columns()
-        self._migrate_room_exits_columns()
-        self._migrate_quests_columns()
-        self._migrate_mobs_columns()
-        self._migrate_items_columns()
-        self._migrate_consumables_columns()
-        self._migrate_shop_items_columns()
-        self._migrate_mob_encounters_columns()
-        self._migrate_mob_spawns_columns()
-        self._migrate_knowledge_tables()
-        self._migrate_discovery_tables()
-        self._ensure_search_fts()
-        self._ensure_singleton_state()
-        self._seed_food_items()
-        self._seed_process_lessons()
-        if pre_existing_tables and not had_mob_encounters:
-            self._migrate_legacy_combat_to_encounters()
-        self.cleanup_polluted_records()
-        self.conn.commit()
+        if not initialize_schema:
+            required_tables = set(re.findall(
+                r"CREATE TABLE IF NOT EXISTS\s+([A-Za-z0-9_]+)",
+                SCHEMA_SQL,
+                flags=re.IGNORECASE,
+            ))
+            missing_tables = sorted(required_tables - pre_existing_tables)
+            if missing_tables:
+                self.conn.close()
+                raise sqlite3.DatabaseError(
+                    "Existing database schema is incomplete; refusing to create, migrate, seed or clean it: "
+                    + ", ".join(missing_tables[:30])
+                )
+            # Strict production mode is deliberately non-provisioning: no DDL,
+            # migrations, default-data seeds, FTS rebuilds, cleanup or commits.
+        else:
+            self.conn.executescript(SCHEMA_SQL)
+            self._migrate_character_state_columns()
+            self._migrate_skills_columns()
+            self._migrate_character_skills_columns()
+            self._migrate_unknown_lines_columns()
+            self._migrate_areas_columns()
+            self._migrate_rooms_columns()
+            self._migrate_room_exits_columns()
+            self._migrate_quests_columns()
+            self._migrate_mobs_columns()
+            self._migrate_items_columns()
+            self._migrate_consumables_columns()
+            self._migrate_shop_items_columns()
+            self._migrate_mob_encounters_columns()
+            self._migrate_mob_spawns_columns()
+            self._migrate_knowledge_tables()
+            self._migrate_discovery_tables()
+            self._ensure_search_fts()
+            self._ensure_singleton_state()
+            self._seed_food_items()
+            self._seed_process_lessons()
+            if pre_existing_tables and not had_mob_encounters:
+                self._migrate_legacy_combat_to_encounters()
+            self.cleanup_polluted_records()
+            self.conn.commit()
 
     def _ensure_search_fts(self) -> None:
         """Ensure the content-linked FTS index exists; rows are rebuilt by offline tooling."""
@@ -8076,8 +8093,17 @@ class BotDatabase:
         trainer_capped = bool(cs_row.get("trainer_capped")) if cs_row else False
         failed_reason = cs_row.get("practice_failed_reason") if cs_row else None
         deferred_until = cs_row.get("deferred_until_utc") if cs_row else None
-        min_pos = cs_row.get("min_pos") if cs_row else None
-        req_style = cs_row.get("required_style") if cs_row else None
+        # The class SLIST row is authoritative for MinPos/fighting style.
+        # A per-character practice row may omit these fields; never let that
+        # omission silently make a position-restricted ability usable.
+        min_pos = (
+            (slist_row["min_pos"] if slist_row else None)
+            or (cs_row.get("min_pos") if cs_row else None)
+        )
+        req_style = (
+            (slist_row["required_style"] if slist_row else None)
+            or (cs_row.get("required_style") if cs_row else None)
+        )
         eff_pos = position if position is not None else st.get("position")
         eff_style = combat_style if combat_style is not None else st.get("combat_style")
         eff_combat = bool(in_combat) if in_combat is not None else bool(st.get("in_combat"))
@@ -11860,49 +11886,6 @@ class BotDatabase:
         ).fetchall()
         return [dict(r) for r in rows]
 
-    def seed_gear_source(
-        self,
-        *,
-        source_type: str,
-        source_name: str,
-        item_name: str,
-        area: Optional[str] = None,
-        room_range: Optional[str] = None,
-        room_key: Optional[str] = None,
-        flags: Optional[str] = None,
-        verified: bool = False,
-        notes: Optional[str] = None,
-    ) -> None:
-        self.conn.execute(
-            """
-            INSERT INTO gear_sources (
-                source_type, source_name, area, room_range, room_key,
-                item_name, flags, verified, notes, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(source_type, source_name, item_name) DO UPDATE SET
-                area = COALESCE(excluded.area, gear_sources.area),
-                room_range = COALESCE(excluded.room_range, gear_sources.room_range),
-                room_key = COALESCE(excluded.room_key, gear_sources.room_key),
-                flags = COALESCE(excluded.flags, gear_sources.flags),
-                verified = MAX(gear_sources.verified, excluded.verified),
-                notes = COALESCE(excluded.notes, gear_sources.notes),
-                updated_at = excluded.updated_at
-            """,
-            (
-                source_type.strip().lower(),
-                source_name.strip(),
-                area,
-                room_range,
-                room_key,
-                item_name.strip(),
-                flags,
-                1 if verified else 0,
-                notes,
-                utc_now_iso(),
-            ),
-        )
-        self.conn.commit()
-
     def verify_gear_source(
         self,
         source_name: str,
@@ -11911,20 +11894,24 @@ class BotDatabase:
         source_type: Optional[str] = None,
         room_key: Optional[str] = None,
     ) -> None:
-        clauses = ["LOWER(source_name) = LOWER(?)", "LOWER(item_name) = LOWER(?)"]
-        params: list[Any] = [room_key, utc_now_iso(), source_name.strip(), item_name.strip()]
-        if source_type:
-            clauses.append("LOWER(source_type) = LOWER(?)")
-            params.append(source_type.strip())
+        """Record a gear source as verified only after an observed live drop."""
+        source = str(source_name or "").strip()
+        item = str(item_name or "").strip()
+        if not source or not item:
+            return
+        kind = str(source_type or "mob_drop").strip() or "mob_drop"
+        now = utc_now_iso()
         self.conn.execute(
-            f"""
-            UPDATE gear_sources
-            SET verified = 1,
-                room_key = COALESCE(?, room_key),
-                updated_at = ?
-            WHERE {' AND '.join(clauses)}
+            """
+            INSERT INTO gear_sources (
+                source_type, source_name, room_key, item_name, verified, updated_at
+            ) VALUES (?, ?, ?, ?, 1, ?)
+            ON CONFLICT(source_type, source_name, item_name) DO UPDATE SET
+                verified = 1,
+                room_key = COALESCE(excluded.room_key, gear_sources.room_key),
+                updated_at = excluded.updated_at
             """,
-            tuple(params),
+            (kind, source, room_key, item, now),
         )
         self.conn.commit()
 

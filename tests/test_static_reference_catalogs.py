@@ -1,0 +1,90 @@
+"""Reference knowledge remains queryable without any database seeding/import pipeline."""
+from __future__ import annotations
+import tempfile
+import unittest
+from pathlib import Path
+from dod_bot_pkg.db import BotDatabase
+from dod_bot_pkg.catalogue import CatalogueManager
+from dod_bot_pkg.equipment import EquipmentManager
+from dod_bot_pkg.ladder import AreaLadderManager
+from dod_bot_pkg.quests import DEFAULT_QUEST_PATTERNS, QuestManager
+from dod_bot_pkg.quest_catalog import QuestCatalogManager
+from dod_bot_pkg.supplies import SEEDED_SUPPLIES, SuppliesManager
+
+class TestStaticReferenceCatalogs(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.db = BotDatabase(Path(self.tmp.name) / "references.db")
+
+    def tearDown(self) -> None:
+        self.db.close()
+        self.tmp.cleanup()
+
+    def test_area_and_roaming_references_are_available_without_seeding(self) -> None:
+        manager = AreaLadderManager(self.db, object())
+        rows = manager._runtime_area_ladder_rows()
+        self.assertGreaterEqual(len(rows), 4)
+        self.assertIn("Hobgoblin Keep", {r["area"] for r in rows})
+        self.assertIn("Tropical Forest", {r["area"] for r in rows})
+        self.assertTrue(manager.is_roaming_aggro_mob("a hoard of lemmings"))
+        self.assertEqual(self.db.get_area_ladder(), [])
+        self.assertEqual(self.db.get_roaming_aggro(), [])
+
+    def test_supply_references_are_available_but_not_executable_until_verified(self) -> None:
+        manager = SuppliesManager(self.db, object())
+        rows = manager.get_reference_supply_catalog()
+        self.assertEqual(len(rows), len(SEEDED_SUPPLIES))
+        self.assertTrue(any(r["item_key"] == "scroll_wehesl" for r in rows))
+        self.assertTrue(any(r["item_key"] == "scarlet_embrace" for r in rows))
+        self.assertTrue(all(not r["executable"] for r in rows))
+        self.assertEqual(self.db.conn.execute("SELECT COUNT(*) FROM consumables").fetchone()[0], 0)
+
+
+    def test_explicit_builtin_seeders_remain_available(self) -> None:
+        ladder = AreaLadderManager(self.db, object(), auto_seed=True)
+        self.assertGreaterEqual(len(self.db.get_area_ladder()), 4)
+        supplies = SuppliesManager(self.db, object(), auto_seed=True)
+        self.assertEqual(
+            self.db.conn.execute("SELECT COUNT(*) FROM consumables").fetchone()[0],
+            len(SEEDED_SUPPLIES),
+        )
+        self.assertIsNotNone(ladder)
+        self.assertIsNotNone(supplies)
+
+    def test_hobgoblin_gear_sources_remain_advisory_without_database_seeding(self) -> None:
+        manager = CatalogueManager(self.db, object(), object())
+        rows = manager.get_reference_gear_sources()
+        self.assertEqual(len(rows), 6)
+        self.assertTrue(any(r["source_name"] == "Gorstal" and r["item_name"] == "a black key" for r in rows))
+        self.assertTrue(all(not r["executable"] for r in rows))
+        self.assertTrue(all(r["verification_status"] == "not_live_verified" for r in rows))
+        self.assertEqual(self.db.get_gear_sources(), [])
+        self.assertEqual(
+            manager.get_reference_gear_sources("iron helmet")[0]["item_name"],
+            "an iron helmet",
+        )
+
+
+    def test_equipment_guidance_can_retrieve_historical_gear_sources_without_executing_them(self) -> None:
+        manager = EquipmentManager(self.db, object())
+        rows = manager.get_repository_item_sources("iron helmet")
+        self.assertTrue(any(r["item_name"] == "an iron helmet" for r in rows))
+        self.assertTrue(all(r.get("executable") is False for r in rows))
+        self.assertEqual(self.db.get_gear_sources(), [])
+
+
+    def test_existing_quest_catalog_links_remain_maintainable_without_help_importers(self) -> None:
+        manager = QuestCatalogManager(self.db)
+        self.assertEqual(manager.link_all_catalog_quests(), 0)
+        self.assertEqual(self.db.get_quest_catalog(), [])
+
+    def test_default_quest_patterns_are_runtime_fallback_without_db_rows(self) -> None:
+        manager = QuestManager(self.db, object(), object())
+        result = manager.classify_and_extract_quest("Slay 2 ankhegs in the Tropical Forest")
+        self.assertEqual(len(DEFAULT_QUEST_PATTERNS), 7)
+        self.assertEqual(result["quest_type"], "kill_n_mobs")
+        self.assertEqual(result["entities"]["count"], 2)
+        self.assertEqual(self.db.conn.execute("SELECT COUNT(*) FROM quest_patterns").fetchone()[0], 0)
+
+if __name__ == "__main__":
+    unittest.main()

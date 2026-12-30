@@ -57,3 +57,30 @@ User-reported context: Hilorex/Hobgoblin Keep and Recall 1; Blackmoor and Recall
 - **Warmup `cramps` (`Missvict`) & Movement/XP Mechanics (`cartobot/dodbot.py` `9,139`L + SMAUG `fight.c`, `skills.py`, `combat.py`, `hunting.py`, `db.py`)**: `warmup` shares `"cramps"` between active-buff failure (`3600s` backoff when `skills:warmup_active` and not cooled down) and ~5% fail (`60s` retry). `"not ready to go"` classifies as non-permanent `level_restriction` without treating ambient `"Better leave the room before the fighting starts."` as a blocked exit. SMAUG `fight.c xp_compute` tapers per-round XP via `max(0, min(13, mob_level - player_level + 10)) / 13.0` (verified in `compute_round_xp_taper()`).
 
 Every mechanic must retain source, exact location, confidence, contradictions, affected code path, and test status. This file is an index, not an authority overriding original evidence.
+
+## Additional user-reported corrections and leads — not independently verified
+
+These are preserved as explicit user-reported evidence, not promoted to help-documented or live-verified mechanics. Each item requires source/log corroboration and a runtime consumer before it can count as functionally integrated.
+
+- **Word of Recall position:** User reports that Word of Recall can be cast while resting; sleeping prevents casting. Preserve this distinction and verify against the exact spell MinPos and server response.
+- **Create Spring position:** User reports Create Spring cannot be cast while fighting unless the actual class SLIST MinPos/style explicitly permits that position. Never infer permission from spell name or generic rules.
+- **Command semantics:** identify is for items; consider is for mobs. Do not substitute one for the other.
+- **Bark Skin:** User describes Bark Skin as a damage-reducing buff usable on self or another player; verify target syntax, class access, duration and effect.
+- **Trap crafting and placement:** User reports traps require recipe components, are assembled/set/placed, and can trigger when mobs enter the trapped room, starting combat. Verify component recipes, command syntax, trigger conditions and consumption.
+- **Object traps:** trapobject is reported as situational for mobs that pick up items, not a universal substitute for room traps.
+- **Assassin priority:** User reports assassin play is currently more PvP-oriented and should be lower priority for autonomous PvE progression while player encounters remain rare. This is a prioritization lead, not a class capability exclusion.
+- **Arrow spells:** User reports some arrow spells may be usable during combat when the exact SLIST MinPos/style permits it. Check the actual class entry before applying a blanket prohibition.
+- **Unresolved spell rendering:** piyart may be a class-language or rendered spell name; identity remains unknown until matched to authoritative SLIST/help evidence.
+- **Spell success cap:** User corrected the maximum spell success assumption to 20%. Do not retain the earlier 20–25% estimate as a confirmed range; resolve the underlying source and update dependent calculations.
+- **Currency storage:** User reports gold cannot be stored in bags. Keep carried currency separate from container inventory and verify with a non-destructive live observation.
+- **Theodore Dobbins:** User reports Theodore is a wandering Knat shopkeeper. Location, route, shop stock, level and combat behavior remain unverified leads; do not hardcode a single room.
+- **Hilorex food source:** User reports Avatar of Hilorex food costs one copper. Verify the interaction, price and stock before autonomous purchase.
+- **Create Food availability:** User reports Create Food is class-limited (estimated about three classes). Do not assume all classes can cast it; query complete class SLIST.
+- **Magical Room:** User reports the Magical Room accelerates mana regeneration. Quantify only from a correlated before/after state trace.
+- **Scarlet Knights shop:** User reports Respite restores +3 mana, Embrace heals, and Mind restores +3 psi. Verify exact items, prices, stock, target restrictions and transaction outcomes.
+- **Psionicist scroll access:** User reports a level-12 Psionicist with INT 13 can use psi scrolls. Keep as a testable boundary example, not a universal threshold.
+- **Knat/Nat spelling:** Preserve both observed spellings as an unresolved entity-name alias until a source or live room identifies the canonical spelling.
+
+### Required treatment
+
+Every item above remains USER-REPORTED unless independently corroborated. A user correction can supersede an earlier model assumption, but it does not by itself establish a server mechanic. Retain the exact claim, provenance, affected runtime decision and verification state; where the claim conflicts with help, SLIST or live output, record the conflict rather than silently choosing one.

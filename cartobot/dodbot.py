@@ -65,16 +65,7 @@ ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 MOVE_RESULT = (r"^Exits:|pitch black|cannot go that way|is closed|too exhausted|blocks your|"
                r"won't let you|need a boat|can't swim|need to fly|No way|is locked|"
                r"^What\?|^Nah|You are sleeping|You are resting|In your dreams|"
-               r"You can't|You cannot|fighting|lose your grip|you slip|not ready to go")
-# The lines in a move's answer that are a refusal of it. MOVE_RESULT also ends
-# the wait on "fighting", and at 22:44 on 12-25 a lagged `east` into the bank
-# was answered by "a thief arrives from the west." and "a stray dog growls at
-# someone.  Better leave the room before the fighting starts.": the first line
-# went down as the reason, #16893 east was shut until L79, and with no bank
-# there was no coin for potions and no ninja round from 23:42 on
-MOVE_REFUSAL = re.compile(r"is closed|too exhausted|blocks your|won't let you|need a boat|"
-                          r"can't swim|need to fly|No way|is locked|^What\?|^Nah|"
-                          r"You can't|You cannot|not ready to go", re.I)
+               r"You can't|You cannot|fighting|lose your grip|you slip")
 # Exits that only work some of the time (climbing out of a pit): retry, never block.
 CHANCE_FAIL = re.compile(r"lose your grip|you slip|fail to climb", re.I)
 
@@ -149,8 +140,6 @@ TELL_COMMANDS = {
     "cmd": "run a MUD command for you",
 }
 OWNER_COMMANDS = {"cmd"}  # only the owner (config "owner", default Gangien) may use these
-KILL_ANSWER = re.compile(r"they aren't here|not here|kill whom|can't do that here|magical force|"
-                         r"not in a safe|a powerful force|peaceful|is dead!!|in your dreams")
 REFUSE_RE = re.compile(r"you can't|you cannot|not allowed|you may not|refuses? to|"
                        r"you must not|too peaceful|you'd better not", re.I)
 # things in room descriptions that might be opened to find a way onward
@@ -307,46 +296,6 @@ SWEEP_PAY = 0.6
 SWEEP_STEPS = 80
 WORN_HOME = 40 * 60
 WORN_SPAN = 90 * 60         # a line not killed for this long isn't part of the stay's pay
-# 12-19: with Ouranos' dwarves on avoid_mobs (10:38) nothing new went on the
-# kill list between foreman rounds: about 14 kinds in the loop and 16 places on
-# the list, so he was never pushed off it. He was killed 14 times running from
-# 11:14 and paid 109k at 13:37 and 13:49 (fresh: ~800k), until a patrol of
-# Orborlon's tunnels and the plains townsfolk dropped him by chance. The dwarves
-# are back as fillers (killed only while off the list), but a kind that pays
-# nothing must not hold up a round: none inside FILLER_LEAD of one coming due,
-# and one rated stronger than us (the dwarves, ~70 hp a fight) only with
-# FILLER_HP of our hp to spare over the round's min_hp
-# 12-24: gear wears (fight.c damage_obj: armour loses a point of its AC value
-# on some of the hits that land, and is scrapped at 0) and nothing ever mended
-# it. At L76 the elven shield, 6 points new, read "in need of repair" at 3, and
-# shield block is the first of the three rolls that stop 99% of the foreman's
-# swings. Orun in Blackmoor (#16948, config repair_room) mends armour and
-# weapons that are carried, not worn, for a tenth of the item's price a point
-REPAIR_COND = re.compile(r"need of repair|badly worn|worthless|almost broken", re.I)
-REPAIR_GAP = 20 * 60        # between tries (2 h until 12-25: the ninja leader
-                            # takes a point off the shield every three fights)
-# worse than "in need of repair": no round fight until it is mended
-REPAIR_BAD = re.compile(r"great need|dire need|badly worn|worthless|almost broken", re.I)
-REPAIR_STEPS = 60           # how far to walk for it
-# The stomach (misc.c do_quaff, do_drink): a potion is refused, in a fight too
-# ("Your stomach cannot contain any more."), from thirst 48. Each one drunk
-# adds 1, a fountain sets 50 whatever it was (deliberately: "so you could just
-# continually drink from potions and fountains. Now it's fixed"), and a tick
-# (70 s) takes 1 off half the time. At 16:08 on 12-25 the round's walk drank
-# at the square's fountain and both potions of the ninja leader fight were
-# refused at 579/1349
-THIRST_CAP = 48
-THIRST_DECAY = 210          # seconds a point (the mean is 140: err on the full side)
-POTION_ROOM = 4             # potions that must still fit when a potion round sets out
-# ...and fullness 48 refuses them as well: a meal eaten to "You are full." can
-# end on it (six eggs at 19:52 on 12-25, 8 a piece), and a Half-Troll's next
-# hunger point (4 off, half the ticks) clears it. That refusal was booked as
-# thirst 48, which takes 14 minutes to run down to four potions' room
-FOOD_BLOCK = 280            # seconds after such a meal, or a refusal laid to it
-REPAIR_CP = 3000            # copper to have in hand at the smith's
-FILLER_LEAD = 120
-FILLER_HP = 0.07
-ROUND_BUMP = 10             # pay evidence raises a round mob's count to this at most
 BRAVE_DRY_GAP = 2 * 3600
 BRAVE_DRY_REST = 6 * 3600
 DRY_VOYAGE = False      # sail elsewhere while the brave areas are dry (see try_voyage)
@@ -786,12 +735,6 @@ def trim_log(f):
 class Bot:
     def __init__(self, cfg):
         self.cfg = cfg
-        # config "wants": [[label, pattern, how many], ...] kept on hand like
-        # WANTS (12-25: potions of healing and scrolls of detect invisibility
-        # for the ninja leader round)
-        for lab, pat, n in cfg.get("wants", []):
-            if not any(w[0] == lab for w in WANTS):
-                WANTS.append((lab, pat, int(n)))
         # spec_guard mobs (special.c): they join any fight in their room against
         # a fighter with alignment under 300, and ours is -1000. Room lines from
         # ~/dod_src area files (guards.json); names learned from their yell too
@@ -973,8 +916,6 @@ class Bot:
             self.starving = True    # this also wakes us from sleep
         if THIRSTY_RE.search(text):
             self.thirsty = True
-        if "quaff" in text or "stomach" in text or "thirst quenching" in text:
-            self.stomach_scan(text)
         if PARCHED_RE.search(text):
             self.parched = True     # this also wakes us from sleep
         if POISONED_RE.search(text):
@@ -1035,8 +976,6 @@ class Bot:
         # buff wear-offs: warcry() renews them before the next fight
         if "Your muscles have cooled down" in text:
             self.warmup_next = 0
-            self.warm_off = True        # known to be off: a cramp now is a real failure
-            self.state.pop("warm_max", None)
         if "You begin to calm down" in text:
             self.frenzy_next = 0
         if "You raise a level" in text:
@@ -1585,9 +1524,7 @@ class Bot:
                     return False
                 self.block(prev, d, "no exit", permanent=True)
                 return False
-            refusal = next((l.strip() for l in PROMPT_RE.sub("", t).split("\n")
-                            if MOVE_REFUSAL.search(l)), None)
-            if not re.search(MOVE_RESULT, t, re.M) or not refusal:
+            if not re.search(MOVE_RESULT, t, re.M):
                 # no recognisable answer (lag, or async noise): check where we are
                 lt = self.cmd("look", expect=r"^Exits:")
                 info = self.parse_room(lt)
@@ -1596,9 +1533,6 @@ class Bot:
                     return expect_room in (None, self.room)
                 if CHANCE_FAIL.search(lt):
                     continue    # a late "lose your grip": lag after a fall
-                if refusal:
-                    self.block(prev, d, refusal[:80])   # still here, and told why
-                    return False
                 # still here: something unusual stopped us ("You are not ready
                 # to go down that path."); treat it as blocked for now
                 lines = [l.strip() for l in PROMPT_RE.sub("", t).split("\n") if l.strip()]
@@ -1615,16 +1549,16 @@ class Bot:
                     # quiet (12:54-13:05 on day 6), which blocked #2202 northeast,
                     # the only way off the Myrlith pier, until the next level
                     return False
-                # silence is usually lag, and a line that is no refusal we know
-                # is usually someone else's business (a growl, a shout): only
-                # give up after a few tries from the same room
-                k = (prev, d)
-                self.silent[k] = self.silent.get(k, 0) + 1
-                if self.silent[k] < (4 if not lines else 3):
-                    return False
+                if not lines:
+                    # silence is usually lag; only give up on it after a few tries
+                    k = (prev, d)
+                    self.silent[k] = self.silent.get(k, 0) + 1
+                    if self.silent[k] < 4:
+                        return False
                 self.block(prev, d, (lines[0] if lines else "no response")[:80])
                 return False
-            self.block(prev, d, refusal[:80])
+            reason = PROMPT_RE.sub("", t).strip().split("\n")[0][:80] or "unknown"
+            self.block(prev, d, reason)
             return False
         return False
 
@@ -1859,13 +1793,7 @@ class Bot:
         room = ft[3] if len(ft) > 3 else None
         if tnl0 is None or not area:
             return
-        # a level gained in the fight: tnl jumps up, and the prompt's can be
-        # read before the level's. At 00:54 on 12-26 the L79 kill read as
-        # "paid -17768983", the round's pay check took that for a mob the game
-        # still listed (x10), and the hold, a filler sweep and the kill-cap
-        # trip home cost 43 minutes
-        levelled = self.level > lvl0 or (tnl is not None and tnl > tnl0)
-        gain = None if levelled or tnl is None else tnl0 - tnl
+        gain = tnl0 - tnl if self.level == lvl0 else None
         self.last_gain = (time.time(), gain)      # for note_line_kill
         # what the kill was worth, by kind, for the kill-cap logic
         # (rotation_wanted): best_xp was only set by fights we started, so the
@@ -1878,7 +1806,7 @@ class Bot:
             best[dead] = max(best.get(dead, 0), gain)
             if gain >= BRAVE_PAID_XP:
                 self.state.setdefault("earned_at", {})[dead] = time.time()
-        if levelled or (gain or 0) >= BRAVE_PAID_XP:
+        if gain is None and self.level > lvl0 or (gain or 0) >= BRAVE_PAID_XP:
             self.state.setdefault("paid_areas", {})[area] = time.time()
             if room:
                 self.state.setdefault("paid_rooms", {})[room] = time.time()
@@ -2478,21 +2406,12 @@ class Bot:
         by short name: Ouranos' cleaner, cook and muffin woman all die as "a
         dwarven villager" (x44 on 12-18 with the three at 16, 14 and 9). A room
         line is as near to a vnum as the bot sees. [kills, best pay, last kill]"""
-        lk = self.state.setdefault("linekills", {})
-        e = lk.setdefault(line, [0, 0, 0])
-        if self.round_kind(self.lk_name(line)):
-            # a round's mob is one vnum: kills booked under another key (the
-            # ninja leader's first two went down lineless, as "~the ninja
-            # leader") are the same count. Split 2 and 7, the stay read 78% of
-            # fresh pay at x9 and no sweep was due
-            for other in [k for k in lk if k != line and self.lk_name(k) == self.lk_name(line)]:
-                o = lk.pop(other)
-                e[0], e[1] = e[0] + o[0], max(e[1], o[1])
+        e = self.state.setdefault("linekills", {}).setdefault(line, [0, 0, 0])
         was = cap_mult(e[0])
         e[0] += 1
         e[2] = time.time()
         g = self.__dict__.pop("last_gain", None)
-        if g and g[1] and g[1] > 0 and time.time() - g[0] < 60:
+        if g and g[1] and time.time() - g[0] < 60:
             # paid far over what its count allows (the roll is +-25%, and a level
             # only lowers pay): the game's list, by vnum, dropped it before ours,
             # by name, did. Three villager vnums and the boys' fill slots ours
@@ -2505,356 +2424,7 @@ class Bot:
                 for k in self.state.get("killtrack", []):
                     if k[0] == name:
                         k[1] = max(1, sum(v[0] for l, v in lk.items() if self.lk_name(l) == name))
-            elif e[0] <= ROUND_BUMP and self.round_kind(self.lk_name(line)):
-                # the other way, for a config round's mob (worth capped, so the
-                # same at every level it is walked for): a fight pays 0.77-1.28
-                # of its worth, never under 0.6 of the best ever seen. Paid less
-                # than that for its count: the game still lists it from before
-                # our list, by name, dropped it. At 12:03 on 12-19 a monk pushed
-                # the foreman off ours at x9; the game kept him to x13, and the
-                # sweep stood down on a count of 1-5 while he paid 376k-109k.
-                # Count from the lowest the pay allows (ROUND_BUMP at most: a
-                # bad reading may start a sweep, not end the stay)
-                name = self.lk_name(line)
-                top = self.state.get("best_xp", {}).get(name, 0) * self.round_scale(name)
-                # ...or 0.85 of the most a fresh fight can pay, from the round's
-                # "fresh" (its pay at the cap before the roll: 812,500 for a
-                # L47+ mob): the ninja leader's best seen in ten kills was 711k
-                # of a possible 1,042k, which read a 280k kill at x10 as x7 and
-                # let one more through at x11 (148k)
-                fresh = next((r.get("fresh", 0) for r in self.cfg.get("rounds", [])
-                              if r.get("kw") and r["kw"] in (name or "")), 0)
-                top = max(top, 0.85 * 1.283 * fresh * self.round_scale(name))
-                if g[1] < 0.55 * was * top:
-                    n = e[0] - 1
-                    while n < ROUND_BUMP - 1 and 0.6 * cap_mult(n) * top > g[1]:
-                        n += 1
-                    if n + 1 > e[0]:
-                        log.info("%s paid %d, under its x%d: the game still lists it, counting from %d",
-                                 line[:40], g[1], e[0] - 1, n + 1)
-                        e[0] = n + 1
-                        for k in self.state.get("killtrack", []):
-                            if k[0] == name:
-                                k[1] = max(k[1], n + 1)
-                elif e[0] > 1 and g[1] > 1.2 * was * top:
-                    # ...and paid over anything its count allows (the best seen,
-                    # 902k, is 1.08 of his worth and a fight tops out at 1.28:
-                    # 1.2 leaves no right count that trips this): the game
-                    # dropped him since. After "counting from 7" at 15:20 on
-                    # 12-19 he paid 772k and 854k, the count ran on to x9 and a
-                    # sweep started for an earner the game had at x2
-                    n = e[0] - 1
-                    while n > 0 and cap_mult(n) * top < g[1]:
-                        n -= 1
-                    log.info("%s paid %d, over its x%d: the game dropped it since, counting from %d",
-                             line[:40], g[1], e[0] - 1, n + 1)
-                    e[0] = n + 1
-                    for k in self.state.get("killtrack", []):
-                        if k[0] == name:
-                            k[1] = n + 1
             e[1] = max(e[1], g[1])
-
-    def round_kind(self, name):
-        """A mob a config round walks for, while the round runs."""
-        return bool(name) and any(r.get("kw") and r["kw"] in name and self.round_live(r)
-                                  for r in self.cfg.get("rounds", []))
-
-    def thirst_now(self):
-        """Our count of the game's thirst (THIRST_CAP and up: no potion fits).
-        Kept from what the game says (stomach_scan) and run down by the clock."""
-        v, t = self.state.get("thirst") or (46.0, time.time())  # unknown: nearly full
-        if not self.state.get("thirst"):
-            self.state["thirst"] = [v, t]
-        return max(0.0, v - (time.time() - t) / THIRST_DECAY)
-
-    def thirst_room(self):
-        """How many potions thirst leaves room for."""
-        return max(0, int(THIRST_CAP - self.thirst_now() + 1e-6))
-
-    def potion_room(self):
-        """How many potions the stomach still takes: none while a meal may
-        have it at the brim (FOOD_BLOCK)."""
-        if time.time() - self.state.get("food_full", 0) < FOOD_BLOCK:
-            return 0
-        return self.thirst_room()
-
-    def stomach_scan(self, text):
-        v = self.thirst_now()
-        if "long thirst quenching drink" in text:
-            v = 49          # 50, and its first point off lands on 48
-        n = len(re.findall(r"^(?:<[^>]*>\s*)*You quaff ", text, re.M))
-        near = "nearing its capacity" in text
-        if n:
-            self.quaff_seen = (time.time(), v + n)
-        elif near and time.time() - getattr(self, "quaff_seen", (0, 0))[0] < 3:
-            n, v = 1, self.quaff_seen[1] - 1    # the line came in a chunk of its own
-        if n:
-            # "Your stomach is nearing its capacity.": over 43 with this one
-            # down, without it 43 at most. One that comes before our count
-            # says so shows the count ran low: a point more
-            v = min(THIRST_CAP, max(v + n, 44) if v + n >= 43.5 else 45) if near \
-                else min(v + n, 43)
-        elif near:
-            v = max(v, 44)
-        if re.search(r"^(?:<[^>]*>\s*)*You are full\.", text, re.M):
-            self.state["food_full"] = time.time()
-            self.state.setdefault("food_since", time.time())
-        if n:
-            self.state.pop("food_full", None)       # one went down: not at the brim
-            self.state.pop("food_since", None)
-        if "stomach cannot contain any more" in text:
-            self.stomach_refused = time.time()
-            # thirst only gets to 48 past "nearing its capacity" or a fountain,
-            # and we see both: a refusal our count can't explain is the meal.
-            # Ten minutes of them with no potion down between, and the count
-            # is wrong. (Three in a row was the first rule: the hunger point
-            # that clears it comes on half the ticks, six carrots at 00:16 on
-            # 12-26 drew three refusals in four minutes, and thirst was put
-            # at 48 with the true count near 32)
-            since = self.state.setdefault("food_since", time.time())
-            if v < 46.5 and time.time() - since < 600:
-                self.state["food_full"] = time.time()
-            else:
-                v = max(v, THIRST_CAP)
-        self.state["thirst"] = [float(v), time.time()]
-
-    def round_live(self, r):
-        """A config round runs at our level ("since_level" to "until_level")."""
-        return r.get("since_level", 0) <= self.level <= r.get("until_level", 10 ** 6)
-
-    def in_hand(self, pat):
-        """How many carried items match pat, the bag not counted: what a fight
-        can use without a `get`."""
-        inv, n = getattr(self, "inv", []), getattr(self, "inv_n", {})
-        return sum(n.get(i, inv.count(i)) for i in set(inv) if re.search(pat, i, re.I))
-
-    def kept_out(self, item):
-        """Never bagged: what a live round needs in hand (its healing potions)."""
-        return any(re.search(pat, item, re.I) for r in self.cfg.get("rounds", [])
-                   if self.round_live(r) for pat, _ in r.get("need", []))
-
-    def round_short(self):
-        """A live round is short of what it needs to start: shop now."""
-        for r in self.cfg.get("rounds", []):
-            if not self.round_live(r):
-                continue
-            if any(self.have(pat) < n for pat, n in r.get("need", [])) \
-                    or (r.get("recite") and self.have(r["recite"]) < 1):
-                return True
-            # "potion_heal": the spare ones are the sleep we skip; out of them,
-            # shop (a dozen last two fights)
-            ph = r.get("potion_heal")
-            if ph and self.in_hand(ph) <= max([n for q, n in r.get("need", []) if q == ph] or [0]):
-                return True
-        return False
-
-    def round_ready(self, r):
-        """May this round set out (hp aside)? Its "need" items in hand, a
-        scroll for "recite", and no flee from it lately: after one, none for
-        "flee_pause" seconds; after two at one level, none until the next."""
-        name = r["name"]
-        fl = self.state.get("round_flees", {}).get(name)
-        if fl and (time.time() - fl.get("t", 0) < r.get("flee_pause", 6 * 3600)
-                   or (fl.get("n", 0) >= 2 and fl.get("level") == self.level)):
-            return False
-        why = None
-        if r.get("recite") and self.have(r["recite"]) < 1:
-            why = "no scroll for '%s'" % r["recite"]
-        # gear about to break (armour is scrapped at 0): the shield's block is
-        # the first of the three rolls that stop his swings
-        worn_out = [n for l, c, n in getattr(self, "worn_cond", []) if REPAIR_BAD.search(c)]
-        if r.get("attack") and worn_out:
-            why = "%s needs the blacksmith" % ", ".join(worn_out)
-        if self.round_held(r):
-            why = "x%d on the kill list: clearing it first" % self.round_count(r)
-        if self.round_full(r):
-            why = "the stomach takes %d more potions, %d wanted" % (
-                self.potion_room(), r.get("potion_room", POTION_ROOM))
-        for pat, n in r.get("need", []):
-            if self.in_hand(pat) < n:
-                why = "%d of %d '%s' in hand" % (self.in_hand(pat), n, pat)
-        if why:
-            said = self.__dict__.setdefault("round_said", {})
-            if time.time() - said.get(name, 0) > 900:
-                said[name] = time.time()
-                log.info("round %s: not setting out: %s", name, why)
-            return False
-        return True
-
-    def round_full(self, r):
-        """An attack round that heals by potion ("potion_heal") waits until
-        "potion_room" of them fit: full, the fight has none."""
-        return bool(r.get("attack") and r.get("potion_heal")
-                    and self.potion_room() < r.get("potion_room", POTION_ROOM))
-
-    def round_count(self, r):
-        """How often the round's mob stands on our kill list (0: off it)."""
-        name = (r.get("mob") or "").lower() \
-            or self.state["mob_stats"].get(r.get("line") or "", {}).get("name")
-        return next((e[1] for e in self.state.get("killtrack", []) if e[0] == name), 0)
-
-    def round_held(self, r=None):
-        """A live round waits for its mob to drop off the kill list: from
-        "hold_at" kills it pays 55% or less (22% from the 11th), and with every
-        gap between fights slept away nothing new went on the list: the ninja
-        leader stood at x10 after 2 h 15 min on 12-25. Held for "hold_max"
-        seconds at most (the sweep may run out of kinds), then fought anyway."""
-        for r in ([r] if r else self.cfg.get("rounds", [])):
-            if not self.round_live(r) or not r.get("hold_at"):
-                continue
-            holds = self.state.setdefault("round_hold", {})
-            if self.round_count(r) < r["hold_at"]:
-                if holds.pop(r["name"], None):
-                    log.info("round %s: off the kill list again (x%d)", r["name"], self.round_count(r))
-                continue
-            t0 = holds.setdefault(r["name"], time.time())
-            if time.time() - t0 < r.get("hold_max", 2700):
-                return True
-        return False
-
-    def round_heal(self):
-        """Spare healing potions instead of sleep, for a live round with
-        "potion_heal" (a pattern): 33 hp a minute asleep made a third of our hp
-        nine minutes, and the camp-out left no time for the kill list. Potions
-        over the round's own "need" are drunk, one a call, until hp reaches
-        its min_hp. True if one was drunk."""
-        if self.fighting or not self.state.get("stay_start") \
-                or time.time() < getattr(self, "quaff_full_until", 0):
-            return False
-        for r in self.cfg.get("rounds", []):
-            pat = r.get("potion_heal")
-            if not pat or not self.round_live(r) or self.round_held(r):
-                continue
-            # all but "potion_keep" (2) may go: the round's "need" (6) is
-            # for the fight, round_ready asks for it again before setting out,
-            # and a round short of it shops at once. Kept back whole, a fight
-            # that began with 6 in hand left none to drink (16:56, 17:35)
-            keep = min(max([n for q, n in r.get("need", []) if q == pat] or [0]),
-                       r.get("potion_keep", 2))
-            if r.get("attack"):
-                self.warm_up()      # hp is judged against the max the fight has
-            if self.hp >= r.get("min_hp", 0.85) * self.maxhp or self.in_hand(pat) <= keep \
-                    or self.maxhp - self.hp < 80:
-                continue
-            # the fight's own potions come first: drink here only what leaves
-            # "potion_room" of them fitting (stomach_scan)
-            # (on thirst alone: after a meal eaten to "full" a try every
-            # 75 s finds out when they go down again)
-            if self.thirst_room() <= r.get("potion_room", POTION_ROOM):
-                continue
-            fl = self.state.get("round_flees", {}).get(r["name"])
-            if fl and time.time() - fl.get("t", 0) < r.get("flee_pause", 6 * 3600):
-                continue
-            item = next((i for i in getattr(self, "inv", []) if re.search(pat, i, re.I)), None)
-            if not item:
-                continue
-            hp0 = self.hp
-            self.quaffing = True
-            try:
-                t = self.use_item("quaff", item) or ""
-            finally:
-                self.quaffing = False
-            if "you quaff" not in t.lower():
-                # "Your stomach cannot contain any more.": out of a fight a
-                # potion is a drink, and the bot keeps itself watered. One fits
-                # about every tick (12-25: five tries in 2 s were all refused
-                # and each was counted as drunk). Try again in a tick
-                self.quaff_full_until = time.time() + 75
-                if "stomach" not in t.lower():
-                    log.info("round %s: quaff %s: %s", r["name"], item,
-                             PROMPT_RE.sub("", t).strip().split("\n")[0][:80])
-                return False
-            self.used_one("^" + re.escape(item) + "$")
-            self.cmd("")
-            log.info("round %s: quaffed %s, hp %d -> %d/%d (%d in hand)", r["name"], item, hp0,
-                     self.hp, self.maxhp, self.in_hand(pat))
-            return True
-        return False
-
-    def round_recite(self, r):
-        """Read the round's scroll ("recite": a pattern; detect invisibility
-        for a mob that `kill` can't otherwise target) unless one was read
-        within "recite_span" seconds. False if there is none to read."""
-        pat = r.get("recite")
-        if not pat:
-            return True
-        last = self.__dict__.setdefault("round_recited", {})
-        if time.time() - last.get(r["name"], 0) < r.get("recite_span", 100):
-            return True
-        item = self.fetch(pat)
-        if not item and not self.fighting:
-            # lights burn out in 20-30 minutes, the stage is dark, and "look in
-            # bag" then says only "It is pitch black": no scroll found, and the
-            # visit was put off two minutes (16:03 and 16:39 on 12-25). Light
-            # one from the bag and look again
-            here = self.room
-            self.worn_count()
-            if self.light_trip() and self.room == here and not self.fighting:
-                item = self.fetch(pat)
-        if not item or self.fighting:
-            return False
-        kw = self.state.get("item_kw", {}).get(item, self.item_kw(item))
-        ok = False
-        for _ in range(4):      # a reading can fail ("You failed."): up to three more
-            t = self.cmd(f"recite {kw}")
-            self.used_one(pat)
-            ok = "you recite" in t.lower() and "you failed" not in t.lower()
-            log.info("round %s: recite %s: %s", r["name"], item,
-                     " / ".join(l.strip() for l in PROMPT_RE.sub("", t).splitlines() if l.strip())[:120])
-            if ok or "you recite" not in t.lower() or self.fighting or not self.fetch(pat):
-                break
-        if ok:
-            last[r["name"]] = time.time()
-        return ok
-
-    def round_scale(self, name):
-        """What a round's mob pays at our level against its capped pay (fight.c
-        xp_compute: victim level - ours + 10 tenths of its worth, 13 at most).
-        The foreman (config "level" 69) pays the cap to L66, then 12/13 at L67,
-        11/13 at L68: the best seen is no measure of a fresh kill up there."""
-        for r in self.cfg.get("rounds", []):
-            if r.get("kw") and r["kw"] in (name or "") and r.get("level"):
-                return max(0, min(13, r["level"] - self.level + 10)) / 13
-        return 1.0
-
-    def round_under_way(self):
-        """Walking to a config round's room (round_trip has the walk): errands
-        wait. Only while the round would go on: it gives up after 12 walks."""
-        going = getattr(self, "round_walks", None)
-        if not going or not self.state.get("stay_start") or self.map.fence is None \
-                or self.favor_low():
-            return False
-        seen = self.state.get("rounds", {})
-        return any(going.get(r["name"]) and self.round_live(r)
-                   and time.time() - seen.get(r["name"], 0) >= r.get("every", 900)
-                   for r in self.cfg.get("rounds", []))
-
-    def round_due(self):
-        """A config round is due and round_trip would set out: the hp it starts
-        at and a scroll of return in hand."""
-        st = self.state
-        if not st.get("stay_start") or self.map.fence is None or self.favor_low():
-            return False
-        return any(self.round_live(r)
-                   and time.time() - st.get("rounds", {}).get(r["name"], 0) >= r.get("every", 900)
-                   and self.hp >= r.get("min_hp", 0.85) * self.maxhp
-                   for r in self.cfg.get("rounds", [])) and self.have(WANTS[1][1]) >= 1
-
-    def round_pending(self, strength=0):
-        """A config round would be held up by a filler fight now: one is due
-        inside FILLER_LEAD, or (for a kind rated stronger than us) the fight
-        would leave us under the hp the round starts at."""
-        st = self.state
-        if not st.get("stay_start") or self.map.fence is None or self.favor_low():
-            return False
-        for r in self.cfg.get("rounds", []):
-            if not self.round_live(r) or self.round_held(r):
-                continue    # (held for its kill-list count: fillers are the point)
-            if strength > 0 and self.hp < (r.get("min_hp", 0.6) + FILLER_HP) * self.maxhp:
-                return True
-            if r.get("every", 900) - (time.time() - st.get("rounds", {}).get(r["name"], 0)) < FILLER_LEAD:
-                return True
-        return False
 
     def worn_lines(self):
         """This stay's earners by room line: (line, kills, best pay)."""
@@ -3221,13 +2791,6 @@ class Bot:
         if self.favor_low() and "fighting YOU" not in line and (
                 stats.get("deaths") or stats.get("flees", 0) * 5 > stats.get("wins", 0)):
             return False
-        # a kind that pays nothing at our level is killed only to move the kill
-        # list on: not when that would hold up a config round (FILLER_LEAD)
-        # (favor and coin kills go on: rounds don't run with favor low)
-        if not recheck and dry_now and "fighting YOU" not in line \
-                and not self.need_favor() and not self.coin_short() \
-                and self.round_pending(info.get("str") or 0):
-            return False
         # config avoid_mobs: not worth fighting. Slime creatures paid ~4-5k a kill
         # but fled about once in six at ~25k a flee (11-14)
         if any(m.lower() in line.lower() for m in self.cfg.get("avoid_mobs", [])) \
@@ -3354,21 +2917,6 @@ class Bot:
                 return (line, kw)
         return None
 
-    def guard_in(self, rid):
-        """A guard stood in this room when we last looked, inside ten minutes:
-        guard_here would refuse any fight there. On 12-19 a light grey wolf
-        beside Ouranos' gate guard (#31009) counted as prey, was never fought,
-        and drew the bot back from every look round the city: 154 walks to it
-        in 40 minutes, awake at 463/710 mv between rounds."""
-        if self.state.get("alignment", 0) >= 300:
-            return False
-        r = self.map.rooms.get(rid) or {}
-        if time.time() - r.get("seen_at", 0) > 600:
-            return False
-        names = self.state.get("guard_names", [])
-        return any(any(g in line for g in self.guard_lines) or any(n in line.lower() for n in names)
-                   for line in r.get("things", []))
-
     def guard_here(self):
         """A spec_guard mob in the room: it would join any fight we start. At
         03:33 on 12-08 a peace keeper walked in on a fight with a young boy in
@@ -3413,16 +2961,6 @@ class Bot:
             self.cmd("stand")
             t = self.cmd(f"kill {kw}")
         low = t.lower()
-        # the game holds a command while an earlier one's wait runs (recite,
-        # warmup, frenzy: seconds each), and cmd() gives up after 4 s, so the
-        # answers can run a command or two behind: at 10:19 on 12-25 `kill
-        # leader` read frenzy's reply, the fight began 2 s later, and the round
-        # logged "nobody home" with the ninja leader swinging. Read on, up to
-        # 6 s, until a fight shows or the kill's own answer does
-        if not self.fighting and not KILL_ANSWER.search(low) and not REFUSE_RE.search(low):
-            end = time.time() + 6
-            while time.time() < end and not self.fighting and not KILL_ANSWER.search(low):
-                low += self.read(timeout=1.0).lower()
         if not self.fighting:
             if any(s in low for s in ("can't do that here", "magical force",
                                       "not in a safe", "a powerful force", "peaceful")):
@@ -3442,17 +2980,7 @@ class Bot:
                     if st["refused"] >= 3:
                         st["never"] = True
                     log.info("can't attack %s: %s", kw, PROMPT_RE.sub("", t).strip()[:100])
-                    return
-                # the reply can come a prompt late: at 15:57 and 16:34 on 12-19
-                # "kill cook" and "kill drunk" drew no answer in time, the grind
-                # went on to "sleep" with the fight under way, and it was fought
-                # from the rest loop with no room line (no win or 0-xp mark)
-                for _ in range(2):
-                    if self.fighting or "is dead!!" in low:
-                        break
-                    low += self.read(timeout=1.0).lower()
-                if not self.fighting and "is dead!!" not in low:
-                    return
+                return
         self.fight_loop(line)
 
     def fight_loop(self, line):
@@ -3563,25 +3091,14 @@ class Bot:
             # ...but leaving comes first: at 22:35 on 12-16 a troll and a greater
             # hatori (~120 a round) had it at 391/852, it tried a vial ("knocked
             # from your hand"), and fled a round later at 296
-            # ...and not into a full stomach: refused, it is no potion at all,
-            # and trying each round kept the flee rules below from ever being
-            # read. After a refusal, one try a minute (a tick may have made room)
-            refused = getattr(self, "stomach_refused", 0)
             if (frac < 0.45 or self.hp <= 3 * worst) and potion \
-                    and (self.potion_room() > 0 or time.time() - refused > 60) \
                     and not (guard_on and self.hp > 1.5 * worst):
                 self.quaffing = True
                 try:
                     self.use_item("quaff", potion)
                 finally:
                     self.quaffing = False
-                if getattr(self, "stomach_refused", 0) > refused:
-                    log.info("potion refused, the stomach is full: hp %d/%d, foe %s", self.hp,
-                             self.maxhp, getattr(self, "foe_cond", "?"))
-                else:
-                    # one off the stack: remove() took the whole kind out of self.inv,
-                    # so a second potion of the same name was never drunk in that fight
-                    self.used_one("^" + re.escape(potion) + "$")
+                self.inv.remove(potion)
             elif (frac < flee_frac or self.hp <= worst_mult * worst) and (guard_on or not (
                     (failed_flees or (not defender and self.hp > (2.5 if roam else 1.5) * worst
                                       and self.hp > (0.25 if roam else 0.15) * self.maxhp))
@@ -4373,11 +3890,6 @@ class Bot:
                 self.cmd("stand")
                 if self.supplicate_recall("poisoned or bleeding while resting"):
                     return
-            # a config round has come due: up. With nothing to hunt between
-            # rounds the idle naps run two minutes each, and at 15:01 on 12-19
-            # one began 7 s before the round was due
-            if self.round_due():
-                break
             if idle:
                 if time.time() > idle_until:
                     break
@@ -5593,8 +5105,6 @@ class Bot:
         low = since >= 120 and self.on_mainland() and here not in self.cfg.get("first_areas", []) \
             and (self.have(WANTS[1][1]) < 2 or (self.have(WANTS[2][1]) < 2 and here is not None
                                                 and here not in self.cfg.get("rest_here_areas", [])))
-        # ...and when a live round is short of its potions or its scroll
-        low = low or (since >= 120 and self.on_mainland() and self.round_short())
         if since < 1800 and not low:
             return False
         self.last_shop_trip = time.time()
@@ -5611,11 +5121,8 @@ class Bot:
         # (3 of the 4 kept) took it down at 20:40 on 12-18 and cost a 16 cp
         # scroll to come back; ten such climbs that day. Once down for something
         # that is out, shop_here buys every shortfall
-        # ...unless a live round is short of what it needs to start: with 3 of
-        # its 6 potions in hand none had "run out", every trip that began up
-        # here bought nothing, and the round stood still (23:52 on 12-25 on)
         if (self.map.rooms.get(self.room) or {}).get("area") in self.cfg.get("rest_here_areas", []) \
-                and self.have(WANTS[2][1]) >= 1 and not self.round_short():
+                and self.have(WANTS[2][1]) >= 1:
             miss = [m for m in miss if m[1] != WANTS[2][1] and self.have(m[1]) == 0]
         # cure poison potions (16 cp) with ~110 cp carried: SHOP_RESERVE left
         # nothing to spend, though the bank held 9k (12-07)
@@ -5631,9 +5138,6 @@ class Bot:
         if any(pat == WANTS[2][1] for _, pat, _ in miss) and self.have(WANTS[2][1]) < 2 \
                 and self.state.get("copper", 0) < SHOP_RESERVE + 3 * 16:
             self.withdraw(SHOP_RESERVE + 3 * 16 - self.state.get("copper", 0))
-        # a live round's potions and scroll (seven potions of healing are 182 cp)
-        if self.round_short() and self.state.get("copper", 0) < SHOP_RESERVE + 350:
-            self.withdraw(SHOP_RESERVE + 450 - self.state.get("copper", 0))
         skip = self.__dict__.setdefault("shop_skip", {})
 
         def sells(rid):
@@ -5647,11 +5151,6 @@ class Bot:
         if not miss:
             return False
         if self.map.path_to(self.room, sells, self.level) is None:
-            if self.round_short() and time.time() - getattr(self, "short_said", 0) > 900:
-                self.short_said = time.time()
-                log.info("shopping: a round is short (%s) but no shop on the map sells it for "
-                         "the %d cp in hand", ", ".join("%d %s" % (n, lab) for lab, _, n in miss),
-                         self.state.get("copper", 0))
             return self.scroll_voyage(miss, sells)
         if self.goto(sells, why="shopping"):
             bought = self.shop_here()
@@ -5733,8 +5232,6 @@ class Bot:
             return
         kept_return = False
         for it in list(getattr(self, "inv", [])):
-            if POTION_ITEM.search(it) and self.kept_out(it):
-                continue    # a round's healing potions: all in hand, for the fight
             if POTION_ITEM.search(it) and getattr(self, "inv_n", {}).get(it, 1) > 1:
                 # 12-02: two potions of evolving + bag + scroll + food filled all
                 # 5 slots and corpse coins were left behind; one potion stays out
@@ -6009,10 +5506,6 @@ class Bot:
         return name
 
     def is_food(self, name):
-        # FOOD_ITEM's "roll" is in every scroll: at 10:05 on 12-25 a scroll of
-        # detect invisibility came out of the bag to be nibbled
-        if re.search(r"\bscroll\b|\bpotion\b", name, re.I):
-            return False
         known = self.state.setdefault("edible", {})
         if time.time() - getattr(self, "food_skip", {}).get(name, 0) < 600:
             return False
@@ -6485,12 +5978,7 @@ class Bot:
         if not food:
             log.info("hungry but no food known from #%s", self.room)
             return
-        # a potion round live: one short of what read "You are full." the last
-        # time (FOOD_BLOCK: at the brim the potions are refused)
-        most, eaten, first = 6, 0, food
-        if any(self.round_live(r) and r.get("potion_heal") for r in self.cfg.get("rounds", [])):
-            most = max(1, min(6, self.state.get("full_after", {}).get(food, 7) - 1))
-        for _ in range(most):
+        for _ in range(6):
             t = self.use_item("eat", food)
             if t is None or "do not have that" in t.lower():
                 # hallucinated, or unlisted in the dark / under a bad mental
@@ -6508,10 +5996,7 @@ class Bot:
                           or (nib and nib.group(1).lower() in food.lower()))
             self.state.setdefault("edible", {})[food] = edible
             log.info("eat %s: %s", food, PROMPT_RE.sub("", t).strip().split("\n")[0][:60])
-            eaten += 1 if re.search(r"^(?:<[^>]*>\s*)*You eat ", t, re.M) else 0
             if "too full" in low or "you are full" in low:
-                if "you are full" in low and eaten > 1 and food == first:
-                    self.state.setdefault("full_after", {})[first] = eaten
                 break
             items, _ = self.inventory()
             food = self.pick_food(items)
@@ -6633,56 +6118,19 @@ class Bot:
                 return "pummel"
         return "kick" if kick > 0 else None
 
-    def warm_up(self):
-        """Warmup when it is due (see warcry)."""
-        if self.fighting or not self.knows("warmup") \
-                or time.time() < getattr(self, "warmup_next", 0):
-            return
-        # still on from before a restart (the max it gave is on record): the
-        # wear-off line brings us back
-        w = self.state.get("warm_max") or {}
-        if w.get("level") == self.level and self.maxhp >= w.get("hp", 10 ** 9):
-            self.warmup_next = time.time() + 600
-            return
-        # (wait for its own answer, like frenzy in warcry)
-        r = self.cmd("warmup", timeout=8, expect=r"warm-up|cramps|already|can't|cannot").lower()
-        ok = "rigorous warm-up" in r
-        # "cramps" is skills.dat's Missvict, what spell_smaug says when the
-        # affect is already on: every one today (19) fell inside the 40 minutes
-        # after a success, and each try holds commands 5 s. Wait for the
-        # wear-off line (an hour at most, in case it was missed)
-        # ...unless its wear-off line was the last we heard of it: then the
-        # cramp is the skill failing (95%), and an hour's wait left three ninja
-        # leader fights at 1303 max hp for 1387 (09:15-10:15 on 12-26)
-        off = getattr(self, "warm_off", False)
-        if ok:
-            self.warm_off = False
-        self.warmup_next = time.time() + (4 * 3600 if ok else 600 if "cramps" not in r
-                                          else 60 if off else 3600)
-        log.info("warmup: %s", "done" if ok else "failed (cramps); again in a minute" if off
-                 and "cramps" in r else "already on (cramps)" if "cramps" in r
-                 else r.strip().split("\n")[0][:60])
-        # the game holds the next command a few seconds: walking straight on
-        # read each step's reply one late (16:30 on 12-25, "replies lagging")
-        self.read(timeout=3)
-        if ok:
-            self.cmd("")
-            self.state["warm_max"] = {"level": self.level, "hp": self.maxhp}
-
     def warcry(self):
         """Buffs before a fight. Warmup (+level hp, +1 dex for level*10 ticks)
         when its wear-off ("Your muscles have cooled down") was seen or never
         cast; frenzy about every 20 minutes (it lasts level ticks). A failure
         (both grow by use) tries again in 1-2 minutes."""
-        self.warm_up()
+        if self.knows("warmup") and time.time() >= getattr(self, "warmup_next", 0):
+            r = self.cmd("warmup").lower()
+            ok = "rigorous warm-up" in r
+            self.warmup_next = time.time() + (4 * 3600 if ok else 60 if "cramps" in r else 600)
+            log.info("warmup: %s", "done" if ok else r.strip().split("\n")[0][:60])
         if not self.knows("frenzy") or time.time() < getattr(self, "frenzy_next", 0):
             return
-        # wait for its own answer: after a warmup the game holds the next
-        # command a few seconds, cmd() came back empty ("frenzy: " in the log),
-        # and the `kill` that followed read frenzy's reply as its own. At 10:06
-        # on 12-25 that left fight() thinking no fight had begun with the ninja
-        # leader, and the walk code picked the fight up
-        r = self.cmd("frenzy", timeout=8, expect=r"adrenaline|[Yy]ou fail|can't|cannot|already|too tired")
+        r = self.cmd("frenzy")
         ok = "adrenaline is charged" in r.lower()
         self.frenzy_next = time.time() + (1200 if ok else 120)
         log.info("frenzy: %s", "charged" if ok else r.strip().split("\n")[0][:60])
@@ -6759,92 +6207,8 @@ class Bot:
         for slot, (label, _) in SLOTS.items():
             self.worn_by_slot[slot] = re.findall(
                 r"^<(?:worn |used |)" + label + r">\s+(?:\([^)]*\)\s*)*(.+?)\s*$", t, re.M)
-        # (slot label, condition, name) of everything worn, for repair_trip
-        self.worn_cond = re.findall(
-            r"^<([a-z ]+)>\s+\(([^)]*)\)\s*(?:\([^)]*\)\s*)*(.+?)\s*$", t, re.M)
         self.worn = len(re.findall(r"^<[a-z ]+>", t, re.M))
         return self.worn
-
-    def repair_trip(self):
-        """Worn gear that reads "in need of repair" or worse goes to the
-        blacksmith (config repair_room): take it off, `repair`, put it back on.
-        True if it walked."""
-        room = str(self.cfg.get("repair_room") or "")
-        if not room or room not in self.map.rooms or self.fighting or not self.room \
-                or time.time() - self.state.get("repair_tried", 0) < REPAIR_GAP:
-            return False
-        bad = [w for w in getattr(self, "worn_cond", [])
-               if REPAIR_COND.search(w[1]) and not re.search(r"light|held", w[0])]
-        if not bad or self.hp < 0.8 * self.maxhp:
-            return False
-        path = [] if self.room == room else self.map.path_to(
-            self.room, lambda rid: rid == room, self.level)
-        if path is None or len(path) > REPAIR_STEPS:
-            return False
-        self.state["repair_tried"] = time.time()
-        log.info("repairs: %s; %d steps to #%s", ", ".join("%s (%s)" % (n, c) for _, c, n in bad),
-                 len(path), room)
-        self.set_goal("is off to the blacksmith")
-        short = REPAIR_CP - self.state.get("copper", 0)
-        if short > 0 and self.state.get("bank_cp", 0) > 0:
-            self.withdraw(short)
-        if (self.room != room and not self.goto(lambda rid: rid == room, why="repairs")) \
-                or self.room != room or self.fighting:
-            return True
-        flat = lambda t: " / ".join(l.strip() for l in PROMPT_RE.sub("", t).splitlines()
-                                    if l.strip())[:160]
-        mended = 0
-        seen = set()
-        for label, cond, name in bad:
-            if name in seen:
-                continue
-            seen.add(name)
-            kw = self.state.get("item_kw", {}).get(name, self.item_kw(name))
-            # two of a name (a gorget on each neck slot, a bracer on each
-            # wrist): `remove` takes the first, and at 22:03 and 22:16 on 12-25
-            # that was the sound one ("looks fine to me!") while the other went
-            # on to "great need", which holds an attack round back. Take every
-            # one off, `repair` each by number, wear them all again
-            copies = sum(1 for _, _, n2 in self.worn_cond if n2 == name)
-            # each command's own answer: at 11:22 on 12-25 "a stray cat leaves
-            # north." was read as the reply to `remove shield`, the shield
-            # counted as stuck, and it went back on unmended for two hours
-            offs, off = 0, ""
-            for _ in range(copies):
-                off = self.cmd(f"remove {kw}", timeout=6,
-                               expect=r"stop using|aren't (?:wearing|using)|not (?:wearing|using)|don't have|can't")
-                if "stop using" not in off.lower():
-                    break
-                offs += 1
-            if not offs:
-                log.info("repairs: could not take off %s ('%s'): %s", name, kw, flat(off))
-                continue
-            said, w = [], ""
-            try:
-                for i in range(offs):
-                    t = self.cmd("repair %s%s" % ("%d." % (i + 1) if i else "", kw), timeout=6,
-                                 expect=r"charges you|looks fine|afford|anything with|don't have|"
-                                        r"can't do that|not welcome|too busy|come back")
-                    mended += "charges you" in t
-                    said.append(flat(t))
-            finally:
-                for _ in range(offs):
-                    w = self.cmd(("wield " if label == "wielded" else "wear ") + kw, timeout=6,
-                                 expect=r"You (?:wear|use|wield|hold|put|place|strap|fit)|can't|already")
-            log.info("repair %s (%s%s): %s | %s", name, cond, ", %d of them" % offs if offs > 1 else "",
-                     " || ".join(said), flat(w))
-        self.worn_count()
-        if "shield" in getattr(self, "empty_slots", set()) or not self.wielding:
-            log.warning("repairs: something did not go back on; wearing all")
-            self.cmd("wear all", timeout=6, expect=r"You (?:wear|use|wield|hold|put)|nothing")
-            self.worn_count()
-        still = [n for l, c, n in self.worn_cond if REPAIR_COND.search(c)]
-        log.info("repairs done: %d mended%s", mended,
-                 "; still worn out: " + ", ".join(still) if still else "")
-        if still:
-            self.state["repair_tried"] = time.time() - REPAIR_GAP + 600     # again in 10 min
-        self.coins()
-        return True
 
     def regear(self):
         """Refit from the newbie armour chest (and Gurg's weapons) when naked."""
@@ -7289,12 +6653,6 @@ class Bot:
             if self.forage():
                 return
         if self.hp < 0.6 * self.maxhp or self.mv < 0.2 * self.maxmv:
-            # a potion round's potions before the sleep: round_heal stood only
-            # before the 70% rest below, so the three fights of 12-25 that
-            # ended under 60% (707, 740, 542 hp) were slept off for 10-18
-            # minutes first, 20 hp a minute, with the potions in hand
-            if self.hp < 0.6 * self.maxhp and self.round_heal():
-                return
             self.rest()
             return
         if self.tend_mind():
@@ -7358,13 +6716,7 @@ class Bot:
         good = self.state.get("good_rooms", {})
         waiting = self.align_hunting() and self.room in good and time.time() - max(
             good[self.room], getattr(self, "good_visits", {}).get(self.room, 0)) < 1200
-        # ...nor on the way to a config round: at 14:49 on 12-19 the walk stopped
-        # at the Elaevyan landing, a shopping trip (one flying scroll in hand)
-        # took the boat back to Blackmoor, and the round set out again 90 s later
-        waiting = waiting or self.round_under_way()
         if not waiting and self.shopping_trip():
-            return
-        if not waiting and self.repair_trip():
             return
         if not waiting and self.id_trip():
             return
@@ -7385,8 +6737,6 @@ class Bot:
             else:
                 self.set_goal("is hunting in " + self.area_of(self.room))
             self.fight(*tgt)
-            return
-        if self.round_heal():
             return
         if self.hp < 0.7 * self.maxhp:
             self.rest()
@@ -7441,7 +6791,7 @@ class Bot:
         going = self.__dict__.setdefault("round_walks", {})
         for r in rounds:
             name, room, every = r["name"], str(r["room"]), r.get("every", 900)
-            if not self.round_live(r):
+            if self.level > r.get("until_level", 10 ** 6):
                 continue
             due_in = every - (time.time() - seen.get(name, 0))
             if due_in > 0:
@@ -7458,25 +6808,9 @@ class Bot:
                     return True
                 continue
             # once on the way, only step()'s own 70% rest holds it up
-            if not going.get(name):
-                if self.have(WANTS[1][1]) < 1 or not self.round_ready(r):
-                    continue
-                if r.get("attack") and not self.fighting:
-                    # warmed up first: with it cooled down the max read 1208,
-                    # and at 16:18 on 12-25 "95%" let it start at 1186/1349
-                    self.warm_up()
-                if self.hp < r.get("min_hp", 0.85) * self.maxhp:
-                    # "rest": a round whose fight wants full hp (the ninja
-                    # leader takes a third of it) is slept for where we stand.
-                    # Awake, the 70-95% left by step()'s own rest came back at
-                    # a few hp a minute
-                    if r.get("rest") and self.hp >= 0.7 * self.maxhp and not self.fighting \
-                            and not getattr(self, "thirsty", False) \
-                            and not getattr(self, "hungry", False):
-                        self.set_goal("is resting up for " + r.get("mob", name))
-                        self.rest()
-                        return True
-                    continue
+            if not going.get(name) and (self.hp < r.get("min_hp", 0.85) * self.maxhp
+                                        or self.have(WANTS[1][1]) < 1):
+                continue
             mark = (self.tnl, self.level, time.time())
             kw = (r.get("kw") or "").lower()
 
@@ -7489,24 +6823,10 @@ class Bot:
                         and kw in (getattr(self, "dead_kind", "") or "")
                 return self.level > mark[1] or (mark[0] is not None and self.tnl is not None
                                                 and mark[0] - self.tnl >= BRAVE_PAID_XP)
-            # "attack": a mob that doesn't swing first (and "recite": that is
-            # invisible). Walk to "stage", the room next door, read the scroll
-            # there, step in ("enter") and start the fight ourselves
-            atk = r.get("attack")
-            dest = (str(r.get("stage") or "") if atk else "") or room
-            tail = []
-            if self.room != room and self.room != dest:
-                path = self.map.path_to(self.room, lambda rid: rid == dest, self.level)
-                route = r.get("route") or {}
-                if path is None and route.get("from") and dest not in self.map.rooms:
-                    # never walked: "route" {"from": a mapped room, "steps":
-                    # [directions]} leads on to the stage; move() maps it
-                    start = str(route["from"])
-                    path = [] if self.room == start else self.map.path_to(
-                        self.room, lambda rid: rid == start, self.level)
-                    tail = list(route.get("steps", [])) if path is not None else []
+            if self.room != room:
+                path = self.map.path_to(self.room, lambda rid: rid == room, self.level)
                 going[name] = going.get(name, 0) + 1
-                if path is None or (not path and not tail) or going[name] > 12:    # fights on the way cut walks short
+                if not path or going[name] > 12:    # fights on the way cut walks short
                     log.info("round %s: %s #%s from #%s; again in 10 min", name,
                              "no way to" if not path else "walks keep stopping short of",
                              room, self.room)
@@ -7516,9 +6836,7 @@ class Bot:
                 # a drink on the way: the square's fountain is on the path down,
                 # and thirst alone took it down from Ouranos at 00:23 on 12-19 (a
                 # scroll of flying to come back, three minutes before a round)
-                # ...not for a round that heals by potion: a fountain fills the
-                # stomach to the brim and the fight's potions are refused
-                if not r.get("potion_heal") and time.time() - getattr(self, "round_drank", 0) > 1200:
+                if time.time() - getattr(self, "round_drank", 0) > 1200:
                     k = next((k for k, (_, rid) in enumerate(path)
                               if rid != room and rid in self.map.rooms
                               and self.water_source(rid) is not None), None)
@@ -7533,34 +6851,9 @@ class Bot:
                                     break
                             self.round_drank = time.time()
                         return True
-                log.info("round %s: %d steps to #%s", name, len(path) + len(tail), dest)
+                log.info("round %s: %d steps to #%s", name, len(path), room)
                 self.set_goal("is off to see " + r.get("mob", name))
-                if path:
-                    self.walk(path)     # he swings as we step in, and walk() fights it out
-                if tail and not self.fighting and self.room == str(r["route"]["from"]):
-                    for d in tail:
-                        if self.fighting or not self.move(d):
-                            log.info("round %s: the route stopped at #%s going %s", name, self.room, d)
-                            break
-                if self.room != dest:
-                    return True
-            if atk and self.room != room:
-                # at the stage: the scroll, then in
-                if self.room != dest or self.fighting:
-                    return True
-                if self.hp < r.get("min_hp", 0.85) * self.maxhp or self.round_full(r):
-                    going[name] = 0     # hurt on the way: rest here first (above)
-                    return True
-                if not self.round_recite(r):
-                    # (two failed readings at 14:48 on 12-25 cost ten minutes)
-                    log.info("round %s: no scroll read at #%s; again in 2 min", name, self.room)
-                    going[name] = 0
-                    seen[name] = time.time() - every + 120
-                    continue
-                if room in self.map.rooms:
-                    self.round_go(room)
-                elif r.get("enter"):
-                    self.move(r["enter"])
+                self.walk(path)     # he swings as we step in, and walk() fights it out
                 if self.room != room:
                     return True
             going[name] = 0
@@ -7578,40 +6871,34 @@ class Bot:
             # ...and wait outside his area ("wait_room"): a player in it holds
             # the reset back to age 15
             wr = str(r.get("wait_room") or "")
-            aline = r.get("line") or r.get("mob", name)
             while True:
-                if atk:
-                    # `kill` is the look: "They aren't here" when he isn't back
-                    # (or the scroll has run out). One that fled us before
-                    # hates us and swings first
-                    if not self.fighting and not paid() and self.room == room:
-                        self.fight(aline, atk)
-                    for _ in range(3):
-                        if not self.fighting:
-                            break
-                        self.fight_loop(aline)      # fight_loop gives up at 180 s
-                else:
-                    # an aggressive mob swings on its own pulse: give it a moment
-                    for _ in range(3):
-                        if self.fighting or paid():
-                            break
-                        time.sleep(1.5)
-                        self.cmd("look", expect=r"^Exits:|pitch black")
-                    if self.fighting:
-                        self.fight_loop(None)
+                # an aggressive mob swings on its own pulse: give it a moment
+                for _ in range(3):
+                    if self.fighting or paid():
+                        break
+                    time.sleep(1.5)
+                    self.cmd("look", expect=r"^Exits:|pitch black")
+                if self.fighting:
+                    self.fight_loop(None)
                 if paid() or self.fighting or self.room != room or time.time() >= deadline \
                         or self.hp < 0.7 * self.maxhp:
                     break
                 # not back yet: wait outside (he finds a sleeper or a sitter
                 # first), look in again
                 if wr and wr in self.map.rooms:
-                    if not self.round_go(wr):
+                    p_out = self.map.path_to(self.room, lambda x: x == wr, self.level)
+                    if not p_out or len(p_out) > 6:
+                        break
+                    self.walk(p_out, stop_for_mobs=False)
+                    if self.room != wr or self.fighting:
                         break
                     waited += 1
                     self.read(timeout=15)
-                    if atk and not self.round_recite(r):
+                    p_in = self.map.path_to(self.room, lambda x: x == room, self.level)
+                    if not p_in or len(p_in) > 6:
                         break
-                    if not self.round_go(room):
+                    self.walk(p_in, stop_for_mobs=False)
+                    if self.room != room:
                         break
                 elif out and out in REV:
                     if not self.move(out) or self.room == room:
@@ -7624,22 +6911,6 @@ class Bot:
                     break
             seen[name] = time.time()
             empties = self.__dict__.setdefault("round_empty", {})
-            if atk and self.state.get("last_flee", 0) >= t_in and not paid():
-                # fled him: no more of it for "flee_pause" (round_ready), and
-                # after two at one level, not until the next
-                fl = self.state.setdefault("round_flees", {}).setdefault(name, {})
-                fl["n"] = fl.get("n", 0) + 1 if fl.get("level") == self.level else 1
-                fl["t"], fl["level"] = time.time(), self.level
-                log.warning("round %s: fled at hp %d/%d (flee %d at L%d); no visits for %d h",
-                            name, self.hp, self.maxhp, fl["n"], self.level,
-                            r.get("flee_pause", 6 * 3600) // 3600)
-                # fled the far way, into his own area: out by scroll, not back
-                # through his room (a mob that was attacked hates, and swings
-                # first next time)
-                if not self.fighting and self.room != dest and self.room != room:
-                    self.recite_return("fled %s away from the way out" % r.get("mob", name))
-                self.save()
-                return True
             if paid():
                 kills[name] = time.time()
                 empties[name] = 0
@@ -7653,11 +6924,6 @@ class Bot:
                     seen[name] = time.time() - every + r.get("retry", 180)
                 log.info("round %s: nobody home in #%s (%d s, %d looks in)", name, room,
                          time.time() - t_in, waited + 1)
-                # and wait for that outside his area, not on the way back to
-                # Ouranos: at 11:11 on 12-19 it flew up and came down again two
-                # minutes later for the second look
-                if wr and wr in self.map.rooms and not self.fighting:
-                    self.round_go(wr)
             # not a room to rest in: he comes back here, and a sleeper takes
             # double damage with no parry
             if out and not self.fighting and self.room == room:
@@ -7694,28 +6960,6 @@ class Bot:
             self.save()
             return True
         return False
-
-    def round_go(self, dest):
-        """A few steps between a round's room and its waiting room. walk() stops
-        when the lantern burns out (they last ~30 min, and these rooms are
-        dark): at 11:10 on 12-19 that ended a wait 49 s in as "nobody home".
-        Light a spare and walk on, three tries."""
-        for _ in range(3):
-            if self.room == dest:
-                return True
-            if self.fighting:
-                return False
-            if getattr(self, "light_out", False):
-                self.light_out = False
-                self.worn_count()
-                if "light" in getattr(self, "empty_slots", set()):
-                    log.info("our light went out: lighting a spare")
-                    self.light_trip()
-            p = self.map.path_to(self.room, lambda x: x == dest, self.level)
-            if not p or len(p) > 8:
-                return False
-            self.walk(p, stop_for_mobs=False)
-        return self.room == dest
 
     def target_trip(self):
         """config targets: mobs the owner wants killed once, each
@@ -7861,8 +7105,7 @@ class Bot:
             r = self.map.rooms[rid]
             town = self.town_open(rid)   # townsfolk only: good-sounding ones
             if rid == self.room or r["safe"] or (self.worn_out(rid) and not town) \
-                    or r["danger_level"] >= self.level or self.strong_bystander(rid) \
-                    or self.guard_in(rid):
+                    or r["danger_level"] >= self.level or self.strong_bystander(rid):
                 return False
             return any(self.prey_ok(line, recheck) and (not town or GOOD_HINT.search(line))
                        for line in r["things"])
@@ -7877,7 +7120,7 @@ class Bot:
         # first, until the earners drop off it (see SWEEP_PAY)
         st = self.state
         if self.map.fence is not None and st.get("stay_start") and not self.favor_low() \
-                and (self.stay_worn(SWEEP_PAY) or self.round_held()):
+                and self.stay_worn(SWEEP_PAY):
             if not st.get("worn_since"):
                 st["worn_since"] = time.time()
                 log.info("filler sweep: the stay's earners are worn: %s", self.worn_report())
@@ -7900,7 +7143,7 @@ class Bot:
         # roam the mainland after 0-xp fillers between foreman rounds. Ouranos
         # stays the place to sleep between rounds (the camp's reset comes a
         # minute sooner with nobody in it)
-        round_paid = any(self.round_live(r)
+        round_paid = any(self.level <= r.get("until_level", 10 ** 6)
                          and time.time() - self.state.get("rounds", {}).get(r["name"], 0) < 3600
                          for r in self.cfg.get("rounds", []))
         if area and area in self.cfg.get("rest_here_areas", []) and not self.favor_low() \
@@ -8434,11 +7677,6 @@ class Bot:
         """Walk to the nearest mob rated at a lower level, to `consider` it again.
         Rooms in config recheck_areas come first: the nearest stale rating is
         usually 0-xp town folk, one room an hour."""
-        # not while a config round runs: the stay has its earner, and at 12:42 on
-        # 12-25 a re-rating target on the Blackmoor side and the grind's on the
-        # Elaevyan side took the boat six times in four minutes
-        if any(self.round_live(r) for r in self.cfg.get("rounds", [])):
-            return False
         pri = set(self.cfg.get("recheck_areas", []))
         path = None
         if pri:

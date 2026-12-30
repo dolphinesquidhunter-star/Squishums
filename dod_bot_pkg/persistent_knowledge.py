@@ -50,6 +50,26 @@ class PersistentKnowledgeStore:
         self.full_text_index_available = self._table_exists("botbrain_knowledge_fts")
         self.repository_index_available = self._table_exists("botbrain_repository_fts")
 
+    def get_kv(self, key: str, default: Any = None) -> Any:
+        """Read a JSON value from bot_kv without mutating the operational DB or sidecar."""
+        if self.db is not None and hasattr(self.db, "get_kv"):
+            return self.db.get_kv(key, default)
+        if not self._table_exists("bot_kv"):
+            return default
+        try:
+            row = self.conn.execute(
+                "SELECT value FROM bot_kv WHERE key=? LIMIT 1", (str(key),)
+            ).fetchone()
+        except sqlite3.Error:
+            return default
+        if row is None:
+            return default
+        raw = row[0]
+        try:
+            return json.loads(raw) if isinstance(raw, (str, bytes, bytearray)) else raw
+        except (TypeError, ValueError, json.JSONDecodeError):
+            return raw
+
     def close(self) -> None:
         """Close only a file-backed read-only sidecar, not a shared BotDatabase."""
         if self._owns_connection:
@@ -179,6 +199,96 @@ class PersistentKnowledgeStore:
 
     def search_areas(self, query: str = "", limit: int = 20) -> list[dict[str, Any]]:
         return self._records("cartobot_areas", query=query or None, limit=limit)
+
+    def get_class_skills(
+        self, class_name: str, *, max_level: Optional[int] = None
+    ) -> list[dict[str, Any]]:
+        """Return historical class SLIST rows with their source-line evidence, never as executable commands."""
+        if not self._table_exists("skills"):
+            return []
+        columns = self._columns("skills")
+        required = {"class", "type", "level", "name", "adept_pct"}
+        if not required.issubset(columns):
+            return []
+        optional = [name for name in ("min_pos", "required_style") if name in columns]
+        selected = [
+            's."class" AS "class"',
+            's."type" AS "type"',
+            's."level" AS "level"',
+            's."name" AS "name"',
+            's."adept_pct" AS "adept_pct"',
+        ]
+        selected.extend(f's."{name}" AS "{name}"' for name in optional)
+        evidence_columns = (
+            self._columns("slist_skill_source_evidence")
+            if self._table_exists("slist_skill_source_evidence")
+            else set()
+        )
+        evidence_fields = {
+            "source_path": "source_path",
+            "source_sha256": "source_sha256",
+            "source_line_start": "source_line_start",
+            "source_line_end": "source_line_end",
+            "source_raw_text": "raw_text",
+            "evidence_class": "evidence_class",
+            "captured_at": "captured_at",
+        }
+        evidence_join = (
+            'LOWER(ev."class_name")=LOWER(s."class") '
+            'AND LOWER(ev."skill_type")=LOWER(s."type") '
+            'AND CAST(ev."skill_level" AS INTEGER)=CAST(s."level" AS INTEGER) '
+            'AND LOWER(ev."skill_name")=LOWER(s."name")'
+        )
+        if {"class_name", "skill_type", "skill_level", "skill_name"}.issubset(evidence_columns):
+            order_terms = []
+            if "captured_at" in evidence_columns:
+                order_terms.append('COALESCE(ev."captured_at", \'\') DESC')
+            if "source_line_start" in evidence_columns:
+                order_terms.append('ev."source_line_start"')
+            order_clause = (" ORDER BY " + ", ".join(order_terms)) if order_terms else ""
+            for alias, column in evidence_fields.items():
+                if column not in evidence_columns:
+                    continue
+                selected.append(
+                    f'(SELECT ev."{column}" FROM "slist_skill_source_evidence" AS ev '
+                    f'WHERE {evidence_join}{order_clause} LIMIT 1) '
+                    f'AS "{alias}"'
+                )
+        sql = (
+            "SELECT " + ", ".join(selected)
+            + ' FROM "skills" AS s WHERE LOWER(s."class")=LOWER(?)'
+        )
+        args: list[Any] = [str(class_name or "").strip()]
+        if max_level is not None:
+            sql += ' AND CAST(s."level" AS INTEGER)<=?'
+            args.append(int(max_level))
+        sql += ' ORDER BY CAST(s."level" AS INTEGER), LOWER(s."name") LIMIT 3000'
+        try:
+            cursor = self.conn.execute(sql, tuple(args))
+            rows = cursor.fetchall()
+            result_columns = [description[0] for description in cursor.description or ()]
+        except sqlite3.Error:
+            return []
+        result: list[dict[str, Any]] = []
+        for row in rows:
+            item = dict(row) if hasattr(row, "keys") else dict(zip(result_columns, row))
+            item["class"] = str(item.get("class") or class_name)
+            item["type"] = str(item.get("type") or "Skill")
+            item["level"] = int(item.get("level") or 1)
+            item["name"] = str(item.get("name") or "").strip()
+            item["adept_pct"] = int(item.get("adept_pct") or 95)
+            item["min_pos"] = item.get("min_pos")
+            item["required_style"] = item.get("required_style")
+            item["source_provenance"] = (
+                str(item.get("evidence_class") or "historical_slist_capture")
+                if item.get("source_path")
+                else "historical_sidecar_class_skill_catalogue"
+            )
+            item["verification_status"] = "historical_not_live_verified"
+            item["catalogue_only"] = True
+            item["executable"] = False
+            result.append(item)
+        return result
 
     def get_area(self, area: str) -> Optional[dict[str, Any]]:
         rows = self._records("cartobot_areas", query=area, limit=10)
@@ -712,7 +822,10 @@ class PersistentKnowledgeStore:
                     "repository_text_chunks": int(row[4]),
                     "repository_archive_entries": int(row[5]),
                     "repository_commit": row[6], "repository_indexed_at_utc": row[7],
-                    "repository_unaccounted_files": 0,
+                    # The index-state manifest does not independently reconcile its
+                    # tracked-file total against the file inventory. Never report zero
+                    # unaccounted files until that comparison has actually run.
+                    "repository_accounting_status": "manifest_only_not_reconciled",
                 })
         return report
 
@@ -795,9 +908,14 @@ class PersistentKnowledgeStore:
         return results[:cap]
 
     def search_repository_sources(
-        self, query: str, *, limit: int = 20, include_engineering: bool = False
+        self,
+        query: str,
+        *,
+        limit: int = 20,
+        include_engineering: bool = False,
+        include_superseded_cartobot: bool = False,
     ) -> list[dict[str, Any]]:
-        """Search only repository source files and archive members with exact line provenance."""
+        """Search repository files with provenance; superseded Cartobot (1) sources are opt-in only."""
         tokens = list(dict.fromkeys(re.findall(r"[a-z0-9_]{2,}", str(query or "").lower())))[:12]
         if not tokens or not self._table_exists("botbrain_repository_fts"):
             return []
@@ -807,23 +925,82 @@ class PersistentKnowledgeStore:
         args: list[Any] = [match_expr]
         if not include_engineering:
             clauses.append("category NOT IN ('engineering_source','engineering_test','configuration_or_identity')")
+
+        file_columns = (
+            self._columns("botbrain_repository_files")
+            if self._table_exists("botbrain_repository_files")
+            else set()
+        )
+        has_file_hashes = {"source_path", "content_sha256"}.issubset(file_columns)
+        if not include_superseded_cartobot:
+            # Preserve old sources in the sidecar, but never let them outrank the
+            # user's authoritative Cartobot (3) bundle in normal retrieval.
+            clauses.append("source_path NOT LIKE ?")
+            args.append("%cartobot-src (1).zip%")
+            clauses.append("source_path NOT LIKE ?")
+            args.append("%cartobot_source_bundle_1__4dd07eea.txt%")
+            if has_file_hashes:
+                clauses.append(
+                    "NOT EXISTS (SELECT 1 FROM botbrain_repository_files AS rf "
+                    "WHERE rf.source_path=botbrain_repository_fts.source_path "
+                    "AND rf.content_sha256 IN (?, ?))"
+                )
+                args.extend([
+                    "5cee6256790f1c6bca523c2c66a3fa8f6d7999e9092e7cb74213af8ec54bd087",
+                    "c82fd780567fa3d056631dca55cb07fcf6a6fc3dc1d04baa360c43b0f33f57b4",
+                ])
+            else:
+                # Without the file inventory we cannot prove that these two
+                # direct paths have been replaced by source (3), so fail closed.
+                clauses.append("source_path NOT LIKE ?")
+                args.append("%/cartobot/dodbot.py")
+                clauses.append("source_path NOT LIKE ?")
+                args.append("%/cartobot/README.md")
+
+        source_hash_select = (
+            "(SELECT rf.content_sha256 FROM botbrain_repository_files AS rf "
+            "WHERE rf.source_path=botbrain_repository_fts.source_path LIMIT 1) AS source_sha256"
+            if has_file_hashes else "NULL AS source_sha256"
+        )
         try:
             rows = self.conn.execute(
-                "SELECT source_path,category,archive_entry,line_start,line_end,content "
-                "FROM botbrain_repository_fts WHERE " + " AND ".join(clauses) +
-                " ORDER BY bm25(botbrain_repository_fts) LIMIT ?",
+                "SELECT source_path,category,archive_entry,line_start,line_end,content,"
+                + source_hash_select
+                + " FROM botbrain_repository_fts WHERE " + " AND ".join(clauses)
+                + " ORDER BY bm25(botbrain_repository_fts) LIMIT ?",
                 (*args, cap),
             ).fetchall()
         except sqlite3.Error:
             return []
-        return [{
-            "source_path": row["source_path"], "category": row["category"],
-            "archive_entry": row["archive_entry"],
-            "line_start": row["line_start"], "line_end": row["line_end"],
-            "content": str(row["content"] or "")[:2400],
-            "source_kind": "repository_source",
-            "verification_status": "reference_only_requires_domain_validation",
-        } for row in rows]
+        results: list[dict[str, Any]] = []
+        superseded_hashes = {
+            "5cee6256790f1c6bca523c2c66a3fa8f6d7999e9092e7cb74213af8ec54bd087",
+            "c82fd780567fa3d056631dca55cb07fcf6a6fc3dc1d04baa360c43b0f33f57b4",
+        }
+        for row in rows:
+            source_path = str(row["source_path"] or "")
+            source_sha256 = str(row["source_sha256"] or "") or None
+            superseded = (
+                "cartobot-src (1).zip" in source_path
+                or "cartobot_source_bundle_1__4dd07eea.txt" in source_path
+                or source_sha256 in superseded_hashes
+            )
+            results.append({
+                "source_path": source_path,
+                "category": row["category"],
+                "archive_entry": row["archive_entry"],
+                "line_start": row["line_start"],
+                "line_end": row["line_end"],
+                "content": str(row["content"] or "")[:2400],
+                "source_sha256": source_sha256,
+                "source_kind": "repository_source",
+                "superseded": bool(superseded),
+                "verification_status": (
+                    "historical_superseded_cartobot_source"
+                    if superseded else "reference_only_requires_domain_validation"
+                ),
+            })
+        return results
 
     def decision_context(
         self, *, area: Optional[str] = None, room_vnum: Optional[int] = None,

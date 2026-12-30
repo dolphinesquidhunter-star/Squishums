@@ -195,8 +195,8 @@ class AreaLadderManager:
         *,
         config: Optional[BotConfig] = None,
         clock: Optional[Callable[[], float]] = None,
-        auto_seed: bool = True,
         knowledge: Optional[Any] = None,
+        auto_seed: bool = False,
         world_intel: Optional[Any] = None,
     ) -> None:
         self.db = db
@@ -331,6 +331,64 @@ class AreaLadderManager:
                     increment_incidents=False,
                 )
 
+    def _runtime_area_ladder_rows(self, area_name: Optional[str] = None) -> list[dict[str, Any]]:
+        """Read existing ladder rows plus immutable reference facts; never seed or mutate the DB."""
+        rows_by_name: dict[str, dict[str, Any]] = {}
+        try:
+            for row in self.db.get_area_ladder():
+                item = dict(row)
+                name = str(item.get("area") or "").strip()
+                if name:
+                    rows_by_name[name.lower()] = item
+        except Exception:
+            pass
+        for reference in SEEDED_AREA_LADDER:
+            name = str(reference.get("area") or "").strip()
+            if name and name.lower() not in rows_by_name:
+                rows_by_name[name.lower()] = dict(reference)
+        # Use structured level windows only when a source explicitly supplies them.
+        try:
+            for row in self.db.conn.execute(
+                "SELECT name,rec_min_level,rec_max_level,avg_mob_level FROM areas"
+            ).fetchall():
+                name = normalize_area_name(str(row["name"] or "").strip())
+                if not name or (row["rec_min_level"] is None and row["rec_max_level"] is None):
+                    continue
+                low = max(1, int(row["rec_min_level"] if row["rec_min_level"] is not None else 1))
+                high = min(115, max(low, int(row["rec_max_level"] if row["rec_max_level"] is not None else low + 10)))
+                rows_by_name.setdefault(name.lower(), {
+                    "area": name, "min_level": low, "max_level": high,
+                    "hub": "Knat", "source": "areas_table_readonly",
+                    "verified": False, "route_hint": None,
+                    "notes": "Read-only area recommendation from existing areas table.",
+                    "est_xp_per_hour": 0.0,
+                })
+        except Exception:
+            pass
+        try:
+            for entry in self.db.get_world_knowledge_entries(category="area", limit=400):
+                name = normalize_area_name(str(entry.get("name") or "").strip())
+                structured = entry.get("structured") or {}
+                low_raw, high_raw = structured.get("min_level"), structured.get("max_level")
+                if not name or (low_raw is None and high_raw is None):
+                    continue
+                low = max(1, int(low_raw if low_raw is not None else 1))
+                high = min(115, max(low, int(high_raw if high_raw is not None else low + 10)))
+                rows_by_name.setdefault(name.lower(), {
+                    "area": name, "min_level": low, "max_level": high,
+                    "hub": "Knat", "source": f"world_knowledge:{entry.get('provenance') or 'documented'}",
+                    "verified": False, "route_hint": None,
+                    "notes": "Read-only level window from existing world knowledge.",
+                    "est_xp_per_hour": 0.0,
+                })
+        except Exception:
+            pass
+        rows = list(rows_by_name.values())
+        if area_name:
+            wanted = area_name.strip().lower()
+            return [row for row in rows if str(row.get("area") or "").strip().lower() == wanted]
+        return rows
+
     def get_leave_keep_level(self) -> int:
         override = self.db.get_kv("leave_keep_level")
         if override is not None:
@@ -382,14 +440,13 @@ class AreaLadderManager:
         area_readiness: Optional[Any] = None,
     ) -> dict[str, Any]:
         """Choose next area by level window + penalized XP/hr, leaving Keep on drop or level pass."""
-        self.sync_area_ladder_from_world_knowledge(max_target_level=100)
         st = player_state or self.db.get_character_state()
         level = int(st.get("level") or 1)
         cur_area = str(st.get("room_area") or "").strip()
         cur_low = cur_area.lower()
         leave_keep = self.get_leave_keep_level()
 
-        ladder_rows = self.db.get_area_ladder()
+        ladder_rows = self._runtime_area_ladder_rows()
         measured = self._measured_xp_per_hour_by_area(learning=learning, level=level)
 
         # Offline gear opportunity map from Cartobot + world_knowledge item entries
@@ -540,7 +597,7 @@ class AreaLadderManager:
         confirm_markers: tuple[str, ...] = (),
     ) -> dict[str, Any]:
         """Follow a seeded route hint step-by-step ONLY over valid exits, confirming by room text."""
-        rows = self.db.get_area_ladder(area_name)
+        rows = self._runtime_area_ladder_rows(area_name)
         hint = route_hint or (rows[0].get("route_hint") if rows else None)
         if not hint:
             return {"arrived": False, "verified": False, "reason": "no_route_hint"}
@@ -610,7 +667,10 @@ class AreaLadderManager:
     # Roaming Aggressive Mobs
     # ------------------------------------------------------------------
     def is_roaming_aggro_mob(self, mob_name: str) -> bool:
-        return self.db.match_roaming_aggro(mob_name) is not None
+        if self.db.match_roaming_aggro(mob_name) is not None:
+            return True
+        pattern = _normalize_roaming_pattern(mob_name)
+        return any(pattern == str(row.get("mob_pattern") or "").strip().lower() for row in SEEDED_ROAMING_AGGRO)
 
     def register_mob_appearance(self, mob_name: str, room_key: Optional[str] = None) -> None:
         clean = strip_ansi(mob_name).strip()

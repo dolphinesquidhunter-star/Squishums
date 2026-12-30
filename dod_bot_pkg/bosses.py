@@ -275,8 +275,10 @@ class BossEngine:
         knowledge: Optional[Any] = None,
         world_intel: Optional[Any] = None,
         wall_clock: Optional[Callable[[], float]] = None,
+        persistent_knowledge: Optional[Any] = None,
     ) -> None:
         self.db = db
+        self.persistent_knowledge = persistent_knowledge or db
         self.gate = gate
         self.survival = survival
         self.skills = skills
@@ -631,7 +633,7 @@ class BossEngine:
         try:
             from dod_bot_pkg.knowledge_access import get_repository_mob_prior
 
-            archive_prior = get_repository_mob_prior(self.db, mob_name)
+            archive_prior = get_repository_mob_prior(self.persistent_knowledge, mob_name)
         except Exception:
             archive_prior = None
 

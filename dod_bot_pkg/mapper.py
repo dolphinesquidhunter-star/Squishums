@@ -583,6 +583,7 @@ def find_shortest_path(
     exclude_edges: Optional[set[tuple[str, str]]] = None,
     avoid_cartobot_danger: bool = True,
     repository_death_room_penalty: int = 0,
+    repository_knowledge: Optional[Any] = None,
 ) -> Optional[list[tuple[str, str]]]:
     """Dijkstra shortest path over verified exits (default) or opt-in unified/Cartobot exits.
 
@@ -640,7 +641,7 @@ def find_shortest_path(
                 except (TypeError, ValueError):
                     continue
             if vnum_to_keys:
-                telemetry = get_repository_room_telemetry(db, vnums=set(vnum_to_keys))
+                telemetry = get_repository_room_telemetry(repository_knowledge or db, vnums=set(vnum_to_keys))
                 for vnum, record in telemetry.items():
                     if record.get("archive_death_room"):
                         repository_death_room_keys.update(vnum_to_keys.get(int(vnum), []))
@@ -1062,8 +1063,10 @@ class WorldMapper:
         area_readiness: Optional[Any] = None,
         world_intel: Optional[Any] = None,
         knowledge: Optional[Any] = None,
+        persistent_knowledge: Optional[Any] = None,
     ) -> None:
         self.db = db
+        self.persistent_knowledge = persistent_knowledge or db
         self.gate = gate
         _user_stopped = is_stopped or (lambda: False)
         self.is_stopped = lambda: bool(
@@ -1088,6 +1091,11 @@ class WorldMapper:
         self._where_area_cache: dict[tuple[str, Any], tuple[float, Optional[str]]] = {}
         self._where_cache_ttl_sec: float = 60.0
         self._where_miss_cooldown_sec: float = 45.0
+
+    def _find_shortest_path(self, *args: Any, **kwargs: Any) -> Optional[list[tuple[str, str]]]:
+        """Route with operational topology and sidecar-only historical telemetry."""
+        kwargs.setdefault("repository_knowledge", self.persistent_knowledge)
+        return find_shortest_path(*args, **kwargs)
 
     def get_area_travel_hints(self, target_area: str) -> list[dict[str, Any]]:
         if self.world_intel is None:
@@ -1707,7 +1715,7 @@ class WorldMapper:
         hubs = self.db.get_quest_hub_rooms()
         best: Optional[tuple[dict[str, Any], list[tuple[str, str]]]] = None
         for hub in hubs:
-            path = find_shortest_path(
+            path = self._find_shortest_path(
                 self.db,
                 start,
                 hub["room_key"],
@@ -2119,7 +2127,7 @@ class WorldMapper:
             if self.current_room_key != from_key:
                 st_door = self.db.get_character_state()
                 char_lvl = int(st_door["level"]) if st_door.get("level") is not None else None
-                path = find_shortest_path(
+                path = self._find_shortest_path(
                     self.db,
                     self.current_room_key,
                     from_key,
@@ -2726,7 +2734,7 @@ class WorldMapper:
                 if self.backtrack_stack:
                     prev_target = self.backtrack_stack.pop()
                     self._save_stack()
-                    path = find_shortest_path(
+                    path = self._find_shortest_path(
                         self.db,
                         cur_key,
                         prev_target,
@@ -2747,7 +2755,7 @@ class WorldMapper:
                 if self.backtrack_stack:
                     prev_target = self.backtrack_stack.pop()
                     self._save_stack()
-                    path = find_shortest_path(
+                    path = self._find_shortest_path(
                         self.db, cur_key, prev_target, avoid_dangerous=False, now_utc=self._now_utc()
                     )
                     if path:
@@ -2804,7 +2812,7 @@ class WorldMapper:
                         or too_high
                         or area_unready
                     ):
-                        back_path = find_shortest_path(
+                        back_path = self._find_shortest_path(
                             self.db, dest_key, cur_key, avoid_dangerous=False, escape=True, allow_loose_reverse=True, now_utc=self._now_utc()
                         )
                         if back_path:
@@ -2823,7 +2831,7 @@ class WorldMapper:
             if self.backtrack_stack:
                 target_key = self.backtrack_stack.pop()
                 self._save_stack()
-                path = find_shortest_path(
+                path = self._find_shortest_path(
                     self.db,
                     cur_key,
                     target_key,
@@ -2957,7 +2965,7 @@ class WorldMapper:
         best: Optional[list[tuple[str, str]]] = None
         now_utc = self._now_utc()
         for tgt in targets[:40]:
-            p = find_shortest_path(
+            p = self._find_shortest_path(
                 self.db,
                 start,
                 tgt,
@@ -3082,7 +3090,7 @@ class WorldMapper:
             return {"arrived": True, "reason": "already_there", "steps": 0}
         st = self.db.get_character_state()
         char_lvl = int(st["level"]) if st.get("level") is not None else None
-        path = find_shortest_path(
+        path = self._find_shortest_path(
             self.db,
             start,
             goal_room_key,
@@ -3562,7 +3570,7 @@ class WorldMapper:
         walk_path: Optional[list[tuple[str, str]]] = None
         if cur_key:
             if target_rk and target_rk != cur_key:
-                walk_path = find_shortest_path(
+                walk_path = self._find_shortest_path(
                     self.db,
                     cur_key,
                     target_rk,
@@ -3582,7 +3590,7 @@ class WorldMapper:
                         walk_path = []
                         target_rk = rk
                         break
-                    p = find_shortest_path(
+                    p = self._find_shortest_path(
                         self.db,
                         cur_key,
                         rk,
@@ -3853,7 +3861,7 @@ class WorldMapper:
         char_lvl = int(st["level"]) if st.get("level") is not None else None
         now_u = self._now_utc()
 
-        path = find_shortest_path(
+        path = self._find_shortest_path(
             self.db,
             cur_key,
             goal_room_key,

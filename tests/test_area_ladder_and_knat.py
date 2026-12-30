@@ -64,8 +64,8 @@ class TestAreaLadderAndKnatSurvey(unittest.TestCase):
         eq = EquipmentManager(self.db, gate, surv, cat, clock=self.clock)
         sk = SkillsManager(self.db, gate, surv)
         learn = LearningEngine(self.db, equipment=eq, clock=self.clock)
-        sup = SuppliesManager(self.db, gate, equipment=eq)
-        ladder = AreaLadderManager(self.db, gate, config=self.config, clock=self.clock)
+        sup = SuppliesManager(self.db, gate, equipment=eq, auto_seed=True)
+        ladder = AreaLadderManager(self.db, gate, config=self.config, clock=self.clock, auto_seed=True)
         knat = KnatSurveyManager(
             self.db,
             gate,

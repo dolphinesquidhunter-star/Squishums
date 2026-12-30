@@ -239,8 +239,10 @@ class HuntingManager:
         world_intel: Optional[Any] = None,
         ankheg_min_level: int = 25,
         wall_clock: Optional[Callable[[], float]] = None,
+        persistent_knowledge: Optional[Any] = None,
     ) -> None:
         self.db = db
+        self.persistent_knowledge = persistent_knowledge or db
         self.gate = gate
         self.bosses = bosses
         self.combat = combat
@@ -1175,7 +1177,7 @@ class HuntingManager:
             for room_key, room in room_map.items():
                 if room.get("vnum") is not None:
                     vnum_to_keys.setdefault(int(room["vnum"]), []).append(room_key)
-            telemetry = get_repository_room_telemetry(self.db, vnums=set(vnum_to_keys)) if vnum_to_keys else {}
+            telemetry = get_repository_room_telemetry(self.persistent_knowledge, vnums=set(vnum_to_keys)) if vnum_to_keys else {}
             for vnum, record in telemetry.items():
                 for room_key in vnum_to_keys.get(int(vnum), []):
                     room = room_map[room_key]

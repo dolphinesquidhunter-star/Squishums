@@ -65,17 +65,28 @@ class TestCrashSpinloopAndCrawlerFixes(unittest.TestCase):
         sup = ActivePlaySupervisor(self.db, gate, survival=surv, clock=self.clock)
         bosses = BossEngine(self.db, gate, surv, clock=self.clock)
 
-        # Must NOT fall back to hp_max=100 and force "rest" while supervisor wants "stand"
+        # Unknown hp_max must fail closed for leveling; never invent hp_max=100 or
+        # use current HP alone as proof that two pulls are safe. Recovery remains
+        # separate: unknown vitals do not create a needless rest/stand loop.
         res_eval = arm.evaluate_resources_to_continue_leveling("Academy of Hilorex", "practice dummy")
         rec_eval = sup.evaluate_recovery_needed(self.db.get_character_state())
-        self.assertTrue(res_eval["continue"])
-        self.assertEqual(res_eval["recommended_action"], "continue")
+        self.assertFalse(res_eval["continue"])
+        self.assertEqual(res_eval["recommended_action"], "alert_prompt_max_hp")
+        self.assertIn("hp_unknown", res_eval["reasons"])
         self.assertFalse(rec_eval["needs_recovery"])
 
-        # Same when hp_max == 0
+        # Same fail-closed behavior when the prompt reports hp_max == 0.
         self.db.update_character_vitals(hp_cur=26, hp_max=0)
         res_eval0 = arm.evaluate_resources_to_continue_leveling("Academy of Hilorex", "practice dummy")
-        self.assertTrue(res_eval0["continue"])
+        self.assertFalse(res_eval0["continue"])
+        self.assertEqual(res_eval0["recommended_action"], "alert_prompt_max_hp")
+
+        # Current HP magnitude cannot make an unknown maximum safe.
+        for unknown_hp in (1, 50, 100):
+            self.db.update_character_vitals(hp_cur=unknown_hp, hp_max=None)
+            unknown_eval = arm.evaluate_resources_to_continue_leveling("Academy of Hilorex", "practice dummy")
+            self.assertFalse(unknown_eval["continue"], f"hp_cur={unknown_hp}")
+            self.assertEqual(unknown_eval["recommended_action"], "alert_prompt_max_hp")
 
         # BossEngine must NOT treat hp_cur=26 as 26/100=0.26 and panic-flee
         surv_dec = bosses.decide_survival_action(mob_name="a small rat", fight_max_burst=0)

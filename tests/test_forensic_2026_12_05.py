@@ -16,12 +16,7 @@ from dod_bot_pkg.config import BotConfig
 from dod_bot_pkg.db import BotDatabase
 from dod_bot_pkg.equipment import EquipmentManager
 from dod_bot_pkg.hunting import HuntingManager
-from dod_bot_pkg.knowledge import (
-    EMPIRICAL_2026_12_05_SEEDS,
-    EMPIRICAL_KNOWLEDGE_SEED_VERSION,
-    KnowledgeManager,
-    seed_empirical_log_knowledge,
-)
+from dod_bot_pkg.knowledge import KnowledgeManager
 from dod_bot_pkg.mapper import WorldMapper, parse_look_block
 from dod_bot_pkg.parser import (
     StreamParser,
@@ -536,30 +531,29 @@ class TestForensic20261205(unittest.TestCase):
         self.assertEqual(eat_res.source_used, "cooked_body_part")
         self.assertIn("eat heart", eat_res.commands_tried)
 
-    # 7. Empirical knowledge seeding (idempotent, corroborated, excludes Kid kindness heal)
-    def test_empirical_knowledge_seed_idempotent_and_excludes_kid_heal(self) -> None:
+    # 7. Explicit runtime observation persists provenance without any bulk seed API
+    def test_explicit_empirical_observation_persists_provenance_without_seed_pipeline(self) -> None:
         km = KnowledgeManager(self.db, clock=self.wall)
-        first = seed_empirical_log_knowledge(km, observed_at_utc=self.wall())
-        self.assertEqual(first["seed_version"], EMPIRICAL_KNOWLEDGE_SEED_VERSION)
-        self.assertEqual(first["seed_count"], len(EMPIRICAL_2026_12_05_SEEDS))
-        self.assertEqual(first["claims_created"], len(EMPIRICAL_2026_12_05_SEEDS))
-        self.assertEqual(first["claims_unchanged"], 0)
-
-        # Re-running is strictly idempotent
-        second = km.seed_empirical_knowledge(observed_at_utc=self.wall())
-        self.assertEqual(second["claims_created"], 0)
-        self.assertEqual(second["claims_unchanged"], len(EMPIRICAL_2026_12_05_SEEDS))
-        self.assertEqual(second["claim_ids"], first["claim_ids"])
-
-        # All empirical claims are corroborated and include 2026-12-05 log provenance; none mention Kid scroll heal
+        claim = km.record_empirical_observation(
+            "The 2026-12-05 log records a 60-second warmup-cramp cooldown.",
+            subject="warmup",
+            domain="skill",
+            predicate="cramp_cooldown",
+            effects={"cooldown_sec": 60, "failure": "cramps"},
+            source_topic="2026-12-05#23-05-18.txt:warmup",
+            source_entity="warmup",
+            details={"evidence_kind": "explicit_log_observation"},
+            observed_at_utc=self.wall(),
+            corroborate_on_create=True,
+        )
+        self.assertEqual(claim["source_type"], "empirical")
+        self.assertEqual(claim["source_table"], "runtime_observations")
+        self.assertEqual(claim["source_topic"], "2026-12-05#23-05-18.txt:warmup")
+        self.assertFalse(hasattr(km, "seed_empirical_knowledge"))
         all_emp = km.query_claims(source_type="empirical", include_evidence=True, limit=100)
-        self.assertEqual(len(all_emp), len(EMPIRICAL_2026_12_05_SEEDS))
-        for claim in all_emp:
-            self.assertEqual(claim["verification_status"], "corroborated")
-            self.assertGreaterEqual(len(claim["evidence"]), 2)
-            blob = f"{claim['subject']} {claim['claim_summary']} {claim['source_text']}".lower()
-            self.assertNotIn("kid", blob)
-            self.assertNotIn("warm feeling", blob)
+        self.assertEqual(len(all_emp), 1)
+        self.assertGreaterEqual(len(all_emp[0].get("evidence") or []), 1)
+        self.assertNotIn("kid", f"{all_emp[0]['subject']} {all_emp[0]['claim_summary']}".lower())
 
     # 8. Live 2026-12-06 regression: wrapped prompt + unsolicited Hilorex spell must not corrupt room_title/room_key
     def test_wrapped_prompt_and_unsolicited_npc_spell_do_not_corrupt_look_capture(self) -> None:

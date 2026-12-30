@@ -453,10 +453,6 @@ class MasterCrawler:
 
             # 4. Learn initial quest patterns from crawled essential helps
             if not self.is_stopped():
-                from dod_bot_pkg.quests import learn_quest_patterns_from_help
-
-                learn_quest_patterns_from_help(self.db)
-                self.knowledge.extract_from_all_help_topics()
                 slist_ok = True
                 if char_class:
                     cls_row = self.db.conn.execute(

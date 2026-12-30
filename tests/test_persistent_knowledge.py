@@ -18,6 +18,7 @@ from dod_bot_pkg.config import BotConfig
 from dod_bot_pkg.db import BotDatabase
 from dod_bot_pkg.persistent_knowledge import PersistentKnowledgeStore
 from dod_bot_pkg.planner import TaskPlanner
+from dod_bot_pkg.skills import SkillsManager
 
 
 class TestPersistentKnowledgeStore(unittest.TestCase):
@@ -34,8 +35,19 @@ class TestPersistentKnowledgeStore(unittest.TestCase):
         INSERT INTO mob_drops VALUES('an orc thief','an orc ring','4','2026-12-29');
         CREATE TABLE help_topics(primary_keyword TEXT,min_level TEXT,aliases_json TEXT,keywords_raw TEXT,body_plain TEXT,captured_at TEXT);
         INSERT INTO help_topics VALUES('FIREBALL','10','[]','fireball','Costs 20 mana','2026-12-29');
-        CREATE TABLE skills(class TEXT,type TEXT,level TEXT,name TEXT,adept_pct TEXT,updated_at TEXT);
-        INSERT INTO skills VALUES('Mage','Spell','10','fireball','95','2026-12-29');
+        CREATE TABLE skills(class TEXT,type TEXT,level TEXT,name TEXT,adept_pct TEXT,min_pos TEXT,required_style TEXT,updated_at TEXT);
+        INSERT INTO skills VALUES('Mage','Spell','10','fireball','95',NULL,NULL,'2026-12-29');
+        CREATE TABLE slist_skill_source_evidence(
+            source_path TEXT,source_sha256 TEXT,class_name TEXT,skill_type TEXT,
+            skill_level INTEGER,skill_name TEXT,adept_pct INTEGER,source_line_start INTEGER,
+            source_line_end INTEGER,raw_text TEXT,evidence_class TEXT,captured_at TEXT
+        );
+        INSERT INTO slist_skill_source_evidence VALUES(
+            '2026-12-20#23-05-18.txt',
+            '20e24ff12a9c15584d2ce19cd7e51ec1c0a825536d549b4c8e7fd9349dc7fa91',
+            'Mage','Spell',10,'fireball',95,100,100,'fireball (95%)',
+            'historical_slist_capture','2026-12-20T23:05:18'
+        );
         CREATE TABLE quest_catalog(id TEXT,title TEXT,keyword TEXT,story_text TEXT);
         INSERT INTO quest_catalog VALUES('1','Goblin Quest','GOBLIN','Find the goblin cave');
         CREATE TABLE quest_givers(room_key TEXT,mob_name TEXT,area TEXT,trigger_text TEXT);
@@ -78,6 +90,23 @@ class TestPersistentKnowledgeStore(unittest.TestCase):
         self.assertTrue(asset["retrieval_verified"])
         self.assertEqual(asset["content"], b"<svg>sample</svg>")
 
+    def test_repository_index_status_does_not_claim_unreconciled_files_are_accounted(self):
+        self.conn.execute("""
+            CREATE TABLE botbrain_repository_index_state(
+                singleton INTEGER PRIMARY KEY, tracked_files INTEGER,
+                indexed_text_files INTEGER, indexed_binary_files INTEGER,
+                excluded_files INTEGER, text_chunks INTEGER, archive_entries INTEGER,
+                git_commit TEXT, indexed_at_utc TEXT
+            )
+        """)
+        self.conn.execute(
+            "INSERT INTO botbrain_repository_index_state VALUES(1,444,200,10,5,2500,30,'oldcommit','2026-12-30T00:00:00Z')"
+        )
+        status = self.store.knowledge_index_status()
+        self.assertEqual(status["repository_tracked_files"], 444)
+        self.assertIsNone(status["repository_unaccounted_files"])
+        self.assertEqual(status["repository_accounting_status"], "manifest_only_not_reconciled")
+
     def test_read_only_sidecar_connection_does_not_mutate_database(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "archive.db"
@@ -99,6 +128,70 @@ class TestPersistentKnowledgeStore(unittest.TestCase):
             finally:
                 sidecar.close()
             self.assertEqual(before, hashlib.sha256(path.read_bytes()).hexdigest())
+
+
+    def test_historical_class_slist_is_exposed_as_non_executable_catalogue(self):
+        rows = self.store.get_class_skills("Mage", max_level=10)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["name"], "fireball")
+        self.assertTrue(rows[0]["catalogue_only"])
+        self.assertIsNone(rows[0]["min_pos"])
+        self.assertIsNone(rows[0]["required_style"])
+        self.assertFalse(rows[0]["executable"])
+        self.assertEqual(rows[0]["verification_status"], "historical_not_live_verified")
+        self.assertEqual(rows[0]["source_path"], "2026-12-20#23-05-18.txt")
+        self.assertEqual(
+            rows[0]["source_sha256"],
+            "20e24ff12a9c15584d2ce19cd7e51ec1c0a825536d549b4c8e7fd9349dc7fa91",
+        )
+        self.assertEqual(rows[0]["source_line_start"], 100)
+        self.assertEqual(rows[0]["source_line_end"], 100)
+        self.assertEqual(rows[0]["source_raw_text"], "fireball (95%)")
+
+    def test_skill_manager_uses_sidecar_catalogue_but_requires_live_character_slist(self):
+        class FakeDB:
+            def __init__(self):
+                self.character_rows = []
+
+            def get_character_state(self):
+                return {"char_name": "Test", "class_name": "Mage", "level": 10}
+
+            def get_unlocked_skills(self, class_name, level):
+                return []
+
+            def get_character_skills(self, char_name, class_name):
+                return list(self.character_rows)
+
+            def get_kv(self, key, default=None):
+                return default
+
+        db = FakeDB()
+        manager = SkillsManager(
+            db=db, gate=object(), survival=object(), persistent_knowledge=self.store
+        )
+        rows = manager.get_unlocked_skills_for_character()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["name"], "fireball")
+        self.assertTrue(rows[0]["catalogue_only"])
+        self.assertFalse(rows[0]["usable"])
+        self.assertFalse(rows[0]["needs_training"])
+        self.assertEqual(rows[0]["source_path"], "2026-12-20#23-05-18.txt")
+        self.assertEqual(rows[0]["source_line_start"], 100)
+
+        db.character_rows = [{
+            "skill_name": "fireball", "skill_type": "Spell", "unlocked_level": 10,
+            "current_pct": 0, "adept_pct": 95, "min_pos": "standing",
+            "required_style": "fighting", "trainer_capped": False, "trainer_cap_pct": None,
+            "practice_verified": True, "practice_failed_reason": None,
+            "deferred_until_utc": None,
+        }]
+        live_rows = manager.get_unlocked_skills_for_character()
+        self.assertEqual(len(live_rows), 1)
+        self.assertFalse(live_rows[0]["catalogue_only"])
+        self.assertFalse(live_rows[0]["usable"])
+        self.assertEqual(live_rows[0]["min_pos"], "standing")
+        self.assertEqual(live_rows[0]["required_style"], "fighting")
+        self.assertTrue(live_rows[0]["needs_training"])
 
     def test_extended_decision_context_retrieves_classes_spells_prices_shops_drops_quests_trainers(self):
         ctx = self.store.decision_context(
@@ -245,7 +338,29 @@ class TestPlannerPersistentArchiveIntegration(unittest.TestCase):
             );
             INSERT INTO botbrain_repository_fts VALUES
               ('knowledge/world.jsonl','captured_gameplay_knowledge','', '1','1',
-               'fireball mage spell source capture');
+               'fireball mage spell source capture'),
+              ('@gitref/old/cartobot-src (1).zip','archive_member_reference','cartobot/dodbot.py','1','1',
+               'supersededcartobotmarker'),
+              ('@gitref/old/cartobot/dodbot.py','repository_text','','1','1',
+               'supersededcartobotmarker'),
+              ('@gitref/old/cartobot/README.md','gameplay_reference_or_project_document','','1','1',
+               'supersededcartobotmarker'),
+              ('@gitref/old/public/assets/aistudio/cartobot_source_bundle_1__4dd07eea.txt',
+               'repository_text','','1','1','supersededcartobotmarker'),
+              ('@gitref/current/cartobot-src (3).zip','archive_member_reference','cartobot/dodbot.py','1','1',
+               'currentcartobotmarker'),
+              ('@gitref/current/cartobot/dodbot.py','repository_text','','1','1',
+               'currentcartobotmarker');
+            CREATE TABLE botbrain_repository_files(
+              source_path TEXT,content_sha256 TEXT
+            );
+            INSERT INTO botbrain_repository_files VALUES
+              ('@gitref/old/cartobot/dodbot.py',
+               '5cee6256790f1c6bca523c2c66a3fa8f6d7999e9092e7cb74213af8ec54bd087'),
+              ('@gitref/old/cartobot/README.md',
+               'c82fd780567fa3d056631dca55cb07fcf6a6fc3dc1d04baa360c43b0f33f57b4'),
+              ('@gitref/current/cartobot/dodbot.py',
+               '55c33865c5026f8f42b7eb7bce53c82b1318ce0746c2399e4795c69e64567a05');
         """)
         db_hits = self.store.search_all_knowledge("fireball mage", limit=5)
         self.assertTrue(db_hits)
@@ -255,6 +370,21 @@ class TestPlannerPersistentArchiveIntegration(unittest.TestCase):
         self.assertTrue(repo_hits)
         self.assertEqual(repo_hits[0]["source_path"], "knowledge/world.jsonl")
         self.assertEqual(repo_hits[0]["verification_status"], "reference_only_requires_domain_validation")
+        stale_hits = self.store.search_repository_sources(
+            "supersededcartobotmarker", limit=20, include_engineering=True
+        )
+        self.assertEqual(stale_hits, [])
+        historical_hits = self.store.search_repository_sources(
+            "supersededcartobotmarker", limit=20,
+            include_engineering=True, include_superseded_cartobot=True,
+        )
+        self.assertEqual(len(historical_hits), 4)
+        self.assertTrue(all(hit["superseded"] for hit in historical_hits))
+        current_hits = self.store.search_repository_sources(
+            "currentcartobotmarker", limit=20, include_engineering=True
+        )
+        self.assertEqual(len(current_hits), 2)
+        self.assertTrue(all(not hit["superseded"] for hit in current_hits))
 
     def test_operational_database_without_cartobot_tables_is_safe_and_searchable(self):
         conn = sqlite3.connect(":memory:")
@@ -398,6 +528,9 @@ class TestPlannerPersistentArchiveIntegration(unittest.TestCase):
                   room_vnum INTEGER, location_status TEXT, metadata_json TEXT,
                   provenance TEXT, source_commit TEXT, content BLOB
                 );
+                CREATE TABLE bot_kv(key TEXT PRIMARY KEY, value TEXT, updated_at TEXT);
+                INSERT INTO bot_kv VALUES
+                  ('cartobot_repository_dashboard','{"areas":46,"rooms":2587}','now');
                 INSERT INTO issue2_ingestion_sources VALUES
                   (1,'cartobot_snapshot_database','capture.db','hash',100,'fixture','snapshot','now');
                 INSERT INTO issue2_cartobot_records VALUES
@@ -415,6 +548,33 @@ class TestPlannerPersistentArchiveIntegration(unittest.TestCase):
                 self.assertTrue(brain.persistent_knowledge.available)
                 self.assertIsNot(brain.persistent_knowledge.conn, brain.db.conn)
                 self.assertIs(brain.planner.persistent_knowledge, brain.persistent_knowledge)
+                self.assertIs(brain.skills.persistent_knowledge, brain.persistent_knowledge)
+                self.assertIs(brain.knowledge_repo.conn, brain.persistent_knowledge.conn)
+                self.assertIs(brain.bosses.persistent_knowledge, brain.persistent_knowledge)
+                self.assertIs(brain.combat.persistent_knowledge, brain.persistent_knowledge)
+                self.assertIs(brain.hunting.persistent_knowledge, brain.persistent_knowledge)
+                self.assertIs(brain.equipment.persistent_knowledge, brain.persistent_knowledge)
+                self.assertIs(brain.mapper.persistent_knowledge, brain.persistent_knowledge)
+                self.assertEqual(
+                    brain.knowledge_repo.get_historical_dashboard(),
+                    {"areas": 46, "rooms": 2587},
+                )
+                readiness = brain.inspect_persistent_knowledge()
+                self.assertTrue(any(
+                    item.startswith("cartobot_areas:")
+                    for item in readiness["repository_missing"]
+                ))
+                self.assertFalse(any(
+                    item.startswith(("cartobot_areas:", "cartobot_rooms:", "cartobot_exits:",
+                                     "cartobot_mobs:", "cartobot_items:", "map_svg:", "map_dot:",
+                                     "screenshot:", "cartobot_repository_records:",
+                                     "squishums_search_documents:", "squishums_query_templates:"))
+                    for item in readiness["missing"]
+                ))
+                self.assertTrue(any(
+                    item.startswith("repository_cartobot_areas:")
+                    for item in readiness["missing"]
+                ))
                 self.assertEqual(
                     brain.persistent_knowledge.get_area("Arravale")["payload"]["area"],
                     "Arravale",

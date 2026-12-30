@@ -355,6 +355,7 @@ class SkillsManager:
         *,
         knowledge: Optional[Any] = None,
         world_intel: Optional[Any] = None,
+        persistent_knowledge: Optional[Any] = None,
         wall_clock: Optional[Callable[[], float]] = None,
     ) -> None:
         self.db = db
@@ -363,6 +364,7 @@ class SkillsManager:
         self.blood = blood
         self.knowledge = knowledge
         self.world_intel = world_intel
+        self.persistent_knowledge = persistent_knowledge
         self._wall_clock = wall_clock
         self._train_stats_backoff_until: float = 0.0
         self._skill_training_backoff_until: float = 0.0
@@ -584,7 +586,27 @@ class SkillsManager:
 
         eff_lvl = int(lvl)
         now_utc = self._now_utc()
-        unlocked = self.db.get_unlocked_skills(cls, eff_lvl)
+        unlocked = [dict(row) for row in self.db.get_unlocked_skills(cls, eff_lvl)]
+        # The read-only sidecar may contain historical class SLIST catalogue rows
+        # that are absent from the operational DB. Expose them as advisory-only
+        # catalogue entries; they cannot be practised or used until live character
+        # SLIST/proficiency evidence is present in character_skills.
+        if self.persistent_knowledge is not None and hasattr(self.persistent_knowledge, "get_class_skills"):
+            try:
+                reference_rows = self.persistent_knowledge.get_class_skills(
+                    cls, max_level=eff_lvl
+                )
+            except Exception:
+                reference_rows = []
+            known_names = {
+                str(row.get("name") or "").strip().lower() for row in unlocked
+            }
+            for reference in reference_rows:
+                name = str(reference.get("name") or "").strip().lower()
+                if not name or name in known_names:
+                    continue
+                unlocked.append(dict(reference))
+                known_names.add(name)
         existing_rows = self.db.get_character_skills(cname, cls)
         existing_map = {
             r["skill_name"].lower(): r
@@ -634,12 +656,14 @@ class SkillsManager:
             penalty = self._active_skill_max_penalty_pct(cname, skill_class=str(sk.get("class") or cls))
             adept = max(1, base_adept - penalty) if penalty > 0 else base_adept
             usable = cur_pct > 0
+            catalogue_only = bool(sk.get("catalogue_only") and cur_row is None)
             is_no_practice = (name_low in NO_PRACTICE) or (str(sk.get("type") or "").strip().lower() == "tongue")
             at_practice_cap = bool(
                 trainer_capped or (trainer_cap_pct is not None and cur_pct >= int(trainer_cap_pct))
             )
             needs_training = (
-                (not trainer_capped)
+                (not catalogue_only)
+                and (not trainer_capped)
                 and (cur_pct < adept)
                 and (not is_deferred)
                 and (not (exclude_no_practice and is_no_practice))
@@ -667,6 +691,16 @@ class SkillsManager:
                     "usable": usable,
                     "category": cat,
                     "needs_training": needs_training,
+                    "catalogue_only": catalogue_only,
+                    "source_provenance": sk.get("source_provenance"),
+                    "verification_status": sk.get("verification_status"),
+                    "source_path": sk.get("source_path"),
+                    "source_sha256": sk.get("source_sha256"),
+                    "source_line_start": sk.get("source_line_start"),
+                    "source_line_end": sk.get("source_line_end"),
+                    "source_raw_text": sk.get("source_raw_text"),
+                    "evidence_class": sk.get("evidence_class"),
+                    "captured_at": sk.get("captured_at"),
                 }
             )
         enriched.sort(
@@ -739,6 +773,50 @@ class SkillsManager:
             count += 1
         return count
 
+    async def sync_slist_for_character(
+        self, *, class_name: str, force: bool = False
+    ) -> dict[str, Any]:
+        """Run live `slist <class>` and update only the class skill catalogue."""
+        cls = str(class_name or "").strip()
+        if not cls:
+            return {"synced": False, "skills_updated": 0, "reason": "missing_class"}
+        cmd = f"slist {cls.lower()}"
+        cd_key = f"skills:class_slist:{cls.lower()}"
+        if (not force) and self.gate.is_on_cooldown(cd_key):
+            return {"synced": False, "skills_updated": 0, "reason": "cooldown"}
+        try:
+            res = await self.gate.send(
+                cmd, cooldown_key=cd_key, respect_cooldown=(not force)
+            )
+        except FailedActionError as exc:
+            return {"synced": False, "skills_updated": 0, "reason": str(exc)}
+        lines = [strip_ansi(line) for line in (res.lines or [])]
+        if not lines:
+            return {"synced": False, "skills_updated": 0, "reason": "no_output"}
+        entries, unknown = parse_slist_block(cls, lines)
+        updated = 0
+        for entry in entries:
+            name = str(entry.get("name") or "").strip()
+            if not name:
+                continue
+            self.db.upsert_skill(
+                cls,
+                str(entry.get("type") or "Skill"),
+                int(entry.get("level") or 1),
+                name,
+                int(entry.get("adept_pct") or 95),
+                min_pos=entry.get("min_pos"),
+                required_style=entry.get("required_style"),
+            )
+            updated += 1
+        return {
+            "synced": updated > 0,
+            "skills_updated": updated,
+            "entries": len(entries),
+            "unknown_lines": len(unknown),
+            "class_name": cls,
+        }
+
     async def sync_character_slist(
         self,
         *,
@@ -772,78 +850,6 @@ class SkillsManager:
         if updated > 0:
             self.build_combat_rotation(class_name=str(cls_raw))
         return {"synced": updated > 0, "skills_updated": updated, "entries": len(entries)}
-
-    async def sync_slist_for_character(
-        self,
-        *,
-        class_name: Optional[str] = None,
-        force: bool = False,
-    ) -> dict[str, Any]:
-        """Fetch and persist `slist <class>` into `skills` (class table ONLY) and bare `slist` into `character_skills`."""
-        st = self.db.get_character_state()
-        cls_raw = class_name or st.get("class_name")
-        cname = st.get("char_name") or "Player"
-        cls_parts = split_class_names(cls_raw)
-        if not cls_parts:
-            return {"synced": False, "classes": [], "skills_upserted": 0, "reason": "missing_class"}
-
-        total_upserted = 0
-        char_updated = 0
-        synced_classes: list[str] = []
-        for one_cls in cls_parts:
-            existing_all = self.db.get_unlocked_skills(one_cls, 100)
-            if existing_all and not force:
-                continue
-            cd_key = f"skills:slist:{one_cls.lower()}"
-            if (not force) and self.gate.is_on_cooldown(cd_key):
-                continue
-            cmd = f"slist {one_cls.lower()}"
-            used_bare_fallback = False
-            try:
-                res = await self.gate.send(cmd, cooldown_key=cd_key, respect_cooldown=(not force))
-            except FailedActionError:
-                continue
-            lines = [strip_ansi(l) for l in (res.lines or [])]
-            joined_low = "\n".join(lines).lower()
-            if (not lines or "huh?" in joined_low or "no such class" in joined_low or "syntax" in joined_low) and len(cls_parts) == 1:
-                used_bare_fallback = True
-                try:
-                    res = await self.gate.send("slist", cooldown_key=f"{cd_key}:bare", respect_cooldown=False)
-                    lines = [strip_ansi(l) for l in (res.lines or [])]
-                except FailedActionError:
-                    lines = []
-            if not lines:
-                continue
-            entries, _unknown = parse_slist_block(one_cls, lines)
-            if entries:
-                has_char_entries = any(bool(e.get("has_current")) for e in entries)
-                if has_char_entries:
-                    char_updated += self.ingest_character_slist_entries(
-                        entries,
-                        char_name=cname,
-                        class_name=str(cls_raw or one_cls),
-                    )
-                if (not has_char_entries) or used_bare_fallback:
-                    for ent in entries:
-                        self.db.upsert_skill(
-                            class_name=one_cls,
-                            entry_type=str(ent.get("type") or "Skill"),
-                            level=int(ent.get("level") or 1),
-                            name=str(ent["name"]),
-                            adept_pct=int(ent.get("adept_pct") or 95),
-                            min_pos=ent.get("min_pos"),
-                            required_style=ent.get("required_style"),
-                        )
-                        total_upserted += 1
-                synced_classes.append(one_cls)
-        if total_upserted > 0 or char_updated > 0:
-            self.build_combat_rotation(class_name=cls_raw)
-        return {
-            "synced": bool(synced_classes),
-            "classes": synced_classes,
-            "skills_upserted": total_upserted,
-            "character_skills_updated": char_updated,
-        }
 
     def _equipped_weapon_skill_candidates(self) -> set[str]:
         """Resolve candidate weapon skill names for the currently wielded weapon."""
@@ -2852,61 +2858,3 @@ VALID_DOD_SLIST_CLASSES: frozenset[str] = frozenset(
         "psionicist",
     }
 )
-
-
-def import_slist_capture(
-    db: BotDatabase,
-    *,
-    capture_path: Optional[str | Path] = None,
-) -> dict[str, Any]:
-    """Idempotently import all valid class slist tables from `2026-12-20#23-05-18.txt`."""
-    path = (
-        Path(capture_path)
-        if capture_path is not None
-        else Path(__file__).resolve().parent.parent / "2026-12-20#23-05-18.txt"
-    )
-    if not path.is_file():
-        return {"imported": False, "reason": "file_missing", "path": str(path), "classes": {}}
-
-    lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
-    cmd_re = re.compile(r"^\s*slist\s+([A-Za-z]+)\s*$", re.IGNORECASE)
-    sections: list[tuple[str, int, int]] = []
-    starts: list[tuple[str, int]] = []
-    for i, ln in enumerate(lines):
-        m = cmd_re.match(strip_ansi(ln))
-        if m:
-            starts.append((m.group(1).strip().lower(), i + 1))
-    for idx, (cls_raw, s_line) in enumerate(starts):
-        e_line = (starts[idx + 1][1] - 1) if (idx + 1 < len(starts)) else len(lines)
-        sections.append((cls_raw, s_line, e_line))
-
-    imported_counts: dict[str, int] = {}
-    skipped_typos: list[str] = []
-    total_entries = 0
-    for cls_raw, s_i, e_i in sections:
-        if cls_raw not in VALID_DOD_SLIST_CLASSES:
-            skipped_typos.append(cls_raw)
-            continue
-        cls_canon = cls_raw.title()
-        entries, _unknown = parse_slist_block(cls_canon, lines[s_i:e_i])
-        for ent in entries:
-            db.upsert_skill(
-                cls_canon,
-                str(ent["type"]),
-                int(ent["level"]),
-                str(ent["name"]),
-                int(ent["adept_pct"]),
-            )
-            total_entries += 1
-        imported_counts[cls_canon] = len(entries)
-        db.set_kv(f"slist_captured:{cls_raw}", True)
-
-    db.conn.commit()
-    return {
-        "imported": True,
-        "path": str(path),
-        "classes": imported_counts,
-        "total_entries": total_entries,
-        "skipped_typos": skipped_typos,
-    }
-

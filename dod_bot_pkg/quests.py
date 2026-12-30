@@ -780,7 +780,6 @@ def learn_quest_patterns_from_help(db: BotDatabase) -> dict[str, Any]:
     db.set_kv("quest_help_extracted_rules", summary)
     return summary
 
-
 @dataclass
 class ParsedQuest:
     name: str
@@ -842,7 +841,6 @@ class QuestManager:
         self._cmd_fail_counts: dict[str, int] = {str(k): int(v) for k, v in saved_fails.items()}
         self._quest_help_rules: dict[str, Any] = {}
         self.integration: Optional[Any] = None
-        self.seed_default_quest_patterns()
 
     def get_documented_quest_guidance(
         self, quest_name_or_area: str, *, player_level: Optional[int] = None
@@ -902,26 +900,8 @@ class QuestManager:
         return int(raw_lvl) if raw_lvl is not None else None
 
     def learn_patterns_from_help(self) -> dict[str, Any]:
-        """Extract quest rules, rewards, commands, and initial patterns from saved help topics."""
-        summary = learn_quest_patterns_from_help(self.db)
-        body = self.db.get_help_topic_body("quests")
-        if body:
-            self._quest_help_rules = self.parse_help_quests_rules(body)
-        return summary
-
-    def seed_default_quest_patterns(self) -> int:
-        count = 0
-        for spec in DEFAULT_QUEST_PATTERNS:
-            self.db.upsert_quest_pattern(
-                quest_type=spec["quest_type"],
-                pattern_regex=spec["pattern_regex"],
-                entity_groups=spec["entity_groups"],
-                source_help_keyword="builtin_data_table",
-                status="active",
-                priority=int(spec.get("priority", 100)),
-            )
-            count += 1
-        return count
+        """Learn patterns from already-stored help topics; does not load files or seed defaults."""
+        return learn_quest_patterns_from_help(self.db)
 
     def _save_fail_counts(self) -> None:
         self.db.set_kv("quest_cmd_fail_counts", self._cmd_fail_counts)
@@ -2143,6 +2123,17 @@ class QuestManager:
             body = clean
 
         patterns = self.db.get_quest_patterns(include_unverified=False)
+        # Immutable defaults remain available even when no pattern rows are pre-populated.
+        # Stored learned patterns take precedence; defaults are never written into SQLite.
+        for reference in DEFAULT_QUEST_PATTERNS:
+                patterns.append({
+                    "id": None,
+                    "quest_type": reference["quest_type"],
+                    "pattern_regex": reference["pattern_regex"],
+                    "entity_groups_json": json.dumps(reference["entity_groups"]),
+                    "source": "embedded_default_reference",
+                    "verified": False,
+                })
         for pat in patterns:
             try:
                 rx = re.compile(pat["pattern_regex"], re.IGNORECASE)

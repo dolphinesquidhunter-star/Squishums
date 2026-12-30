@@ -280,6 +280,17 @@ async def execute_buy_exact(
     return last_res, last_cmd, False
 
 
+BOOK_OF_THE_LANDS_META: dict[str, Any] = {
+    "item_key": "book_of_the_lands",
+    "item_name": "Book of the lands",
+    "keyword": "book",
+    "seller": "Nestor",
+    "area": "Knat",
+    "needs_verification": True,
+    "notes": "UNVERIFIED: sold by Nestor in Knat; must verify path, price/gold, and real command via help/examine.",
+}
+
+
 SEEDED_SUPPLIES: tuple[dict[str, Any], ...] = (
     {
         "item_key": "scarlet_embrace",
@@ -444,7 +455,6 @@ BOOK_OF_THE_LANDS_META: dict[str, Any] = {
     "notes": "UNVERIFIED: sold by Nestor in Knat; must verify path, price/gold, and real command via help/examine.",
 }
 
-
 @dataclass(frozen=True)
 class StockTarget:
     healing: int
@@ -464,7 +474,7 @@ class SuppliesManager:
         equipment: Optional[Any] = None,
         bosses: Optional[Any] = None,
         report_path: str = "docs/supplies_report.txt",
-        auto_seed: bool = True,
+        auto_seed: bool = False,
         knowledge: Optional[Any] = None,
         world_intel: Optional[Any] = None,
         clock: Optional[Callable[[], float]] = None,
@@ -540,6 +550,28 @@ class SuppliesManager:
             inserted += 1
         return inserted
 
+    def get_reference_supply_catalog(self, role: Optional[str] = None) -> list[dict[str, Any]]:
+        """Read immutable supply references; they remain advisory until live verification is stored."""
+        wanted = str(role or "").strip().lower()
+        references: list[dict[str, Any]] = []
+        for reference in SEEDED_SUPPLIES:
+            if wanted and str(reference.get("role") or "").strip().lower() != wanted:
+                continue
+            item = dict(reference)
+            item["evidence_class"] = "player_supplied_unverified_reference"
+            item["verification_status"] = "not_live_verified"
+            item["executable"] = False
+            live = self.db.conn.execute(
+                "SELECT * FROM consumables WHERE LOWER(item_key)=LOWER(?) LIMIT 1",
+                (str(item.get("item_key") or ""),),
+            ).fetchone()
+            if live is not None:
+                item.update(dict(live))
+                item["executable"] = bool(item.get("identified")) and not bool(item.get("needs_verification"))
+                item["verification_status"] = "live_verified" if item["executable"] else "pending_verification"
+            references.append(item)
+        return references
+
     def effective_funds(self) -> tuple[int, int]:
         """Return (effective_gold, effective_copper) factoring Score Total Copper (%g)."""
         st = self.db.get_character_state()
@@ -559,6 +591,107 @@ class SuppliesManager:
         need_copper = normalize_currency_to_copper(int(price), currency)
         _, eff_copper = self.effective_funds()
         return eff_copper >= need_copper
+
+    async def _refresh_live_wallet_for_purchase(self) -> Optional[int]:
+        """Refresh authoritative score currency; None means the wallet was not observed."""
+        try:
+            result = await self.gate.send(
+                "score", cooldown_key="supplies:purchase_wallet_verify", respect_cooldown=False
+            )
+        except FailedActionError:
+            return None
+        if result.outcome != "ok" or not result.lines:
+            return None
+        updates = self.parse_score_stats(result.lines)
+        if "total_copper" not in updates:
+            return None
+        return int(updates["total_copper"])
+
+    async def _refresh_live_inventory_for_purchase(self) -> Optional[list[dict[str, str]]]:
+        """Return a freshly parsed inventory only when the live response has an inventory header."""
+        parser = getattr(self.equipment, "parse_inventory_output", None)
+        if not callable(parser):
+            return None
+        try:
+            result = await self.gate.send(
+                "inventory", cooldown_key="supplies:purchase_inventory_verify", respect_cooldown=False
+            )
+        except FailedActionError:
+            return None
+        if result.outcome != "ok" or not result.lines:
+            return None
+        clean_lines = [strip_ansi(str(line)).strip() for line in result.lines]
+        has_header = any(
+            line.lower().startswith("you are carrying")
+            or re.search(r"\bcarrying\s*(?:\(\s*\d+\s*/\s*\d+\s*\)|\d+\s*/\s*\d+)", line, re.IGNORECASE)
+            for line in clean_lines
+        )
+        if not has_header:
+            return None
+        try:
+            snapshot = parser(result.lines)
+        except Exception:
+            logger.exception("Live inventory verification parse failed")
+            return None
+        items = getattr(snapshot, "items", None)
+        if not isinstance(items, list):
+            return None
+        return [
+            {"name": str(item.get("name") or ""), "keyword": str(item.get("keyword") or "")}
+            for item in items if isinstance(item, dict) and str(item.get("name") or "").strip()
+        ]
+
+    @staticmethod
+    def _inventory_item_count(items: list[dict[str, str]], item_name: str) -> int:
+        def normalize(value: str) -> str:
+            cleaned = strip_ansi(str(value or "")).strip().casefold()
+            return re.sub(r"^(?:a|an|the|some)\s+", "", cleaned)
+        target = normalize(item_name)
+        return sum(1 for item in items if normalize(str(item.get("name") or "")) == target)
+
+    async def _verify_live_shop_offer(
+        self, room_key: Optional[str], item_name: str
+    ) -> Optional[dict[str, Any]]:
+        """Require a current room-local list entry; cached shop rows never authorize buys."""
+        if not room_key or not item_name:
+            return None
+        state = self.db.get_character_state()
+        if str(state.get("room_key") or "") != str(room_key):
+            return None
+        try:
+            result = await self.gate.send(
+                "list", cooldown_key=f"supplies:live_shop_list:{room_key}"
+            )
+        except FailedActionError:
+            return None
+        if result.outcome != "ok" or not result.lines:
+            return None
+        if str(self.db.get_character_state().get("room_key") or "") != str(room_key):
+            return None
+        from dod_bot_pkg.catalogue import parse_shop_list_output
+
+        def clean_name(value: str) -> str:
+            value = strip_ansi(value).strip()
+            value = re.sub(r"^\(\s*unlimited\s*\)\s*", "", value, flags=re.IGNORECASE)
+            return re.sub(r"^(?:a|an|the|some)\s+", "", value, flags=re.IGNORECASE).strip().casefold()
+
+        wanted = clean_name(item_name)
+        rows, _ = parse_shop_list_output(result.lines)
+        for row in rows:
+            if clean_name(str(row.get("item_name") or "")) != wanted:
+                continue
+            try:
+                price = int(row.get("price"))
+            except (TypeError, ValueError):
+                continue
+            currency = str(row.get("currency") or "gold").strip().lower()
+            if price > 0 and currency in {"copper", "silver", "gold", "platinum"}:
+                return {
+                    "item_name": str(row.get("item_name") or item_name),
+                    "price": price,
+                    "currency": currency,
+                }
+        return None
 
     def _get_verified_book(self, role: str) -> Optional[dict[str, Any]]:
         for r in self.db.get_all_consumables(include_empty=False, role=role):
@@ -596,8 +729,9 @@ class SuppliesManager:
         row = self.db.conn.execute(
             "SELECT order_only, item_level FROM consumables WHERE item_key = 'scarlet_embrace'"
         ).fetchone()
-        if row and row["item_level"] is not None and lvl < int(row["item_level"]):
-            return False, f"level_{lvl}_below_{row['item_level']}"
+        item_level = row["item_level"] if row and row["item_level"] is not None else 10
+        if lvl < int(item_level):
+            return False, f"level_{lvl}_below_{item_level}"
         return True, "ok"
 
     def set_order_membership(self, is_member: bool, order_name: Optional[str] = None) -> None:
@@ -652,6 +786,7 @@ class SuppliesManager:
                 "ready": False,
                 "reason": "unverified_shop_listing:Nestor_in_Knat_not_catalogued",
                 "meta": BOOK_OF_THE_LANDS_META,
+                "verification_status": "not_live_verified",
             }
 
         nestor_room = shop_row["room_key"]
@@ -885,12 +1020,13 @@ class SuppliesManager:
             copper = int(m_cop.group(1).replace(",", ""))
             updates["total_copper"] = copper
             updates["gold"] = copper // 100
-            if m_gold and not (m_plat or m_elec or m_silv or m_ccoin):
-                updates["gold"] = int(m_gold.group(1).replace(",", ""))
+            self.db.set_kv("currency_breakdown", {"source": "total_copper", "total_copper": copper})
         elif m_plat or m_elec or m_gold or m_silv or m_ccoin:
             if m_gold and not (m_plat or m_elec or m_silv or m_ccoin):
                 g_val = int(m_gold.group(1).replace(",", ""))
                 updates["gold"] = g_val
+                updates["total_copper"] = g_val * 100
+                self.db.set_kv("currency_breakdown", {"source": "gold_only", "platinum": 0, "electrum": 0, "gold": g_val, "silver": 0, "copper": 0, "total_copper": g_val * 100})
             else:
                 p_val = int(m_plat.group(1).replace(",", "")) if m_plat else 0
                 e_val = int(m_elec.group(1).replace(",", "")) if m_elec else 0
@@ -2099,17 +2235,16 @@ class SuppliesManager:
             role = str(c.get("role") or "").lower()
             mapped_role = "mana_restore" if role in ("mana_restore", "psi_restore") else role
             if mapped_role not in deficits:
-                continue
+                        continue
             if c.get("item_key") == "scarlet_embrace" and not scarlet_ok:
-                continue
+                        continue
             if bool(c.get("order_only")) and not order_ok:
-                continue
+                        continue
             is_actionable = False
             if c.get("source_type") == "shop" and c.get("source_room_key"):
-                price = int(c.get("price") or 0)
-                cur_unit = self._shop_currency_for_item(c)
-                if self.can_afford(price, cur_unit):
-                    is_actionable = True
+                # Cached price/stock only nominates a candidate; live list and funds are
+                # checked after reaching the seller's room, immediately before buying.
+                is_actionable = True
             elif c.get("source_type") in ("portal", "order_storage") and order_ok:
                 is_actionable = True
             if is_actionable:
@@ -2180,15 +2315,15 @@ class SuppliesManager:
 
             for c in cands:
                 if c.get("item_key") == "scarlet_embrace" and not scarlet_ok:
-                    continue
+                        continue
                 if bool(c.get("order_only")) and not order_ok:
-                    continue
+                        continue
                 safety_c = self.classify_consumable_safety(c, is_order_member=order_ok)
                 if safety_c.get("safety_status") in ("known_fatal", "verified_harmful", "conflicting"):
-                    continue
+                        continue
                 blocked_c, _ = self.is_consumable_blocked(c["item_key"])
                 if blocked_c:
-                    continue
+                        continue
                 if str(c.get("item_type") or "").lower() == "scroll":
                     ok_s, _ = self.can_recite_scroll(c["item_key"], item_level=c.get("item_level"))
                     if not ok_s:
@@ -2222,14 +2357,31 @@ class SuppliesManager:
                     shop_key_cd = f"supplies:shop_shut:{src_room or cur_room or 'shop'}".lower()
                     if hasattr(self.gate, "is_on_cooldown") and self.gate.is_on_cooldown(shop_key_cd):
                         continue
-                    cur_unit = self._shop_currency_for_item(c)
-                    if c.get("price") is not None and not self.can_afford(int(c["price"]), cur_unit):
+                    # Reconcile room, exact item, live price and currency before any
+                    # purchase. Cached shop_items are candidate hints only.
+                    live_room = self.db.get_character_state().get("room_key")
+                    if str(live_room or "") != str(src_room or ""):
+                        continue
+                    live_offer = await self._verify_live_shop_offer(src_room, str(c.get("item_name") or ""))
+                    if not live_offer:
+                        continue
+                    live_price = int(live_offer["price"])
+                    cur_unit = str(live_offer["currency"])
+                    live_wallet = await self._refresh_live_wallet_for_purchase()
+                    if live_wallet is None or not self.can_afford(live_price, cur_unit):
                         continue
                     kw = c["keyword"]
                     try:
+                        inventory_before = await self._refresh_live_inventory_for_purchase()
+                        if inventory_before is None:
+                            continue
+                        item_name_for_delta = str(live_offer["item_name"])
+                        count_before = self._inventory_item_count(inventory_before, item_name_for_delta)
+                        if str(self.db.get_character_state().get("room_key") or "") != str(src_room or ""):
+                            continue
                         res, _, shop_shut = await execute_buy_exact(
                             self.gate,
-                            c.get("item_name"),
+                            live_offer["item_name"],
                             kw,
                             cooldown_key=f"supplies:buy:{kw}",
                         )
@@ -2242,11 +2394,20 @@ class SuppliesManager:
                         if res is None:
                             continue
                         joined_buy = "\n".join(strip_ansi(l) for l in (res.lines or []))
-                        if SHOP_BUY_REFUSE_RE.search(joined_buy):
+                        if SHOP_BUY_REFUSE_RE.search(joined_buy) or not SHOP_BUY_CONFIRM_RE.search(joined_buy):
                             continue
                         if res.outcome == "ok":
-                            if c.get("price") is not None:
-                                self._debit_currency(int(c["price"]), cur_unit)
+                            inventory_after = await self._refresh_live_inventory_for_purchase()
+                            if (
+                                inventory_after is None
+                                or self._inventory_item_count(inventory_after, item_name_for_delta) <= count_before
+                            ):
+                                logger.warning(
+                                    "Shop buy confirmation lacked a verified inventory increase for %s; "
+                                    "leaving purchase accounting unchanged", item_name_for_delta
+                                )
+                                continue
+                            self._debit_currency(live_price, cur_unit)
                             self.db.upsert_consumable(
                                 item_key=c["item_key"],
                                 item_name=c["item_name"],

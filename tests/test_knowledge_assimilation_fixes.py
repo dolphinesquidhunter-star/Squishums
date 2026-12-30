@@ -1,6 +1,6 @@
 """Verification tests for Sprint 1-5 knowledge assimilation & audit gap closures:
 - Cartobot (3) precedence & fallback status reporting
-- BotBrain.assimilate_repository_knowledge() preloading all 13 DoD slist classes, egg.txt, and Cartobot deltas
+- BotBrain runtime reads pre-populated knowledge without source importers
 - Permanent light protection (Eye of Hilorex never displaced by burnable torch)
 - HELP TRAIN disabled pre-gate preventing wasted trainer trips
 - Boss HIT_MARGIN (2.5x one-round lethal burst) danger & readiness gate
@@ -13,14 +13,10 @@
 from __future__ import annotations
 
 import asyncio
-import io
 import tempfile
 import unittest
-import zipfile
 from pathlib import Path
-from unittest.mock import patch
 
-import dod_bot_pkg.cartobot_importer as cb_imp
 from dod_bot_pkg.bosses import HIT_MARGIN
 from dod_bot_pkg.brain import BotBrain
 from dod_bot_pkg.config import BotConfig
@@ -61,56 +57,64 @@ class KnowledgeAssimilationFixesTests(unittest.TestCase):
     def tearDown(self) -> None:
         self.tmp.cleanup()
 
-    def test_01_cartobot_3_precedence_and_explicit_absence_status(self) -> None:
-        status = cb_imp.cartobot_3_source_status()
-        self.assertFalse(status["cartobot_3_present"])
-        self.assertEqual(status["cartobot_3_status"], "absent_on_disk_using_fallback")
-        self.assertGreaterEqual(len(status["fallback_sources"]), 1)
-
-        with tempfile.TemporaryDirectory() as ztmp:
-            root = Path(ztmp)
-            (root / "dod_bot_pkg").mkdir(parents=True, exist_ok=True)
-            fake_mod = root / "dod_bot_pkg" / "cartobot_importer.py"
-            fake_mod.write_text("# stub\n", encoding="utf-8")
-            zip3 = root / "cartobot-src (3).zip"
-            buf = io.BytesIO()
-            with zipfile.ZipFile(buf, "w") as zf:
-                zf.writestr("dodbot.py", "FOOD_SPEND = 12\n")
-                zf.writestr("README.md", "**Test Patch (2026-12-26).** Added test rule.\n")
-            zip3.write_bytes(buf.getvalue())
-
-            with patch.object(cb_imp, "__file__", str(fake_mod)):
-                resolved = cb_imp.resolve_cartobot_bundle_path()
-                c3_stat = cb_imp.cartobot_3_source_status()
-            self.assertEqual(resolved.resolve(), zip3.resolve())
-            self.assertTrue(c3_stat["cartobot_3_present"])
-            self.assertEqual(c3_stat["cartobot_3_status"], "present")
-
-    def test_02_assimilate_repository_knowledge_preloads_all_slist_classes_and_ledger(self) -> None:
+    def test_01_botbrain_runtime_does_not_import_or_mutate_source_knowledge(self) -> None:
         cfg = BotConfig(db_path=self.db_path)
         brain = BotBrain(config=cfg, clock=self.mono, wall_clock=self.wall)
         try:
-            summary1 = brain.assimilate_repository_knowledge()
-            slist1 = summary1.get("slist") or {}
-            self.assertTrue(slist1.get("imported"))
-            self.assertGreaterEqual(len(slist1.get("classes") or []), 12)
+            self.assertFalse(hasattr(brain, "assimilate_repository_knowledge"))
+            self.assertFalse(hasattr(brain, "cartobot_sync"))
+            tracked_tables = (
+                "knowledge_claims", "world_knowledge_entries", "skills",
+                "help_topics", "cartobot_areas", "cartobot_rooms",
+                "cartobot_mobs", "cartobot_items", "cartobot_exits",
+            )
+            before = {}
+            for table in tracked_tables:
+                exists = brain.db.conn.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+                    (table,),
+                ).fetchone()
+                before[table] = (
+                    brain.db.conn.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0]
+                    if exists else None
+                )
+            asyncio.run(brain._startup_sequence())
+            after = {}
+            for table in tracked_tables:
+                exists = brain.db.conn.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+                    (table,),
+                ).fetchone()
+                after[table] = (
+                    brain.db.conn.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0]
+                    if exists else None
+                )
+            self.assertEqual(after, before)
+        finally:
+            brain.db.close()
 
-            rows = brain.db.conn.execute(
-                "SELECT DISTINCT class FROM skills"
-            ).fetchall()
-            cls_set = {str(r["class"]).strip().lower() for r in rows}
-            for expected in ("warrior", "cleric", "mage", "paladin", "psionicist", "thief", "ranger"):
-                self.assertIn(expected, cls_set)
-
-            cb_ledger = brain.db.get_kv("cartobot_bundle_import_ledger") or {}
-            self.assertFalse(cb_ledger.get("cartobot_3_present"))
-            self.assertEqual(cb_ledger.get("cartobot_3_status"), "absent_on_disk_using_fallback")
-            self.assertTrue(bool(cb_ledger.get("effective_source_hash")))
-
-            # Idempotent second call
-            summary2 = brain.assimilate_repository_knowledge()
-            self.assertFalse((summary2.get("slist") or {}).get("imported"))
-            self.assertEqual((summary2.get("slist") or {}).get("reason"), "already_up_to_date")
+    def test_02_readiness_rejects_empty_database_without_importing_knowledge(self) -> None:
+        cfg = BotConfig(db_path=self.db_path)
+        brain = BotBrain(
+            config=cfg,
+            clock=self.mono,
+            wall_clock=self.wall,
+            require_populated_knowledge=True,
+        )
+        try:
+            before = {
+                table: brain.db.conn.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0]
+                for table in ("skills", "help_topics", "cartobot_rooms")
+            }
+            readiness = brain.inspect_persistent_knowledge()
+            after = {
+                table: brain.db.conn.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0]
+                for table in ("skills", "help_topics", "cartobot_rooms")
+            }
+            self.assertFalse(readiness["ready"])
+            self.assertEqual(readiness["status"], "empty")
+            self.assertTrue(any(item.startswith("skills:") for item in readiness["missing"]))
+            self.assertEqual(after, before)
         finally:
             brain.db.close()
 
@@ -460,7 +464,12 @@ class KnowledgeAssimilationFixesTests(unittest.TestCase):
         cfg = BotConfig(db_path=self.db_path, remort_auto_enabled=True)
         brain = BotBrain(config=cfg, clock=self.mono, wall_clock=self.wall)
         try:
-            brain.assimilate_repository_knowledge()
+            # Use an already-populated database fixture; never import repository files.
+            for unlock_level, skill_name in (
+                (1, "bash"), (10, "kick"), (25, "disarm"),
+                (50, "rescue"), (75, "charge"), (100, "whirlwind"),
+            ):
+                brain.db.upsert_skill("Warrior", "skill", unlock_level, skill_name, 95)
             train_body = "The train command is no longer functional."
             brain.db.upsert_help_topic("TRAIN", 1, ["TRAIN"], "TRAIN", body_raw_ansi=train_body, body_plain=train_body)
             self.assertEqual(brain.supplies.required_scroll_int(19), None)
@@ -590,26 +599,6 @@ class KnowledgeAssimilationFixesTests(unittest.TestCase):
             self.assertNotIn(m_res["second_class"].lower(), ("angel", "demon", "warrior"))
             self.assertEqual(int(brain.db.get_character_state()["level"]), 1)
             self.assertIn("dualclass now", sent_cmds)
-        finally:
-            brain.db.close()
-
-    def test_10_dec26_cartobot_9139_delta_claims_and_source_ledger(self) -> None:
-        cfg = BotConfig(db_path=self.db_path)
-        brain = BotBrain(config=cfg, clock=self.mono, wall_clock=self.wall)
-        try:
-            res = cb_imp.import_cartobot_bundle(brain.knowledge, observed_at_utc=self.wall())
-            self.assertFalse(res["cartobot_3_present"])
-            self.assertEqual(res["importer_version"], cb_imp.CARTOBOT_IMPORTER_VERSION)
-            claims = cb_imp.query_imported_cartobot_knowledge(brain.knowledge, limit=500)
-            keys = {((c.get("metadata") or {}).get("import_key")) for c in claims}
-            for expected_key in (
-                "cb_ast_stomach_potion_cap",
-                "cb_ast_gear_wear_and_numbered_repair",
-                "cb_ast_warmup_cramps_disambiguation",
-                "cb_ast_move_refusal_and_kill_answer",
-                "cb_world_daikomu_and_fillers_l80",
-            ):
-                self.assertIn(expected_key, keys)
         finally:
             brain.db.close()
 

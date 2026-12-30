@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import subprocess
-import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -20,7 +18,7 @@ from dod_bot_pkg.learning import LearningEngine
 from dod_bot_pkg.mapper import WorldMapper
 from dod_bot_pkg.orchestrator import BotOrchestrator
 from dod_bot_pkg.planner import TaskPlanner
-from dod_bot_pkg.quest_catalog import QuestCatalogManager, RiddleSolver, import_riddles_file_to_db
+from dod_bot_pkg.quest_catalog import QuestCatalogManager, RiddleSolver
 from dod_bot_pkg.quests import QuestManager
 from dod_bot_pkg.skills import SkillsManager
 from dod_bot_pkg.survival import SurvivalPlanner
@@ -467,42 +465,20 @@ class TestQuestUnification(unittest.TestCase):
         self.assertTrue(r_unsolved["needs_review"])
         self.assertEqual(len(r_unsolved["attempts"]), 3)
 
-        # CLI & import helper test
-        riddle_file = Path(self.tmp.name) / "riddles.json"
-        riddle_file.write_text(
-            json.dumps([{"text": "What burns without wood?", "answer": "star", "source": "Sky Temple"}]),
-            encoding="utf-8",
-        )
-        imp_res = import_riddles_file_to_db(self.db, riddle_file)
-        self.assertEqual(imp_res["loaded"], 1)
-        self.assertEqual(imp_res["with_answer"], 1)
-
-        pipe_file = Path(self.tmp.name) / "riddles.txt"
-        pipe_file.write_text("What echoes without lungs? | echo | Cavern\n", encoding="utf-8")
-        cli_report = Path(self.tmp.name) / "cli_quest_report.txt"
-        proc = subprocess.run(
+        # Runtime record loading remains available; file/CLI importers are intentionally removed.
+        cat_mgr = QuestCatalogManager(self.db)
+        riddle_res = cat_mgr.load_riddles_from_records(
             [
-                sys.executable,
-                "-m",
-                "dod_bot_pkg.quest_catalog",
-                "--db",
-                str(self.db_path),
-                "--import-riddles",
-                str(pipe_file),
-                "--report",
-                str(cli_report),
-                "--list-review",
-            ],
-            check=True,
-            capture_output=True,
-            text=True,
+                {"text": "What burns without wood?", "answer": "star", "source": "Sky Temple"},
+                {"text": "What echoes without lungs?", "answer": "echo", "source": "Cavern"},
+            ]
         )
-        self.assertIn("Vault Door", proc.stdout or "")
-        self.assertIn("imported", proc.stdout or "")
-        self.assertTrue(cli_report.exists())
+        self.assertEqual(riddle_res["loaded"], 2)
+        self.assertEqual(riddle_res["with_answer"], 2)
         row_echo = self.db.get_riddle("What echoes without lungs?")
         self.assertIsNotNone(row_echo)
         self.assertEqual(row_echo["answer"], "echo")
+
 
 
 if __name__ == "__main__":

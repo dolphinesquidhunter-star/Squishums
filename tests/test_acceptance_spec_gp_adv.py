@@ -18,7 +18,6 @@ from pathlib import Path
 from typing import Any
 
 from dod_bot_pkg.brain import BotBrain
-from dod_bot_pkg.cartobot_importer import import_cartobot_bundle, query_imported_cartobot_knowledge
 from dod_bot_pkg.character_creation import (
     ResearchCharacterCreator,
     classify_creation_prompt,
@@ -424,17 +423,14 @@ class TestGameplayAcceptanceGP(unittest.TestCase):
         finally:
             brain2.db.close()
 
-    def test_gp013_cartobot_knowledge_guides_decision_to_vendor(self) -> None:
+    def test_gp013_prepopulated_shop_knowledge_guides_decision_to_vendor(self) -> None:
         world = build_dawn_of_demise_world(
             clock=self.clock,
             initial_char={"char_name": "Loriska", "class_name": "Cleric", "level": 5, "room_vnum": 80000, "copper": 100},
         )
         brain = _wire_sim_brain(self.tmp_dir, "gp013.db", world, self.clock, visited_vnums=(80000, 80060, 80061))
         try:
-            import_cartobot_bundle(brain.db)
-            claims = query_imported_cartobot_knowledge(brain.db, limit=5000)
-            self.assertGreaterEqual(len(claims), 1)
-            # Use imported/seeded vendor claim in actual survival offer selection & buy execution
+            # The test fixture pre-populates vendor/shop knowledge directly; no importer is run.
             rk_80061 = _rk(brain.db, 80061)
             assert rk_80061
             shop_key = brain.db.upsert_shop("Knat Provisioner", rk_80061, 80061, "Town of Knat", "[ 1     8 cp] a sweet pear")

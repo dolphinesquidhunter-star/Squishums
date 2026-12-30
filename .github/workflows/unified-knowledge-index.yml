@@ -1,103 +1,98 @@
-name: Unified gameplay knowledge index validation
+name: Runtime knowledge database validation
 
 on:
   push:
     branches:
       - chatgpt/issue2-functional-work-2026-12-30
+      - chatgpt/cartobot-index-runtime-bridge-pr11-20261230
     paths:
-      - scripts/build_unified_knowledge_index.py
-      - scripts/ingest_repository_knowledge.py
       - dod_bot_pkg/brain.py
+      - dod_bot_pkg/crawler.py
+      - dod_bot_pkg/supervisor.py
+      - dod_bot_pkg/sim_world_dod.py
+      - dod_bot_pkg/knowledge.py
+      - dod_bot_pkg/cartobot_web.py
+      - dod_bot_pkg/skills.py
+      - dod_bot_pkg/db_verify.py
       - dod_bot_pkg/planner.py
       - dod_bot_pkg/db.py
       - dod_bot_pkg/knowledge_access.py
-      - dod_bot_pkg/repository_knowledge.py
       - dod_bot_pkg/persistent_knowledge.py
-      - tests/test_unified_knowledge_index.py
-      - tests/test_repository_knowledge.py
+      - dod_bot_pkg/repository_index_adapter.py
       - tests/test_persistent_knowledge.py
-      - project_knowledge/ISSUE_2_CRITERION_EVIDENCE_LEDGER.md
-      - project_knowledge/evidence/issue2/2026-12-30/ACTUAL_FUNCTIONAL_DATABASE_INDEX.json
-      - docs/ISSUE2_FULL_KNOWLEDGE_INGESTION.md
+      - tests/test_knowledge_assimilation_fixes.py
+      - tests/test_zero_importer_contract.py
+      - tests/test_static_reference_catalogs.py
       - .github/workflows/unified-knowledge-index.yml
   pull_request:
     branches:
       - main
+      - chatgpt/issue2-functional-work-2026-12-30
     paths:
-      - scripts/build_unified_knowledge_index.py
-      - scripts/ingest_repository_knowledge.py
+      - dod_bot_pkg/knowledge.py
+      - dod_bot_pkg/cartobot_web.py
+      - dod_bot_pkg/skills.py
+      - dod_bot_pkg/db_verify.py
       - dod_bot_pkg/brain.py
+      - dod_bot_pkg/crawler.py
+      - dod_bot_pkg/supervisor.py
+      - dod_bot_pkg/sim_world_dod.py
       - dod_bot_pkg/planner.py
       - dod_bot_pkg/db.py
       - dod_bot_pkg/knowledge_access.py
-      - dod_bot_pkg/repository_knowledge.py
       - dod_bot_pkg/persistent_knowledge.py
-      - tests/test_unified_knowledge_index.py
-      - tests/test_repository_knowledge.py
+      - dod_bot_pkg/repository_index_adapter.py
       - tests/test_persistent_knowledge.py
-      - project_knowledge/ISSUE_2_CRITERION_EVIDENCE_LEDGER.md
-      - project_knowledge/evidence/issue2/2026-12-30/ACTUAL_FUNCTIONAL_DATABASE_INDEX.json
-      - docs/ISSUE2_FULL_KNOWLEDGE_INGESTION.md
+      - tests/test_knowledge_assimilation_fixes.py
+      - tests/test_zero_importer_contract.py
+      - tests/test_static_reference_catalogs.py
       - .github/workflows/unified-knowledge-index.yml
 
 permissions:
   contents: read
 
 jobs:
-  validate-indexer-and-runtime:
+  validate-runtime-read-only-knowledge:
     runs-on: ubuntu-latest
     steps:
-      - name: Check out exact revision and all branch history
+      - name: Check out exact revision
         uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Test full database and Git repository indexer
-        run: python -m unittest discover -s tests -p 'test_unified_knowledge_index.py' -v
-      - name: Test Cartobot capture import, map assets, domain search and idempotence
-        run: python -m unittest discover -s tests -p 'test_repository_knowledge.py' -v
-      - name: Test BotBrain read-only knowledge and planner integration
-        run: python -m unittest discover -s tests -p 'test_persistent_knowledge.py' -v
-      - name: Compile all modified ingestion and runtime modules
+      - name: Compile runtime knowledge modules
         run: |
           python -m py_compile \
-            scripts/build_unified_knowledge_index.py \
-            scripts/ingest_repository_knowledge.py \
             dod_bot_pkg/brain.py \
+            dod_bot_pkg/crawler.py \
+            dod_bot_pkg/supervisor.py \
+            dod_bot_pkg/sim_world_dod.py \
             dod_bot_pkg/planner.py \
             dod_bot_pkg/db.py \
             dod_bot_pkg/knowledge_access.py \
-            dod_bot_pkg/repository_knowledge.py \
             dod_bot_pkg/persistent_knowledge.py \
-            tests/test_unified_knowledge_index.py \
-            tests/test_repository_knowledge.py \
-            tests/test_persistent_knowledge.py
-      - name: Run the complete offline repository-to-database ingestion pipeline
+            dod_bot_pkg/repository_index_adapter.py \
+            dod_bot_pkg/knowledge.py \
+            dod_bot_pkg/cartobot_web.py \
+            dod_bot_pkg/skills.py \
+            dod_bot_pkg/db_verify.py
+      - name: Enforce zero-importer contract
+        run: python -m unittest discover -s tests -p 'test_zero_importer_contract.py' -v
+      - name: Verify preserved built-in reference catalogs
+        run: python -m unittest discover -s tests -p 'test_static_reference_catalogs.py' -v
+      - name: Test read-only persistent knowledge access
+        run: python -m unittest discover -s tests -p 'test_persistent_knowledge.py' -v
+      - name: Test BotBrain does not ingest or mutate knowledge at startup
+        run: python -m unittest discover -s tests -p 'test_knowledge_assimilation_fixes.py' -v
+      - name: Enforce importer-free runtime startup
         run: |
-          python - <<'PY'
-          from pathlib import Path
-          from dod_bot_pkg.db import BotDatabase
-
-          path = Path("/tmp/squishums-repository-ingestion-ci.db")
-          db = BotDatabase(path)
-          db.close()
-          PY
-          python scripts/ingest_repository_knowledge.py \
-            --database /tmp/squishums-repository-ingestion-ci.db \
-            --repo-root "$GITHUB_WORKSPACE" \
-            --remove-backup-on-success \
-            | tee /tmp/squishums-repository-ingestion-ci.json
-      - name: Upload reproducible repository-ingestion database
-        uses: actions/upload-artifact@v4
-        with:
-          name: issue2-repository-knowledge-index-${{ github.sha }}
-          path: |
-            /tmp/squishums-repository-ingestion-ci.db
-            /tmp/squishums-repository-ingestion-ci.json
-          if-no-files-found: error
-          retention-days: 7
+          test ! -e scripts/ingest_repository_knowledge.py
+          test ! -e dod_bot_pkg/cartobot_importer.py
+          test ! -e dod_bot_pkg/egg_importer.py
+          test ! -e dod_bot_pkg/repository_knowledge.py
+          test ! -e dod_bot_pkg/db_import_verify.py
+          test ! -e scripts/build_unified_knowledge_index.py
+          ! grep -R -n -E 'import_slist_capture|import_cartobot_web_snapshot|CartobotSyncManager|extract_db_archive_safely|consolidate_staged_wal_snapshot|def seed_player_knowledge|def seed_empirical_log_knowledge|def seed_cartobot_knowledge|def seed_player_claims|def seed_empirical_knowledge|def seed_cartobot_knowledge' dod_bot_pkg/
       - name: Check patch whitespace
-        run: git diff --check origin/main...HEAD
+        run: git diff --check

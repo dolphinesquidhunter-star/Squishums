@@ -4,16 +4,52 @@ on:
   push:
     branches:
       - chatgpt/issue2-functional-work-2026-12-30
+      - chatgpt/cartobot-index-runtime-bridge-pr11-20261230
     paths:
+      - src/components/GoogleDriveDbImporter.tsx
+      - src/lib/driveImport.ts
+      - src/lib/driveImport.test.ts
+      - src/lib/driveAuth.ts
+      - tests/test_zero_importer_contract.py
       - dod_bot_pkg/brain.py
+      - dod_bot_pkg/catalogue.py
+      - dod_bot_pkg/quest_catalog.py
+      - dod_bot_pkg/knowledge.py
+      - dod_bot_pkg/cartobot_web.py
+      - dod_bot_pkg/skills.py
+      - tests/test_skills.py
+      - tests/test_survival.py
+      - dod_bot_pkg/survival.py
+      - dod_bot_pkg/db_verify.py
+      - tests/test_db_verify.py
+      - tests/test_zero_importer_contract.py
+      - tests/test_static_reference_catalogs.py
+      - scripts/build_evidence_inventory.py
+      - tests/test_evidence_inventory.py
+      - tests/test_player_claim_submission.py
+      - docs/ISSUE2_FULL_KNOWLEDGE_INGESTION.md
+      - project_knowledge/EVIDENCE_DISPOSITIONS.jsonl
+      - project_knowledge/EVIDENCE_DISPOSITIONS.md
+      - project_knowledge/GAME_MECHANICS.md
+      - project_knowledge/KNOWLEDGE_INTEGRATION_LEDGER.md
       - dod_bot_pkg/config.py
       - dod_bot_pkg/db.py
       - dod_bot_pkg/equipment.py
       - dod_bot_pkg/planner.py
       - dod_bot_pkg/persistent_knowledge.py
+      - dod_bot_pkg/repository_index_adapter.py
+      - dod_bot_pkg/__init__.py
+      - tests/test_repository_index_runtime_adapter.py
+      - tests/test_cartobot_integration_note_line_references.py
+      - project_knowledge/CARTOBOT_INTEGRATION_NOTES.md
       - tests/test_config.py
       - tests/test_persistent_knowledge.py
+      - tests/test_planner_historical_vendor_context.py
       - tests/test_brain.py
+      - tests/test_unified_knowledge_and_remort.py
+      - tests/test_cartobot_assimilation.py
+      - tests/test_cartobot_integration_note_line_references.py
+      - project_knowledge/CARTOBOT_INTEGRATION_NOTES.md
       - tests/test_equipment.py
       - tests/test_command_gate.py
       - project_knowledge/ISSUE_2_CRITERION_EVIDENCE_LEDGER.md
@@ -23,15 +59,34 @@ on:
   pull_request:
     branches:
       - main
+      - chatgpt/issue2-functional-work-2026-12-30
     paths:
+      - src/components/GoogleDriveDbImporter.tsx
+      - src/lib/driveImport.ts
+      - src/lib/driveImport.test.ts
+      - src/lib/driveAuth.ts
+      - tests/test_zero_importer_contract.py
+      - tests/test_static_reference_catalogs.py
+      - dod_bot_pkg/knowledge.py
+      - dod_bot_pkg/cartobot_web.py
+      - dod_bot_pkg/skills.py
+      - dod_bot_pkg/db_verify.py
+      - tests/test_db_verify.py
+      - tests/test_player_claim_submission.py
       - dod_bot_pkg/brain.py
+      - dod_bot_pkg/catalogue.py
+      - dod_bot_pkg/quest_catalog.py
       - dod_bot_pkg/config.py
       - dod_bot_pkg/db.py
       - dod_bot_pkg/equipment.py
       - dod_bot_pkg/planner.py
       - dod_bot_pkg/persistent_knowledge.py
+      - dod_bot_pkg/repository_index_adapter.py
+      - dod_bot_pkg/__init__.py
+      - tests/test_repository_index_runtime_adapter.py
       - tests/test_config.py
       - tests/test_persistent_knowledge.py
+      - tests/test_planner_historical_vendor_context.py
       - tests/test_brain.py
       - tests/test_equipment.py
       - tests/test_command_gate.py
@@ -46,6 +101,7 @@ permissions:
 jobs:
   offline-integration:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Check out exact revision
         uses: actions/checkout@v4
@@ -55,18 +111,50 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Test reproducible source and repository inventory
+        run: python -m unittest discover -s tests -p 'test_evidence_inventory.py' -v
+      - name: Build exact-revision source inventory
+        run: python scripts/build_evidence_inventory.py --root "$GITHUB_WORKSPACE" --output "$RUNNER_TEMP/issue2-evidence-inventory.json"
+      - name: Upload exact-revision source inventory
+        uses: actions/upload-artifact@v4
+        with:
+          name: issue2-evidence-inventory-${{ github.sha }}
+          path: ${{ runner.temp }}/issue2-evidence-inventory.json
+          if-no-files-found: error
+      - name: Enforce zero-importer contract
+        run: python -m unittest discover -s tests -p 'test_zero_importer_contract.py' -v
+      - name: Run read-only database verifier tests
+        run: python -m unittest discover -s tests -p 'test_db_verify.py' -v
+      - name: Run explicit player-claim persistence tests
+        run: python -m unittest discover -s tests -p 'test_player_claim_submission.py' -v
+      - name: Run survival priority and recovery regressions
+        run: python -m unittest discover -s tests -p 'test_survival.py' -v
+      - name: Run skill unlock, practice and MinPos regressions
+        run: python -m unittest discover -s tests -p 'test_skills.py' -v
       - name: Run persistent-knowledge and planner integration tests
         run: python -m unittest discover -s tests -p 'test_persistent_knowledge.py' -v
+      - name: Run planner historical vendor context tests
+        run: python -m unittest discover -s tests -p 'test_planner_historical_vendor_context.py' -v
+      - name: Run repository-index Cartobot runtime adapter tests
+        run: python -m unittest discover -s tests -p 'test_repository_index_runtime_adapter.py' -v
       - name: Run archive path configuration tests
         run: python -m unittest discover -s tests -p 'test_config.py' -v
+      - name: Verify preserved static reference catalogs
+        run: python -m unittest discover -s tests -p 'test_static_reference_catalogs.py' -v
       - name: Run existing equipment reconciliation regression tests
         run: python -m unittest discover -s tests -p 'test_equipment.py' -v
       - name: Run existing CommandGate regression tests
         run: python -m unittest discover -s tests -p 'test_command_gate.py' -v
       - name: Run existing BotBrain regression tests
         run: python -m unittest discover -s tests -p 'test_brain.py' -v
+      - name: Run unified knowledge and remort regression tests
+        run: python -m unittest discover -s tests -p 'test_unified_knowledge_and_remort.py' -v
+      - name: Run Cartobot capability and assimilation regressions
+        run: python -m unittest discover -s tests -p 'test_cartobot_assimilation.py' -v
       - name: Compile modified runtime modules
-        run: python -m py_compile dod_bot_pkg/config.py dod_bot_pkg/db.py dod_bot_pkg/brain.py dod_bot_pkg/planner.py dod_bot_pkg/persistent_knowledge.py dod_bot_pkg/equipment.py tests/test_persistent_knowledge.py tests/test_equipment.py
+        run: python -m py_compile dod_bot_pkg/config.py dod_bot_pkg/db.py dod_bot_pkg/brain.py dod_bot_pkg/planner.py dod_bot_pkg/persistent_knowledge.py dod_bot_pkg/repository_index_adapter.py dod_bot_pkg/__init__.py dod_bot_pkg/equipment.py dod_bot_pkg/catalogue.py dod_bot_pkg/quest_catalog.py dod_bot_pkg/skills.py dod_bot_pkg/cartobot_web.py dod_bot_pkg/db_verify.py dod_bot_pkg/sim_world_dod.py dod_bot_pkg/survival.py tests/test_db_verify.py tests/test_player_claim_submission.py scripts/build_evidence_inventory.py tests/test_evidence_inventory.py tests/test_zero_importer_contract.py tests/test_survival.py tests/test_skills.py tests/test_persistent_knowledge.py tests/test_repository_index_runtime_adapter.py tests/test_planner_historical_vendor_context.py tests/test_equipment.py
+      - name: Run complete Python test suite
+        run: timeout 600s python -m unittest discover -s tests -v
       - name: Validate the 21-group evidence ledger
         run: python scripts/validate_issue2_criterion_ledger.py --root "$GITHUB_WORKSPACE"
       - name: Compile the ledger validator

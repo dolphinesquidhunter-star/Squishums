@@ -21,7 +21,6 @@ from dod_bot_pkg.parser import normalize_boxed_help_text, strip_ansi
 
 HELP_EXTRACTOR_PARSER_VERSION = "phase3a_help_v1"
 PLAYER_CLAIM_PARSER_VERSION = "phase3a_player_v1"
-PLAYER_KNOWLEDGE_SEED_VERSION = "phase3b_player_seed_v1"
 EMPIRICAL_KNOWLEDGE_SEED_VERSION = "forensic_2026_12_05_v1"
 EMPIRICAL_OBSERVATION_PARSER_VERSION = "phase4e_empirical_v1"
 EXPERIMENTAL_OBSERVATION_PARSER_VERSION = "phase4e_experimental_v1"
@@ -2013,41 +2012,6 @@ class KnowledgeManager:
     def get_coverage_summary(self) -> dict[str, Any]:
         return self.db.get_knowledge_claims_summary()
 
-    def seed_player_claims(
-        self,
-        *,
-        player_name: str = "player_brief",
-        observed_at_utc: Optional[float] = None,
-    ) -> dict[str, Any]:
-        """Idempotently seed all Phase 3B player-supplied claims via submit_player_claim()."""
-        return seed_player_knowledge(
-            self,
-            player_name=player_name,
-            observed_at_utc=observed_at_utc,
-        )
-
-    def seed_empirical_knowledge(
-        self,
-        *,
-        observed_at_utc: Optional[float] = None,
-    ) -> dict[str, Any]:
-        """Idempotently seed empirical game mechanics verified from live logs."""
-        return seed_empirical_log_knowledge(
-            self,
-            observed_at_utc=observed_at_utc,
-        )
-
-    def seed_cartobot_knowledge(
-        self,
-        *,
-        observed_at_utc: Optional[float] = None,
-    ) -> dict[str, Any]:
-        """Idempotently seed Cartobot knowledge with explicit origin provenance."""
-        return seed_cartobot_knowledge(
-            self,
-            observed_at_utc=observed_at_utc,
-        )
-
     def get_claims_by_knowledge_origin(
         self,
         origin: Optional[str] = None,
@@ -2060,68 +2024,91 @@ class KnowledgeManager:
             include_evidence=False,
             limit=max(1, int(limit)),
         )
+        claims.extend(self.get_embedded_reference_claims())
         if not origin:
-            return claims
+            return claims[:max(1, int(limit))]
         want = origin.strip().lower()
         return [
             c for c in claims
             if str((c.get("metadata") or {}).get("knowledge_origin") or "").strip().lower() == want
-        ]
+        ][:max(1, int(limit))]
 
-    def import_cartobot_bundle(
-        self,
-        *,
-        bundle_path: Optional[str | Path] = None,
-        observed_at_utc: Optional[float] = None,
-    ) -> dict[str, Any]:
-        """Parse the Cartobot source bundle and idempotently persist extracted knowledge claims."""
-        from dod_bot_pkg.cartobot_importer import import_cartobot_bundle as _import_bundle
+    def get_embedded_reference_claims(self, subject: Optional[str] = None) -> list[dict[str, Any]]:
+        """Return immutable player/log/Cartobot reference facts without writing them into SQLite."""
+        rows: list[dict[str, Any]] = []
+        wanted = normalize_subject(subject) if subject else None
 
-        return _import_bundle(
-            self,
-            bundle_path=bundle_path,
-            observed_at_utc=observed_at_utc,
-        )
+        def append(spec: dict[str, Any], *, origin: str, source_type: str,
+                   source_table: str, confidence: float, evidence_class: str,
+                   source_topic: str) -> None:
+            name = str(spec.get("subject") or "").strip()
+            if wanted and normalize_subject(name) != wanted:
+                return
+            conditions, scalar = normalize_conditions(spec.get("conditions"))
+            ambiguous = bool(spec.get("is_ambiguous", origin in ("inferred", "unverified")))
+            rows.append({
+                "id": None,
+                "claim_key": f"embedded:{origin}:{spec.get('seed_key', '')}",
+                "conflict_slot_key": f"embedded:{normalize_subject(name)}:{spec.get('predicate', '')}",
+                "assertion_sig": "",
+                "domain": str(spec.get("domain") or "").strip().lower(),
+                "subject": name,
+                "norm_subject": normalize_subject(name),
+                "predicate": str(spec.get("predicate") or "").strip().lower(),
+                "claim_summary": str(spec.get("source_text") or "").strip(),
+                "source_type": source_type,
+                "source_table": source_table,
+                "source_topic": source_topic,
+                "source_entity": name,
+                "source_text": str(spec.get("source_text") or "").strip(),
+                "source_text_hash": sha256_text(str(spec.get("source_text") or "")),
+                "source_doc_hash": None,
+                "parser_version": "embedded_reference_catalog_v1",
+                **scalar,
+                "conditions": conditions,
+                "prerequisites": list(spec.get("prerequisites") or []),
+                "costs": dict(spec.get("costs") or {}),
+                "effects": dict(spec.get("effects") or {}),
+                "restrictions": dict(spec.get("restrictions") or {}),
+                "verification_status": "ambiguous" if ambiguous else "unverified",
+                "confidence": float(confidence),
+                "is_ambiguous": ambiguous,
+                "ambiguity_reason": spec.get("ambiguity_reason"),
+                "corroboration_count": 0,
+                "refutation_count": 0,
+                "has_conflict": False,
+                "conflicts_with": [],
+                "active": True,
+                "metadata": {
+                    "seed_key": spec.get("seed_key"),
+                    "knowledge_origin": origin,
+                    "evidence_class": evidence_class,
+                    "verified_locally": False if origin.startswith("cartobot") else None,
+                    "historical_evidence": spec.get("evidence"),
+                },
+                "evidence": [],
+                "embedded_reference": True,
+            })
 
-    def query_imported_cartobot_knowledge(
-        self,
-        *,
-        category: Optional[str] = None,
-        origin: Optional[str] = None,
-        vnum: Optional[int] = None,
-        limit: int = 500,
-    ) -> list[dict[str, Any]]:
-        """Query persisted Cartobot source-bundle claims by category, provenance origin, or vnum."""
-        return query_imported_cartobot_knowledge(
-            self,
-            category=category,
-            origin=origin,
-            vnum=vnum,
-            limit=limit,
-        )
-
-    def get_cartobot_import_summary(self) -> dict[str, Any]:
-        """Return persisted summary of Cartobot source-bundle claims and import ledger."""
-        return get_cartobot_import_summary(self)
-
-    def import_egg_file(
-        self,
-        *,
-        egg_path: Optional[str | Path] = None,
-        observed_at_utc: Optional[float] = None,
-        run_indexers: bool = True,
-        world_intel: Optional[Any] = None,
-    ) -> dict[str, Any]:
-        """Import ``egg.txt`` diagnostics, hlist, and help entries into DB & extractors."""
-        from dod_bot_pkg.egg_importer import import_egg_knowledge as _import_egg
-
-        return _import_egg(
-            self,
-            egg_path=egg_path,
-            observed_at_utc=observed_at_utc,
-            run_indexers=run_indexers,
-            world_intel=world_intel,
-        )
+        for spec in PHASE3B_PLAYER_CLAIM_SEEDS:
+            append(spec, origin="player_supplied", source_type="player",
+                   source_table="embedded_player_reference", confidence=0.30,
+                   evidence_class="player_supplied_unverified", source_topic="player knowledge brief")
+        for spec in EMPIRICAL_2026_12_05_SEEDS:
+            append(spec, origin="historical_empirical_log", source_type="empirical",
+                   source_table="embedded_historical_log_reference", confidence=0.45,
+                   evidence_class="historical_log_not_live_verified",
+                   source_topic="2026-12-05#19-35-30.txt")
+        for spec in CARTOBOT_KNOWLEDGE_SEEDS:
+            origin = str(spec.get("knowledge_origin") or "unverified").strip().lower()
+            append(spec, origin=origin, source_type="help" if origin == "documented" else "player",
+                   source_table="embedded_cartobot_reference", confidence={
+                       "cartobot_tested": 0.45, "documented": 0.40,
+                       "inferred": 0.25, "unverified": 0.20,
+                   }.get(origin, 0.20),
+                   evidence_class="historical_cartobot_not_live_verified",
+                   source_topic=f"cartobot:{origin}")
+        return rows
 
     # ------------------------------------------------------------------
     # Empirical & Experimental Feedback, Contradictions & Live Guidance
@@ -2753,6 +2740,11 @@ class KnowledgeManager:
             include_evidence=False,
             limit=200,
         )
+        raw_claims.extend(
+            claim for claim in self.get_embedded_reference_claims(norm_subj)
+            if (domain is None or claim.get("domain") == str(domain).strip().lower())
+            and (predicate is None or claim.get("predicate") == str(predicate).strip().lower())
+        )
         claims: list[dict[str, Any]] = []
         cls_low = class_name.strip().lower() if class_name else None
         for c in raw_claims:
@@ -3008,6 +3000,8 @@ class KnowledgeManager:
         }
 
 
+
+# Immutable reference catalogues retained for read-only runtime guidance.
 PHASE3B_PLAYER_CLAIM_SEEDS: tuple[dict[str, Any], ...] = (
     # 1. Theodore Dobbins (Knat wandering shopkeeper & safe rooms)
     {
@@ -3411,76 +3405,6 @@ PHASE3B_PLAYER_CLAIM_SEEDS: tuple[dict[str, Any], ...] = (
     },
 )
 
-
-def seed_player_knowledge(
-    target: KnowledgeManager | BotDatabase,
-    *,
-    player_name: str = "player_brief",
-    observed_at_utc: Optional[float] = None,
-) -> dict[str, Any]:
-    """Reproducibly and idempotently seed Phase 3B player-supplied claims via submit_player_claim()."""
-    if isinstance(target, KnowledgeManager):
-        km = target
-    elif isinstance(target, BotDatabase):
-        km = KnowledgeManager(target)
-    else:
-        raise TypeError(f"Expected KnowledgeManager or BotDatabase, got {type(target).__name__}")
-
-    created = 0
-    duplicate = 0
-    unchanged = 0
-    claim_ids: list[int] = []
-    by_seed_key: dict[str, int] = {}
-    by_status: dict[str, int] = {}
-
-    for spec in PHASE3B_PLAYER_CLAIM_SEEDS:
-        claim = km.submit_player_claim(
-            spec["source_text"],
-            player_name=player_name,
-            subject=spec["subject"],
-            domain=spec["domain"],
-            predicate=spec["predicate"],
-            source_topic=spec["subject"],
-            conditions=spec.get("conditions"),
-            prerequisites=spec.get("prerequisites"),
-            costs=spec.get("costs"),
-            effects=spec.get("effects"),
-            restrictions=spec.get("restrictions"),
-            parser_version=PLAYER_CLAIM_PARSER_VERSION,
-            metadata={
-                "seed_key": spec["seed_key"],
-                "seed_version": PLAYER_KNOWLEDGE_SEED_VERSION,
-                "claim_group": spec["claim_group"],
-            },
-            observed_at_utc=observed_at_utc,
-            is_ambiguous=spec.get("is_ambiguous"),
-            ambiguity_reason=spec.get("ambiguity_reason"),
-        )
-        cid = int(claim["id"])
-        claim_ids.append(cid)
-        by_seed_key[spec["seed_key"]] = cid
-        status = str(claim["verification_status"])
-        by_status[status] = by_status.get(status, 0) + 1
-        act = claim.get("action")
-        if act == "created":
-            created += 1
-        elif act == "duplicate":
-            duplicate += 1
-        else:
-            unchanged += 1
-
-    return {
-        "seed_version": PLAYER_KNOWLEDGE_SEED_VERSION,
-        "seed_count": len(PHASE3B_PLAYER_CLAIM_SEEDS),
-        "claims_created": created,
-        "claims_duplicate": duplicate,
-        "claims_unchanged": unchanged,
-        "claim_ids": claim_ids,
-        "by_seed_key": by_seed_key,
-        "by_status": by_status,
-    }
-
-
 EMPIRICAL_2026_12_05_SEEDS: tuple[dict[str, Any], ...] = (
     {
         "seed_key": "emp_20261205_gurg_smithy_safe_room",
@@ -3694,115 +3618,6 @@ EMPIRICAL_2026_12_05_SEEDS: tuple[dict[str, Any], ...] = (
         ),
     },
 )
-
-
-def seed_empirical_log_knowledge(
-    target: KnowledgeManager | BotDatabase,
-    *,
-    observed_at_utc: Optional[float] = None,
-) -> dict[str, Any]:
-    """Idempotently persist empirical game mechanics verified from 2026-12-05 live logs."""
-    if isinstance(target, KnowledgeManager):
-        km = target
-    elif isinstance(target, BotDatabase):
-        km = KnowledgeManager(target)
-    else:
-        raise TypeError(f"Expected KnowledgeManager or BotDatabase, got {type(target).__name__}")
-
-    now_f = km._now_epoch(observed_at_utc)
-    created = 0
-    unchanged = 0
-    claim_ids: list[int] = []
-    by_seed_key: dict[str, int] = {}
-
-    for spec in EMPIRICAL_2026_12_05_SEEDS:
-        clean_subj = str(spec["subject"]).strip()
-        norm_subj = normalize_subject(clean_subj)
-        clean_dom = str(spec["domain"]).strip().lower()
-        clean_pred = str(spec["predicate"]).strip().lower()
-        norm_cond, scalar = normalize_conditions(spec.get("conditions"))
-        effects = dict(spec.get("effects") or {})
-        restrictions = dict(spec.get("restrictions") or {})
-        src_text = str(spec["source_text"]).strip()
-        ev_text = str(spec["evidence"]).strip()
-
-        ckey, slot, asig = build_claim_identity(
-            domain=clean_dom,
-            subject=clean_subj,
-            predicate=clean_pred,
-            claim_summary=src_text,
-            conditions=norm_cond,
-            effects=effects,
-            restrictions=restrictions,
-            applicable_min_level=scalar["applicable_min_level"],
-            applicable_max_level=scalar["applicable_max_level"],
-        )
-        claim = km.db.upsert_knowledge_claim(
-            claim_key=ckey,
-            conflict_slot_key=slot,
-            assertion_sig=asig,
-            domain=clean_dom,
-            subject=clean_subj,
-            norm_subject=norm_subj,
-            predicate=clean_pred,
-            claim_summary=src_text,
-            source_type="empirical",
-            source_table="live_session_logs",
-            source_topic="2026-12-05#19-35-30.txt",
-            source_entity=clean_subj,
-            source_text=src_text,
-            source_text_hash=sha256_text(src_text),
-            parser_version=EMPIRICAL_OBSERVATION_PARSER_VERSION,
-            applicable_class=scalar["applicable_class"],
-            applicable_race=scalar["applicable_race"],
-            applicable_alignment=scalar["applicable_alignment"],
-            applicable_min_level=scalar["applicable_min_level"],
-            applicable_max_level=scalar["applicable_max_level"],
-            applicable_context=scalar["applicable_context"],
-            conditions=norm_cond,
-            effects=effects,
-            restrictions=restrictions,
-            is_ambiguous=False,
-            metadata={
-                "seed_key": spec["seed_key"],
-                "seed_version": EMPIRICAL_KNOWLEDGE_SEED_VERSION,
-                "log_file": "2026-12-05#19-35-30.txt",
-            },
-            observed_at_utc=now_f,
-            supersede_same_topic_revisions=False,
-        )
-        cid = int(claim["id"])
-        act = claim.get("action")
-        if act == "created":
-            created += 1
-            km.record_corroboration(
-                cid,
-                source_text=ev_text,
-                source_type="empirical",
-                source_topic="2026-12-05#19-35-30.txt",
-                source_entity=clean_subj,
-                conditions=norm_cond,
-                details={
-                    "seed_key": spec["seed_key"],
-                    "seed_version": EMPIRICAL_KNOWLEDGE_SEED_VERSION,
-                },
-                observed_at_utc=now_f,
-            )
-            km._link_conflicts_for_claim(claim, observed_at_utc=now_f)
-        else:
-            unchanged += 1
-        claim_ids.append(cid)
-        by_seed_key[spec["seed_key"]] = cid
-
-    return {
-        "seed_version": EMPIRICAL_KNOWLEDGE_SEED_VERSION,
-        "seed_count": len(EMPIRICAL_2026_12_05_SEEDS),
-        "claims_created": created,
-        "claims_unchanged": unchanged,
-        "claim_ids": claim_ids,
-        "by_seed_key": by_seed_key,
-    }
-
 
 CARTOBOT_KNOWLEDGE_SEEDS: tuple[dict[str, Any], ...] = (
     # --- Cartobot-tested Coinage, Banking, and Economy ---
@@ -4077,117 +3892,6 @@ CARTOBOT_KNOWLEDGE_SEEDS: tuple[dict[str, Any], ...] = (
     },
 )
 
-
-def seed_cartobot_knowledge(
-    target: KnowledgeManager | BotDatabase,
-    *,
-    observed_at_utc: Optional[float] = None,
-) -> dict[str, Any]:
-    """Idempotently assimilate Cartobot knowledge while strictly preserving origin & confidence provenance."""
-    if isinstance(target, KnowledgeManager):
-        km = target
-    elif isinstance(target, BotDatabase):
-        km = KnowledgeManager(target)
-    else:
-        raise TypeError(f"Expected KnowledgeManager or BotDatabase, got {type(target).__name__}")
-
-    now_f = km._now_epoch(observed_at_utc)
-    created = 0
-    unchanged = 0
-    claim_ids: list[int] = []
-    by_origin: dict[str, int] = {}
-    by_seed_key: dict[str, int] = {}
-
-    for spec in CARTOBOT_KNOWLEDGE_SEEDS:
-        origin = str(spec.get("knowledge_origin") or "unverified").strip().lower()
-        if origin not in ALLOWED_KNOWLEDGE_ORIGINS:
-            origin = "unverified"
-        clean_subj = str(spec["subject"]).strip()
-        norm_subj = normalize_subject(clean_subj)
-        clean_dom = str(spec["domain"]).strip().lower()
-        clean_pred = str(spec["predicate"]).strip().lower()
-        norm_cond, scalar = normalize_conditions(spec.get("conditions"))
-        effects = dict(spec.get("effects") or {})
-        restrictions = dict(spec.get("restrictions") or {})
-        src_text = str(spec["source_text"]).strip()
-        ev_text = str(spec.get("evidence") or src_text).strip()
-        is_amb = bool(spec.get("is_ambiguous", origin in ("inferred", "unverified")))
-        amb_reason = spec.get("ambiguity_reason")
-        if is_amb and not amb_reason:
-            amb_reason = f"cartobot_{origin}_pending_local_verification"
-
-        # Preserve external Cartobot provenance without falsely masquerading as locally verified live DoD data
-        src_type = "help" if origin == "documented" else "player"
-        ckey, slot, asig = build_claim_identity(
-            domain=clean_dom,
-            subject=clean_subj,
-            predicate=clean_pred,
-            claim_summary=src_text,
-            conditions=norm_cond,
-            effects=effects,
-            restrictions=restrictions,
-            applicable_min_level=scalar["applicable_min_level"],
-            applicable_max_level=scalar["applicable_max_level"],
-        )
-        claim = km.db.upsert_knowledge_claim(
-            claim_key=ckey,
-            conflict_slot_key=slot,
-            assertion_sig=asig,
-            domain=clean_dom,
-            subject=clean_subj,
-            norm_subject=norm_subj,
-            predicate=clean_pred,
-            claim_summary=src_text,
-            source_type=src_type,
-            source_table="cartobot_source_bundle",
-            source_topic=f"cartobot:{origin}",
-            source_entity=clean_subj,
-            source_text=src_text,
-            source_text_hash=sha256_text(src_text),
-            parser_version=CARTOBOT_KNOWLEDGE_PARSER_VERSION,
-            applicable_class=scalar["applicable_class"],
-            applicable_race=scalar["applicable_race"],
-            applicable_alignment=scalar["applicable_alignment"],
-            applicable_min_level=scalar["applicable_min_level"],
-            applicable_max_level=scalar["applicable_max_level"],
-            applicable_context=scalar["applicable_context"],
-            conditions=norm_cond,
-            effects=effects,
-            restrictions=restrictions,
-            is_ambiguous=is_amb,
-            ambiguity_reason=amb_reason,
-            metadata={
-                "seed_key": spec["seed_key"],
-                "seed_version": CARTOBOT_KNOWLEDGE_SEED_VERSION,
-                "knowledge_origin": origin,
-                "verified_locally": False,
-                "cartobot_evidence": ev_text,
-            },
-            observed_at_utc=now_f,
-            supersede_same_topic_revisions=False,
-        )
-        cid = int(claim["id"])
-        act = claim.get("action")
-        if act == "created":
-            created += 1
-            km._link_conflicts_for_claim(claim, observed_at_utc=now_f)
-        else:
-            unchanged += 1
-        claim_ids.append(cid)
-        by_seed_key[spec["seed_key"]] = cid
-        by_origin[origin] = by_origin.get(origin, 0) + 1
-
-    return {
-        "seed_version": CARTOBOT_KNOWLEDGE_SEED_VERSION,
-        "seed_count": len(CARTOBOT_KNOWLEDGE_SEEDS),
-        "claims_created": created,
-        "claims_unchanged": unchanged,
-        "claim_ids": claim_ids,
-        "by_origin": by_origin,
-        "by_seed_key": by_seed_key,
-    }
-
-
 def get_claims_by_knowledge_origin(
     target: KnowledgeManager | BotDatabase,
     origin: Optional[str] = None,
@@ -4197,22 +3901,6 @@ def get_claims_by_knowledge_origin(
     """Query active knowledge claims filtered by provenance origin tag."""
     km = target if isinstance(target, KnowledgeManager) else KnowledgeManager(target)
     return km.get_claims_by_knowledge_origin(origin, limit=limit)
-
-
-def import_cartobot_bundle(
-    target: KnowledgeManager | BotDatabase,
-    *,
-    bundle_path: Optional[str | Path] = None,
-    observed_at_utc: Optional[float] = None,
-) -> dict[str, Any]:
-    """Parse Cartobot source bundle and idempotently persist claims into `target`."""
-    from dod_bot_pkg.cartobot_importer import import_cartobot_bundle as _import_bundle
-
-    return _import_bundle(
-        target,
-        bundle_path=bundle_path,
-        observed_at_utc=observed_at_utc,
-    )
 
 
 def query_imported_cartobot_knowledge(
@@ -4325,38 +4013,5 @@ def get_cartobot_import_summary(target: KnowledgeManager | BotDatabase) -> dict[
         "verified_locally_true_count": verified_locally_true,
         "ledger": ledger,
     }
-
-
-if __name__ == "__main__":
-    import argparse
-
-    ap = argparse.ArgumentParser(description="Seed Phase 3B player-supplied DoD knowledge claims.")
-    ap.add_argument("--db", default="dod_master.db", help="Path to SQLite database")
-    ap.add_argument("--player", default="player_brief", help="Speaker label for seeded claims")
-    ap.add_argument("--empirical", action="store_true", help="Also seed verified empirical log mechanics")
-    ap.add_argument("--cartobot", action="store_true", help="Also seed provenance-tagged Cartobot knowledge")
-    ap.add_argument("--bundle", default=None, help="Optional Cartobot source bundle path")
-    args = ap.parse_args()
-
-    _db = BotDatabase(args.db)
-    try:
-        res: dict[str, Any] = seed_player_knowledge(_db, player_name=args.player)
-        if args.empirical:
-            res = {
-                "player_seed": res,
-                "empirical_seed": seed_empirical_log_knowledge(_db),
-            }
-        if args.cartobot:
-            if not isinstance(res, dict) or "player_seed" not in res:
-                res = {"player_seed": res}
-            res["cartobot_seed"] = seed_cartobot_knowledge(_db)
-            from dod_bot_pkg.cartobot_importer import resolve_cartobot_bundle_path
-
-            _bpath = resolve_cartobot_bundle_path(args.bundle)
-            if _bpath.exists():
-                res["cartobot_bundle_import"] = import_cartobot_bundle(_db, bundle_path=_bpath)
-        print(json.dumps(res, indent=2, sort_keys=True))
-    finally:
-        _db.close()
 
 

@@ -13,7 +13,6 @@ from dod_bot_pkg.combat import CombatEngine
 from dod_bot_pkg.command_gate import CommandGate, FailedActionError
 from dod_bot_pkg.config import BotConfig
 from dod_bot_pkg.db import BotDatabase
-from dod_bot_pkg.egg_importer import import_egg_knowledge
 from dod_bot_pkg.equipment import EquipmentManager
 from dod_bot_pkg.hunting import HuntingManager
 from dod_bot_pkg.knowledge import KnowledgeManager
@@ -284,43 +283,35 @@ class TestArea3HelpKnowledgeUsability(unittest.TestCase):
         self.db.close()
         self._tmp.cleanup()
 
-    def test_egg_import_dedup_provenance_and_unified_retrieval(self) -> None:
-        egg_path = Path(__file__).resolve().parent.parent / "egg.txt"
-        self.assertTrue(egg_path.exists(), "egg.txt must exist in repository root")
+    def test_prepopulated_help_topics_are_readable_without_importer(self) -> None:
         km = KnowledgeManager(self.db)
         wi = WorldIntelligenceEngine(self.db)
-
-        first = import_egg_knowledge(km, egg_path=egg_path, run_indexers=True, world_intel=wi)
-        self.assertGreaterEqual(first["help_captured"], 814)
-        topic_count_1 = self.db.conn.execute("SELECT COUNT(*) FROM help_topics").fetchone()[0]
-        self.assertEqual(topic_count_1, 817)
-
-        dup_count = self.db.conn.execute(
-            "SELECT COUNT(*) FROM (SELECT UPPER(primary_keyword) AS u FROM help_topics GROUP BY u HAVING COUNT(*) > 1)"
-        ).fetchone()[0]
-        self.assertEqual(dup_count, 0)
-
-        # Idempotent re-import produces no duplicates
-        import_egg_knowledge(km, egg_path=egg_path, run_indexers=True, world_intel=wi)
-        topic_count_2 = self.db.conn.execute("SELECT COUNT(*) FROM help_topics").fetchone()[0]
-        self.assertEqual(topic_count_2, topic_count_1)
-
-        for topic in ("create food", "alignment", "start", "quests", "dualclass", "bite"):
+        topics = {
+            "create food": "Create food creates a simple food item when the caster has enough resource.",
+            "alignment": "Alignment affects which equipment and abilities a character may use.",
+            "start": "Start describes the beginning of a new character's journey.",
+            "quests": "Quest instructions describe objectives, rewards, and quest giver interactions.",
+            "dualclass": "Dualclass rules describe the restrictions on a second class.",
+            "bite": "Bite is a class ability with its own position and target requirements.",
+        }
+        for topic, body in topics.items():
+            self.db.upsert_help_topic(topic, 0, [], topic, body_raw_ansi=body, body_plain=body, hlist_level_seen=100)
+            wi.record_fact(
+                "mechanic", topic, "help_text", body,
+                source="prepopulated-help-fixture", provenance="documented", confidence=0.9,
+            )
+        self.assertEqual(self.db.conn.execute("SELECT COUNT(*) FROM help_topics").fetchone()[0], len(topics))
+        for topic in topics:
             body = self.db.get_help_topic_body(topic)
-            self.assertTrue(bool(body), f"Expected help_topics body for '{topic}'")
+            self.assertTrue(bool(body), f"Expected pre-populated help_topics body for '{topic}'")
             guidance = km.query_unified_guidance(topic, world_intel=wi)
             self.assertGreaterEqual(
-                int(guidance.get("provenance_rank") or 0),
-                2,
-                f"Expected unified guidance provenance >= documented for '{topic}': {guidance}",
+                int(guidance.get("provenance_rank") or 0), 2,
+                f"Expected documented provenance >=2 for '{topic}': {guidance}",
             )
             self.assertTrue(
                 bool(guidance.get("established_claims") or guidance.get("world_entities")),
-                f"Expected claims or world entities for '{topic}': {guidance}",
-            )
-            self.assertIn(
-                guidance.get("provenance_tier"),
-                ("documented", "live_observation", "verified_mechanic", "empirical_corroborated", "player"),
+                f"Expected a documented claim or entity for '{topic}': {guidance}",
             )
 
 

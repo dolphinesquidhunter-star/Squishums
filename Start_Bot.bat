@@ -41,7 +41,7 @@ if not exist "%~dp0dod_bot_pkg\verify_launcher.py" (
     exit /b 2
 )
 
-%PY_CMD% -m dod_bot_pkg.verify_launcher --dir "%~dp0." --start-brain %*
+%PY_CMD% -m dod_bot_pkg.verify_launcher --dir "%~dp0." --start-brain --require-existing-db %*
 set "EXIT_CODE=%errorlevel%"
 
 echo.
