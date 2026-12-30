@@ -1,0 +1,48 @@
+"""Reference knowledge remains queryable without any database seeding/import pipeline."""
+from __future__ import annotations
+import tempfile
+import unittest
+from pathlib import Path
+from dod_bot_pkg.db import BotDatabase
+from dod_bot_pkg.ladder import AreaLadderManager
+from dod_bot_pkg.quests import DEFAULT_QUEST_PATTERNS, QuestManager
+from dod_bot_pkg.supplies import SEEDED_SUPPLIES, SuppliesManager
+
+class TestStaticReferenceCatalogs(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.db = BotDatabase(Path(self.tmp.name) / "references.db")
+
+    def tearDown(self) -> None:
+        self.db.close()
+        self.tmp.cleanup()
+
+    def test_area_and_roaming_references_are_available_without_seeding(self) -> None:
+        manager = AreaLadderManager(self.db, object())
+        rows = manager._runtime_area_ladder_rows()
+        self.assertGreaterEqual(len(rows), 4)
+        self.assertIn("Hobgoblin Keep", {r["area"] for r in rows})
+        self.assertIn("Tropical Forest", {r["area"] for r in rows})
+        self.assertTrue(manager.is_roaming_aggro_mob("a hoard of lemmings"))
+        self.assertEqual(self.db.get_area_ladder(), [])
+        self.assertEqual(self.db.get_roaming_aggro(), [])
+
+    def test_supply_references_are_available_but_not_executable_until_verified(self) -> None:
+        manager = SuppliesManager(self.db, object())
+        rows = manager.get_reference_supply_catalog()
+        self.assertEqual(len(rows), len(SEEDED_SUPPLIES))
+        self.assertTrue(any(r["item_key"] == "scroll_wehesl" for r in rows))
+        self.assertTrue(any(r["item_key"] == "scarlet_embrace" for r in rows))
+        self.assertTrue(all(not r["executable"] for r in rows))
+        self.assertEqual(self.db.conn.execute("SELECT COUNT(*) FROM consumables").fetchone()[0], 0)
+
+    def test_default_quest_patterns_are_runtime_fallback_without_db_rows(self) -> None:
+        manager = QuestManager(self.db, object(), object())
+        result = manager.classify_and_extract_quest("Slay 2 ankhegs in the Tropical Forest")
+        self.assertEqual(len(DEFAULT_QUEST_PATTERNS), 7)
+        self.assertEqual(result["quest_type"], "kill_n_mobs")
+        self.assertEqual(result["entities"]["count"], 2)
+        self.assertEqual(self.db.conn.execute("SELECT COUNT(*) FROM quest_patterns").fetchone()[0], 0)
+
+if __name__ == "__main__":
+    unittest.main()
