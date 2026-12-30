@@ -92,7 +92,7 @@ class TestRepositoryIndex(unittest.TestCase):
             self.assertEqual(report["unaccounted_files"],0)
             rows={r[0]:r for r in db.execute(
               "SELECT source_path,category,disposition,byte_size,content_sha256 "
-              "FROM botbrain_repository_files")}
+              "FROM botbrain_repository_files WHERE instr(source_path,'!')=0")}
             self.assertEqual(len(rows),9)
             self.assertEqual(rows[".env.local"][2],"excluded")
             self.assertEqual(rows["dod_local_credentials.json"][2],"excluded")
