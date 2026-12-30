@@ -151,6 +151,9 @@ class TestRepositoryKnowledgeIntegration(unittest.TestCase):
         self.assertTrue(context["area"])
         self.assertTrue(context["target_mob"])
         self.assertEqual(context["target_mob"][0]["provenance"], "cartobot_historical_archive")
+        # This archived kill-level is higher than the test character's level. It must
+        # remain visible so the planner can apply a conservative historical caution.
+        self.assertEqual(context["target_mob"][0]["min_level"], 8)
 
     def test_repeat_ingestion_is_idempotent_and_preserves_asset_hashes(self):
         first = import_cartobot_repository_archive(self.db, root_dir=self.root)
