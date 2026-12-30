@@ -100,9 +100,17 @@ class KnowledgeAssimilationFixesTests(unittest.TestCase):
         cfg = BotConfig(db_path=self.db_path)
         brain = BotBrain(config=cfg, clock=self.mono, wall_clock=self.wall)
         try:
+            slist_path = Path(__file__).resolve().parent.parent / "2026-12-20#23-05-18.txt"
+            slist_hash = hashlib.sha256(slist_path.read_bytes()).hexdigest()
+            # Simulate the legacy partial ledger produced before the 13-class hard gate.
+            brain.db.set_kv(
+                "slist_capture_import_ledger",
+                {"file_hash": slist_hash, "classes": {"Mage": 12, "Cleric": 8}, "total_entries": 20},
+            )
             summary1 = brain.assimilate_repository_knowledge()
             slist1 = summary1.get("slist") or {}
             self.assertTrue(slist1.get("imported"))
+            self.assertTrue(slist1.get("complete"))
             expected_classes = {
                 "mage", "cleric", "thief", "warrior", "vampire", "druid", "ranger",
                 "augurer", "paladin", "assassin", "demon", "angel", "psionicist",
@@ -112,6 +120,9 @@ class KnowledgeAssimilationFixesTests(unittest.TestCase):
             self.assertTrue(all(int(count) > 0 for count in imported_classes.values()))
             self.assertGreater(int(slist1.get("total_entries") or 0), 0)
             self.assertIn("psioncist", [str(x).lower() for x in slist1.get("skipped_typos") or []])
+            slist_ledger = brain.db.get_kv("slist_capture_import_ledger") or {}
+            self.assertTrue(slist_ledger.get("complete"))
+            self.assertEqual({name.lower() for name in slist_ledger.get("classes") or {}}, expected_classes)
 
             rows = brain.db.conn.execute(
                 "SELECT DISTINCT class FROM skills"
