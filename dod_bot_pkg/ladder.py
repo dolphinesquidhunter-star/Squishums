@@ -196,6 +196,7 @@ class AreaLadderManager:
         config: Optional[BotConfig] = None,
         clock: Optional[Callable[[], float]] = None,
         knowledge: Optional[Any] = None,
+        auto_seed: bool = True,
         world_intel: Optional[Any] = None,
     ) -> None:
         self.db = db
@@ -205,6 +206,130 @@ class AreaLadderManager:
         self.knowledge = knowledge
         self.world_intel = world_intel
         self._recent_appearances: dict[str, dict[str, Any]] = {}
+        if auto_seed:
+            self.seed_defaults()
+
+    def sync_area_ladder_from_world_knowledge(self, *, max_target_level: int = 100) -> int:
+        """Populate/extend area_ladder across Lv 1..100 using persisted areas & world knowledge."""
+        existing_rows = {r["area"].strip().lower(): r for r in self.db.get_area_ladder()}
+        candidates: dict[str, dict[str, Any]] = {}
+        quest_names_low: set[str] = {
+            str(qe.get("name") or "").strip().lower()
+            for qe in self.db.get_world_knowledge_entries(category="quest", limit=400)
+            if str(qe.get("name") or "").strip()
+        }
+
+        for row in self.db.conn.execute(
+            "SELECT name, rec_min_level, rec_max_level, avg_mob_level FROM areas"
+        ).fetchall():
+            name = normalize_area_name(str(row["name"] or "").strip())
+            if not name:
+                continue
+            mn = row["rec_min_level"]
+            mx = row["rec_max_level"]
+            if mn is None and mx is None:
+                continue
+            lo = max(1, int(mn if mn is not None else 1))
+            hi = min(max(lo, int(mx if mx is not None else lo + 10)), 115)
+            candidates[name.lower()] = {
+                "area": name,
+                "min_level": lo,
+                "max_level": hi,
+                "avg_mob_level": row["avg_mob_level"],
+                "source": "areas_table",
+            }
+
+        for ae in self.db.get_world_knowledge_entries(category="area", limit=400):
+            name = normalize_area_name(str(ae.get("name") or "").strip())
+            if not name:
+                continue
+            st = ae.get("structured") or {}
+            mn = st.get("min_level")
+            mx = st.get("max_level")
+            if mn is None and mx is None:
+                continue
+            lo = max(1, int(mn if mn is not None else 1))
+            hi = min(max(lo, int(mx if mx is not None else lo + 10)), 115)
+            kl = name.lower()
+            if kl not in candidates or ae.get("provenance") == "live_observation":
+                candidates[kl] = {
+                    "area": name,
+                    "min_level": lo,
+                    "max_level": hi,
+                    "avg_mob_level": candidates.get(kl, {}).get("avg_mob_level"),
+                    "source": f"world_intel:{ae.get('provenance') or 'documented'}",
+                }
+
+        hub_or_non_hunt_markers = (
+            "limbo",
+            "arena",
+            "void",
+            "immortal",
+            "guild",
+            "clan",
+            "cq",
+            "unknown",
+        )
+        added = 0
+        for kl, info in candidates.items():
+            if kl in existing_rows and str(existing_rows[kl].get("source") or "") == "user_seed":
+                continue
+            if kl in quest_names_low or kl in ("test", "kill yigos", "quest", "quests") or kl.startswith("kill "):
+                continue
+            lo = int(info["min_level"])
+            hi = int(info["max_level"])
+            if "becklineon" in kl:
+                lo = max(lo, 35)
+                hi = max(hi, 45)
+            if lo > max_target_level + 5:
+                continue
+            # Skip ultra-wide catch-alls (e.g. 0-115 global towns) unless already seeded
+            if lo <= 1 and hi >= 90 and kl not in existing_rows:
+                continue
+            if any(m in kl for m in hub_or_non_hunt_markers) and kl not in existing_rows:
+                continue
+            mid = (lo + min(hi, max_target_level)) / 2.0
+            est_xp = round(max(800.0, 900.0 + mid * 280.0), 1)
+            prev = existing_rows.get(kl)
+            self.db.upsert_area_ladder(
+                area=info["area"],
+                min_level=lo,
+                max_level=min(max_target_level + 15, hi),
+                hub=(prev.get("hub") if prev else "Knat"),
+                source=str(info["source"]),
+                verified=bool(prev.get("verified")) if prev else ("live_observation" in str(info["source"])),
+                route_hint=prev.get("route_hint") if prev else None,
+                notes=(prev.get("notes") if prev else f"Auto-synced Lv {lo}-{hi} from {info['source']}"),
+                est_xp_per_hour=(float(prev["est_xp_per_hour"]) if (prev and float(prev.get("est_xp_per_hour") or 0) > 0) else est_xp),
+            )
+            if prev is None:
+                added += 1
+        return added
+
+    def seed_defaults(self) -> None:
+        for row in SEEDED_AREA_LADDER:
+            self.db.upsert_area_ladder(
+                area=row["area"],
+                min_level=row["min_level"],
+                max_level=row["max_level"],
+                hub=row["hub"],
+                source=row["source"],
+                verified=row["verified"],
+                route_hint=row["route_hint"],
+                notes=row["notes"],
+                est_xp_per_hour=row["est_xp_per_hour"],
+            )
+        self.sync_area_ladder_from_world_knowledge(max_target_level=100)
+        existing_roaming = {r["mob_pattern"] for r in self.db.get_roaming_aggro()}
+        for rm in SEEDED_ROAMING_AGGRO:
+            if rm["mob_pattern"] not in existing_roaming:
+                self.db.upsert_roaming_aggro(
+                    rm["mob_pattern"],
+                    rm["mob_name"],
+                    source=rm["source"],
+                    notes=rm["notes"],
+                    increment_incidents=False,
+                )
 
     def _runtime_area_ladder_rows(self, area_name: Optional[str] = None) -> list[dict[str, Any]]:
         """Read existing ladder rows plus immutable reference facts; never seed or mutate the DB."""
