@@ -474,6 +474,7 @@ class SuppliesManager:
         equipment: Optional[Any] = None,
         bosses: Optional[Any] = None,
         report_path: str = "docs/supplies_report.txt",
+        auto_seed: bool = True,
         knowledge: Optional[Any] = None,
         world_intel: Optional[Any] = None,
         clock: Optional[Callable[[], float]] = None,
@@ -490,6 +491,8 @@ class SuppliesManager:
         self._clock = clock or getattr(gate, "_clock", None) or time.monotonic
         self._wall_clock = wall_clock
         self._restock_backoff_until: float = 0.0
+        if auto_seed:
+            self.seed_unverified_supplies()
 
     def _now_utc(self) -> float:
         if self._wall_clock is not None:
@@ -512,6 +515,41 @@ class SuppliesManager:
     # ------------------------------------------------------------------
     # 1. Seeded Unverified Facts & Order Membership Flag
     # ------------------------------------------------------------------
+    def seed_unverified_supplies(self) -> int:
+        existing_keys = {
+            row["item_key"]
+            for row in self.db.conn.execute("SELECT item_key FROM consumables").fetchall()
+        }
+        inserted = 0
+        for seed in SEEDED_SUPPLIES:
+            if seed["item_key"] in existing_keys:
+                continue
+            self.db.upsert_consumable(
+                item_key=seed["item_key"],
+                item_name=seed["item_name"],
+                keyword=seed["keyword"],
+                item_type=seed["item_type"],
+                role=seed["role"],
+                effects=list(seed["effects"]),
+                count=seed["count"],
+                identified=seed["identified"],
+                raw_text=seed["raw_text"],
+                kind=seed["kind"],
+                effect_text=seed["effect_text"],
+                source_type=seed["source_type"],
+                source_name=seed["source_name"],
+                source_room_key=seed["source_room_key"],
+                price=seed["price"],
+                uses=seed["uses"],
+                item_level=seed["item_level"],
+                order_only=seed["order_only"],
+                needs_verification=seed["needs_verification"],
+                use_verb=seed.get("use_verb"),
+                requires_drop=seed.get("requires_drop"),
+            )
+            inserted += 1
+        return inserted
+
     def get_reference_supply_catalog(self, role: Optional[str] = None) -> list[dict[str, Any]]:
         """Read immutable supply references; they remain advisory until live verification is stored."""
         wanted = str(role or "").strip().lower()
