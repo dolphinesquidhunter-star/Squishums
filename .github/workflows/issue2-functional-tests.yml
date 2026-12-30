@@ -1,0 +1,41 @@
+name: Issue 2 functional inventory and knowledge tests
+
+on:
+  push:
+    branches:
+      - feature/issue2-functional-knowledge-2026-12-30
+    paths:
+      - dod_bot_pkg/**
+      - tests/**
+      - .github/workflows/issue2-functional-tests.yml
+  pull_request:
+    branches:
+      - main
+    paths:
+      - dod_bot_pkg/**
+      - tests/**
+      - .github/workflows/issue2-functional-tests.yml
+
+permissions:
+  contents: read
+
+jobs:
+  offline-functional-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out feature revision
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compile changed runtime modules
+        run: python -m py_compile dod_bot_pkg/db.py dod_bot_pkg/equipment.py
+      - name: Equipment, inventory isolation and reconciliation tests (synthetic offline)
+        run: python -m unittest discover -s tests -p 'test_equipment.py' -v
+      - name: World knowledge retrieval tests (synthetic offline)
+        run: python -m unittest discover -s tests -p 'test_world_intelligence.py' -v
+      - name: CommandGate interception and safety tests (synthetic offline)
+        run: python -m unittest discover -s tests -p 'test_command_gate.py' -v
+      - name: Check diff whitespace
+        run: git diff --check HEAD^...HEAD
