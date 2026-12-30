@@ -2267,3 +2267,11 @@ This section records subsequent implementation work without changing the origina
 - Updated the combat-heal fixture to return the parser-recognized explicit server success phrase `You feel better!` before the prompt. This preserves the runtime's requirement for positive heal evidence rather than weakening it to accept a bare prompt. Commit `e4ced102`; added `tests/test_run_analyzer.py` to the workflow filter in `14e68182`.
 - Made the serialized-login test poll up to three seconds for all three expected commands and logged-in state, rather than assuming a 150ms completion window. Added the test file to the workflow path filter. Commits `376750bd` and `c1588684`. This addresses test nondeterminism; it does not change login runtime behavior.
 - Exact-head CI after these changes is pending. Older 603/604-test runs are historical evidence only and do not certify the current branch.
+
+
+### Transport caller verification — 2026-12-30
+- Caller trace found `BotOrchestrator` treated `ship_res["boarded"]` as completed navigation, despite `WorldMapper.board_transport` deliberately returning `boarded=True` when the board command was accepted but destination docking was not verified. This could increment travel progress and suppress navigation recovery while still at sea or at an unverified location.
+- Added `_transport_trip_verified`, requiring all three result flags: `boarded`, `docked`, and `verified`. The travel branch now increments steps and avoids failure recovery only when this predicate passes.
+- Added `test_transport_result_requires_verified_docking` for all false/true combinations and included both orchestrator runtime and test file in functional CI path filters.
+- Commits: `e67f48cd` (runtime), `c1354b19` (test), `53cc6a6b` (CI path).
+- This is a caller-level safety fix; direct mapper transport regression remains separately covered by `test_07_gates_type_cmd_portals_ships_and_fares`.
