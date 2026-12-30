@@ -51,6 +51,7 @@ class ZeroImporterContractTests(unittest.TestCase):
             "_seed_process_lessons",
             "seed_default_fix_rules",
             "seed_world_to_brain",
+            "_seed_world_graph_into_brain",
         }
         violations = []
         for path in PACKAGE.rglob("*.py"):
