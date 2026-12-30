@@ -40,11 +40,15 @@ class PersistentKnowledgeStore:
             self._owns_connection = True
         else:
             self.conn = db_or_connection
-        self.available = (
-            self._table_exists("issue2_cartobot_records")
-            and self._table_exists("issue2_cartobot_assets")
-        )
+        # Knowledge availability is defined by the whole operational corpus, not only
+        # the optional Cartobot capture tables.
+        self.available = any(self._table_exists(name) for name in (
+            "issue2_cartobot_records", "knowledge_claims", "world_knowledge_entries",
+            "help_topics", "skills", "quest_catalog", "rooms", "raw_logs",
+        ))
         self._sources = self._load_sources()
+        self.full_text_index_available = self._table_exists("botbrain_knowledge_fts")
+        self.repository_index_available = self._table_exists("botbrain_repository_fts")
 
     def close(self) -> None:
         """Close only a file-backed read-only sidecar, not a shared BotDatabase."""
@@ -489,6 +493,131 @@ class PersistentKnowledgeStore:
             "verification_status": "not_live_verified", **self.provenance,
         }
 
+    def knowledge_index_status(self) -> dict[str, Any]:
+        """Report indexed coverage without implying every source fact is verified."""
+        report: dict[str, Any] = {
+            "database_full_text_available": bool(self._table_exists("botbrain_knowledge_fts")),
+            "repository_full_text_available": bool(self._table_exists("botbrain_repository_fts")),
+            "indexed_database_tables": 0, "database_source_rows": 0,
+            "indexed_database_rows": 0, "unindexed_or_nontext_rows": None,
+            "repository_tracked_files": None, "repository_unaccounted_files": None,
+        }
+        if self._table_exists("botbrain_knowledge_index_manifest"):
+            row = self.conn.execute(
+                "SELECT COUNT(*),COALESCE(SUM(source_rows),0),"
+                "COALESCE(SUM(indexed_rows),0),COALESCE(SUM(empty_or_nontext_rows),0) "
+                "FROM botbrain_knowledge_index_manifest"
+            ).fetchone()
+            report.update({
+                "indexed_database_tables": int(row[0]), "database_source_rows": int(row[1]),
+                "indexed_database_rows": int(row[2]), "unindexed_or_nontext_rows": int(row[3]),
+            })
+        if self._table_exists("botbrain_repository_index_state"):
+            row = self.conn.execute(
+                "SELECT tracked_files,indexed_text_files,indexed_binary_files,excluded_files,"
+                "text_chunks,archive_entries,git_commit,indexed_at_utc "
+                "FROM botbrain_repository_index_state WHERE singleton=1"
+            ).fetchone()
+            if row:
+                report.update({
+                    "repository_tracked_files": int(row[0]),
+                    "repository_text_files": int(row[1]),
+                    "repository_binary_files": int(row[2]),
+                    "repository_excluded_files": int(row[3]),
+                    "repository_text_chunks": int(row[4]),
+                    "repository_archive_entries": int(row[5]),
+                    "repository_commit": row[6], "repository_indexed_at_utc": row[7],
+                    "repository_unaccounted_files": 0,
+                })
+        return report
+
+    def search_all_knowledge(
+        self, query: str, *, limit: int = 20,
+        source_tables: Optional[list[str]] = None,
+        include_repository: bool = False,
+        include_engineering: bool = False,
+    ) -> list[dict[str, Any]]:
+        """Search all indexed DB facts and, optionally, repository source text with provenance.
+
+        Search results are evidence leads, never automatic promotion to verified truth.
+        Engineering source/tests are omitted from the gameplay-facing repository result
+        set unless explicitly requested.
+        """
+        clean = str(query or "").strip()
+        tokens = list(dict.fromkeys(re.findall(r"[a-z0-9_]{2,}", clean.lower())))[:12]
+        if not tokens:
+            return []
+        cap = max(1, min(int(limit), 100))
+        match_expr = " OR ".join('"' + token.replace('"', '""') + '"*' for token in tokens)
+        results: list[dict[str, Any]] = []
+        seen: set[tuple[str, str, str]] = set()
+        if self._table_exists("botbrain_knowledge_fts"):
+            clauses = ["botbrain_knowledge_fts MATCH ?"]
+            args: list[Any] = [match_expr]
+            if source_tables:
+                names = [str(x) for x in source_tables if re.fullmatch(r"[A-Za-z0-9_]+", str(x))]
+                if names:
+                    clauses.append("source_table IN (" + ",".join("?" for _ in names) + ")")
+                    args.extend(names)
+            try:
+                rows = self.conn.execute(
+                    "SELECT source_table,source_key,evidence_class,content "
+                    "FROM botbrain_knowledge_fts WHERE " + " AND ".join(clauses) +
+                    " ORDER BY bm25(botbrain_knowledge_fts) LIMIT ?",
+                    (*args, cap),
+                ).fetchall()
+            except sqlite3.Error:
+                rows = []
+            for row in rows:
+                item = {
+                    "source_table": row["source_table"], "source_key": row["source_key"],
+                    "evidence_class": row["evidence_class"],
+                    "content": str(row["content"] or "")[:2400],
+                    "source_kind": "operational_database",
+                    "verification_status": "preserve_source_status_do_not_promote",
+                }
+                key = (item["source_kind"], str(item["source_table"]), str(item["source_key"]))
+                if key not in seen:
+                    seen.add(key)
+                    results.append(item)
+        if include_repository and self._table_exists("botbrain_repository_fts") and len(results) < cap:
+            clauses = ["botbrain_repository_fts MATCH ?"]
+            args = [match_expr]
+            if not include_engineering:
+                clauses.append("category NOT IN ('engineering_source','engineering_test','configuration_or_identity')")
+            try:
+                rows = self.conn.execute(
+                    "SELECT source_path,category,archive_entry,line_start,line_end,content "
+                    "FROM botbrain_repository_fts WHERE " + " AND ".join(clauses) +
+                    " ORDER BY bm25(botbrain_repository_fts) LIMIT ?",
+                    (*args, cap - len(results)),
+                ).fetchall()
+            except sqlite3.Error:
+                rows = []
+            for row in rows:
+                item = {
+                    "source_path": row["source_path"], "category": row["category"],
+                    "archive_entry": row["archive_entry"],
+                    "line_start": row["line_start"], "line_end": row["line_end"],
+                    "content": str(row["content"] or "")[:2400],
+                    "source_kind": "repository_source",
+                    "verification_status": "reference_only_requires_domain_validation",
+                }
+                key = (item["source_kind"], str(item["source_path"]), str(item["archive_entry"]))
+                if key not in seen:
+                    seen.add(key)
+                    results.append(item)
+        return results[:cap]
+
+    def search_repository_sources(
+        self, query: str, *, limit: int = 20, include_engineering: bool = False
+    ) -> list[dict[str, Any]]:
+        """Search repository files and archive members, retaining exact path and line ranges."""
+        return self.search_all_knowledge(
+            query, limit=limit, include_repository=True,
+            include_engineering=include_engineering,
+        )
+
     def decision_context(
         self, *, area: Optional[str] = None, room_vnum: Optional[int] = None,
         target_mob: Optional[str] = None, class_name: Optional[str] = None,
@@ -503,6 +632,8 @@ class PersistentKnowledgeStore:
             "help_topics": [], "map_assets": [], "cautions": [],
             "evidence_class": "historical_documented_unreconciled",
             "verification_status": "not_live_verified",
+            "related_evidence": [],
+            "knowledge_index_status": self.knowledge_index_status(),
         }
         search_hint = area or target_mob or class_name or ""
         if area:
@@ -535,4 +666,31 @@ class PersistentKnowledgeStore:
         result["map_assets"] = list({
             item["asset_id"]: item for item in result["map_assets"]
         }.values())
+        # Cross-domain search connects claims, source observations, danger/death data,
+        # help/skills/quests and imported Cartobot records to the active decision.
+        # Exact source status and provenance are retained on every returned record.
+        hints = [x for x in (area, target_mob, class_name) if x]
+        related: list[dict[str, Any]] = []
+        seen_related: set[tuple[str, str]] = set()
+        operational_tables = [
+            "knowledge_claims", "knowledge_claim_evidence", "world_knowledge_entries",
+            "world_relationships", "help_topics", "knowledge_unparsed_segments",
+            "mob_danger_stats", "mob_encounters", "death_analyses", "kill_history",
+            "mobs", "mob_spawns", "mob_respawns", "rooms", "room_exits",
+            "raw_logs", "decision_traces", "quest_catalog", "skills", "items",
+            "npc_instructions", "issue2_cartobot_records",
+        ]
+        if room_vnum is not None:
+            hints.append(str(room_vnum))
+        for hint in hints:
+            for item in self.search_all_knowledge(hint, limit=8, source_tables=operational_tables):
+                key = (str(item.get("source_table")), str(item.get("source_key")))
+                if key not in seen_related:
+                    seen_related.add(key)
+                    related.append(item)
+                if len(related) >= 24:
+                    break
+            if len(related) >= 24:
+                break
+        result["related_evidence"] = related
         return result
