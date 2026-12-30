@@ -95,6 +95,48 @@ class TestSurvivalPlanner(unittest.TestCase):
         # Bread still <= 3 sends (in fact cooldown prevents even retrying it)
         self.assertLessEqual(len([c for c in sent if c == "eat bread"]), 3)
 
+
+    def test_practiced_create_food_precedes_local_shop_food(self) -> None:
+        self.db.update_character_vitals(resource_type="mana", resource_cur=120, position="standing", in_combat=0)
+        self.db.upsert_skill("Cleric", "Spell", 5, "create food", 90)
+        self.db.upsert_character_skill(
+            char_name="TestBot", class_name="Cleric", skill_type="Spell",
+            skill_name="create food", unlocked_level=5, current_pct=90,
+            adept_pct=90, category="survival",
+        )
+        sent: list[str] = []
+        inv = ["You are carrying:", "  nothing."]
+
+        async def transport(cmd: str) -> list[str]:
+            sent.append(cmd)
+            if cmd == "cast 'create food'":
+                return ["a crusty loaf suddenly appears."]
+            if cmd == "look":
+                return ["Temple Square", "A crusty loaf lies here.", "[Exits: north]"]
+            if cmd == "get loaf":
+                inv[:] = ["You are carrying:", "  a crusty loaf"]
+                return ["You get a crusty loaf."]
+            if cmd == "inventory":
+                return list(inv)
+            if cmd == "eat loaf":
+                return ["You eat a crusty loaf."]
+            return ["Ok."]
+
+        gate = CommandGate(self.db, transport, clock=self.clock)
+        planner = SurvivalPlanner(self.db, gate, clock=self.clock)
+        planner._local_affordable_food_offers = lambda room_key: [{
+            "dist": 0, "step_dir": None, "room_key": self.db.get_character_state().get("room_key"),
+            "item_name": "a red apple", "keyword": "apple", "price": 1,
+            "currency": "copper", "price_copper": 1,
+        }]
+        result = asyncio.run(planner.satisfy_hunger(
+            inventory_lines=["You are carrying:", "  nothing."], room_lines=[]
+        ))
+        self.assertTrue(result.satisfied)
+        self.assertEqual(result.source_used, "create_food")
+        self.assertIn("cast 'create food'", sent)
+        self.assertNotIn("buy apple", sent)
+
     def test_hilorex_and_room_and_auto_learn_food(self) -> None:
         sent: list[str] = []
         inv_state = ["You are carrying:", "  nothing."]
