@@ -2366,11 +2366,13 @@ class SurvivalPlanner:
             char_class, "create spring", char_lvl, char_name=char_name
         )
         spring_min_pos = str(spring_eval.get("min_pos") or "").strip().lower()
+        spring_position = str(st.get("position") or "").strip().lower()
+        spring_awake = spring_position not in {"sleep", "sleeping"}
         spring_combat_ok = (
             not bool(st.get("in_combat"))
             or spring_min_pos in {"fighting", "berserk", "aggressive", "defensive", "evasive"}
         )
-        if spring_eval.get("usable") and spring_combat_ok and not self.gate.is_on_cooldown("water:create_spring"):
+        if spring_eval.get("usable") and spring_awake and spring_combat_ok and not self.gate.is_on_cooldown("water:create_spring"):
             cmd = "cast 'create spring'"
             commands_tried.append(cmd)
             try:
