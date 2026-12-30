@@ -11,10 +11,6 @@ on:
       - dod_bot_pkg/cartobot_web.py
       - dod_bot_pkg/skills.py
       - dod_bot_pkg/db_verify.py
-      - dod_bot_pkg/knowledge.py
-      - dod_bot_pkg/cartobot_web.py
-      - dod_bot_pkg/skills.py
-      - dod_bot_pkg/db_verify.py
       - dod_bot_pkg/planner.py
       - dod_bot_pkg/db.py
       - dod_bot_pkg/knowledge_access.py
@@ -28,6 +24,10 @@ on:
       - main
       - chatgpt/issue2-functional-work-2026-12-30
     paths:
+      - dod_bot_pkg/knowledge.py
+      - dod_bot_pkg/cartobot_web.py
+      - dod_bot_pkg/skills.py
+      - dod_bot_pkg/db_verify.py
       - dod_bot_pkg/brain.py
       - dod_bot_pkg/planner.py
       - dod_bot_pkg/db.py
