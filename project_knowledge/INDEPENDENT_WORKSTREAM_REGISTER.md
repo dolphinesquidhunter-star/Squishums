@@ -84,3 +84,61 @@ Claude's Audit branch exists at observed head 3da594a2d1df6507a0d7505332dc2d9954
 ## Completion rules
 
 Offline tests are not live gameplay proof. DB integrity is not proof of safe public distribution or complete coverage. A row in SQLite is not proof of runtime use. No issue/PR is marked complete. No merge, rebase, force-push, main-branch change, live MUD connection, or production DB mutation was performed.
+
+
+## Follow-up verification — 2026-12-30
+
+### Private database repository verification
+
+- Located and independently rechecked the private repository `Squishums-private-data`; its default branch is `main`.
+- Latest database commit: `e42f1c7631a68d5b62ea99683a9ded018a27c316`.
+- `dod_master.db` is stored through Git LFS at 138,002,432 bytes with SHA-256 `07ce7c30e940f35a3e21f72ca13df5bc44af034047af88476583fbc03fe43712`.
+- Private repository workflow run [52630110130](https://github.com/dolphinesquidhunter-star/Squishums-private-data/actions/runs/52630110130) completed successfully. Logs confirm source download, exact byte-size/hash checks, SQLite `integrity_check = ok`, remote LFS re-fetch, and byte verification.
+- Workflow-summary defect remains: its Path, Branch, Commit, File size, SHA-256 and SQLite integrity fields render empty although the actual job checks passed.
+- This verifies the original DB's integrity and transfer, not that it has been enriched to meet PR #8's readiness thresholds. The DB coverage gaps recorded above remain.
+
+### Updated pull-request baseline
+
+| Ref / PR | Current state at follow-up | Head SHA |
+|---|---|---|
+| main | Unchanged default branch | `8ba04ff3913b31ddac3955eafef6d7dfd60c755e` |
+| PR #7 | Open draft; 38 commits; 14 changed files; 3 commits behind main | `499a8541a737eabca4a0f4ecaf866b67de74bd4b` |
+| PR #8 | Open draft; 75 commits; 18 changed files; based on PR #7 and 3 commits behind main | `75ba973d7a07372813c2a518bb747915b0c2cef3` |
+| PR #9 | Open draft; documentation-only independent register | `36e7b1afcecf6e11d950249610c0c95ce6ec9dde` |
+| PR #10 | New isolated Drive-import safety fix; open draft; 3 files | `dbeb1f05ebad95f1a65974fa048e6110f67068b6` |
+
+PR #8's latest configured CI run [52627922145](https://github.com/dolphinesquidhunter-star/Squishums/actions/runs/52627922145) passed. It exercises 66 targeted tests across nine suites and Python compilation; it is not a full repository test run.
+
+### Additional code-review findings
+
+| ID | Severity | Finding | Evidence / required follow-up |
+|---|---|---|---|
+| CHATGPT-KNOW-01 | S2 | PR #8 readiness counts do not prove complete class or archive coverage. | `brain.py::inspect_persistent_knowledge` counts 13 distinct class strings from `skills`, but does not verify the exact class set or each class's complete SLIST/level coverage. `archive_records` checks only a total minimum of 5,991; it does not validate per-dataset counts. `cartobot_exits` requires only one row. Add exact class and dataset-level coverage checks and negative fixtures. |
+| CHATGPT-KNOW-02 | S2 | `knowledge_access.py` is not connected to the core runtime and its required FTS tables are absent from the canonical `SCHEMA_SQL`. | No imports/call sites were found in BotBrain, planner, hunting, bosses, mapper, world intelligence or the relevant tests. `KnowledgeRepository.available` therefore remains false for a standard database created from the branch schema unless an external process creates the missing tables. Either complete the schema/index/build/runtime path or remove/defer the unused layer. |
+| CHATGPT-KNOW-03 | S3 | `KnowledgeRepository.run_template()` rejects normal SELECT statements. | Its guard uses `r"(?is)^SELECT\\\\b"` (literal backslash plus b rather than a word boundary); a direct Python check confirms `SELECT 1` does not match. Add tests for valid SELECT, prohibited writes, comments and multi-statement SQL before enabling this path. |
+| CHATGPT-DB-03 | S2 | Drive-import preflight was stronger than its post-copy success handling. | In main's `server.ts`, the final verification result was parsed but its timeout, exit code and `ok` value were ignored; the endpoint could return `ok: true` after a failed final check. |
+| CHATGPT-DB-04 | S2 | Database import can replace the workspace DB without an explicit BotBrain-stopped check. | The import route backs up and renames the database path but does not check whether the running BotBrain still has the previous SQLite file open. Require a stopped/closed brain or implement a controlled stop-import-restart protocol before using this route operationally. |
+| CHATGPT-DB-05 | S3 | The Drive-import verifier's schema gate is intentionally narrow but its reported schema-match count is not enforced. | `db_import_verify.py` rejects missing eight core tables; it reports matching versus expected schema-table counts but does not fail on a low match count. Keep this distinct from PR #8's later data-coverage gate and test old-schema imports explicitly. |
+| CHATGPT-START-01 | S3 | Workbench Start Brain does not request the existing-DB requirement. | The UI posts an empty body to `/api/ops/brain/start`; the server only adds `--require-existing-db` when `requireExistingDb === true`. A missing DB can therefore be created as a blank SQLite file and then gated as empty. It does not authorize gameplay, but it contradicts the strict existing-database startup contract. |
+| CHATGPT-TEST-01 | S2 | The named offline level 1–100/remort test is a checkpoint-planning fixture, not a progression simulation. | `test_09_offline_progression_lv1_to_100_and_dualclass_remort` manually writes levels 1, 10, 25, 50, 75, 80, 90 and 100 into character state, seeds seven Warrior skills, and uses a fake transport. It tests planning/remort decisions but not XP gain, combat-driven level-ups, quests, or continuous autonomous progression. |
+
+### Independent implementation completed
+
+Created isolated draft [PR #10](https://github.com/dolphinesquidhunter-star/Squishums/pull/10) from current main. It:
+- Fails the Drive import request if final on-disk verification times out, exits nonzero, cannot be parsed, or reports `ok: false`.
+- Restores the previous database and available WAL/SHM sidecars on failure, or removes the newly copied DB when no prior DB existed.
+- Adds a route regression that passes staged verification, injects a failure in final verification, and checks that the original database bytes are restored.
+- Adds focused CI for the route tests and TypeScript type-check.
+
+PR #10 Actions run [52650419017](https://github.com/dolphinesquidhunter-star/Squishums/actions/runs/52650419017) completed successfully: dependency installation, Drive database import route tests, and TypeScript type-check all passed. PR #10 remains draft and unmerged; main was not modified.
+
+### Updated priority and ownership
+
+1. **Hydrogen — highest priority:** build a staging copy from the verified original DB plus the accepted Dec 28 archive; preserve the original DB/hash; validate all row and asset counts; do not claim readiness until the real staged DB passes the exact PR #8 checks. Keep missing shop/shop-item/passage data explicit and do not synthesize it.
+2. **Hydrogen — readiness correctness:** validate exact class identities and per-class SLIST/level coverage; validate each archive dataset separately, not only aggregate totals; add failure tests for missing classes, incomplete skills, and missing map/data subsets.
+3. **Hydrogen — decision-path completion:** trace shopkeepers, shop inventories/prices, drops, passages, item acquisition and map topology through real database queries to planner decisions and CommandGate outcomes. Current DB has no shop/shop-item/passage rows and only 25 mob-drop rows.
+4. **ChatGPT — independent main-branch maintenance:** PR #10 contains the first completed isolated fix. Next candidates are the Start Brain existing-DB contract and a safe import-while-brain-running guard, each with tests and separate review.
+5. **ChatGPT + Claude — reconciliation:** compare future Claude audit findings with this register and Hydrogen's commits without duplicating the exhaustive audit.
+6. **Issue #2 completion:** source dispositions remain 0/71,588 in the latest PR #7 inventory; functional integration and live verification remain incomplete. The synthetic progression fixture is not live or continuous progression proof.
+
+No PR was merged, no default-branch code was changed, and no production/Drive database was modified.
