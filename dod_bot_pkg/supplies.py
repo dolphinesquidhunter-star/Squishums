@@ -474,7 +474,7 @@ class SuppliesManager:
         equipment: Optional[Any] = None,
         bosses: Optional[Any] = None,
         report_path: str = "docs/supplies_report.txt",
-        auto_seed: bool = True,
+        auto_seed: bool = False,
         knowledge: Optional[Any] = None,
         world_intel: Optional[Any] = None,
         clock: Optional[Callable[[], float]] = None,
