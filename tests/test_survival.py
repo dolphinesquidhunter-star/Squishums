@@ -216,6 +216,34 @@ class TestSurvivalPlanner(unittest.TestCase):
         self.assertIsNone(missing)
         self.assertEqual(sent, ["list"])
 
+    def test_live_shop_offer_normalizes_article_before_matching(self) -> None:
+        room_key = self.db.get_character_state().get("room_key")
+
+        async def transport(cmd: str) -> list[str]:
+            if cmd == "list":
+                return ["5 copper an apple"]
+            return []
+
+        gate = CommandGate(self.db, transport, clock=self.clock)
+        planner = SurvivalPlanner(self.db, gate, clock=self.clock)
+        offer = asyncio.run(planner._verify_live_shop_offer(room_key, "apple"))
+        self.assertIsNotNone(offer)
+        self.assertEqual(offer["price"], 5)
+
+    def test_live_shop_offer_rejects_room_change_during_list(self) -> None:
+        room_key = self.db.get_character_state().get("room_key")
+
+        async def transport(cmd: str) -> list[str]:
+            if cmd == "list":
+                self.db.update_character_vitals(room_key="different-room")
+                return ["5 copper an apple"]
+            return []
+
+        gate = CommandGate(self.db, transport, clock=self.clock)
+        planner = SurvivalPlanner(self.db, gate, clock=self.clock)
+        offer = asyncio.run(planner._verify_live_shop_offer(room_key, "an apple"))
+        self.assertIsNone(offer)
+
     def test_live_shop_offer_rejects_missing_or_changed_stock(self) -> None:
         room_key = self.db.get_character_state().get("room_key")
 
