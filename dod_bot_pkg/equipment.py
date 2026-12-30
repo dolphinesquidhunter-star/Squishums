@@ -1282,6 +1282,8 @@ class EquipmentManager:
     def parse_equipment_output(self, lines: list[str]) -> dict[str, str]:
         worn: dict[str, str] = {}
         slot_counts: dict[str, int] = {}
+        saw_equipment_header = False
+        saw_explicit_empty = False
         damaged_items: list[dict[str, Any]] = []
         worn_copy_counts: dict[str, int] = {}
         st = self.db.get_character_state()
@@ -1290,7 +1292,11 @@ class EquipmentManager:
             if not clean:
                 continue
             low = clean.lower()
-            if low.startswith("you are using") or low == "nothing.":
+            if low.startswith("you are using"):
+                saw_equipment_header = True
+                continue
+            if low in ("nothing.", "nothing"):
+                saw_explicit_empty = saw_equipment_header
                 continue
             dur_hit = self.detect_durability_warning(clean, context="equipment")
             m = EQUIP_SLOT_LINE_RE.match(clean)
@@ -1329,13 +1335,25 @@ class EquipmentManager:
                             }
                         )
                     existing = self.db.get_equipped_gear(slot)
-                    if not existing or not str(existing[0].get("item_name") or "").strip():
+                    old_name = str(existing[0].get("item_name") or "").strip() if existing else ""
+                    if not existing or old_name.casefold() != clean_item_name.casefold():
+                        item_key = None
+                        try:
+                            matches = self.db.find_items_by_name_or_keyword(clean_item_name)
+                            exact = next(
+                                (row for row in matches
+                                 if str(row.get("name") or "").casefold() == clean_item_name.casefold()),
+                                None,
+                            )
+                            item_key = str(exact.get("item_key")) if exact and exact.get("item_key") else None
+                        except Exception:
+                            item_key = None
                         self.db.upsert_equipped_gear(
                             slot=slot,
-                            item_key=None,
+                            item_key=item_key,
                             item_name=clean_item_name,
                             keyword=kw_derived,
-                            score=0.0,
+                            score=float(existing[0].get("score") or 0.0) if existing else 0.0,
                         )
                     continue
             self.db.log_unknown_line(
@@ -1345,7 +1363,14 @@ class EquipmentManager:
                 room_vnum=st.get("room_vnum"),
                 in_combat=bool(st.get("in_combat")),
             )
-        if worn:
+        if worn or saw_explicit_empty:
+            # Only a complete equipment response is authoritative. Partial/unheaded text
+            # never deletes state; explicit listings clear old slots absent from the result.
+            current_slots = {str(slot).lower() for slot in worn}
+            for previous in self.db.get_equipped_gear():
+                previous_slot = str(previous.get("slot") or "").lower()
+                if previous_slot and previous_slot not in current_slots:
+                    self.db.remove_equipped_gear(previous_slot)
             self.db.set_kv("worn_item_copies", worn_copy_counts)
             self.db.set_kv("damaged_worn_items", damaged_items)
             self.db.set_kv("repair_severe", any(bool(d.get("severe")) for d in damaged_items))

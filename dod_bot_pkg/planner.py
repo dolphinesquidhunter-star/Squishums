@@ -209,6 +209,36 @@ class TaskPlanner:
             "persistent_knowledge_context": persistent_context,
         }
 
+    def _rank_in_room_mobs(
+        self, mobs_here: list[str], player_state: dict[str, Any]
+    ) -> list[tuple[float, int, int, str, dict[str, Any], dict[str, Any]]]:
+        """Rank using live safety/XP/consider first and archive caution as a tie-break."""
+        if self.hunting is None:
+            return []
+        ranked: list[tuple[float, int, int, str, dict[str, Any], dict[str, Any]]] = []
+        for mob_name in mobs_here:
+            excluded, _ = self.hunting.is_excluded_mob(
+                mob_name, player_state, room_key=player_state.get("room_key")
+            )
+            if excluded:
+                continue
+            unified = self._query_unified(
+                mob_name, domain="combat_encounter", entity_type="mob",
+                player_state=player_state,
+            )
+            if unified.get("avoid_mob"):
+                continue
+            xp_rate = self.hunting.score_mob_xp_per_min(mob_name, player_state)
+            verified_rank = 0 if self._mob_is_consider_verified(mob_name) else 1
+            archive_guidance = self._persistent_archive_mob_guidance(mob_name, player_state)
+            archive_caution_rank = 1 if archive_guidance.get("advisory_caution") else 0
+            ranked.append((
+                xp_rate, verified_rank, archive_caution_rank,
+                mob_name, unified, archive_guidance,
+            ))
+        ranked.sort(key=lambda row: (-row[0], row[1], row[2], row[3]))
+        return ranked
+
     def _persistent_archive_mob_guidance(
         self, mob_name: str, player_state: Optional[dict[str, Any]] = None
     ) -> dict[str, Any]:
@@ -1777,30 +1807,10 @@ class TaskPlanner:
         # Active target selection in current room or routing to rooms with safe mobs
         if self.hunting is not None:
             mobs_here = self.hunting._mobs_in_current_room(player_state)
-            safe_ranked: list[tuple[float, int, int, str, dict[str, Any], dict[str, Any]]] = []
-            for mname in mobs_here:
-                excl, _ = self.hunting.is_excluded_mob(
-                    mname, player_state, room_key=player_state.get("room_key")
-                )
-                if excl:
-                    continue
-                ug_m = self._query_unified(
-                    mname,
-                    domain="combat_encounter",
-                    entity_type="mob",
-                    player_state=player_state,
-                )
-                if ug_m.get("avoid_mob"):
-                    continue
-                xp_rate = self.hunting.score_mob_xp_per_min(mname, player_state)
-                verified_rank = 0 if self._mob_is_consider_verified(mname) else 1
-                archive_guidance = self._persistent_archive_mob_guidance(mname, player_state)
-                archive_caution_rank = 1 if archive_guidance.get("advisory_caution") else 0
-                safe_ranked.append((xp_rate, verified_rank, archive_caution_rank, mname, ug_m, archive_guidance))
+            safe_ranked = self._rank_in_room_mobs(mobs_here, player_state)
             if safe_ranked:
                 # Historical Cartobot evidence is only a secondary tie-break; live exclusions,
                 # current XP/min and current consider verification retain precedence.
-                safe_ranked.sort(key=lambda x: (-x[0], x[1], x[2], x[3]))
                 best_mob = safe_ranked[0][3]
                 best_ug = safe_ranked[0][4]
                 best_archive = safe_ranked[0][5]

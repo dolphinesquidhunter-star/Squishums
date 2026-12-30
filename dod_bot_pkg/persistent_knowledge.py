@@ -176,9 +176,15 @@ class PersistentKnowledgeStore:
                  "verification_status": "not_live_verified"} for r in rows]
 
     def search_shops(self, query: str = "", limit: int = 20) -> dict[str, Any]:
-        if not self._table_exists("shops") or not self._table_exists("shop_items"):
-            return {"available": False, "shops": [], "shop_items": [],
-                    "reason": "shop tables absent from accessible operational DB snapshot"}
+        shop_cols = self._columns("shops")
+        item_cols = self._columns("shop_items")
+        if not {"shop_key", "shopkeeper", "area"}.issubset(shop_cols) or not {
+            "shop_key", "item_name"
+        }.issubset(item_cols):
+            return {
+                "available": False, "shops": [], "shop_items": [],
+                "reason": "required shop schema absent from accessible operational DB snapshot",
+            }
         q = f"%{query.lower()}%"
         shops = self.conn.execute(
             "SELECT * FROM shops WHERE LOWER(COALESCE(shopkeeper,'')) LIKE ? "
@@ -193,16 +199,41 @@ class PersistentKnowledgeStore:
             ).fetchall()
         else:
             items = []
+        counts = {
+            "shops": int(self.conn.execute("SELECT COUNT(*) FROM shops").fetchone()[0]),
+            "shop_items": int(self.conn.execute("SELECT COUNT(*) FROM shop_items").fetchone()[0]),
+        }
         return {
             "available": True, "shops": [dict(r) for r in shops],
             "shop_items": [dict(r) for r in items],
             "populated": bool(shops or items),
-            "source_table_counts": {
-                "shops": int(self.conn.execute("SELECT COUNT(*) FROM shops").fetchone()[0]),
-                "shop_items": int(self.conn.execute("SELECT COUNT(*) FROM shop_items").fetchone()[0]),
-            },
+            "source_table_counts": counts,
             "evidence_class": "accessible_operational_db_snapshot",
+            "verification_status": "documented_not_live_verified",
         }
+
+    def search_prices(self, query: str = "", limit: int = 30) -> list[dict[str, Any]]:
+        """Return recorded shop prices only; an empty result is not a zero-price quote."""
+        columns = self._columns("shop_items")
+        if not {"shop_key", "item_name", "price"}.issubset(columns):
+            return []
+        shop_columns = self._columns("shops")
+        join = " LEFT JOIN shops s ON s.shop_key=si.shop_key" if "shop_key" in shop_columns else ""
+        extra = ""
+        if join and {"shopkeeper", "area", "room_vnum"}.issubset(shop_columns):
+            extra = ",s.shopkeeper,s.area,s.room_vnum"
+        rows = self.conn.execute(
+            "SELECT si.*" + extra + " FROM shop_items si" + join
+            + " WHERE LOWER(si.item_name) LIKE ? "
+            "ORDER BY CAST(si.price AS INTEGER),si.item_name LIMIT ?",
+            (f"%{query.lower()}%", max(1, min(int(limit), 100))),
+        ).fetchall()
+        return [
+            {**dict(row), "source_table": "shop_items",
+             "evidence_class": "observed_shop_listing",
+             "verification_status": "documented_not_live_verified"}
+            for row in rows
+        ]
 
     def search_help_topics(self, query: str, limit: int = 12) -> list[dict[str, Any]]:
         if not self._table_exists("help_topics"):
@@ -233,6 +264,48 @@ class PersistentKnowledgeStore:
         return [{**dict(r), "source_table": "skills",
                  "evidence_class": "historical_skill_catalogue",
                  "verification_status": "documented_not_live_verified"} for r in rows]
+
+    def search_spells(
+        self, query: str = "", *, class_name: Optional[str] = None, limit: int = 20
+    ) -> dict[str, Any]:
+        skills = self.search_skills(query, class_name=class_name, limit=limit)
+        spells = [row for row in skills if "spell" in str(row.get("type") or "").lower()]
+        return {
+            "spells": spells,
+            "other_skills": [row for row in skills if row not in spells],
+            "help_topics": self.search_help_topics(query or class_name or "spell", limit=limit),
+            "class_name": class_name,
+            "evidence_class": "historical_skill_catalogue_and_captured_help",
+            "verification_status": "documented_not_live_verified",
+        }
+
+    def search_classes(self, query: str = "", limit: int = 20) -> dict[str, Any]:
+        if "class" not in self._columns("skills"):
+            return {"classes": [], "skills": [], "coverage": {"skills_rows": None}}
+        names = self.conn.execute(
+            "SELECT DISTINCT class FROM skills WHERE LOWER(class) LIKE ? "
+            "ORDER BY class LIMIT ?",
+            (f"%{query.lower()}%", max(1, min(int(limit), 100))),
+        ).fetchall()
+        classes = [str(row[0]) for row in names]
+        skills = []
+        if classes:
+            placeholders = ",".join("?" for _ in classes)
+            skills = [
+                dict(row) for row in self.conn.execute(
+                    f"SELECT class,type,level,name,adept_pct,updated_at FROM skills "
+                    f"WHERE class IN ({placeholders}) "
+                    "ORDER BY class,CAST(level AS INTEGER),name",
+                    classes,
+                ).fetchall()
+            ]
+        count = int(self.conn.execute("SELECT COUNT(*) FROM skills").fetchone()[0])
+        return {
+            "classes": classes, "skills": skills,
+            "coverage": {"skills_rows": count, "classes_returned": len(classes)},
+            "evidence_class": "historical_skill_catalogue",
+            "verification_status": "documented_not_live_verified",
+        }
 
     def search_quests(self, query: str, limit: int = 20) -> list[dict[str, Any]]:
         if not self._table_exists("quest_catalog"):
@@ -424,21 +497,42 @@ class PersistentKnowledgeStore:
         result: dict[str, Any] = {
             "provenance": self.provenance, "area": None, "room": None,
             "target_mobs": [], "target_mob_guidance": {"matched": False, "advisory_caution": False},
-            "class_skills": [], "map_assets": [], "cautions": [],
+            "class_skills": [], "spells": [], "class_catalogue": {},
+            "items": [], "drops": [], "shops": {}, "prices": [],
+            "quests": [], "trainers": {"quest_givers": [], "npc_instructions": []},
+            "help_topics": [], "map_assets": [], "cautions": [],
             "evidence_class": "historical_documented_unreconciled",
             "verification_status": "not_live_verified",
         }
+        search_hint = area or target_mob or class_name or ""
         if area:
             result["area"] = self.get_area(area)
             result["map_assets"] = self.get_map_assets(area=area, limit=8)
+            result["items"] = self.search_items(area, area=area, limit=8)
+            result["shops"] = self.search_shops(area, limit=5)
+            result["prices"] = self.search_prices(area, limit=8)
+            result["quests"] = self.search_quests(area, limit=5)
+            result["trainers"] = self.search_trainers(area, limit=5)
         if room_vnum is not None:
             result["room"] = self.get_room(int(room_vnum))
             result["map_assets"].extend(self.get_map_assets(room_vnum=int(room_vnum), limit=8))
         if target_mob:
             result["target_mobs"] = self.search_mobs(target_mob, limit=5)
             result["target_mob_guidance"] = self.mob_guidance(target_mob, character_level=level)
+            result["drops"] = self.search_drops(target_mob, limit=8)
+            result["items"].extend(self.search_items(target_mob, limit=5))
             if result["target_mob_guidance"].get("advisory_caution"):
                 result["cautions"].append(result["target_mob_guidance"])
         if class_name:
-            result["class_skills"] = self.search_skills("", class_name=class_name, limit=15)
+            result["class_skills"] = self.search_skills("", class_name=class_name, limit=20)
+            spell_data = self.search_spells("", class_name=class_name, limit=20)
+            result["spells"] = spell_data["spells"]
+            result["help_topics"] = spell_data["help_topics"]
+            result["class_catalogue"] = self.search_classes(class_name, limit=5)
+        elif search_hint:
+            result["help_topics"] = self.search_help_topics(search_hint, limit=6)
+        result["items"] = result["items"][:12]
+        result["map_assets"] = list({
+            item["asset_id"]: item for item in result["map_assets"]
+        }.values())
         return result
