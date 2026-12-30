@@ -133,12 +133,32 @@ def verify(path: Path) -> dict[str, Any]:
             "excluded_files,text_chunks,archive_entries FROM botbrain_repository_ref_state "
             "ORDER BY ref_name"
         ).fetchall():
-            prefix = f"@gitref/{row['ref_name']}/"
-            files = conn.execute(
-                "SELECT COUNT(*) FROM botbrain_repository_files "
-                "WHERE substr(source_path,1,?)=? AND instr(substr(source_path,?), '!')=0",
-                (len(prefix), prefix, len(prefix) + 1),
-            ).fetchone()[0]
+            if row["ref_name"] == "HEAD" and active_repository:
+                # HEAD is an alias for the checked-out active snapshot, not a separate
+                # @gitref/HEAD namespace. Reconcile it against the active file manifest.
+                files = active_tracked
+                head_matches_active = (
+                    row["git_commit"] == active_repository["git_commit"]
+                    and int(row["tracked_files"]) == active_repository["tracked_files"]
+                    and int(row["indexed_text_files"]) == active_repository["indexed_text_files"]
+                    and int(row["indexed_binary_files"]) == active_repository["indexed_binary_files"]
+                    and int(row["excluded_files"]) == active_repository["excluded_files"]
+                )
+                ref_complete = bool(head_matches_active and active_repository["complete"])
+            else:
+                prefix = f"@gitref/{row['ref_name']}/"
+                files = conn.execute(
+                    "SELECT COUNT(*) FROM botbrain_repository_files "
+                    "WHERE substr(source_path,1,?)=? AND instr(substr(source_path,?), '!')=0",
+                    (len(prefix), prefix, len(prefix) + 1),
+                ).fetchone()[0]
+                ref_complete = (
+                    int(row["tracked_files"]) == int(files)
+                    and int(row["tracked_files"]) == (
+                        int(row["indexed_text_files"]) + int(row["indexed_binary_files"])
+                        + int(row["excluded_files"])
+                    )
+                )
             refs.append({
                 "ref_name": row["ref_name"], "git_commit": row["git_commit"],
                 "tracked_files": int(row["tracked_files"]),
@@ -148,11 +168,7 @@ def verify(path: Path) -> dict[str, Any]:
                 "excluded_files": int(row["excluded_files"]),
                 "text_chunks": int(row["text_chunks"]),
                 "archive_entries": int(row["archive_entries"]),
-                "complete": int(row["tracked_files"]) == int(files) and
-                    int(row["tracked_files"]) == (
-                        int(row["indexed_text_files"]) + int(row["indexed_binary_files"])
-                        + int(row["excluded_files"])
-                    ),
+                "complete": ref_complete,
             })
 
         assets = conn.execute(
