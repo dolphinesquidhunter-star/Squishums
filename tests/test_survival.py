@@ -16,6 +16,12 @@ class TestWakeStandConfirmation(unittest.TestCase):
         self.assertFalse(SurvivalPlanner._wake_or_stand_confirmed(["You fail to wake."]))
         self.assertFalse(SurvivalPlanner._wake_or_stand_confirmed(["Huh?"]))
 
+    def test_rest_confirmation_is_separate_and_explicit(self) -> None:
+        self.assertTrue(SurvivalPlanner._rest_confirmed(["You sit down and rest your tired bones."]))
+        self.assertTrue(SurvivalPlanner._rest_confirmed(["You are already resting."]))
+        self.assertFalse(SurvivalPlanner._rest_confirmed(["Ok."]))
+        self.assertFalse(SurvivalPlanner._rest_confirmed(["You are too stunned to rest."]))
+
 
 class FakeClock:
     def __init__(self, t: float = 1000.0) -> None:
