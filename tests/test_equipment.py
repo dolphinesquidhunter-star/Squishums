@@ -138,7 +138,7 @@ class TestEquipmentManager(unittest.TestCase):
         self.assertEqual(gear, {"shield": "a wooden shield", "wield": "a silver sword"})
         self.assertEqual(self.db.get_character_snapshots("TestHero"), [])
 
-    def test_scores_two_items_picks_better_and_states_why(self) -> None
+    def test_scores_two_items_picks_better_and_states_why(self) -> None:
         gate = CommandGate(self.db, lambda c: asyncio.sleep(0, result=[]), clock=self.clock)
         surv = SurvivalPlanner(self.db, gate, clock=self.clock)
         eq = EquipmentManager(self.db, gate, surv)
