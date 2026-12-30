@@ -18,6 +18,7 @@ from dod_bot_pkg.config import BotConfig
 from dod_bot_pkg.db import BotDatabase
 from dod_bot_pkg.persistent_knowledge import PersistentKnowledgeStore
 from dod_bot_pkg.planner import TaskPlanner
+from dod_bot_pkg.skills import SkillsManager
 
 
 class TestPersistentKnowledgeStore(unittest.TestCase):
@@ -99,6 +100,56 @@ class TestPersistentKnowledgeStore(unittest.TestCase):
             finally:
                 sidecar.close()
             self.assertEqual(before, hashlib.sha256(path.read_bytes()).hexdigest())
+
+
+    def test_historical_class_slist_is_exposed_as_non_executable_catalogue(self):
+        rows = self.store.get_class_skills("Mage", max_level=10)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["name"], "fireball")
+        self.assertTrue(rows[0]["catalogue_only"])
+        self.assertFalse(rows[0]["executable"])
+        self.assertEqual(rows[0]["verification_status"], "historical_not_live_verified")
+
+    def test_skill_manager_uses_sidecar_catalogue_but_requires_live_character_slist(self):
+        class FakeDB:
+            def __init__(self):
+                self.character_rows = []
+
+            def get_character_state(self):
+                return {"char_name": "Test", "class_name": "Mage", "level": 10}
+
+            def get_unlocked_skills(self, class_name, level):
+                return []
+
+            def get_character_skills(self, char_name, class_name):
+                return list(self.character_rows)
+
+            def get_kv(self, key, default=None):
+                return default
+
+        db = FakeDB()
+        manager = SkillsManager(
+            db=db, gate=object(), survival=object(), persistent_knowledge=self.store
+        )
+        rows = manager.get_unlocked_skills_for_character()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["name"], "fireball")
+        self.assertTrue(rows[0]["catalogue_only"])
+        self.assertFalse(rows[0]["usable"])
+        self.assertFalse(rows[0]["needs_training"])
+
+        db.character_rows = [{
+            "skill_name": "fireball", "skill_type": "Spell", "unlocked_level": 10,
+            "current_pct": 0, "adept_pct": 95, "min_pos": None,
+            "required_style": None, "trainer_capped": False, "trainer_cap_pct": None,
+            "practice_verified": True, "practice_failed_reason": None,
+            "deferred_until_utc": None,
+        }]
+        live_rows = manager.get_unlocked_skills_for_character()
+        self.assertEqual(len(live_rows), 1)
+        self.assertFalse(live_rows[0]["catalogue_only"])
+        self.assertFalse(live_rows[0]["usable"])
+        self.assertTrue(live_rows[0]["needs_training"])
 
     def test_extended_decision_context_retrieves_classes_spells_prices_shops_drops_quests_trainers(self):
         ctx = self.store.decision_context(
@@ -418,6 +469,7 @@ class TestPlannerPersistentArchiveIntegration(unittest.TestCase):
                 self.assertTrue(brain.persistent_knowledge.available)
                 self.assertIsNot(brain.persistent_knowledge.conn, brain.db.conn)
                 self.assertIs(brain.planner.persistent_knowledge, brain.persistent_knowledge)
+                self.assertIs(brain.skills.persistent_knowledge, brain.persistent_knowledge)
                 self.assertIs(brain.knowledge_repo.conn, brain.persistent_knowledge.conn)
                 self.assertEqual(
                     brain.knowledge_repo.get_historical_dashboard(),
