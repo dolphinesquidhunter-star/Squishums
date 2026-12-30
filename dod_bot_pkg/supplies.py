@@ -592,6 +592,50 @@ class SuppliesManager:
         _, eff_copper = self.effective_funds()
         return eff_copper >= need_copper
 
+    async def _verify_live_shop_offer(
+        self, room_key: Optional[str], item_name: str
+    ) -> Optional[dict[str, Any]]:
+        """Require a current room-local list entry; cached shop rows never authorize buys."""
+        if not room_key or not item_name:
+            return None
+        state = self.db.get_character_state()
+        if str(state.get("room_key") or "") != str(room_key):
+            return None
+        try:
+            result = await self.gate.send(
+                "list", cooldown_key=f"supplies:live_shop_list:{room_key}"
+            )
+        except FailedActionError:
+            return None
+        if result.outcome != "ok" or not result.lines:
+            return None
+        if str(self.db.get_character_state().get("room_key") or "") != str(room_key):
+            return None
+        from dod_bot_pkg.catalogue import parse_shop_list_output
+
+        def clean_name(value: str) -> str:
+            value = strip_ansi(value).strip()
+            value = re.sub(r"^\\(\\s*unlimited\\s*\\)\\s*", "", value, flags=re.IGNORECASE)
+            return re.sub(r"^(?:a|an|the|some)\\s+", "", value, flags=re.IGNORECASE).strip().casefold()
+
+        wanted = clean_name(item_name)
+        rows, _ = parse_shop_list_output(result.lines)
+        for row in rows:
+            if clean_name(str(row.get("item_name") or "")) != wanted:
+                continue
+            try:
+                price = int(row.get("price"))
+            except (TypeError, ValueError):
+                continue
+            currency = str(row.get("currency") or "gold").strip().lower()
+            if price > 0 and currency in {"copper", "silver", "gold", "platinum"}:
+                return {
+                    "item_name": str(row.get("item_name") or item_name),
+                    "price": price,
+                    "currency": currency,
+                }
+        return None
+
     def _get_verified_book(self, role: str) -> Optional[dict[str, Any]]:
         for r in self.db.get_all_consumables(include_empty=False, role=role):
             if bool(r.get("needs_verification")):
@@ -2140,10 +2184,9 @@ class SuppliesManager:
                 continue
             is_actionable = False
             if c.get("source_type") == "shop" and c.get("source_room_key"):
-                price = int(c.get("price") or 0)
-                cur_unit = self._shop_currency_for_item(c)
-                if self.can_afford(price, cur_unit):
-                    is_actionable = True
+                # Cached price/stock only nominates a candidate; live list and funds are
+                # checked after reaching the seller's room, immediately before buying.
+                is_actionable = True
             elif c.get("source_type") in ("portal", "order_storage") and order_ok:
                 is_actionable = True
             if is_actionable:
@@ -2256,14 +2299,23 @@ class SuppliesManager:
                     shop_key_cd = f"supplies:shop_shut:{src_room or cur_room or 'shop'}".lower()
                     if hasattr(self.gate, "is_on_cooldown") and self.gate.is_on_cooldown(shop_key_cd):
                         continue
-                    cur_unit = self._shop_currency_for_item(c)
-                    if c.get("price") is not None and not self.can_afford(int(c["price"]), cur_unit):
+                    # Reconcile room, exact item, live price and currency before any
+                    # purchase. Cached shop_items are candidate hints only.
+                    live_room = self.db.get_character_state().get("room_key")
+                    if str(live_room or "") != str(src_room or ""):
+                        continue
+                    live_offer = await self._verify_live_shop_offer(src_room, str(c.get("item_name") or ""))
+                    if not live_offer:
+                        continue
+                    live_price = int(live_offer["price"])
+                    cur_unit = str(live_offer["currency"])
+                    if not self.can_afford(live_price, cur_unit):
                         continue
                     kw = c["keyword"]
                     try:
                         res, _, shop_shut = await execute_buy_exact(
                             self.gate,
-                            c.get("item_name"),
+                            live_offer["item_name"],
                             kw,
                             cooldown_key=f"supplies:buy:{kw}",
                         )
@@ -2280,7 +2332,7 @@ class SuppliesManager:
                             continue
                         if res.outcome == "ok":
                             if c.get("price") is not None:
-                                self._debit_currency(int(c["price"]), cur_unit)
+                                self._debit_currency(live_price, cur_unit)
                             self.db.upsert_consumable(
                                 item_key=c["item_key"],
                                 item_name=c["item_name"],
