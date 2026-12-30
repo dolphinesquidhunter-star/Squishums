@@ -362,6 +362,16 @@ class TestGorstalYigosAndAnkhegHazard(unittest.TestCase):
         self.assertIn("resource_max_unknown", readiness["failed_checks"])
         self.assertIn("target_room_unknown", readiness["failed_checks"])
 
+        uncertain_hp = dict(self.db.get_character_state())
+        uncertain_hp["hp_max"] = 0
+        hp_readiness = bosses.evaluate_ankheg_farm_readiness(
+            min_heals=0,
+            accept_corpse_risk=True,
+            player_state=uncertain_hp,
+            target_room_key=self.r_ankheg,
+        )
+        self.assertIn("hp_max_unknown", hp_readiness["failed_checks"])
+
         missing_room = bosses.evaluate_ankheg_farm_readiness(
             min_heals=0,
             accept_corpse_risk=True,
@@ -431,6 +441,15 @@ class TestGorstalYigosAndAnkhegHazard(unittest.TestCase):
         self.assertEqual(result["kills"], 0)
         self.assertEqual(result["outcome"], "survival_action_unverified")
         self.assertEqual(result["stop_reason"], "heal_not_verified_by_combat_callback")
+
+
+    def test_unknown_hp_max_is_never_treated_as_full_health(self) -> None:
+        self.db.update_character_vitals(hp_cur=20, hp_max=0)
+        gate = CommandGate(self.db, lambda _cmd: asyncio.sleep(0, result=["Ok."]))
+        surv = SurvivalPlanner(self.db, gate)
+        bosses = BossEngine(self.db, gate, surv)
+        decision = bosses.decide_survival_action(allow_flee=True)
+        self.assertEqual(decision["action"], "flee")
 
 
 if __name__ == "__main__":
