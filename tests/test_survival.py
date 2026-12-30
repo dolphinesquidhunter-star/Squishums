@@ -166,6 +166,35 @@ class TestSurvivalPlanner(unittest.TestCase):
         self.assertFalse(any(cmd == "eat apple" for cmd in sent))
         self.assertEqual(int(self.db.get_character_state().get("total_copper") or 0), 50)
 
+    def test_remote_water_shop_does_not_charge_or_drink_unconfirmed_purchase(self) -> None:
+        self.db.update_character_vitals(total_copper=50, gold=0)
+        sent: list[str] = []
+
+        async def transport(cmd: str) -> list[str]:
+            sent.append(cmd)
+            if cmd == "buy waterskin":
+                return ["Ok."]
+            return []
+
+        gate = CommandGate(self.db, transport, clock=self.clock)
+        planner = SurvivalPlanner(self.db, gate, clock=self.clock)
+        planner.find_nearest_resupply_destination = lambda need, **kwargs: {
+            "need": "water", "kind": "shop",
+            "room_key": self.db.get_character_state().get("room_key"),
+            "keyword": "waterskin", "item_name": "a waterskin",
+            "price": 1, "currency": "copper",
+        }
+        async def arrive(*args, **kwargs):
+            return True, False
+        planner._travel_to_room_safe = arrive
+
+        result = asyncio.run(planner.resupply_remote_needs(
+            ["water"], return_to_origin=False,
+        ))
+        self.assertIn("purchase_unconfirmed", result["failed"]["water"])
+        self.assertNotIn("drink waterskin", sent)
+        self.assertEqual(int(self.db.get_character_state().get("total_copper") or 0), 50)
+
     def test_hilorex_and_room_and_auto_learn_food(self) -> None:
         sent: list[str] = []
         inv_state = ["You are carrying:", "  nothing."]
