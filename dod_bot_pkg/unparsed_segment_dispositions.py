@@ -1,7 +1,6 @@
 """Explicit provenance and runtime-consumer dispositions for parser-unresolved help segments."""
 from __future__ import annotations
 from collections import Counter
-from datetime import datetime, timezone
 from typing import Any
 
 DISPOSITIONS = {
@@ -46,7 +45,7 @@ def disposition_unparsed_segments(db: Any) -> dict[str, Any]:
         parser_reason TEXT NOT NULL,disposition TEXT NOT NULL,disposition_reason TEXT NOT NULL,
         runtime_consumer TEXT NOT NULL,review_status TEXT NOT NULL,
         interpretation_confidence REAL NOT NULL,evidence_class TEXT NOT NULL,
-        created_at_utc TEXT NOT NULL
+        source_captured_at TEXT NOT NULL
       );
       CREATE INDEX IF NOT EXISTS idx_knowledge_segment_dispositions_topic
         ON knowledge_segment_dispositions(source_topic,disposition);
@@ -54,7 +53,6 @@ def disposition_unparsed_segments(db: Any) -> dict[str, Any]:
         ON knowledge_segment_dispositions(source_text_hash);
     """)
     rows = conn.execute("SELECT * FROM knowledge_unparsed_segments ORDER BY id").fetchall()
-    now = datetime.now(timezone.utc).isoformat()
     counts: Counter[str] = Counter()
     for row in rows:
         reason = str(row["reason"] or "unparsed_text")
@@ -68,13 +66,14 @@ def disposition_unparsed_segments(db: Any) -> dict[str, Any]:
             "INSERT OR REPLACE INTO knowledge_segment_dispositions "
             "(segment_id,source_table,source_topic,source_entity,segment_index,source_text,"
             "source_text_hash,source_doc_hash,parser_reason,disposition,disposition_reason,"
-            "runtime_consumer,review_status,interpretation_confidence,evidence_class,created_at_utc) "
+            "runtime_consumer,review_status,interpretation_confidence,evidence_class,source_captured_at) "
             "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (int(row["id"]),str(row["source_table"]),row["source_topic"],row["source_entity"],
              int(row["segment_index"]),text,str(row["text_hash"]),row["source_doc_hash"],reason,
              disposition,explanation,
              "PersistentKnowledgeStore.search_all_knowledge via decision_context.related_evidence",
-             review,confidence,"captured_help_segment_raw_reference",now),
+             review,confidence,"captured_help_segment_raw_reference",
+             str(row["captured_at_iso"] or row["captured_at_utc"] or "source_timestamp_unavailable")),
         )
         counts[disposition] += 1
     conn.commit()
