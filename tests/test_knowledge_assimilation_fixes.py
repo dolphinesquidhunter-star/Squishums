@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import io
 import tempfile
 import unittest
@@ -61,11 +62,20 @@ class KnowledgeAssimilationFixesTests(unittest.TestCase):
     def tearDown(self) -> None:
         self.tmp.cleanup()
 
-    def test_01_cartobot_3_precedence_and_explicit_absence_status(self) -> None:
+    def test_01_cartobot_3_precedence_and_exact_source_identity(self) -> None:
         status = cb_imp.cartobot_3_source_status()
-        self.assertFalse(status["cartobot_3_present"])
-        self.assertEqual(status["cartobot_3_status"], "absent_on_disk_using_fallback")
-        self.assertGreaterEqual(len(status["fallback_sources"]), 1)
+        self.assertTrue(status["cartobot_3_present"])
+        self.assertEqual(status["cartobot_3_status"], "present")
+        source = Path(status["cartobot_3_path"])
+        self.assertEqual(source.name, "cartobot-src (3).zip")
+        self.assertEqual(
+            hashlib.sha256(source.read_bytes()).hexdigest(),
+            "23fa681d32e48fb683243a11c573c7abf35ce71676510c53c0703381f0c93fee",
+        )
+        sections = cb_imp.parse_cartobot_zip_bytes(source.read_bytes())
+        self.assertIn("cartobot/dodbot.py", sections)
+        self.assertIn("cartobot/README.md", sections)
+        self.assertGreater(sections["cartobot/dodbot.py"]["line_count"], 8000)
 
         with tempfile.TemporaryDirectory() as ztmp:
             root = Path(ztmp)
@@ -103,8 +113,8 @@ class KnowledgeAssimilationFixesTests(unittest.TestCase):
                 self.assertIn(expected, cls_set)
 
             cb_ledger = brain.db.get_kv("cartobot_bundle_import_ledger") or {}
-            self.assertFalse(cb_ledger.get("cartobot_3_present"))
-            self.assertEqual(cb_ledger.get("cartobot_3_status"), "absent_on_disk_using_fallback")
+            self.assertTrue(cb_ledger.get("cartobot_3_present"))
+            self.assertEqual(cb_ledger.get("cartobot_3_status"), "present")
             self.assertTrue(bool(cb_ledger.get("effective_source_hash")))
 
             # Idempotent second call
@@ -598,7 +608,7 @@ class KnowledgeAssimilationFixesTests(unittest.TestCase):
         brain = BotBrain(config=cfg, clock=self.mono, wall_clock=self.wall)
         try:
             res = cb_imp.import_cartobot_bundle(brain.knowledge, observed_at_utc=self.wall())
-            self.assertFalse(res["cartobot_3_present"])
+            self.assertTrue(res["cartobot_3_present"])
             self.assertEqual(res["importer_version"], cb_imp.CARTOBOT_IMPORTER_VERSION)
             claims = cb_imp.query_imported_cartobot_knowledge(brain.knowledge, limit=500)
             keys = {((c.get("metadata") or {}).get("import_key")) for c in claims}
