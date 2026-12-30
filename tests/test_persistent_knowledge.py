@@ -167,6 +167,114 @@ class TestPlannerPersistentArchiveIntegration(unittest.TestCase):
     def tearDown(self):
         self.conn.close()
 
+    def test_mob_guidance_merges_operational_danger_encounters_and_death_history(self):
+        self.conn.executescript("""
+            CREATE TABLE mob_danger_stats(
+              mob_name TEXT PRIMARY KEY,danger_score REAL,max_burst INTEGER,avg_dpr REAL,
+              special_attacks_json TEXT,deaths INTEGER,flees INTEGER,victories INTEGER,
+              is_boss INTEGER,notes TEXT,updated_at TEXT
+            );
+            INSERT INTO mob_danger_stats VALUES
+              ('orc thief',17.03,2,0.83,'["lunges","nicks"]',1,2,6,0,'measured danger notes','now');
+            CREATE TABLE mobs(
+              name TEXT PRIMARY KEY,aggro INTEGER,consider_text TEXT,mob_alignment TEXT,
+              first_seen TEXT,last_seen TEXT,mob_level INTEGER,equipment_inspected INTEGER,
+              kill_level INTEGER,mauled_count INTEGER,wins_count INTEGER,flees_count INTEGER,
+              deaths_count INTEGER
+            );
+            INSERT INTO mobs VALUES
+              ('an orc thief',1,'easy',NULL,NULL,NULL,12,0,15,1,6,2,1);
+            CREATE TABLE mob_encounters(
+              id INTEGER PRIMARY KEY,mob_name TEXT,norm_mob_name TEXT,outcome TEXT,
+              measurement_confidence TEXT,clean_damage_taken INTEGER,clean_max_burst INTEGER,
+              damage_taken INTEGER,max_burst INTEGER,area TEXT,room_vnum INTEGER,
+              observation_source TEXT
+            );
+            INSERT INTO mob_encounters VALUES
+              (1,'orc thief','orc thief','victory','clean',2,2,2,2,'Hobgoblin Keep',1604,'live'),
+              (2,'orc thief','orc thief','interrupted','confounded',NULL,NULL,0,0,'Hobgoblin Keep',1604,'live');
+            CREATE TABLE death_analyses(
+              id INTEGER PRIMARY KEY,mob_name TEXT,ts TEXT,level INTEGER,area TEXT,
+              room_vnum INTEGER,primary_cause TEXT,evidence_json TEXT,recommendations_json TEXT
+            );
+            INSERT INTO death_analyses VALUES
+              (1,'orc thief','2026-12-01',5,'Hobgoblin Keep',1604,'outnumbered_adds','{}','[]');
+            CREATE TABLE kill_history(
+              id INTEGER PRIMARY KEY,mob_name TEXT,ts TEXT,room_vnum INTEGER,area TEXT,
+              xp_gained INTEGER,time_to_kill_sec REAL,damage_taken INTEGER
+            );
+            INSERT INTO kill_history VALUES
+              (1,'orc thief','2026-12-01',1604,'Hobgoblin Keep',10,8.5,2);
+            CREATE TABLE mob_spawns(
+              mob_name TEXT,room_key TEXT,room_vnum INTEGER,area TEXT,seen_count INTEGER,
+              state TEXT,confidence REAL
+            );
+            INSERT INTO mob_spawns VALUES
+              ('orc thief','1604::Courtyard::Hobgoblin Keep',1604,'Hobgoblin Keep',10,'observed_in_room',0.9);
+            CREATE TABLE mob_respawns(
+              mob_name TEXT,room_key TEXT,area TEXT,avg_respawn_sec REAL,min_respawn_sec REAL,
+              max_respawn_sec REAL,samples INTEGER
+            );
+            INSERT INTO mob_respawns VALUES
+              ('orc thief','1604::Courtyard::Hobgoblin Keep','Hobgoblin Keep',120,100,140,3);
+        """)
+        guidance = self.store.mob_guidance("an orc thief", character_level=4)
+        self.assertTrue(guidance["matched"])
+        self.assertTrue(guidance["advisory_caution"])
+        self.assertEqual(guidance["operational_observations"]["encounter_count"], 2)
+        self.assertEqual(guidance["operational_observations"]["clean_encounter_metrics"]["sample_count"], 1)
+        self.assertEqual(guidance["operational_observations"]["death_analysis_count"], 1)
+        self.assertEqual(guidance["operational_observations"]["spawn_locations"][0]["room_vnum"], 1604)
+        self.assertEqual(guidance["operational_observations"]["respawn_observations"][0]["samples"], 3)
+        self.assertEqual(
+            guidance["policy"],
+            "secondary_planner_tiebreak_only_never_autonomous_exclusion",
+        )
+
+    def test_full_text_search_preserves_database_and_repository_provenance(self):
+        self.conn.executescript("""
+            CREATE VIRTUAL TABLE botbrain_knowledge_fts USING fts5(
+              source_table UNINDEXED,source_key UNINDEXED,evidence_class UNINDEXED,content
+            );
+            INSERT INTO botbrain_knowledge_fts VALUES
+              ('help_topics','keyword=FIREBALL','captured_game_help',
+               'FIREBALL: a mage spell that launches a fiery projectile');
+            CREATE VIRTUAL TABLE botbrain_repository_fts USING fts5(
+              source_path UNINDEXED,category UNINDEXED,archive_entry UNINDEXED,
+              line_start UNINDEXED,line_end UNINDEXED,content
+            );
+            INSERT INTO botbrain_repository_fts VALUES
+              ('knowledge/world.jsonl','captured_gameplay_knowledge','', '1','1',
+               'fireball mage spell source capture');
+        """)
+        db_hits = self.store.search_all_knowledge("fireball mage", limit=5)
+        self.assertTrue(db_hits)
+        self.assertEqual(db_hits[0]["source_table"], "help_topics")
+        self.assertEqual(db_hits[0]["verification_status"], "preserve_source_status_do_not_promote")
+        repo_hits = self.store.search_repository_sources("fireball", limit=5)
+        self.assertTrue(repo_hits)
+        self.assertEqual(repo_hits[0]["source_path"], "knowledge/world.jsonl")
+        self.assertEqual(repo_hits[0]["verification_status"], "reference_only_requires_domain_validation")
+
+    def test_operational_database_without_cartobot_tables_is_safe_and_searchable(self):
+        conn = sqlite3.connect(":memory:")
+        conn.row_factory = sqlite3.Row
+        conn.execute("CREATE TABLE help_topics(primary_keyword TEXT,body_plain TEXT,min_level INTEGER,aliases_json TEXT,captured_at TEXT)")
+        conn.execute("INSERT INTO help_topics VALUES('FIREBALL','mage fire spell',1,'[]','now')")
+        store = PersistentKnowledgeStore(conn)
+        try:
+            self.assertTrue(store.available)
+            self.assertEqual(store.search_areas("Town"), [])
+            self.assertEqual(store.search_mobs("orc"), [])
+            self.assertEqual(store.search_repository_sources("fireball"), [])
+            self.assertFalse(store.find_route(100, 101)["found"])
+            context = store.decision_context(area="Town", target_mob="orc thief")
+            self.assertEqual(context["area"], None)
+            self.assertEqual(context["target_mobs"], [])
+            self.assertEqual(context["knowledge_index_status"]["database_full_text_available"], False)
+        finally:
+            conn.close()
+
     def test_production_ranker_uses_archive_only_after_live_safety_xp_and_consider(self):
         class FakeHunting:
             def __init__(self, scores=None, excluded=()):
