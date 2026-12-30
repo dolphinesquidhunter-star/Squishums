@@ -3221,6 +3221,40 @@ CREATE TABLE IF NOT EXISTS cartobot_discrepancies (
     resolved_at_utc TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_cartobot_discrep_vnum ON cartobot_discrepancies(vnum, resolution_status);
+
+-- Character-scoped authoritative snapshots. Deltas deliberately do not infer cause.
+CREATE TABLE IF NOT EXISTS character_inventory_snapshots (
+    snapshot_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    character_key TEXT NOT NULL,
+    character_name TEXT NOT NULL,
+    snapshot_kind TEXT NOT NULL CHECK(snapshot_kind IN ('inventory','equipment')),
+    observed_at_utc TEXT NOT NULL,
+    evidence_source TEXT NOT NULL,
+    response_sha256 TEXT NOT NULL,
+    items_json TEXT NOT NULL,
+    item_count INTEGER NOT NULL DEFAULT 0,
+    UNIQUE(character_key, snapshot_kind, response_sha256)
+);
+CREATE INDEX IF NOT EXISTS idx_character_inventory_snapshots_latest
+    ON character_inventory_snapshots(character_key, snapshot_kind, snapshot_id DESC);
+
+CREATE TABLE IF NOT EXISTS character_inventory_events (
+    event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    snapshot_id INTEGER NOT NULL,
+    character_key TEXT NOT NULL,
+    character_name TEXT NOT NULL,
+    snapshot_kind TEXT NOT NULL CHECK(snapshot_kind IN ('inventory','equipment')),
+    event_kind TEXT NOT NULL,
+    item_name TEXT,
+    quantity_delta INTEGER NOT NULL DEFAULT 0,
+    observed_at_utc TEXT NOT NULL,
+    evidence_source TEXT NOT NULL,
+    response_sha256 TEXT NOT NULL,
+    details_json TEXT NOT NULL DEFAULT '{}',
+    FOREIGN KEY(snapshot_id) REFERENCES character_inventory_snapshots(snapshot_id)
+);
+CREATE INDEX IF NOT EXISTS idx_character_inventory_events_character
+    ON character_inventory_events(character_key, event_id DESC);
 """
 
 VALID_RUNTIME_PHASES: frozenset[str] = frozenset({"dev_research", "mudlet_gameplay"})
@@ -6032,6 +6066,180 @@ class BotDatabase:
             )
         self.conn.commit()
         self.invalidate_edges_cache()
+
+    @staticmethod
+    def _normalize_character_snapshot_items(snapshot_kind: str, items: list[Any]) -> list[dict[str, str]]:
+        normalized: list[dict[str, str]] = []
+        for item in items or []:
+            if isinstance(item, dict):
+                row = {
+                    str(k): str(v).strip()
+                    for k, v in item.items()
+                    if v is not None and str(v).strip()
+                }
+            else:
+                value = str(item or "").strip()
+                row = {"name": value} if value else {}
+            if snapshot_kind == "inventory":
+                name = row.get("name") or row.get("item_name") or ""
+                if name:
+                    normalized.append({"name": name, "keyword": row.get("keyword") or ""})
+            elif snapshot_kind == "equipment":
+                slot = str(row.get("slot") or "").strip().lower()
+                name = row.get("item_name") or row.get("name") or ""
+                if slot and name:
+                    normalized.append({"slot": slot, "item_name": name})
+        return sorted(
+            normalized,
+            key=lambda row: (
+                row.get("slot", ""),
+                row.get("name", row.get("item_name", "")).casefold(),
+                row.get("keyword", "").casefold(),
+            ),
+        )
+
+    def record_character_snapshot(
+        self,
+        snapshot_kind: str,
+        items: list[Any],
+        *,
+        evidence_source: str,
+        raw_response: str,
+    ) -> dict[str, Any]:
+        """Persist authoritative per-character observations without inferring event causes."""
+        kind = str(snapshot_kind or "").strip().lower()
+        if kind not in ("inventory", "equipment"):
+            raise ValueError("snapshot_kind must be 'inventory' or 'equipment'")
+        state = self.get_character_state()
+        character_name = str(state.get("char_name") or "").strip()
+        if not character_name:
+            return {"recorded": False, "reason": "character_identity_missing"}
+        character_key = character_name.casefold()
+        source = str(evidence_source or "").strip()
+        if not source:
+            raise ValueError("evidence_source is required")
+        response_text = str(raw_response or "")
+        response_sha256 = hashlib.sha256(response_text.encode("utf-8")).hexdigest()
+        normalized = self._normalize_character_snapshot_items(kind, items)
+        items_json = json.dumps(normalized, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        observed_at = datetime.now(timezone.utc).isoformat()
+        previous = self.conn.execute(
+            "SELECT snapshot_id,items_json FROM character_inventory_snapshots "
+            "WHERE character_key=? AND snapshot_kind=? ORDER BY snapshot_id DESC LIMIT 1",
+            (character_key, kind),
+        ).fetchone()
+        try:
+            cur = self.conn.execute(
+                "INSERT INTO character_inventory_snapshots "
+                "(character_key,character_name,snapshot_kind,observed_at_utc,evidence_source,"
+                "response_sha256,items_json,item_count) VALUES(?,?,?,?,?,?,?,?)",
+                (character_key, character_name, kind, observed_at, source, response_sha256,
+                 items_json, len(normalized)),
+            )
+        except sqlite3.IntegrityError:
+            existing = self.conn.execute(
+                "SELECT snapshot_id FROM character_inventory_snapshots "
+                "WHERE character_key=? AND snapshot_kind=? AND response_sha256=?",
+                (character_key, kind, response_sha256),
+            ).fetchone()
+            return {
+                "recorded": False, "duplicate": True,
+                "snapshot_id": int(existing[0]) if existing else None,
+                "response_sha256": response_sha256,
+            }
+        snapshot_id = int(cur.lastrowid)
+        delta: dict[str, Any] = {"added": [], "removed": [], "changed": []}
+        if previous is not None:
+            before = json.loads(str(previous["items_json"] or "[]"))
+            if kind == "inventory":
+                def counts(rows: list[dict[str, str]]) -> dict[tuple[str, str], int]:
+                    result: dict[tuple[str, str], int] = {}
+                    for row in rows:
+                        key = (str(row.get("name") or "").casefold(),
+                               str(row.get("keyword") or "").casefold())
+                        result[key] = result.get(key, 0) + 1
+                    return result
+                before_counts, after_counts = counts(before), counts(normalized)
+                for key in sorted(set(before_counts) | set(after_counts)):
+                    difference = after_counts.get(key, 0) - before_counts.get(key, 0)
+                    if difference > 0:
+                        delta["added"].append({
+                            "name": key[0], "keyword": key[1], "quantity": difference
+                        })
+                    elif difference < 0:
+                        delta["removed"].append({
+                            "name": key[0], "keyword": key[1], "quantity": -difference
+                        })
+            else:
+                before_slots = {row["slot"]: row["item_name"] for row in before}
+                after_slots = {row["slot"]: row["item_name"] for row in normalized}
+                for slot in sorted(set(before_slots) | set(after_slots)):
+                    old_name, new_name = before_slots.get(slot), after_slots.get(slot)
+                    if old_name != new_name:
+                        delta["changed"].append({
+                            "slot": slot, "before": old_name, "after": new_name
+                        })
+        self.conn.commit()
+        has_delta = any(delta.values())
+        if has_delta:
+            self.conn.execute(
+                "INSERT INTO character_inventory_events "
+                "(snapshot_id,character_key,character_name,snapshot_kind,event_kind,item_name,"
+                "quantity_delta,observed_at_utc,evidence_source,response_sha256,details_json) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                (snapshot_id, character_key, character_name, kind,
+                 f"{kind}_snapshot_delta", None, 0, observed_at, source, response_sha256,
+                 json.dumps(delta, ensure_ascii=False, sort_keys=True)),
+            )
+            self.conn.commit()
+        return {
+            "recorded": True, "snapshot_id": snapshot_id,
+            "character_key": character_key, "snapshot_kind": kind,
+            "response_sha256": response_sha256, "item_count": len(normalized),
+            "delta": delta, "event_recorded": has_delta,
+            "event_kind": f"{kind}_snapshot_delta" if has_delta else None,
+            "causal_event_attribution": False,
+        }
+
+    def get_character_snapshots(
+        self, character_name: str, *, snapshot_kind: Optional[str] = None, limit: int = 20
+    ) -> list[dict[str, Any]]:
+        key = str(character_name or "").strip().casefold()
+        clauses, args = ["character_key=?"], [key]
+        if snapshot_kind is not None:
+            clauses.append("snapshot_kind=?")
+            args.append(str(snapshot_kind).strip().lower())
+        args.append(max(1, min(int(limit), 200)))
+        rows = self.conn.execute(
+            "SELECT * FROM character_inventory_snapshots WHERE "
+            + " AND ".join(clauses) + " ORDER BY snapshot_id DESC LIMIT ?",
+            tuple(args),
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+    def get_character_inventory_events(
+        self, character_name: str, *, snapshot_kind: Optional[str] = None, limit: int = 50
+    ) -> list[dict[str, Any]]:
+        key = str(character_name or "").strip().casefold()
+        clauses, args = ["character_key=?"], [key]
+        if snapshot_kind is not None:
+            clauses.append("snapshot_kind=?")
+            args.append(str(snapshot_kind).strip().lower())
+        args.append(max(1, min(int(limit), 200)))
+        rows = self.conn.execute(
+            "SELECT * FROM character_inventory_events WHERE "
+            + " AND ".join(clauses) + " ORDER BY event_id DESC LIMIT ?",
+            tuple(args),
+        ).fetchall()
+        result = []
+        for row in rows:
+            item = dict(row)
+            try:
+                item["details"] = json.loads(item.pop("details_json") or "{}")
+            except (TypeError, ValueError):
+                item["details"] = {}
+            result.append(item)
+        return result
 
     def set_inventory_snapshot(self, items: list[Any]) -> None:
         normalized: list[dict[str, str]] = []

@@ -1363,7 +1363,7 @@ class EquipmentManager:
                 room_vnum=st.get("room_vnum"),
                 in_combat=bool(st.get("in_combat")),
             )
-        if worn or saw_explicit_empty:
+        if saw_equipment_header and (worn or saw_explicit_empty):
             # Only a complete equipment response is authoritative. Partial/unheaded text
             # never deletes state; explicit listings clear old slots absent from the result.
             current_slots = {str(slot).lower() for slot in worn}
@@ -1374,6 +1374,15 @@ class EquipmentManager:
             self.db.set_kv("worn_item_copies", worn_copy_counts)
             self.db.set_kv("damaged_worn_items", damaged_items)
             self.db.set_kv("repair_severe", any(bool(d.get("severe")) for d in damaged_items))
+            self.db.record_character_snapshot(
+                "equipment",
+                [
+                    {"slot": row["slot"], "item_name": row["item_name"]}
+                    for row in self.db.get_equipped_gear()
+                ],
+                evidence_source="equipment_command_response",
+                raw_response="\n".join(str(line) for line in lines),
+            )
         return worn
 
     async def repair_damaged_gear(
@@ -2101,12 +2110,14 @@ class EquipmentManager:
             m_c = CARRY_COUNT_RE.search(clean) or CARRY_PLAIN_RE.search(clean)
             m_w = WEIGHT_LIMIT_RE.search(clean)
             if m_c or m_w:
+                saw_inventory_header = True
                 if m_c:
                     header_cur = int(m_c.group(1))
                 if "nothing" in low:
                     saw_nothing = True
                 continue
             if low.startswith("you are carrying"):
+                saw_inventory_header = True
                 if "nothing" in low:
                     saw_nothing = True
                 continue
@@ -2132,6 +2143,7 @@ class EquipmentManager:
         weight_max: Optional[int] = st.get("weight_max")
         inv_items: list[dict[str, str]] = []
         saw_nothing = False
+        saw_inventory_header = False
 
         for raw in lines:
             clean = strip_ansi(raw).strip()
@@ -2206,6 +2218,13 @@ class EquipmentManager:
             weight_max=weight_max,
         )
         self.db.set_inventory_snapshot(inv_items)
+        if saw_inventory_header:
+            self.db.record_character_snapshot(
+                "inventory",
+                inv_items,
+                evidence_source="inventory_command_response",
+                raw_response="\n".join(str(line) for line in lines),
+            )
         return InventorySnapshot(
             carrying_count=carry_cur,
             carrying_max=carry_max,

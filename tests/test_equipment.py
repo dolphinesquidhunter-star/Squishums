@@ -1,4 +1,5 @@
 import asyncio
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -73,6 +74,69 @@ class TestEquipmentManager(unittest.TestCase):
         )
         eq.parse_equipment_output(["Unheaded partial equipment text"])
         self.assertEqual(self.db.get_equipped_gear()[0]["item_name"], "a bronze mace")
+
+    def test_character_scoped_snapshot_history_records_non_causal_inventory_deltas(self) -> None:
+        self.db.update_character_vitals(char_name="Alice")
+        first = self.db.record_character_snapshot(
+            "inventory", [{"name": "a silver sword", "keyword": "sword"}],
+            evidence_source="synthetic_inventory_response",
+            raw_response="You are carrying(1/20) items: a silver sword",
+        )
+        self.assertTrue(first["recorded"])
+        self.assertFalse(first["event_recorded"])
+
+        second = self.db.record_character_snapshot(
+            "inventory", [
+                {"name": "a silver sword", "keyword": "sword"},
+                {"name": "a healing potion", "keyword": "potion"},
+            ],
+            evidence_source="synthetic_inventory_response",
+            raw_response="You are carrying(2/20) items: a silver sword; a healing potion",
+        )
+        self.assertTrue(second["event_recorded"])
+        self.assertFalse(second["causal_event_attribution"])
+        events = self.db.get_character_inventory_events("Alice", snapshot_kind="inventory")
+        self.assertEqual(events[0]["event_kind"], "inventory_snapshot_delta")
+        self.assertEqual(events[0]["details"]["added"][0]["name"], "a healing potion")
+        self.assertNotIn("purchase", events[0]["event_kind"])
+        self.assertEqual(
+            self.db.get_character_snapshots("Alice", snapshot_kind="inventory")[0]["item_count"],
+            2,
+        )
+
+        self.db.update_character_vitals(char_name="Bob")
+        bob = self.db.record_character_snapshot(
+            "inventory", [{"name": "a copper mace", "keyword": "mace"}],
+            evidence_source="synthetic_inventory_response",
+            raw_response="You are carrying(1/20) items: a copper mace",
+        )
+        self.assertFalse(bob["event_recorded"])
+        self.assertEqual(self.db.get_character_inventory_events("Bob"), [])
+        self.assertEqual(len(self.db.get_character_snapshots("Alice")), 2)
+
+    def test_authoritative_equipment_parser_persists_reconciliation_snapshot(self) -> None:
+        self.db.update_character_vitals(char_name="TestHero")
+        gate = CommandGate(self.db, lambda c: asyncio.sleep(0, result=[]), clock=self.clock)
+        eq = EquipmentManager(self.db, gate)
+        eq.parse_equipment_output(["You are using:", "<wielded> a silver sword"])
+        rows = self.db.get_character_snapshots("TestHero", snapshot_kind="equipment")
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(
+            json.loads(rows[0]["items_json"]),
+            [{"item_name": "a silver sword", "slot": "wield"}],
+        )
+
+    def test_unheaded_equipment_slot_output_never_clears_a_complete_snapshot(self) -> None:
+        self.db.update_character_vitals(char_name="TestHero")
+        self.db.upsert_equipped_gear(
+            slot="shield", item_key=None, item_name="a wooden shield", keyword="shield", score=1.0
+        )
+        gate = CommandGate(self.db, lambda c: asyncio.sleep(0, result=[]), clock=self.clock)
+        eq = EquipmentManager(self.db, gate)
+        eq.parse_equipment_output(["<wielded> a silver sword"])
+        gear = {row["slot"]: row["item_name"] for row in self.db.get_equipped_gear()}
+        self.assertEqual(gear, {"shield": "a wooden shield", "wield": "a silver sword"})
+        self.assertEqual(self.db.get_character_snapshots("TestHero"), [])
 
     def test_scores_two_items_picks_better_and_states_why(self) -> None
         gate = CommandGate(self.db, lambda c: asyncio.sleep(0, result=[]), clock=self.clock)
