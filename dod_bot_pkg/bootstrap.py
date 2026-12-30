@@ -1058,7 +1058,6 @@ class BootstrapManager:
 
         # Wield and verify via `equipment`
         cands = self.equipment.derive_keyword_candidates(gained_weapon, max_candidates=3)
-        wielded_msg_ok = False
         wield_replies: list[str] = []
         exam_lines: list[str] = []
         wield_refusal_tokens = (
@@ -1088,17 +1087,14 @@ class BootstrapManager:
                     and not any(tok in w_low for tok in wield_refusal_tokens)
                     and ("wield" in w_low or "hold" in w_low or "grab" in w_low)
                 ):
-                    wielded_msg_ok = True
                     break
             except FailedActionError:
                 continue
 
         eq_verified = False
-        eq_output_seen = False
         try:
             eqres = await self.gate.send("equipment", cooldown_key="bootstrap:smithy:equip", respect_cooldown=False)
             if eqres.outcome == "ok" and eqres.lines:
-                eq_output_seen = True
                 worn_map = self.equipment.parse_equipment_output(eqres.lines)
                 wielded_name = (worn_map.get("wield") or "").strip()
                 if wielded_name and (
