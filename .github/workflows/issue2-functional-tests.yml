@@ -33,6 +33,8 @@ on:
       - dod_bot_pkg/survival.py
       - dod_bot_pkg/mapper.py
       - dod_bot_pkg/ladder.py
+      - tests/test_orchestrator.py
+      - dod_bot_pkg/orchestrator.py
       - tests/test_area_ladder_and_knat.py
       - dod_bot_pkg/db_verify.py
       - tests/test_db_verify.py
