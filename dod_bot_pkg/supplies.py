@@ -280,160 +280,6 @@ async def execute_buy_exact(
     return last_res, last_cmd, False
 
 
-SEEDED_SUPPLIES: tuple[dict[str, Any], ...] = (
-    {
-        "item_key": "scarlet_embrace",
-        "item_name": "Scarlet Embrace",
-        "keyword": "embrace",
-        "item_type": "potion",
-        "kind": "inventory",
-        "role": "healing",
-        "effects": ["heal", "heal", "heal"],
-        "effect_text": "Spells: 'heal' 'heal' 'heal' (flag: inventory)",
-        "source_type": "portal",
-        "source_name": "Portal of Scarlet Knights (get embrace skh)",
-        "source_room_key": None,
-        "price": 7,
-        "uses": 3,
-        "count": 0,
-        "item_level": 10,
-        "order_only": True,
-        "identified": False,
-        "needs_verification": True,
-        "raw_text": "Scarlet Embrace Lv10 val 7 flag inventory via Portal of Scarlet Knights (get embrace skh); 'heal' x3; Order members only.",
-    },
-    {
-        "item_key": "aer_isalias_respite",
-        "item_name": "Aer'Isalia's respite",
-        "keyword": "respite",
-        "item_type": "potion",
-        "kind": "inventory",
-        "role": "mana_restore",
-        "effects": ["restore mana", "restore mana", "restore mana"],
-        "effect_text": "Spells: 'restore mana' 'restore mana' 'restore mana' (flag: inventory)",
-        "source_type": "portal",
-        "source_name": "Portal of Scarlet Knights",
-        "source_room_key": None,
-        "price": 10,
-        "uses": 3,
-        "count": 0,
-        "item_level": 15,
-        "order_only": True,
-        "identified": False,
-        "needs_verification": True,
-        "raw_text": "Aer'Isalia's respite Lv15 val 10 flag inventory via Portal of Scarlet Knights; 'restore mana' x3; Order members only.",
-    },
-    {
-        "item_key": "scroll_wehesl",
-        "item_name": "a scroll reading 'wehesl'",
-        "keyword": "wehesl",
-        "item_type": "scroll",
-        "kind": "scroll",
-        "role": "healing",
-        "effects": ["heal"],
-        "effect_text": "Spell: 'heal' (magic)",
-        "source_type": "shop",
-        "source_name": "Nestor",
-        "source_room_key": None,
-        "price": 15,
-        "uses": 1,
-        "count": 0,
-        "item_level": 1,
-        "order_only": False,
-        "identified": False,
-        "needs_verification": True,
-        "raw_text": "Scroll reading 'wehesl' Lv1 val 15 magic 'heal', sold by Nestor in Knat.",
-    },
-    {
-        "item_key": "scroll_inflfi",
-        "item_name": "a scroll reading 'inflfi'",
-        "keyword": "inflfi",
-        "item_type": "scroll",
-        "kind": "scroll",
-        "role": "buff",
-        "effects": ["invis", "fly", "fireball"],
-        "effect_text": "Spells: 'invis' 'fly' 'fireball'",
-        "source_type": "shop",
-        "source_name": "Knat Scroll Shop",
-        "source_room_key": None,
-        "price": 35,
-        "uses": 1,
-        "count": 0,
-        "item_level": 12,
-        "order_only": False,
-        "identified": False,
-        "needs_verification": True,
-        "raw_text": "Scroll reading 'inflfi' Lv12 val 35 'invis' 'fly' 'fireball'.",
-    },
-    {
-        "item_key": "order_psi_mana_creature",
-        "item_name": "Order psi/mana creature",
-        "keyword": "creature",
-        "item_type": "creature",
-        "kind": "creature",
-        "role": "mana_restore",
-        "effects": ["restore mana", "restore psi"],
-        "effect_text": "Order psi/mana restoration creature",
-        "source_type": "order_creature",
-        "source_name": "Order Sanctuary Creature",
-        "source_room_key": None,
-        "price": 0,
-        "uses": 1,
-        "count": 0,
-        "item_level": 1,
-        "order_only": True,
-        "identified": False,
-        "needs_verification": True,
-        "raw_text": "Order psi/mana restoration creature (Order members only, needs verification).",
-    },
-    {
-        "item_key": "book_of_lands_identify",
-        "item_name": "Book of Lands",
-        "keyword": "lands",
-        "item_type": "scroll",
-        "kind": "book",
-        "role": "identify",
-        "effects": ["identify"],
-        "effect_text": "Identifies item (sold by Nestor; verify verb/drop/price via list/help/inspect)",
-        "source_type": "shop",
-        "source_name": "Nestor",
-        "source_room_key": None,
-        "price": None,
-        "uses": 1,
-        "count": 0,
-        "item_level": None,
-        "order_only": False,
-        "identified": False,
-        "needs_verification": True,
-        "use_verb": None,
-        "requires_drop": False,
-        "raw_text": "UNVERIFIED: Book of Lands (identify book, sold by Nestor; verify via live list/help/inspect).",
-    },
-    {
-        "item_key": "nestor_recall_book",
-        "item_name": "Book of Recall (Hilorex)",
-        "keyword": "book",
-        "item_type": "scroll",
-        "kind": "book",
-        "role": "recall",
-        "effects": ["recall_hilorex"],
-        "effect_text": "Recalls to Hilorex (sold by Nestor; verify verb/drop/price via list/help/inspect)",
-        "source_type": "shop",
-        "source_name": "Nestor",
-        "source_room_key": None,
-        "price": None,
-        "uses": 1,
-        "count": 0,
-        "item_level": None,
-        "order_only": False,
-        "identified": False,
-        "needs_verification": True,
-        "use_verb": None,
-        "requires_drop": False,
-        "raw_text": "UNVERIFIED: Book of Recall (Hilorex) (recall book, sold by Nestor; verify via live list/help/inspect).",
-    },
-)
-
 BOOK_OF_THE_LANDS_META: dict[str, Any] = {
     "item_key": "book_of_the_lands",
     "item_name": "Book of the lands",
@@ -464,7 +310,6 @@ class SuppliesManager:
         equipment: Optional[Any] = None,
         bosses: Optional[Any] = None,
         report_path: str = "docs/supplies_report.txt",
-        auto_seed: bool = True,
         knowledge: Optional[Any] = None,
         world_intel: Optional[Any] = None,
         clock: Optional[Callable[[], float]] = None,
@@ -481,8 +326,6 @@ class SuppliesManager:
         self._clock = clock or getattr(gate, "_clock", None) or time.monotonic
         self._wall_clock = wall_clock
         self._restock_backoff_until: float = 0.0
-        if auto_seed:
-            self.seed_unverified_supplies()
 
     def _now_utc(self) -> float:
         if self._wall_clock is not None:
@@ -505,41 +348,6 @@ class SuppliesManager:
     # ------------------------------------------------------------------
     # 1. Seeded Unverified Facts & Order Membership Flag
     # ------------------------------------------------------------------
-    def seed_unverified_supplies(self) -> int:
-        existing_keys = {
-            row["item_key"]
-            for row in self.db.conn.execute("SELECT item_key FROM consumables").fetchall()
-        }
-        inserted = 0
-        for seed in SEEDED_SUPPLIES:
-            if seed["item_key"] in existing_keys:
-                continue
-            self.db.upsert_consumable(
-                item_key=seed["item_key"],
-                item_name=seed["item_name"],
-                keyword=seed["keyword"],
-                item_type=seed["item_type"],
-                role=seed["role"],
-                effects=list(seed["effects"]),
-                count=seed["count"],
-                identified=seed["identified"],
-                raw_text=seed["raw_text"],
-                kind=seed["kind"],
-                effect_text=seed["effect_text"],
-                source_type=seed["source_type"],
-                source_name=seed["source_name"],
-                source_room_key=seed["source_room_key"],
-                price=seed["price"],
-                uses=seed["uses"],
-                item_level=seed["item_level"],
-                order_only=seed["order_only"],
-                needs_verification=seed["needs_verification"],
-                use_verb=seed.get("use_verb"),
-                requires_drop=seed.get("requires_drop"),
-            )
-            inserted += 1
-        return inserted
-
     def effective_funds(self) -> tuple[int, int]:
         """Return (effective_gold, effective_copper) factoring Score Total Copper (%g)."""
         st = self.db.get_character_state()
