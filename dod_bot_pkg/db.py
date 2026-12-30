@@ -11886,49 +11886,6 @@ class BotDatabase:
         ).fetchall()
         return [dict(r) for r in rows]
 
-    def seed_gear_source(
-        self,
-        *,
-        source_type: str,
-        source_name: str,
-        item_name: str,
-        area: Optional[str] = None,
-        room_range: Optional[str] = None,
-        room_key: Optional[str] = None,
-        flags: Optional[str] = None,
-        verified: bool = False,
-        notes: Optional[str] = None,
-    ) -> None:
-        self.conn.execute(
-            """
-            INSERT INTO gear_sources (
-                source_type, source_name, area, room_range, room_key,
-                item_name, flags, verified, notes, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(source_type, source_name, item_name) DO UPDATE SET
-                area = COALESCE(excluded.area, gear_sources.area),
-                room_range = COALESCE(excluded.room_range, gear_sources.room_range),
-                room_key = COALESCE(excluded.room_key, gear_sources.room_key),
-                flags = COALESCE(excluded.flags, gear_sources.flags),
-                verified = MAX(gear_sources.verified, excluded.verified),
-                notes = COALESCE(excluded.notes, gear_sources.notes),
-                updated_at = excluded.updated_at
-            """,
-            (
-                source_type.strip().lower(),
-                source_name.strip(),
-                area,
-                room_range,
-                room_key,
-                item_name.strip(),
-                flags,
-                1 if verified else 0,
-                notes,
-                utc_now_iso(),
-            ),
-        )
-        self.conn.commit()
-
     def verify_gear_source(
         self,
         source_name: str,
