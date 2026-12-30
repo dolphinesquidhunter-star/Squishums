@@ -151,6 +151,11 @@ class TestOrchestratorAndLogin(unittest.TestCase):
         self.assertFalse(BotOrchestrator._transport_trip_verified({"boarded": False, "docked": True, "verified": True}))
         self.assertTrue(BotOrchestrator._transport_trip_verified({"boarded": True, "docked": True, "verified": True}))
 
+    def test_room_trigger_result_requires_verified_room_change(self) -> None:
+        self.assertFalse(BotOrchestrator._room_trigger_verified({"executed": True, "moved": False}))
+        self.assertFalse(BotOrchestrator._room_trigger_verified({"executed": False, "moved": True}))
+        self.assertTrue(BotOrchestrator._room_trigger_verified({"executed": True, "moved": True}))
+
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
         self.clock = FakeClock()
