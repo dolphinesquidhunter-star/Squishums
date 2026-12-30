@@ -46,6 +46,7 @@ class TestConfigAndCredentials(unittest.TestCase):
                 resolve_persistent_knowledge_path(cfg, explicit_path=root / "cli.db"),
                 root / "cli.db",
             )
+            env_file.unlink()
             self.assertIsNone(
                 resolve_persistent_knowledge_path(
                     BotConfig(profiles_path=str(profiles)), env={}
