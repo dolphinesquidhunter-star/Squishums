@@ -25,6 +25,7 @@ def install(PersistentKnowledgeStore: type) -> None:
     original_search_drops = PersistentKnowledgeStore.search_drops
     original_search_shops = PersistentKnowledgeStore.search_shops
     original_search_prices = PersistentKnowledgeStore.search_prices
+    original_search_quests = PersistentKnowledgeStore.search_quests
     original_decision_context = PersistentKnowledgeStore.decision_context
 
     tables = {
@@ -244,6 +245,34 @@ def install(PersistentKnowledgeStore: type) -> None:
             "verification_status": "documented_not_live_verified",
         } for row in rows]
 
+    def search_quests(self: Any, query: str, limit: int = 20) -> list[dict[str, Any]]:
+        if self._table_exists("quest_catalog") and int(self.conn.execute("SELECT COUNT(*) FROM quest_catalog").fetchone()[0]) > 0:
+            return original_search_quests(self, query, limit=limit)
+        if not self._table_exists("world_knowledge_entries"):
+            return original_search_quests(self, query, limit=limit)
+        q = f"%{str(query).lower()}%"
+        has_help = self._table_exists("help_topics")
+        join = " LEFT JOIN help_topics h ON UPPER(h.primary_keyword)=UPPER(e.source_topic)" if has_help else ""
+        body = " OR LOWER(COALESCE(h.body_plain,'')) LIKE ?" if has_help else ""
+        sql = (
+            "SELECT e.*,h.body_plain AS help_body FROM world_knowledge_entries e" + join
+            + " WHERE e.category='quest' AND (LOWER(e.name) LIKE ? OR LOWER(e.source_topic) LIKE ? "
+            + "OR LOWER(COALESCE(e.summary,'')) LIKE ?" + body + ") "
+            + "ORDER BY e.confidence DESC,e.name LIMIT ?"
+        )
+        args: list[Any] = [q, q, q]
+        if has_help:
+            args.append(q)
+        args.append(max(1, min(int(limit), 100)))
+        rows = self.conn.execute(sql, args).fetchall()
+        return [{
+            **dict(row), "source_table": "world_knowledge_entries",
+            "quest_name": row["name"], "story_text": row["help_body"] or row["summary"],
+            "evidence_class": "quest_help_reference_not_active_quest_state",
+            "verification_status": "documented_not_live_verified",
+            "source_sha256": row["source_sha256"],
+        } for row in rows]
+
     def search_passages(self: Any, query: str = "", limit: int = 20) -> list[dict[str, Any]]:
         if not self._table_exists("cartobot_passages"):
             return []
@@ -363,6 +392,7 @@ def install(PersistentKnowledgeStore: type) -> None:
     PersistentKnowledgeStore.search_drops = search_drops
     PersistentKnowledgeStore.search_shops = search_shops
     PersistentKnowledgeStore.search_prices = search_prices
+    PersistentKnowledgeStore.search_quests = search_quests
     PersistentKnowledgeStore.search_passages = search_passages
     PersistentKnowledgeStore.search_discrepancies = search_discrepancies
     PersistentKnowledgeStore.decision_context = decision_context
