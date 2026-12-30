@@ -229,7 +229,7 @@ class TestSurvivalPlanner(unittest.TestCase):
         self.assertNotIn("cast 'create spring'", sent)
 
     def test_water_planner_never_repeats_failed_option(self) -> None:
-        self.db.update_character_vitals(level=5)
+        self.db.update_character_vitals(level=5, position="standing", in_combat=0)
         self.db.upsert_skill("Cleric", "Spell", 5, "create spring", 90)
         self.db.upsert_character_skill(
             char_name="TestBot", class_name="Cleric", skill_type="Spell",
