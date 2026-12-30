@@ -1,36 +1,56 @@
 {
   "verification_status": "PASS",
-  "database": "dod_master_issue2_fully_integrated.db",
-  "database_bytes": 1208860672,
-  "database_sha256": "9c7d82f4172018508a834905d04b8c8fa5b4263683606d39eb8e6aea88d03ffb",
-  "gzip": "dod_master_issue2_fully_integrated.db.gz",
-  "gzip_bytes": 209778485,
-  "gzip_sha256": "6f3e5ffc6f56979a88ac16557d4dae255ce50acd2b5279f8d5db9d0467c8ff84",
-  "bundle": "squishums_issue2_all_knowledge_integrated_2026-12-30.zip",
-  "bundle_bytes": 209808183,
-  "bundle_sha256": "ed90898af0badb42583b4c7c6a50c4ee1a89585e9d0263128454eefd7b84f797",
-  "report_sha256": "7dec5d729bf468652416f2a7b9fe03aaebaebffeef7c6186c7017f03ed721afe",
-  "install_guide_sha256": "dcafc0ab9e51a5b53c9c468509efcfd51f084fbb903450c05b899b2b48629416",
-  "checksum_file_sha256": "f734beb245795d5b8bcf34d7026a732a71643d3a9d5d4637682ce1981cd503d0",
-  "repository_artifact_run": 52683512618,
-  "repository_artifact_commit": "e26f2594472eca4b420b571303c70522af4e0284",
-  "database_coverage": {
+  "issue2_acceptance_status": "BLOCKED",
+  "database": {
+    "filename": "dod_master_issue2_fully_integrated.db",
+    "bytes": 1208860672,
+    "sha256": "9c7d82f4172018508a834905d04b8c8fa5b4263683606d39eb8e6aea88d03ffb"
+  },
+  "compressed_database": {
+    "filename": "dod_master_issue2_fully_integrated.db.gz",
+    "bytes": 209778485,
+    "sha256": "6f3e5ffc6f56979a88ac16557d4dae255ce50acd2b5279f8d5db9d0467c8ff84"
+  },
+  "bundle": {
+    "filename": "squishums_issue2_all_knowledge_integrated_2026-12-30.zip",
+    "bytes": 209808183,
+    "sha256": "ed90898af0badb42583b4c7c6a50c4ee1a89585e9d0263128454eefd7b84f797"
+  },
+  "verification_report": {
+    "filename": "dod_master_issue2_fully_integrated_report.json",
+    "bytes": 24641,
+    "sha256": "7dec5d729bf468652416f2a7b9fe03aaebaebffeef7c6186c7017f03ed721afe"
+  },
+  "install_guide": {
+    "filename": "ISSUE2_FULL_INTEGRATION_INSTALL_2026-12-30.md",
+    "sha256": "dcafc0ab9e51a5b53c9c468509efcfd51f084fbb903450c05b899b2b48629416"
+  },
+  "source": {
+    "workflow_run": 52683512618,
+    "artifact_id": 18213252349,
+    "artifact_sha256": "18e6f603c791746bc4f45bbac9996dc6ec03d38c2e4df612bc458c10ce748d62",
+    "commit": "e26f2594472eca4b420b571303c70522af4e0284"
+  },
+  "measured_coverage": {
     "tables": 156,
     "indexed_rows": 212118,
     "source_rows": 212118,
-    "binary_values": 370
+    "unaccounted_rows": 0,
+    "embedded_binary_values": 370,
+    "repository_manifest_entries": 5762,
+    "repository_blobs": 711,
+    "repository_text_chunks": 36150,
+    "git_refs": 15,
+    "unique_commits": 14,
+    "cartobot_source_files": 195,
+    "cartobot_source_units": 22017,
+    "cartobot_records": 5992,
+    "map_and_screenshot_assets": 185,
+    "snapshot_scoped_exit_observations": 6524,
+    "domain_search_documents": 4258,
+    "sqlite_integrity_check": "ok",
+    "foreign_key_violations": 0,
+    "binary_hash_failures": 0
   },
-  "repository_coverage": {
-    "refs": 15,
-    "files": 5762,
-    "blobs": 711,
-    "text_chunks": 36150
-  },
-  "cartobot_coverage": {
-    "sources": 195,
-    "records": 5992,
-    "map_assets": 185,
-    "snapshot_exit_observations": 6524
-  },
-  "issue2_acceptance": "BLOCKED"
+  "delivery_limitation": "The actual ZIP and .db.gz are not present in this Git commit. The available GitHub connector exposes no release-asset, LFS, or workflow-artifact upload route. Both binary assets exceed ordinary Git blob limits. Their SHA-256 digests are published for integrity checking."
 }
