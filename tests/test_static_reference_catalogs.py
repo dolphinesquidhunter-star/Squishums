@@ -8,6 +8,7 @@ from dod_bot_pkg.catalogue import CatalogueManager
 from dod_bot_pkg.equipment import EquipmentManager
 from dod_bot_pkg.ladder import AreaLadderManager
 from dod_bot_pkg.quests import DEFAULT_QUEST_PATTERNS, QuestManager
+from dod_bot_pkg.quest_catalog import QuestCatalogManager
 from dod_bot_pkg.supplies import SEEDED_SUPPLIES, SuppliesManager
 
 class TestStaticReferenceCatalogs(unittest.TestCase):
@@ -59,6 +60,12 @@ class TestStaticReferenceCatalogs(unittest.TestCase):
         self.assertTrue(any(r["item_name"] == "an iron helmet" for r in rows))
         self.assertTrue(all(r.get("executable") is False for r in rows))
         self.assertEqual(self.db.get_gear_sources(), [])
+
+
+    def test_existing_quest_catalog_links_remain_maintainable_without_help_importers(self) -> None:
+        manager = QuestCatalogManager(self.db)
+        self.assertEqual(manager.link_all_catalog_quests(), 0)
+        self.assertEqual(self.db.get_quest_catalog(), [])
 
     def test_default_quest_patterns_are_runtime_fallback_without_db_rows(self) -> None:
         manager = QuestManager(self.db, object(), object())
