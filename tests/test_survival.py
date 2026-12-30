@@ -137,6 +137,35 @@ class TestSurvivalPlanner(unittest.TestCase):
         self.assertIn("cast 'create food'", sent)
         self.assertNotIn("buy apple", sent)
 
+    def test_local_shop_does_not_charge_or_eat_without_purchase_confirmation(self) -> None:
+        self.db.update_character_vitals(total_copper=50, gold=0)
+        sent: list[str] = []
+
+        async def transport(cmd: str) -> list[str]:
+            sent.append(cmd)
+            if cmd.startswith("buy "):
+                return ["Ok."]
+            if cmd == "eat apple":
+                return ["You eat an apple."]
+            return []
+
+        gate = CommandGate(self.db, transport, clock=self.clock)
+        planner = SurvivalPlanner(self.db, gate, clock=self.clock)
+        planner._local_affordable_food_offers = lambda room_key: [{
+            "dist": 0, "step_dir": None, "room_key": self.db.get_character_state().get("room_key"),
+            "item_name": "a red apple", "keyword": "apple", "price": 1,
+            "currency": "copper", "price_copper": 1,
+        }]
+
+        result = asyncio.run(planner.satisfy_hunger(
+            inventory_lines=["You are carrying:", "  nothing."],
+            room_lines=[],
+            allow_remote_resupply=False,
+        ))
+        self.assertFalse(result.satisfied)
+        self.assertFalse(any(cmd == "eat apple" for cmd in sent))
+        self.assertEqual(int(self.db.get_character_state().get("total_copper") or 0), 50)
+
     def test_hilorex_and_room_and_auto_learn_food(self) -> None:
         sent: list[str] = []
         inv_state = ["You are carrying:", "  nothing."]
