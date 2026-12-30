@@ -463,14 +463,16 @@ class TestCartobotAssimilation(unittest.TestCase):
             lambda c: asyncio.sleep(
                 0,
                 result=(
-                    ["10 copper a scroll of healing"] if c == "list"
+                    ["You are carrying (0/20): nothing."] if c == "inventory"
+                    else ["10 copper a scroll of healing"] if c == "list"
                     else ["Come back later, we are closed for the night."] if c.startswith("buy")
                     else ["Ok."]
                 ),
             ),
             clock=self.clock,
         )
-        sup = SuppliesManager(self.db, gate, wall_clock=self.utc_clock)
+        equipment = EquipmentManager(self.db, gate)
+        sup = SuppliesManager(self.db, gate, equipment=equipment, wall_clock=self.utc_clock)
         asyncio.run(sup.restock_supplies())
         self.assertTrue(gate.is_on_cooldown(f"supplies:shop_shut:{r_shop}".lower()))
 
