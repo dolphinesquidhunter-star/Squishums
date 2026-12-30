@@ -184,6 +184,23 @@ class TestAreaLadderAndKnatSurvey(unittest.TestCase):
         self.assertFalse(bad["verified"])
         self.assertIn("unverified_exit", bad["reason"])
 
+        # An empty exit catalogue is unknown, not permission to issue a guessed move.
+        original_get_room_exits = self.db.get_room_exits
+        self.db.get_room_exits = lambda _room_key: []
+        try:
+            missing_exit = asyncio.run(
+                stack["ladder"].follow_route_hint(
+                    "Tropical Forest",
+                    mapper=stack["mapper"],
+                    route_hint="ne",
+                )
+            )
+        finally:
+            self.db.get_room_exits = original_get_room_exits
+        self.assertFalse(missing_exit["arrived"])
+        self.assertFalse(missing_exit["verified"])
+        self.assertIn("unverified_exit", missing_exit["reason"])
+
         # Valid step-by-step hint confirms by room text and marks verified=True
         ok = asyncio.run(
             stack["ladder"].follow_route_hint(
