@@ -21,8 +21,8 @@ class EvidenceInventoryTests(unittest.TestCase):
         self.assertFalse(is_evidence_path("project_knowledge/EVIDENCE_DISPOSITIONS.jsonl"))
 
     def test_repository_file_inventory_records_text_encoding_and_binary_assets(self) -> None:
-        text_meta = _repository_file_metadata("dod_bot_pkg/brain.py", b"line one\\nline two\\n")
-        binary_meta = _repository_file_metadata("assets/map.png", b"\\x89PNG\\x00\\xff")
+        text_meta = _repository_file_metadata("dod_bot_pkg/brain.py", b"line one\nline two\n")
+        binary_meta = _repository_file_metadata("assets/map.png", b"\x89PNG\x00\xff")
         self.assertEqual(text_meta["encoding"], "utf-8")
         self.assertEqual(text_meta["line_count"], 2)
         self.assertFalse(text_meta["evidence_scope"])
