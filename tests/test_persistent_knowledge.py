@@ -37,6 +37,17 @@ class TestPersistentKnowledgeStore(unittest.TestCase):
         INSERT INTO help_topics VALUES('FIREBALL','10','[]','fireball','Costs 20 mana','2026-12-29');
         CREATE TABLE skills(class TEXT,type TEXT,level TEXT,name TEXT,adept_pct TEXT,min_pos TEXT,required_style TEXT,updated_at TEXT);
         INSERT INTO skills VALUES('Mage','Spell','10','fireball','95','standing','fighting','2026-12-29');
+        CREATE TABLE slist_skill_source_evidence(
+            source_path TEXT,source_sha256 TEXT,class_name TEXT,skill_type TEXT,
+            skill_level INTEGER,skill_name TEXT,adept_pct INTEGER,source_line_start INTEGER,
+            source_line_end INTEGER,raw_text TEXT,evidence_class TEXT,captured_at TEXT
+        );
+        INSERT INTO slist_skill_source_evidence VALUES(
+            '2026-12-20#23-05-18.txt',
+            '20e24ff12a9c15584d2ce19cd7e51ec1c0a825536d549b4c8e7fd9349dc7fa91',
+            'Mage','Spell',10,'fireball',95,100,100,'fireball (95%)',
+            'historical_slist_capture','2026-12-20T23:05:18'
+        );
         CREATE TABLE quest_catalog(id TEXT,title TEXT,keyword TEXT,story_text TEXT);
         INSERT INTO quest_catalog VALUES('1','Goblin Quest','GOBLIN','Find the goblin cave');
         CREATE TABLE quest_givers(room_key TEXT,mob_name TEXT,area TEXT,trigger_text TEXT);
@@ -111,6 +122,14 @@ class TestPersistentKnowledgeStore(unittest.TestCase):
         self.assertEqual(rows[0]["required_style"], "fighting")
         self.assertFalse(rows[0]["executable"])
         self.assertEqual(rows[0]["verification_status"], "historical_not_live_verified")
+        self.assertEqual(rows[0]["source_path"], "2026-12-20#23-05-18.txt")
+        self.assertEqual(
+            rows[0]["source_sha256"],
+            "20e24ff12a9c15584d2ce19cd7e51ec1c0a825536d549b4c8e7fd9349dc7fa91",
+        )
+        self.assertEqual(rows[0]["source_line_start"], 100)
+        self.assertEqual(rows[0]["source_line_end"], 100)
+        self.assertEqual(rows[0]["source_raw_text"], "fireball (95%)")
 
     def test_skill_manager_uses_sidecar_catalogue_but_requires_live_character_slist(self):
         class FakeDB:
@@ -139,6 +158,8 @@ class TestPersistentKnowledgeStore(unittest.TestCase):
         self.assertTrue(rows[0]["catalogue_only"])
         self.assertFalse(rows[0]["usable"])
         self.assertFalse(rows[0]["needs_training"])
+        self.assertEqual(rows[0]["source_path"], "2026-12-20#23-05-18.txt")
+        self.assertEqual(rows[0]["source_line_start"], 100)
 
         db.character_rows = [{
             "skill_name": "fireball", "skill_type": "Spell", "unlocked_level": 10,
