@@ -229,15 +229,43 @@ class TestPlannerPersistentArchiveIntegration(unittest.TestCase):
         finally:
             db.close()
 
-    def test_brain_rejects_sidecar_aliasing_operational_database(self):
+    def test_brain_can_read_persistent_knowledge_from_operational_db(self):
         with tempfile.TemporaryDirectory() as tmp:
             same = str(Path(tmp) / "same.db")
-            with self.assertRaisesRegex(ValueError, "separate sidecar"):
-                BotBrain(BotConfig(
-                    db_path=same,
-                    persistent_knowledge_path=same,
-                    profiles_path=str(Path(tmp) / "profiles.json"),
-                ))
+            brain = BotBrain(BotConfig(
+                db_path=same,
+                persistent_knowledge_path=same,
+                profiles_path=str(Path(tmp) / "profiles.json"),
+            ))
+            try:
+                self.assertTrue(brain.persistent_knowledge.available)
+                self.assertIsNot(brain.persistent_knowledge.conn, brain.db.conn)
+                self.assertEqual(
+                    brain.persistent_knowledge.conn.execute("PRAGMA query_only").fetchone()[0],
+                    1,
+                )
+                with self.assertRaises(sqlite3.OperationalError):
+                    brain.persistent_knowledge.conn.execute(
+                        "CREATE TABLE must_not_write_through_knowledge_store(id INTEGER)"
+                    )
+            finally:
+                brain.persistent_knowledge.close()
+                brain.db.close()
+
+    def test_brain_defaults_to_same_operational_db_for_read_only_knowledge(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            same = str(Path(tmp) / "same.db")
+            brain = BotBrain(BotConfig(
+                db_path=same,
+                profiles_path=str(Path(tmp) / "profiles.json"),
+            ))
+            try:
+                self.assertEqual(brain.persistent_knowledge.path, Path(same).resolve())
+                self.assertIsNot(brain.persistent_knowledge.conn, brain.db.conn)
+                self.assertTrue(brain.persistent_knowledge.available)
+            finally:
+                brain.persistent_knowledge.close()
+                brain.db.close()
 
     def test_brain_uses_separate_read_only_archive_sidecar(self):
         with tempfile.TemporaryDirectory() as tmp:
