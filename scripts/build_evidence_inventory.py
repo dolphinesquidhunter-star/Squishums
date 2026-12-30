@@ -272,18 +272,21 @@ def build_inventory(root: Path) -> dict[str, Any]:
             "source_id": "github_issue_2",
             "url": "https://github.com/dolphinesquidhunter-star/Squishums/issues/2",
             "unit_kind": "discussion_item",
-            "unit_count": 3,
+            "unit_count": 16,
             "disposition": "UNPROCESSED",
-            "note": "Issue body plus two comments; conversation evidence is not a tracked file.",
+            "note": "Issue body plus all 15 comments verified through the GitHub issue-comments endpoint at inventory review time.",
         },
-        {
-            "source_id": "github_pr_3",
-            "url": "https://github.com/dolphinesquidhunter-star/Squishums/pull/3",
-            "unit_kind": "review_artifact",
-            "unit_count": 2,
-            "disposition": "UNPROCESSED",
-            "note": "PR description and patch; commit metadata is provenance, not an additional evidence unit.",
-        },
+        *[
+            {
+                "source_id": f"github_pr_{number}",
+                "url": f"https://github.com/dolphinesquidhunter-star/Squishums/pull/{number}",
+                "unit_kind": "review_artifact",
+                "unit_count": 3 if number == 8 else 2,
+                "disposition": "UNPROCESSED",
+                "note": "PR description and patch; PR #8 additionally includes one review artifact. Commit metadata is provenance, not a separate evidence unit.",
+            }
+            for number in (3, 7, 8, 9, 10, 11, 14)
+        ],
     ]
     external_units = sum(int(item["unit_count"]) for item in external_sources)
     total_units = tracked_units + external_units
