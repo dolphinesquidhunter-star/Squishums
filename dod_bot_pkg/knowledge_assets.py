@@ -267,8 +267,14 @@ def import_map_assets(
                     metadata["screenshot_manifest"] = screenshot_metadata[relative_path]
                     # Only use the manifest slug when it matches the path-derived slug.
                     manifest_slug = screenshot_metadata[relative_path].get("area_slug_from_manifest")
-                    if location.get("area_slug") and manifest_slug == location.get("area_slug"):
-                        metadata["location_status"] = "exact_area_with_manifest_panel_floor"
+                    if (
+                        location.get("area_slug")
+                        and manifest_slug == location.get("area_slug")
+                        and screenshot_metadata[relative_path].get("panel") is not None
+                        and screenshot_metadata[relative_path].get("floor") is not None
+                    ):
+                        location["location_status"] = "exact_area_region_floor_panel"
+                        metadata["location_status"] = location["location_status"]
                 result = db.upsert_knowledge_asset(
                     asset_id=asset_id,
                     source_path=relative_path,
