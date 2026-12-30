@@ -118,6 +118,15 @@ class TestRepositoryKnowledgeIntegration(unittest.TestCase):
         self.assertEqual(screenshot["content_sha256"], __import__("hashlib").sha256(self.screenshot_bytes).hexdigest())
         self.assertEqual(screenshot["byte_size"], len(self.screenshot_bytes))
 
+        item_sources = repo.get_item_sources("fixture sword")
+        self.assertEqual(len(item_sources), 1)
+        self.assertEqual(item_sources[0]["seller_category"], "mob_dropped")
+        self.assertFalse(item_sources[0]["equip_eligible"])
+        self.assertEqual(
+            repo.get_item_sources("fixture sword", seller_category="mob_dropped")[0]["item_name"],
+            "fixture sword",
+        )
+
         telemetry = repo.get_room_telemetry(vnums={101})
         self.assertTrue(telemetry[101]["archive_death_room"])
         self.assertTrue(telemetry[101]["archive_unexplored_exit_room"])
