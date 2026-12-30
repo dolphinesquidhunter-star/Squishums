@@ -13,6 +13,7 @@ on:
       - tests/test_bootstrap_and_data_gates.py
       - tests/test_ankheg_hazard.py
       - tests/test_area_readiness_and_world_mapping.py
+      - tests/test_crash_spinloop_and_crawler_fixes.py
       - tests/test_hobgoblin_keep.py
       - tests/test_bosses.py
       - tests/test_run_analyzer.py
