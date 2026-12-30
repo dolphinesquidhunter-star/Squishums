@@ -314,7 +314,6 @@ class CatalogueManager:
         self._bot_initiated: bool = False
         self._pending_kill: Optional[dict[str, Any]] = None
         self.integration: Optional[Any] = None
-        self._seed_hobgoblin_keep_sources()
 
     def reset_transient_state(self) -> None:
         """Clear active fight / pending kill tracking across character session switches."""
@@ -324,24 +323,30 @@ class CatalogueManager:
         self._bot_initiated = False
         self._pending_kill = None
 
-    def _seed_hobgoblin_keep_sources(self) -> None:
-        seeds = (
-            ("mob_drop", "orc thief", "Hobgoblin Keep", "1607-1609", "an orc's ring", "Magical"),
-            ("mob_drop", "Gorstal", "Hobgoblin Keep", "1707", "a black key", None),
-            ("mob_drop", "Gorstal", "Hobgoblin Keep", "1707", "a hobgoblin's ring", "Magical"),
-            ("mob_drop", "Gorstal", "Hobgoblin Keep", "1707", "an iron helmet", "Magical"),
-            ("mob_drop", "Gorstal", "Hobgoblin Keep", "1707", "a thorn whip", "Magical"),
-            ("mob_drop", "Gorstal", "Hobgoblin Keep", "1707", "an iron buckler", None),
-        )
-        for stype, sname, area, rrange, iname, flags in seeds:
-            self.db.seed_gear_source(
-                source_type=stype,
-                source_name=sname,
-                area=area,
-                room_range=rrange,
-                item_name=iname,
-                flags=flags,
-            )
+    _HOBGOBLIN_KEEP_GEAR_REFERENCES: tuple[dict[str, Any], ...] = (
+        {"source_type": "mob_drop", "source_name": "orc thief", "area": "Hobgoblin Keep", "room_range": "1607-1609", "item_name": "an orc's ring", "flags": "Magical"},
+        {"source_type": "mob_drop", "source_name": "Gorstal", "area": "Hobgoblin Keep", "room_range": "1707", "item_name": "a black key", "flags": None},
+        {"source_type": "mob_drop", "source_name": "Gorstal", "area": "Hobgoblin Keep", "room_range": "1707", "item_name": "a hobgoblin's ring", "flags": "Magical"},
+        {"source_type": "mob_drop", "source_name": "Gorstal", "area": "Hobgoblin Keep", "room_range": "1707", "item_name": "an iron helmet", "flags": "Magical"},
+        {"source_type": "mob_drop", "source_name": "Gorstal", "area": "Hobgoblin Keep", "room_range": "1707", "item_name": "a thorn whip", "flags": "Magical"},
+        {"source_type": "mob_drop", "source_name": "Gorstal", "area": "Hobgoblin Keep", "room_range": "1707", "item_name": "an iron buckler", "flags": None},
+    )
+
+    def get_reference_gear_sources(self, item_name: Optional[str] = None) -> list[dict[str, Any]]:
+        """Return immutable historical gear-source references; never writes or authorizes equipment."""
+        wanted = str(item_name or "").strip().lower()
+        rows = []
+        for reference in self._HOBGOBLIN_KEEP_GEAR_REFERENCES:
+            if wanted and wanted not in str(reference.get("item_name") or "").lower():
+                continue
+            rows.append({
+                **reference,
+                "evidence_class": "historical_reference",
+                "verification_status": "not_live_verified",
+                "executable": False,
+                "provenance": "Cartobot/Hobgoblin Keep reference; requires live verification",
+            })
+        return rows
 
     @staticmethod
     def _derive_keyword(name: str) -> str:
