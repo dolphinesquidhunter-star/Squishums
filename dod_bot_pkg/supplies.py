@@ -2360,6 +2360,8 @@ class SuppliesManager:
                             continue
                         item_name_for_delta = str(live_offer["item_name"])
                         count_before = self._inventory_item_count(inventory_before, item_name_for_delta)
+                        if str(self.db.get_character_state().get("room_key") or "") != str(src_room or ""):
+                            continue
                         res, _, shop_shut = await execute_buy_exact(
                             self.gate,
                             live_offer["item_name"],
