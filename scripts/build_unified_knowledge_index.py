@@ -161,7 +161,7 @@ def build_database_index(conn, force=False):
     conn.execute("DELETE FROM botbrain_knowledge_index_manifest")
     tables=[r[0] for r in conn.execute(
       "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' "
-      "AND name NOT LIKE 'botbrain_knowledge_%' AND name NOT LIKE 'botbrain_repository_%' ORDER BY name")]
+      "AND name NOT LIKE 'botbrain_knowledge_%' AND name NOT LIKE 'botbrain_repository_%' AND name NOT LIKE 'squishums_search_fts%' ORDER BY name")]
     total=indexed_total=empty_total=0; manifests=[]
     for table in tables:
         info=conn.execute(f"PRAGMA table_info({quote_id(table)})").fetchall()
