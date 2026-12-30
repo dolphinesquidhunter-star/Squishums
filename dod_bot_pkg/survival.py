@@ -2043,22 +2043,22 @@ class SurvivalPlanner:
                 if SHOP_BUY_REFUSE_RE.search(joined_b) or not SHOP_BUY_CONFIRM_RE.search(joined_b):
                     continue
                 self._debit_resupply_purchase(offer["price"], offer["currency"])
-                    ecmd = f"eat {kw}"
-                    commands_tried.append(ecmd)
-                    try:
-                        eres = await self.gate.send(ecmd, cooldown_key=f"eat:{kw}")
-                        if eres.outcome == "ok" and self._eat_confirmed(eres.lines):
-                            e_joined = "\n".join(strip_ansi(l) for l in (eres.lines or [])).lower()
-                            if not any(h in e_joined for h in EAT_FULLNESS_HINTS):
-                                self.learn_food_if_eaten(offer["item_name"], kw, source="local_shop")
-                            return SurvivalResult(
-                                satisfied=True,
-                                source_used="local_shop",
-                                commands_tried=commands_tried,
-                                item_used=offer["item_name"],
-                            )
-                    except FailedActionError:
-                        pass
+                ecmd = f"eat {kw}"
+                commands_tried.append(ecmd)
+                try:
+                    eres = await self.gate.send(ecmd, cooldown_key=f"eat:{kw}")
+                    if eres.outcome == "ok" and self._eat_confirmed(eres.lines):
+                        e_joined = "\n".join(strip_ansi(l) for l in (eres.lines or [])).lower()
+                        if not any(h in e_joined for h in EAT_FULLNESS_HINTS):
+                            self.learn_food_if_eaten(offer["item_name"], kw, source="local_shop")
+                        return SurvivalResult(
+                            satisfied=True,
+                            source_used="local_shop",
+                            commands_tried=commands_tried,
+                            item_used=offer["item_name"],
+                        )
+                except FailedActionError:
+                    pass
             if moved_step and cur_rk:
                 break
 
