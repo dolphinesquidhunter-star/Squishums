@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 
 from dod_bot_pkg.config import (
+    BotConfig,
     ConfigSecurityError,
     enforce_credentials_permissions,
     load_active_character_session,
