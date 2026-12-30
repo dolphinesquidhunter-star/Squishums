@@ -108,6 +108,24 @@ class TestRepositoryIndexRuntimeAdapter(unittest.TestCase):
         route = self.store.find_route(21000, 21001)
         self.assertEqual(route["directions"], ["south"])
 
+    def test_populated_normalized_table_does_not_hide_legacy_only_records(self):
+        self.conn.execute("""
+            CREATE TABLE issue2_cartobot_records(
+                record_id INTEGER PRIMARY KEY,dataset TEXT,source_table TEXT,
+                source_record_key TEXT,record_sha256 TEXT,area_name TEXT,
+                room_vnum INTEGER,entity_name TEXT,payload_json TEXT
+            )
+        """)
+        self.conn.execute(
+            "INSERT INTO issue2_cartobot_records VALUES(?,?,?,?,?,?,?,?,?)",
+            (1, "cartobot_mobs", "cartobot_mobs", "legacy-orc", "sha-orc",
+             "Arravale", 21002, "orc warrior",
+             '{"mob_line":"An orc warrior stands here.","keyword":"orc","kill_level":12}'),
+        )
+        mobs = self.store.search_mobs("orc")
+        self.assertEqual(mobs[0]["source_record_key"], "legacy-orc")
+        self.assertEqual(mobs[0]["payload"]["kill_level"], 12)
+
     def test_route_remains_advisory_and_not_command_authorized(self):
         route = self.store.find_route(21000, 21001)
         self.assertEqual(route["directions"], ["south"])

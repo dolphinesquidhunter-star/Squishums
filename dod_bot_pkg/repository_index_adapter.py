@@ -99,7 +99,27 @@ def install(PersistentKnowledgeStore: type) -> None:
                 "evidence_class": "historical_cartobot_repository_snapshot",
                 "verification_status": "not_live_verified",
             })
-        return output
+        # A populated normalized table can still be only a partial migration.
+        # Merge matching legacy records so records absent from the normalized subset
+        # remain discoverable; normalized rows win on duplicate source identities.
+        if self._table_exists("issue2_cartobot_records"):
+            legacy = original_records(
+                self, dataset, query=query, area=area, room_vnum=room_vnum,
+                limit=max(1, min(int(limit), 100)),
+            )
+            seen = {
+                (str(item.get("source_table") or ""), str(item.get("source_record_key") or ""))
+                for item in output
+            }
+            for item in legacy:
+                identity = (
+                    str(item.get("source_table") or ""),
+                    str(item.get("source_record_key") or ""),
+                )
+                if identity not in seen:
+                    output.append(item)
+                    seen.add(identity)
+        return output[:max(1, min(int(limit), 100))]
 
     def map_assets(self: Any, *, area: str | None = None,
                    room_vnum: int | None = None, limit: int = 100) -> list[dict[str, Any]]:
