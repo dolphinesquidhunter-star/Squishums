@@ -2859,36 +2859,67 @@ def import_slist_capture(
     *,
     capture_path: Optional[str | Path] = None,
 ) -> dict[str, Any]:
-    """Idempotently import all valid class slist tables from `2026-12-20#23-05-18.txt`."""
+    """Import the complete 13-class DoD SLIST capture atomically with respect to coverage."""
     path = (
         Path(capture_path)
         if capture_path is not None
         else Path(__file__).resolve().parent.parent / "2026-12-20#23-05-18.txt"
     )
+    expected_classes = set(VALID_DOD_SLIST_CLASSES)
     if not path.is_file():
-        return {"imported": False, "reason": "file_missing", "path": str(path), "classes": {}}
+        return {
+            "imported": False, "complete": False, "reason": "file_missing",
+            "path": str(path), "classes": {}, "expected_classes": sorted(expected_classes),
+            "missing_classes": sorted(expected_classes), "skipped_typos": [],
+        }
 
     lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
-    cmd_re = re.compile(r"^\s*slist\s+([A-Za-z]+)\s*$", re.IGNORECASE)
-    sections: list[tuple[str, int, int]] = []
+    cmd_re = re.compile(r"^\\s*slist\\s+([A-Za-z]+)\\s*$", re.IGNORECASE)
     starts: list[tuple[str, int]] = []
     for i, ln in enumerate(lines):
         m = cmd_re.match(strip_ansi(ln))
         if m:
             starts.append((m.group(1).strip().lower(), i + 1))
-    for idx, (cls_raw, s_line) in enumerate(starts):
-        e_line = (starts[idx + 1][1] - 1) if (idx + 1 < len(starts)) else len(lines)
-        sections.append((cls_raw, s_line, e_line))
 
-    imported_counts: dict[str, int] = {}
+    parsed: dict[str, list[dict[str, Any]]] = {}
     skipped_typos: list[str] = []
-    total_entries = 0
-    for cls_raw, s_i, e_i in sections:
-        if cls_raw not in VALID_DOD_SLIST_CLASSES:
+    duplicate_classes: list[str] = []
+    for idx, (cls_raw, s_line) in enumerate(starts):
+        e_line = (starts[idx + 1][1] - 1) if idx + 1 < len(starts) else len(lines)
+        if cls_raw not in expected_classes:
             skipped_typos.append(cls_raw)
             continue
         cls_canon = cls_raw.title()
-        entries, _unknown = parse_slist_block(cls_canon, lines[s_i:e_i])
+        entries, _unknown = parse_slist_block(cls_canon, lines[s_line:e_line])
+        if cls_canon in parsed:
+            duplicate_classes.append(cls_canon)
+            parsed[cls_canon].extend(entries)
+        else:
+            parsed[cls_canon] = entries
+
+    missing_classes = sorted(expected_classes - {name.lower() for name in parsed})
+    empty_classes = sorted(name for name, entries in parsed.items() if not entries)
+    imported_counts = {name: len(entries) for name, entries in sorted(parsed.items())}
+    total_entries = sum(imported_counts.values())
+    if missing_classes or empty_classes or duplicate_classes:
+        return {
+            "imported": False,
+            "complete": False,
+            "reason": "incomplete_class_coverage",
+            "path": str(path),
+            "classes": imported_counts,
+            "expected_classes": sorted(expected_classes),
+            "missing_classes": missing_classes,
+            "empty_classes": empty_classes,
+            "duplicate_classes": sorted(set(duplicate_classes)),
+            "total_entries": 0,
+            "skipped_typos": skipped_typos,
+        }
+
+    # Do not write or mark the source imported until every expected class has a
+    # non-empty, parseable SLIST section. A partial capture must remain retryable.
+    for cls_canon, entries in parsed.items():
+        cls_raw = cls_canon.lower()
         for ent in entries:
             db.upsert_skill(
                 cls_canon,
@@ -2897,16 +2928,18 @@ def import_slist_capture(
                 str(ent["name"]),
                 int(ent["adept_pct"]),
             )
-            total_entries += 1
-        imported_counts[cls_canon] = len(entries)
         db.set_kv(f"slist_captured:{cls_raw}", True)
 
     db.conn.commit()
     return {
         "imported": True,
+        "complete": True,
         "path": str(path),
         "classes": imported_counts,
+        "expected_classes": sorted(expected_classes),
+        "missing_classes": [],
+        "empty_classes": [],
+        "duplicate_classes": [],
         "total_entries": total_entries,
         "skipped_typos": skipped_typos,
     }
-
