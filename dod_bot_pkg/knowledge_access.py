@@ -12,6 +12,7 @@ strictly advisory and clearly tagged with provenance (`cartobot_repository_snaps
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import sqlite3
@@ -488,6 +489,67 @@ class KnowledgeRepository:
             {**dict(row), **({"content": bytes(row["content"])} if include_content else {})}
             for row in self.conn.execute(sql, args).fetchall()
         ]
+
+    def list_repository_files(
+        self,
+        *,
+        path_prefix: Optional[str] = None,
+        category: Optional[str] = None,
+        include_branch_refs: bool = True,
+        limit: int = 100,
+    ) -> list[dict[str, Any]]:
+        """List source files/assets with immutable Git/content provenance and disposition."""
+        if not self._table_exists("botbrain_repository_files"):
+            return []
+        clauses = ["1=1"]
+        args: list[Any] = []
+        if path_prefix:
+            clauses.append("source_path LIKE ?")
+            args.append(str(path_prefix).replace("%", r"\%").replace("_", r"\_") + "%")
+        if category:
+            clauses.append("category=?")
+            args.append(str(category))
+        if not include_branch_refs:
+            clauses.append("source_path NOT LIKE '@gitref/%'")
+        rows = self.conn.execute(
+            "SELECT source_path,git_commit,git_blob_sha,content_sha256,byte_size,mime_type,"
+            "category,disposition,disposition_reason,line_count,indexed_chunks,blob_sha256 "
+            "FROM botbrain_repository_files WHERE " + " AND ".join(clauses) +
+            " ORDER BY source_path LIMIT ?",
+            (*args, max(1, min(int(limit), 5000))),
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+    def get_repository_file_bytes(self, source_path: str) -> Optional[dict[str, Any]]:
+        """Return exact repository/archive bytes by provenance path; excluded files never return bytes."""
+        if not self._table_exists("botbrain_repository_files") or not self._table_exists("botbrain_repository_blobs"):
+            return None
+        row = self.conn.execute(
+            "SELECT f.source_path,f.content_sha256,f.byte_size,f.mime_type,f.category,"
+            "f.disposition,f.git_commit,f.git_blob_sha,f.blob_sha256,b.content "
+            "FROM botbrain_repository_files f LEFT JOIN botbrain_repository_blobs b "
+            "ON b.content_sha256=f.blob_sha256 WHERE f.source_path=?",
+            (str(source_path),),
+        ).fetchone()
+        if row is None or row["disposition"] == "excluded" or row["blob_sha256"] is None:
+            return None
+        if row["content"] is None:
+            return None
+        payload = bytes(row["content"])
+        actual = hashlib.sha256(payload).hexdigest()
+        expected = str(row["content_sha256"])
+        if actual != expected or len(payload) != int(row["byte_size"]):
+            raise ValueError(
+                f"Repository asset integrity mismatch for {source_path}: "
+                f"expected sha256={expected}, actual={actual}"
+            )
+        return {
+            "source_path": row["source_path"], "content": payload,
+            "content_sha256": actual, "byte_size": len(payload),
+            "mime_type": row["mime_type"], "category": row["category"],
+            "disposition": row["disposition"], "git_commit": row["git_commit"],
+            "git_blob_sha": row["git_blob_sha"],
+        }
 
     def get_historical_dashboard(self) -> Optional[dict[str, Any]]:
         payload = self.db.get_kv("cartobot_repository_dashboard")
