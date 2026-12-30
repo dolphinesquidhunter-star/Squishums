@@ -473,6 +473,9 @@ class TestCartobotAssimilation(unittest.TestCase):
         )
         equipment = EquipmentManager(self.db, gate)
         sup = SuppliesManager(self.db, gate, equipment=equipment, wall_clock=self.utc_clock)
+        async def inventory_snapshot() -> list[dict[str, str]]:
+            return []
+        sup._refresh_live_inventory_for_purchase = inventory_snapshot  # isolate shop-closed cooldown behavior
         asyncio.run(sup.restock_supplies())
         self.assertTrue(gate.is_on_cooldown(f"supplies:shop_shut:{r_shop}".lower()))
 
