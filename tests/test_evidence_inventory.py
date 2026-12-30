@@ -6,10 +6,20 @@ import unittest
 import zipfile
 from pathlib import Path
 
-from scripts.build_evidence_inventory import _calculate_disposition_metrics, _repository_file_metadata, _unit_metadata, is_evidence_path
+from scripts.build_evidence_inventory import (
+    ISSUE_2_COMMENT_COUNT_SNAPSHOT,
+    _calculate_disposition_metrics,
+    _repository_file_metadata,
+    _unit_metadata,
+    is_evidence_path,
+)
 
 
 class EvidenceInventoryTests(unittest.TestCase):
+    def test_issue_discussion_snapshot_matches_verified_comment_count(self) -> None:
+        # Issue #2 currently has 18 comments plus its issue body = 19 units.
+        self.assertEqual(ISSUE_2_COMMENT_COUNT_SNAPSHOT, 18)
+
     def test_evidence_scope_includes_known_sources_and_excludes_runtime_code(self) -> None:
         self.assertTrue(is_evidence_path("egg.txt"))
         self.assertTrue(is_evidence_path("cartobot/dodbot.py"))
