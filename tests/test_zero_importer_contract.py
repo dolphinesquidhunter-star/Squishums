@@ -11,7 +11,7 @@ FORBIDDEN_MODULES = {
     "db_import_verify.py",
 }
 FORBIDDEN_FUNCTIONS = {
-    "import_slist_capture", "import_cartobot_web_snapshot", "sync_slist_for_character",
+    "import_slist_capture", "import_cartobot_web_snapshot", "sync_slist_for_character", "sync_area_ladder_from_world_knowledge", "index_all_help_topics", "ingest_structured_tables", "extract_all_help_claims", "sync_from_cartobot_tables", "sync_to_knowledge_manager", "scan_help_topics", "ingest_help_entry", "import_riddles_from_file", "import_riddles_file_to_db", "load_riddles_from_records", "extract_help_entry", "extract_ascii_maps", "seed_gear_source", "seed_unverified_supplies", "seed_default_quest_patterns", "seed_defaults",
     "extract_db_archive_safely", "consolidate_staged_wal_snapshot",
     "seed_player_knowledge", "seed_empirical_log_knowledge",
     "seed_cartobot_knowledge", "seed_player_claims",
@@ -42,6 +42,20 @@ class ZeroImporterContractTests(unittest.TestCase):
                         if alias.name in FORBIDDEN_IMPORTS:
                             violations.append(f"{path.relative_to(ROOT)}:{node.lineno}:import {alias.name}")
         self.assertEqual(violations, [])
+
+    def test_no_seed_function_definitions_remain(self) -> None:
+        violations = []
+        for path in PACKAGE.rglob("*.py"):
+            tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+            for node in ast.walk(tree):
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith("seed_"):
+                    violations.append(f"{path.relative_to(ROOT)}:{node.lineno}:{node.name}")
+        self.assertEqual(violations, [])
+
+    def test_botbrain_does_not_instantiate_a_runtime_knowledge_crawler(self) -> None:
+        brain = (PACKAGE / "brain.py").read_text(encoding="utf-8")
+        self.assertNotIn("MasterCrawler", brain)
+        self.assertIn("self.crawler = None", brain)
 
     def test_startup_has_no_knowledge_capture_or_class_slist_preload(self) -> None:
         brain = (PACKAGE / "brain.py").read_text(encoding="utf-8")
