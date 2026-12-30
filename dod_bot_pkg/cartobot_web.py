@@ -4,7 +4,7 @@ import re
 from typing import Any, Optional
 from dod_bot_pkg.db import BotDatabase
 
-_TOWN_BLACKMOOR_RE = re.compile(r"\\btown\\s+of\\s+blackmoor\\b", re.IGNORECASE)
+_TOWN_BLACKMOOR_RE = re.compile(r"\btown\s+of\s+blackmoor\b", re.IGNORECASE)
 
 def is_town_of_blackmoor(area_name: Optional[str]) -> bool:
     """True if `area_name` refers to Town of Blackmoor (guarded against town danger-flag conflation)."""
