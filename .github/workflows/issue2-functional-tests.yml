@@ -58,6 +58,7 @@ on:
       - src/lib/driveImport.test.ts
       - src/lib/driveAuth.ts
       - tests/test_zero_importer_contract.py
+      - tests/test_static_reference_catalogs.py
       - dod_bot_pkg/knowledge.py
       - dod_bot_pkg/cartobot_web.py
       - dod_bot_pkg/skills.py
@@ -125,6 +126,8 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_repository_index_runtime_adapter.py' -v
       - name: Run archive path configuration tests
         run: python -m unittest discover -s tests -p 'test_config.py' -v
+      - name: Verify preserved static reference catalogs
+        run: python -m unittest discover -s tests -p 'test_static_reference_catalogs.py' -v
       - name: Run existing equipment reconciliation regression tests
         run: python -m unittest discover -s tests -p 'test_equipment.py' -v
       - name: Run existing CommandGate regression tests
@@ -136,7 +139,7 @@ jobs:
       - name: Run Cartobot capability and assimilation regressions
         run: python -m unittest discover -s tests -p 'test_cartobot_assimilation.py' -v
       - name: Compile modified runtime modules
-        run: python -m py_compile dod_bot_pkg/config.py dod_bot_pkg/db.py dod_bot_pkg/brain.py dod_bot_pkg/planner.py dod_bot_pkg/persistent_knowledge.py dod_bot_pkg/repository_index_adapter.py dod_bot_pkg/__init__.py dod_bot_pkg/equipment.py dod_bot_pkg/skills.py dod_bot_pkg/cartobot_web.py dod_bot_pkg/db_verify.py dod_bot_pkg/sim_world_dod.py dod_bot_pkg/survival.py tests/test_db_verify.py tests/test_player_claim_submission.py scripts/build_evidence_inventory.py tests/test_evidence_inventory.py tests/test_zero_importer_contract.py tests/test_survival.py tests/test_skills.py tests/test_persistent_knowledge.py tests/test_repository_index_runtime_adapter.py tests/test_equipment.py
+        run: python -m py_compile dod_bot_pkg/config.py dod_bot_pkg/db.py dod_bot_pkg/brain.py dod_bot_pkg/planner.py dod_bot_pkg/persistent_knowledge.py dod_bot_pkg/repository_index_adapter.py dod_bot_pkg/__init__.py dod_bot_pkg/equipment.py dod_bot_pkg/catalogue.py dod_bot_pkg/skills.py dod_bot_pkg/cartobot_web.py dod_bot_pkg/db_verify.py dod_bot_pkg/sim_world_dod.py dod_bot_pkg/survival.py tests/test_db_verify.py tests/test_player_claim_submission.py scripts/build_evidence_inventory.py tests/test_evidence_inventory.py tests/test_zero_importer_contract.py tests/test_survival.py tests/test_skills.py tests/test_persistent_knowledge.py tests/test_repository_index_runtime_adapter.py tests/test_equipment.py
       - name: Run complete Python test suite
         run: timeout 600s python -m unittest discover -s tests -v
       - name: Validate the 21-group evidence ledger
