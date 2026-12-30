@@ -2275,3 +2275,10 @@ This section records subsequent implementation work without changing the origina
 - Added `test_transport_result_requires_verified_docking` for all false/true combinations and included both orchestrator runtime and test file in functional CI path filters.
 - Commits: `e67f48cd` (runtime), `c1354b19` (test), `53cc6a6b` (CI path).
 - This is a caller-level safety fix; direct mapper transport regression remains separately covered by `test_07_gates_type_cmd_portals_ships_and_fares`.
+
+
+### Legacy unknown-HP test expectation reconciled — 2026-12-30
+- The full suite on `f5e3ef4e` exposed `test_unknown_hp_max_no_rest_stand_loop_and_no_100hp_boss_fallback` still asserting that a positive current HP value with unknown maximum should permit another leveling pull. This expectation contradicted the new fail-closed `evaluate_resources_to_continue_leveling` contract.
+- Updated the existing test to assert `continue=False`, `recommended_action=alert_prompt_max_hp`, and `hp_unknown` for both missing and zero HP maximum. It continues to assert that the recovery supervisor does not enter an unnecessary rest/stand loop and that BossEngine does not invent a 100-HP maximum or panic-flee solely due missing max telemetry.
+- Added `tests/test_crash_spinloop_and_crawler_fixes.py` to functional CI path filters.
+- Commits: `64bd4158` (test expectation), `80ffb85d` (CI path).
