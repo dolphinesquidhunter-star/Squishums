@@ -38,7 +38,7 @@ def _field_value(section: str, label: str) -> str:
 
 def validate_criterion_status(section: str, criterion_id: str, root: Path) -> str:
     """Accept PASS only when the criterion points to an extant, complete evidence packet."""
-    matches = re.findall(r"^\*\*Status:\*\* \*\*(BLOCKED|PASS)\*\*\.$", section, re.M)
+    matches = re.findall(r"^- \*\*Status:\*\* \*\*(BLOCKED|PASS)\*\*\.$", section, re.M)
     assert len(matches) == 1, f"{criterion_id} must have exactly one BLOCKED or PASS status"
     status = matches[0]
     if status == "BLOCKED":
