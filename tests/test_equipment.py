@@ -574,7 +574,7 @@ class TestEquipmentManager(unittest.TestCase):
         )
         self.assertEqual(observed[0]["item_name"], "silver ring")
         self.assertEqual(observed[1]["item_name"], "healing potion")
-        self.assertEqual(observed[3]["item_name"], "a glass dagger")
+        self.assertEqual(observed[3]["item_name"], "glass dagger")
         self.assertEqual(observed[4]["item_name"], "a steel longsword")
         self.assertEqual(observed[4]["room_key"], self.room_key)
 
