@@ -501,6 +501,7 @@ class TestSkillsManager(unittest.TestCase):
             resource_max=100,
             room_vnum=1716,
             room_key=r_start,
+            position="standing",
             practice_points=0,  # stale 0 before level-up!
         )
 
