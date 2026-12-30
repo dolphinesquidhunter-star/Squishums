@@ -40,6 +40,9 @@ from dod_bot_pkg.parser import (
     ParsedEvent,
     StreamParser,
     classify_combat_event,
+    COMBAT_HEAL_RE,
+    COMBAT_REGEN_RE,
+    COMBAT_SKILL_FAIL_RE,
     strip_ansi,
 )
 from dod_bot_pkg.survival import SurvivalPlanner
@@ -3149,6 +3152,18 @@ class CombatEngine:
                 return None
         if hres.outcome != "ok":
             return None
+        if heal_opt.get("kind") != "consumable":
+            # CommandGate transport success is not proof that the server cast
+            # succeeded. Require an explicit healing/regeneration event and
+            # reject any recognized spell/skill failure line.
+            clean_lines = [strip_ansi(line).strip() for line in (hres.lines or [])]
+            if any(COMBAT_SKILL_FAIL_RE.match(line) for line in clean_lines):
+                return None
+            if not any(
+                COMBAT_HEAL_RE.match(line) or COMBAT_REGEN_RE.match(line)
+                for line in clean_lines
+            ):
+                return None
         if self.run_analyzer is not None:
             self.run_analyzer.record_heal_cast()
             if heal_opt.get("kind") == "consumable":
