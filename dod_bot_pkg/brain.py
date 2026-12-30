@@ -1716,6 +1716,13 @@ class BotBrain:
         }
         expected_classes = {str(name).strip().lower() for name in KNOWN_CLASSES}
         missing_skill_classes = sorted(expected_classes - set(skills_class_coverage))
+        completed_slist_classes = {
+            str(row[0]).strip().lower()
+            for row in self.db.conn.execute(
+                "SELECT class_name FROM class_crawl_status WHERE LOWER(status) = 'done'"
+            ).fetchall()
+        }
+        missing_slist_classes = sorted(expected_classes - completed_slist_classes)
         missing = [
             f"{metric}:{int(counts.get(metric, 0))}<{minimum}"
             for metric, minimum in self._PERSISTENT_KNOWLEDGE_THRESHOLDS.items()
@@ -1723,6 +1730,8 @@ class BotBrain:
         ]
         if missing_skill_classes:
             missing.append("skills_missing_classes:" + ",".join(missing_skill_classes))
+        if missing_slist_classes:
+            missing.append("slist_incomplete_classes:" + ",".join(missing_slist_classes))
         return {
             "status": "ready" if not missing else ("empty" if not any(counts.values()) else "partial"),
             "ready": not missing,
@@ -1730,6 +1739,7 @@ class BotBrain:
             "counts": counts,
             "skills_class_coverage": skills_class_coverage,
             "missing_skill_classes": missing_skill_classes,
+            "missing_slist_classes": missing_slist_classes,
             "thresholds": dict(self._PERSISTENT_KNOWLEDGE_THRESHOLDS),
             "repository_available": bool(
                 getattr(self, "knowledge_repo", None)
