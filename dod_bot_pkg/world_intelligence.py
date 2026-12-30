@@ -2235,6 +2235,224 @@ class WorldIntelligenceEngine:
         )
         return results
 
+    def _persistent_table_search(
+        self,
+        table: str,
+        query: str = "",
+        *,
+        candidate_columns: tuple[str, ...] = (),
+        limit: int = 12,
+    ) -> list[dict[str, Any]]:
+        """Search only known tables/columns; never interpolate untrusted identifiers."""
+        allowed_tables = {
+            "mob_drops", "shops", "shop_items", "items", "skills", "help_topics",
+            "quest_catalog", "quests", "quest_patterns", "quest_givers",
+            "class_refill_methods", "trainer_locations", "trainers",
+            "rooms", "room_exits",
+        }
+        if table not in allowed_tables:
+            raise ValueError(f"Unsupported contextual knowledge table: {table}")
+        exists = self.db.conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name = ?",
+            (table,),
+        ).fetchone()
+        if not exists:
+            return []
+        columns = {
+            str(row["name"])
+            for row in self.db.conn.execute(f'PRAGMA table_info("{table}")').fetchall()
+        }
+        searchable = [c for c in candidate_columns if c in columns]
+        params: list[Any] = []
+        where = ""
+        clean_query = str(query or "").strip()
+        if clean_query and searchable:
+            where = " WHERE (" + " OR ".join(
+                f'LOWER(COALESCE("{column}", \'\')) LIKE ?' for column in searchable
+            ) + ")"
+            like = f"%{clean_query.casefold()}%"
+            params.extend([like] * len(searchable))
+        params.append(max(1, min(int(limit), 100)))
+        rows = self.db.conn.execute(
+            f'SELECT * FROM "{table}"{where} LIMIT ?',
+            tuple(params),
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+    def get_persistent_world_context(
+        self,
+        *,
+        area_name: Optional[str] = None,
+        room_vnum: Optional[int] = None,
+        query: str = "",
+        limit: int = 12,
+    ) -> dict[str, Any]:
+        """Retrieve durable world data and map references for one planner cycle.
+
+        Cartobot capture rows and imported map assets remain reference evidence
+        (never live-verified). An unassociated mob/map is surfaced as unassociated,
+        not silently attributed to the current area or room.
+        """
+        clean_area = str(area_name or "").strip()
+        areas = self.db.list_cartobot_areas()
+        area = None
+        if clean_area:
+            area_fold = clean_area.casefold()
+            slug_fold = re.sub(r"[^a-z0-9]+", "-", area_fold).strip("-")
+            area = next(
+                (
+                    row for row in areas
+                    if str(row.get("area") or "").casefold() == area_fold
+                    or str(row.get("slug") or "").casefold() == slug_fold
+                ),
+                None,
+            )
+        resolved_area = str(area.get("area")) if area else (clean_area or None)
+        area_slug = str(area.get("slug")) if area else None
+
+        rooms = self.db.list_cartobot_rooms(area=resolved_area) if resolved_area else []
+        if room_vnum is not None:
+            rooms = [row for row in rooms if int(row.get("vnum") or -1) == int(room_vnum)]
+        selected_rooms = rooms[:max(1, min(int(limit), 50))]
+        selected_vnums = {int(row["vnum"]) for row in selected_rooms if row.get("vnum") is not None}
+
+        if room_vnum is not None:
+            exits = self.db.list_cartobot_exits(from_vnum=int(room_vnum))
+        elif selected_vnums:
+            exits = [
+                edge for vnum in sorted(selected_vnums)
+                for edge in self.db.list_cartobot_exits(from_vnum=vnum)
+            ]
+        else:
+            exits = []
+        exits = exits[:max(1, min(int(limit) * 8, 200))]
+
+        mobs_all = self.db.list_cartobot_mobs()
+        qlow = str(query or "").strip().casefold()
+        area_mobs = [
+            mob for mob in mobs_all
+            if resolved_area and any(
+                str(value).casefold() == resolved_area.casefold()
+                for value in (mob.get("guessed_areas") or [])
+            )
+        ]
+        matched_mobs = [
+            mob for mob in mobs_all
+            if qlow and (
+                qlow in str(mob.get("mob_line") or "").casefold()
+                or qlow in str(mob.get("keyword") or "").casefold()
+            )
+        ]
+        mobs = (area_mobs if resolved_area else matched_mobs)[:limit]
+        if qlow and matched_mobs:
+            seen = {str(x.get("mob_key")) for x in mobs}
+            mobs.extend(x for x in matched_mobs if str(x.get("mob_key")) not in seen)
+            mobs = mobs[:limit]
+
+        items = self.db.list_cartobot_items(area_name=resolved_area) if resolved_area else self.db.list_cartobot_items()
+        if qlow:
+            items = [
+                item for item in items
+                if qlow in str(item.get("item_name") or "").casefold()
+                or qlow in str(item.get("how_obtained") or "").casefold()
+                or qlow in str(item.get("identified_text") or "").casefold()
+            ]
+        items = items[:limit]
+        passages = self.db.list_cartobot_passages()
+        if room_vnum is not None:
+            passages = [
+                p for p in passages
+                if p.get("from_vnum") is None or str(p.get("from_vnum")) == str(room_vnum)
+            ]
+        passages = passages[:limit]
+
+        map_assets = (
+            self.db.list_knowledge_assets(area_slug=area_slug, limit=max(1, min(int(limit), 50)))
+            if area_slug else []
+        )
+        map_asset_refs = [
+            {
+                "asset_id": row["asset_id"],
+                "source_path": row["source_path"],
+                "source_sha256": row["source_sha256"],
+                "byte_size": row["byte_size"],
+                "media_type": row["media_type"],
+                "asset_format": row["asset_format"],
+                "width": row.get("width"),
+                "height": row.get("height"),
+                "area_slug": row.get("area_slug"),
+                "room_vnum": row.get("room_vnum"),
+                "location_status": row.get("location_status"),
+                "metadata": row.get("metadata") or {},
+                "provenance": row.get("provenance"),
+                "verified_locally": False,
+            }
+            for row in map_assets
+        ]
+
+        # These domains are queried through the current schema when available. Empty
+        # results are reported as empty; missing tables are reported separately.
+        table_specs = {
+            "mob_drops": ("mob_name", "item_name"),
+            "shops": ("shopkeeper", "area", "raw_list_text"),
+            "shop_items": ("item_name", "raw_line"),
+            "items": ("name", "keywords", "wear_location", "origin_mob", "spells_line"),
+            "skills": ("class", "type", "name"),
+            "help_topics": ("primary_keyword", "keywords_raw", "body_plain"),
+            "quest_catalog": ("name", "target_mob", "target_item", "target_area"),
+            "quests": ("name", "raw_line", "target_mob", "target_item", "target_area"),
+            "quest_patterns": ("name", "pattern", "target_mob", "target_item"),
+            "quest_givers": ("name", "mob_name", "area"),
+            "class_refill_methods": ("class_name", "method", "description"),
+            "trainer_locations": ("trainer_name", "area", "room_vnum", "trainer_type"),
+            "trainers": ("name", "area", "room_vnum", "class_name"),
+        }
+        searched_domains: dict[str, list[dict[str, Any]]] = {}
+        domain_table_presence: dict[str, bool] = {}
+        for table, columns in table_specs.items():
+            exists = self.db.conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name = ?",
+                (table,),
+            ).fetchone()
+            domain_table_presence[table] = bool(exists)
+            if exists and (qlow or table in {"mob_drops", "shops", "shop_items"}):
+                searched_domains[table] = self._persistent_table_search(
+                    table, qlow, candidate_columns=columns, limit=limit
+                )
+
+        world_entities = self.search_entities(qlow, limit=limit) if qlow else []
+        world_relationships = (
+            self.query_relationships(entity_name=resolved_area, limit=limit)
+            if resolved_area else []
+        )
+        return {
+            "query": qlow or None,
+            "area": {
+                "record": area,
+                "resolved": bool(area),
+                "source_class": "cartobot_reference",
+                "verified_locally": False,
+            },
+            "current_room_vnum": int(room_vnum) if room_vnum is not None else None,
+            "rooms": selected_rooms,
+            "room_count_for_area": len(rooms),
+            "exits": exits,
+            "mobs": mobs,
+            "mob_area_association_status": (
+                "explicit" if area_mobs else "not_available_in_capture"
+            ),
+            "unassigned_mob_reference_count": max(0, len(mobs_all) - len(area_mobs)),
+            "items": items,
+            "routes_and_passages": passages,
+            "map_assets": map_asset_refs,
+            "searched_domains": searched_domains,
+            "domain_table_presence": domain_table_presence,
+            "world_knowledge_entities": world_entities,
+            "world_relationships": world_relationships,
+            "evidence_class": "offline_database_reference",
+            "local_verification_performed": False,
+        }
+
     def get_map_navigation_hints(self, area_name: str) -> dict[str, Any]:
         """Return confirmed live exits strictly separated from inferred ASCII map edges."""
         maps = self.db.get_ascii_maps(area_name=area_name, limit=25)
