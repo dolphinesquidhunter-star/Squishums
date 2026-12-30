@@ -533,8 +533,30 @@ class SurvivalPlanner:
             "you can't",
             "you cannot",
             "huh?",
+            "you are still asleep",
+            "you remain asleep",
+            "you are unable to wake",
+            "you cannot stand",
+            "you can't stand",
+            "you are too exhausted",
         )
-        return not any(tok in joined for tok in refusal)
+        if any(tok in joined for tok in refusal):
+            return False
+        # A successful transport response is not evidence that posture changed.
+        # Only accept explicit server text confirming wakefulness or standing.
+        success = (
+            "you wake",
+            "you awaken",
+            "you are now awake",
+            "you are already awake",
+            "you stand up",
+            "you are now standing",
+            "you are already standing",
+            "you climb to your feet",
+            "you get to your feet",
+            "you rise to your feet",
+        )
+        return any(tok in joined for tok in success)
 
     @staticmethod
     def _move_lines_confirmed(lines: Optional[list[str]]) -> bool:
