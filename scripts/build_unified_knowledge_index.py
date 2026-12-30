@@ -112,6 +112,11 @@ def create_schema(conn):
       indexed_text_files INTEGER NOT NULL,indexed_binary_files INTEGER NOT NULL,
       excluded_files INTEGER NOT NULL,text_chunks INTEGER NOT NULL,archive_entries INTEGER NOT NULL,
       indexed_at_utc TEXT NOT NULL,index_version TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS botbrain_repository_ref_state(
+      ref_name TEXT PRIMARY KEY,git_commit TEXT NOT NULL,tracked_files INTEGER NOT NULL,
+      indexed_text_files INTEGER NOT NULL,indexed_binary_files INTEGER NOT NULL,
+      excluded_files INTEGER NOT NULL,text_chunks INTEGER NOT NULL,archive_entries INTEGER NOT NULL,
+      indexed_at_utc TEXT NOT NULL);
     """)
 
 def evidence_class(table: str) -> str:
@@ -197,7 +202,7 @@ def ingest_repository(conn,repo_root):
     raw=subprocess.run(["git","ls-files","-z"],cwd=root,check=True,stdout=subprocess.PIPE).stdout
     paths=[x.decode("utf-8","surrogateescape") for x in raw.split(b"\0") if x]
     if not paths: raise RuntimeError(f"No tracked source files in {root}")
-    for table in ("botbrain_repository_fts","botbrain_repository_chunks","botbrain_repository_files","botbrain_repository_index_state"):
+    for table in ("botbrain_repository_fts","botbrain_repository_chunks","botbrain_repository_files","botbrain_repository_index_state","botbrain_repository_ref_state"):
         conn.execute(f"DELETE FROM {table}")
     nt=nb=ne=nc=na=0; timestamp=now()
     for rel in paths:
@@ -258,11 +263,198 @@ def ingest_repository(conn,repo_root):
             "indexed_binary_files":nb,"excluded_files":ne,"text_chunks":nc,
             "archive_text_entries":na,"unaccounted_files":0,"index_version":VERSION}
 
+
+def _cat_file_blobs(root: Path, blob_shas: list[str]):
+    """Stream exact Git blob bytes for a set of object IDs through one git process."""
+    if not blob_shas:
+        return
+    proc = subprocess.Popen(
+        ["git", "cat-file", "--batch"], cwd=root,
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    )
+    assert proc.stdin is not None and proc.stdout is not None
+    try:
+        proc.stdin.write(("".join(sha + "\n" for sha in blob_shas)).encode("ascii"))
+        proc.stdin.close()
+        for expected in blob_shas:
+            header = proc.stdout.readline().decode("ascii", "replace").strip().split()
+            if len(header) < 3 or header[1] != "blob":
+                raise RuntimeError(f"Git blob unavailable for {expected}: {header}")
+            size = int(header[2])
+            data = proc.stdout.read(size)
+            if len(data) != size:
+                raise RuntimeError(f"Truncated Git blob {expected}: expected {size}, got {len(data)}")
+            if proc.stdout.read(1) != b"\n":
+                raise RuntimeError(f"Malformed git cat-file batch separator for {expected}")
+            yield expected, data
+        code = proc.wait()
+        if code:
+            err = proc.stderr.read().decode("utf-8", "replace") if proc.stderr else ""
+            raise RuntimeError(f"git cat-file --batch exited {code}: {err}")
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+
+
+def ingest_repository_refs(conn, repo_root, *, refs=None, include_all_branches=False):
+    """Index additional Git refs without checking them out or overwriting the active tree.
+
+    Every source variant is namespaced under @gitref/<ref>/<path>, and retains the
+    immutable commit/blob IDs. This closes the gap where relevant capture documents or
+    assets exist only on an open feature, Knowledge, Audit, or historical branch.
+    """
+    root = Path(repo_root).resolve()
+    candidates = list(refs or [])
+    if include_all_branches:
+        raw = subprocess.run(
+            ["git", "for-each-ref", "--format=%(refname:short)", "refs/heads", "refs/remotes/origin"],
+            cwd=root, check=True, stdout=subprocess.PIPE,
+        ).stdout.decode("utf-8", "replace").splitlines()
+        candidates.extend(raw)
+    current_commit = git(root, "rev-parse", "HEAD")
+    current_name = git(root, "branch", "--show-current") or "HEAD"
+    seen_names: set[str] = set()
+    seen_commits: set[str] = {current_commit}
+    timestamp = now()
+    totals = {"refs": 0, "tracked_files": 0, "indexed_text_files": 0,
+              "indexed_binary_files": 0, "excluded_files": 0,
+              "text_chunks": 0, "archive_text_entries": 0}
+    for ref_name in candidates:
+        name = str(ref_name).strip()
+        if not name or name in seen_names:
+            continue
+        seen_names.add(name)
+        try:
+            commit = git(root, "rev-parse", name + "^{commit}")
+        except (subprocess.CalledProcessError, UnicodeDecodeError):
+            continue
+        if commit in seen_commits:
+            continue
+        seen_commits.add(commit)
+        raw_tree = subprocess.run(
+            ["git", "ls-tree", "-r", "-z", "--full-tree", commit],
+            cwd=root, check=True, stdout=subprocess.PIPE,
+        ).stdout
+        entries = []
+        for entry in raw_tree.split(b"\0"):
+            if not entry:
+                continue
+            try:
+                meta, raw_path = entry.split(b"\t", 1)
+                mode, obj_type, blob_sha = meta.decode("ascii").split(" ", 2)
+                if obj_type != "blob":
+                    continue
+                rel = raw_path.decode("utf-8", "surrogateescape")
+                entries.append((rel, mode, blob_sha))
+            except (ValueError, UnicodeDecodeError):
+                continue
+        blob_ids = list(dict.fromkeys(blob for _, _, blob in entries))
+        blob_cache = dict(_cat_file_blobs(root, blob_ids))
+        counts = {"tracked_files": len(entries), "indexed_text_files": 0,
+                  "indexed_binary_files": 0, "excluded_files": 0,
+                  "text_chunks": 0, "archive_text_entries": 0}
+        for rel, mode, blob_sha in entries:
+            source_path = f"@gitref/{name}/{rel}"
+            category, disposition, reason = classify(rel)
+            data = blob_cache[blob_sha]
+            content_hash = digest(data)
+            size = len(data)
+            mime = mimetypes.guess_type(rel)[0] or "application/octet-stream"
+            line_count = None
+            chunk_count = 0
+            if disposition == "excluded":
+                counts["excluded_files"] += 1
+            else:
+                conn.execute(
+                    "INSERT OR IGNORE INTO botbrain_repository_blobs VALUES(?,?,?,?,?)",
+                    (content_hash, size, sqlite3.Binary(data), mime, source_path),
+                )
+                if disposition == "indexed_text":
+                    try:
+                        decoded = data.decode("utf-8-sig")
+                    except UnicodeDecodeError:
+                        decoded = data.decode("latin-1")
+                    decoded = redacted(decoded)
+                    line_count = len(decoded.splitlines())
+                    for number, (start, end, chunk) in enumerate(chunks(decoded), 1):
+                        add_repo_chunk(conn, source_path, category, None, number, start, end, chunk)
+                        chunk_count += 1
+                        counts["text_chunks"] += 1
+                    counts["indexed_text_files"] += 1
+                else:
+                    marker = (
+                        f"Repository asset: {source_path}\nCategory: {category}\nMIME: {mime}\n"
+                        f"Bytes: {size}\nSHA256: {content_hash}\nGit commit: {commit}\nGit blob: {blob_sha}"
+                    )
+                    add_repo_chunk(conn, source_path, category, None, 1, 0, 0, marker)
+                    chunk_count = 1
+                    counts["indexed_binary_files"] += 1
+                if zipfile.is_zipfile(__import__("io").BytesIO(data)):
+                    try:
+                        with zipfile.ZipFile(__import__("io").BytesIO(data)) as archive:
+                            for info in archive.infolist():
+                                if info.is_dir() or info.file_size > 20 * 1024 * 1024 or sensitive_path(info.filename):
+                                    continue
+                                try:
+                                    member = archive.read(info)
+                                except Exception:
+                                    continue
+                                member_path = f"{source_path}!{info.filename}"
+                                member_hash = digest(member)
+                                member_mime = mimetypes.guess_type(info.filename)[0] or "application/octet-stream"
+                                conn.execute(
+                                    "INSERT OR IGNORE INTO botbrain_repository_blobs VALUES(?,?,?,?,?)",
+                                    (member_hash, len(member), sqlite3.Binary(member), member_mime, member_path),
+                                )
+                                ext = Path(info.filename).suffix.lower()
+                                if ext in TEXT_EXTS or not ext:
+                                    try:
+                                        member_text = member.decode("utf-8-sig")
+                                    except UnicodeDecodeError:
+                                        member_text = member.decode("latin-1")
+                                    member_text = redacted(member_text)
+                                    for number, (start, end, chunk) in enumerate(chunks(member_text), 1):
+                                        add_repo_chunk(conn, source_path, "archive_member_reference",
+                                                       info.filename, number, start, end, chunk)
+                                        chunk_count += 1
+                                        counts["text_chunks"] += 1
+                                    counts["archive_text_entries"] += 1
+                    except (OSError, zipfile.BadZipFile):
+                        reason += "; ZIP member scan failed"
+            conn.execute(
+                "INSERT OR REPLACE INTO botbrain_repository_files(source_path,git_commit,git_blob_sha,"
+                "content_sha256,byte_size,mime_type,category,disposition,disposition_reason,line_count,"
+                "indexed_chunks,blob_sha256,indexed_at_utc) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (source_path, commit, blob_sha, content_hash, size, mime, category, disposition,
+                 reason, line_count, chunk_count, content_hash if disposition != "excluded" else None, timestamp),
+            )
+            if counts["tracked_files"] and sum(counts.values()) % 100 == 0:
+                conn.commit()
+        conn.execute(
+            "INSERT OR REPLACE INTO botbrain_repository_ref_state VALUES(?,?,?,?,?,?,?,?,?)",
+            (name, commit, counts["tracked_files"], counts["indexed_text_files"],
+             counts["indexed_binary_files"], counts["excluded_files"], counts["text_chunks"],
+             counts["archive_text_entries"], timestamp),
+        )
+        conn.commit()
+        totals["refs"] += 1
+        for key in counts:
+            totals[key] += counts[key]
+    conn.commit()
+    return totals
+
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--database",required=True); p.add_argument("--repo-root",default=".")
     p.add_argument("--database-only",action="store_true"); p.add_argument("--force",action="store_true")
-    p.add_argument("--integrity-check",action="store_true"); a=p.parse_args()
+    p.add_argument("--integrity-check",action="store_true")
+    p.add_argument("--include-all-branches",action="store_true",
+                   help="Also index every distinct local/remote Git branch with per-ref provenance")
+    p.add_argument("--extra-ref",action="append",default=[],
+                   help="Additional Git branch/tag/commit ref to index (repeatable)")
+    a=p.parse_args()
     db=Path(a.database).expanduser().resolve()
     if not db.is_file(): p.error(f"Database does not exist: {db}")
     conn=sqlite3.connect(str(db),timeout=60); conn.execute("PRAGMA journal_mode=WAL")
@@ -270,6 +462,10 @@ def main():
         print("DATABASE_INDEX="+json.dumps(build_database_index(conn,a.force),sort_keys=True))
         if not a.database_only:
             print("REPOSITORY_INDEX="+json.dumps(ingest_repository(conn,a.repo_root),sort_keys=True))
+            if a.include_all_branches or a.extra_ref:
+                print("REPOSITORY_REF_INDEX="+json.dumps(
+                    ingest_repository_refs(conn,a.repo_root,refs=a.extra_ref,
+                                           include_all_branches=a.include_all_branches),sort_keys=True))
         if a.integrity_check:
             check=conn.execute("PRAGMA integrity_check").fetchone()[0]
             fk=len(conn.execute("PRAGMA foreign_key_check").fetchall())
