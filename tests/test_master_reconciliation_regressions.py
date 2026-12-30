@@ -4,12 +4,10 @@ import unittest
 from pathlib import Path
 
 from dod_bot_pkg.bosses import BossEngine
-from dod_bot_pkg.cartobot_importer import import_cartobot_bundle, query_imported_cartobot_knowledge
 from dod_bot_pkg.catalogue import CatalogueManager
 from dod_bot_pkg.character_creation import CLASS_PROFILES
 from dod_bot_pkg.combat import CombatActionSpec, CombatEngine
 from dod_bot_pkg.command_gate import CommandGate
-from dod_bot_pkg.crawler import MasterCrawler
 from dod_bot_pkg.db import BotDatabase
 from dod_bot_pkg.equipment import EquipmentManager
 from dod_bot_pkg.hunting import HuntingManager
@@ -427,7 +425,7 @@ class TestMasterReconciliationRegressions(unittest.TestCase):
         self.assertEqual(quote["price"], 30)
         self.assertEqual(quote["currency"], "gold")
 
-    def test_real_log_wrapped_slist_and_crawler_wrong_class_isolation(self) -> None:
+    def test_real_log_wrapped_slist_is_parsed_and_prepopulated_rows_stay_class_isolated(self) -> None:
         root = Path(__file__).resolve().parent.parent
         gptr2_lines = (root / "GPTR2.txt").read_text(encoding="utf-8", errors="replace").splitlines()[64:277]
         entries_g, unknown_g = parse_slist_block("Vampire", gptr2_lines)
@@ -441,62 +439,30 @@ class TestMasterReconciliationRegressions(unittest.TestCase):
         log_lines = (root / "2026-12-20#23-05-18.txt").read_text(encoding="utf-8", errors="replace").splitlines()
         typo_block = log_lines[1352:1574]
         valid_block = log_lines[1577:1669]
-
         entries_a, unknown_a = parse_slist_block("psioncist", typo_block)
         self.assertEqual(unknown_a, [])
         self.assertEqual(len(entries_a), 158)
         self.assertTrue(all(e["has_current"] for e in entries_a))
         self.assertEqual({e["name"].lower(): e for e in entries_a}["piercing arms"]["min_pos"], "fighting")
-
         entries_b, unknown_b = parse_slist_block("Psionicist", valid_block)
         self.assertEqual(unknown_b, [])
         self.assertEqual(len(entries_b), 91)
         self.assertTrue(all(not e["has_current"] for e in entries_b))
         self.assertIn("dwarven", {e["name"].lower() for e in entries_b})
 
-        # Crawler must refuse personal Format-A output returned for a wrong/misspelled class
-        self.db.update_character_vitals(char_name="Kaelindra", class_name="Psionicist", level=15)
-
-        async def crawl_transport(cmd: str) -> list[str]:
-            if cmd.lower() == "slist psioncist":
-                return typo_block
-            if cmd.lower() == "slist psionicist":
-                return valid_block
-            return []
-
-        gate = CommandGate(self.db, crawl_transport, clock=self.clock)
-        crawler = MasterCrawler(self.db, gate, wall_clock=self.clock)
-        asyncio.run(crawler._crawl_one_slist_row({"class_name": "psioncist"}, "Psionicist"))
-        self.assertEqual(
-            self.db.conn.execute("SELECT COUNT(*) FROM skills WHERE LOWER(class) = 'psioncist'").fetchone()[0],
-            0,
-        )
-        row_status = self.db.conn.execute(
-            "SELECT status, refusal_message FROM class_crawl_status WHERE LOWER(class_name) = 'psioncist'"
-        ).fetchone()
-        self.assertIsNotNone(row_status)
-        assert row_status is not None
-        self.assertEqual(row_status["status"], "refused_wrong_class")
-
-        asyncio.run(crawler._crawl_one_slist_row({"class_name": "Psionicist"}, "Psionicist"))
-        self.assertEqual(
-            self.db.conn.execute("SELECT COUNT(*) FROM skills WHERE LOWER(class) = 'psionicist'").fetchone()[0],
-            91,
-        )
+        # Parsing is pure. Only rows already present in the supplied DB are visible to runtime queries.
+        self.assertEqual(self.db.conn.execute("SELECT COUNT(*) FROM skills").fetchone()[0], 0)
+        for entry in entries_b:
+            self.db.upsert_skill(
+                "Psionicist", entry["type"], int(entry["level"]), entry["name"], int(entry["adept_pct"]),
+                min_pos=entry.get("min_pos"), required_style=entry.get("required_style"),
+            )
+        self.assertEqual(self.db.conn.execute("SELECT COUNT(*) FROM skills WHERE LOWER(class) = 'psioncist'").fetchone()[0], 0)
+        self.assertEqual(self.db.conn.execute("SELECT COUNT(*) FROM skills WHERE LOWER(class) = 'psionicist'").fetchone()[0], 91)
 
     def test_cartobot_disk_8545_deltas_poison_warmup_and_killtrack_100(self) -> None:
-        # 1. Cartobot importer supplements embedded bundle with newer 8,545L disk cartobot files
-        imp = import_cartobot_bundle(self.db)
-        self.assertIn("cartobot/dodbot.py", imp.get("disk_supplements") or [])
-        disk_claims = query_imported_cartobot_knowledge(self.db, origin="cartobot_tested", limit=500)
-        keys = {(c.get("metadata") or {}).get("import_key") for c in disk_claims}
-        self.assertIn("cb_disk_wants_poison_light_fly", keys)
-        self.assertIn("cb_disk_hit_margin_and_killtrack_100", keys)
-        self.assertIn("cb_disk_warmup_and_combat_skills", keys)
-        self.assertIn("cb_disk_align_barred_and_negative_hit_dam", keys)
-        self.assertIn("cb_disk_worn_pay_stay_rotation", keys)
-
-        # 2. DoD standalone poison tick cues detected by CombatEngine & wake SLEEP_HAZARD_RE
+        # Cartobot (3) mechanics are exercised directly; no source importer is invoked.
+        # 1. DoD standalone poison tick cues detected by CombatEngine & wake SLEEP_HAZARD_RE
         gate = CommandGate(self.db, lambda _c: asyncio.sleep(0, result=[]), clock=self.clock)
         surv = SurvivalPlanner(self.db, gate, clock=self.clock, wall_clock=self.clock)
         combat = CombatEngine(self.db, gate, surv, clock=self.clock)
@@ -535,6 +501,7 @@ class TestMasterReconciliationRegressions(unittest.TestCase):
         # 4. Killtrack distinct-mob-kind FIFO ring with SMAUG // 100 cap
         hm = HuntingManager(self.db, gate, wall_clock=self.clock)
         self.assertEqual(hm.compute_killtrack_size(50), 13)
+        self.assertEqual(hm.compute_killtrack_size(100), 25)
         for _ in range(16):
             hm.record_kill_in_ring("forest rabbit", level=50, xp_gained=10)
         self.assertTrue(hm.is_mob_killtrack_exhausted("forest rabbit"))
