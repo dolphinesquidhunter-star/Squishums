@@ -2068,61 +2068,6 @@ class KnowledgeManager:
             if str((c.get("metadata") or {}).get("knowledge_origin") or "").strip().lower() == want
         ]
 
-    def import_cartobot_bundle(
-        self,
-        *,
-        bundle_path: Optional[str | Path] = None,
-        observed_at_utc: Optional[float] = None,
-    ) -> dict[str, Any]:
-        """Parse the Cartobot source bundle and idempotently persist extracted knowledge claims."""
-        from dod_bot_pkg.cartobot_importer import import_cartobot_bundle as _import_bundle
-
-        return _import_bundle(
-            self,
-            bundle_path=bundle_path,
-            observed_at_utc=observed_at_utc,
-        )
-
-    def query_imported_cartobot_knowledge(
-        self,
-        *,
-        category: Optional[str] = None,
-        origin: Optional[str] = None,
-        vnum: Optional[int] = None,
-        limit: int = 500,
-    ) -> list[dict[str, Any]]:
-        """Query persisted Cartobot source-bundle claims by category, provenance origin, or vnum."""
-        return query_imported_cartobot_knowledge(
-            self,
-            category=category,
-            origin=origin,
-            vnum=vnum,
-            limit=limit,
-        )
-
-    def get_cartobot_import_summary(self) -> dict[str, Any]:
-        """Return persisted summary of Cartobot source-bundle claims and import ledger."""
-        return get_cartobot_import_summary(self)
-
-    def import_egg_file(
-        self,
-        *,
-        egg_path: Optional[str | Path] = None,
-        observed_at_utc: Optional[float] = None,
-        run_indexers: bool = True,
-        world_intel: Optional[Any] = None,
-    ) -> dict[str, Any]:
-        """Import ``egg.txt`` diagnostics, hlist, and help entries into DB & extractors."""
-        from dod_bot_pkg.egg_importer import import_egg_knowledge as _import_egg
-
-        return _import_egg(
-            self,
-            egg_path=egg_path,
-            observed_at_utc=observed_at_utc,
-            run_indexers=run_indexers,
-            world_intel=world_intel,
-        )
-
     # ------------------------------------------------------------------
     # Empirical & Experimental Feedback, Contradictions & Live Guidance
     # ------------------------------------------------------------------
