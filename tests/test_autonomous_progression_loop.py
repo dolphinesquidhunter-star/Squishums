@@ -24,7 +24,6 @@ from pathlib import Path
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 from dod_bot_pkg.brain import BotBrain
-from dod_bot_pkg.cartobot_importer import import_cartobot_web_snapshot
 from dod_bot_pkg.command_gate import CommandGate
 from dod_bot_pkg.config import (
     ActiveCharacterSession,
@@ -173,17 +172,9 @@ class TestAutonomousProgressionLoop(unittest.TestCase):
             room_title="Market Square",
             room_area="Town of Blackmoor",
         )
-        # Seed Cartobot-only training room #1729 north of #1700 (no local trainer room!)
-        import_cartobot_web_snapshot(
-            self.brain.db,
-            {
-                "rooms": [
-                    {"vnum": 1700, "name": "Market Square", "area": "Town of Blackmoor"},
-                    {"vnum": 1729, "name": "Training Room", "area": "Town of Blackmoor", "flags": "no-fight"},
-                ],
-                "exits": [{"from_vnum": 1700, "direction": "north", "to_vnum": 1729}],
-            },
-        )
+        # Pre-populated local trainer room and verified route; no Cartobot importer is used.
+        rk_trainer = self.brain.db.upsert_room(1729, "Training Room", "Town of Blackmoor", visited=True)
+        self.brain.db.upsert_room_exit(rk_start, "north", to_room_key=rk_trainer, to_vnum=1729, verified=True)
         self.brain.db.upsert_skill("Warrior", "skill", 4, "parry", 85)
         self.brain.db.upsert_character_skill(
             char_name="Loriska",
