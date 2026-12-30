@@ -29,6 +29,11 @@ class TestRepositoryIndexRuntimeAdapter(unittest.TestCase):
         INSERT INTO cartobot_passages VALUES('passage-1','Blackmoor','1 electrum','drarec',2207,1,'snapshot-1','now');
         CREATE TABLE cartobot_discrepancies(discrepancy_id TEXT PRIMARY KEY,category TEXT,vnum INTEGER,room_key TEXT,direction TEXT,local_value TEXT,cartobot_value TEXT,resolution_status TEXT,evidence_raw TEXT,detected_at_utc TEXT,resolved_at_utc TEXT);
         INSERT INTO cartobot_discrepancies VALUES('missing_local_exit:21000:south','missing_local_exit',21000,NULL,'south',NULL,'#21001','open',NULL,'now',NULL);
+        CREATE TABLE quest_catalog(id INTEGER PRIMARY KEY,title TEXT,keyword TEXT,story_text TEXT);
+        CREATE TABLE world_knowledge_entries(id INTEGER PRIMARY KEY,entry_key TEXT,category TEXT,name TEXT,source_topic TEXT,source_sha256 TEXT,summary TEXT,structured_json TEXT,provenance TEXT,confidence REAL,updated_at TEXT);
+        INSERT INTO world_knowledge_entries VALUES(1,'quest:kill_yigos','quest','Kill Yigos','KILL YIGOS','sha-quest','Hobgoblin Keep Quest','{"quest_name":"Kill Yigos","min_level":5,"max_level":8}','documented',0.75,'now');
+        CREATE TABLE help_topics(primary_keyword TEXT PRIMARY KEY,min_level INTEGER,aliases_json TEXT,keywords_raw TEXT,body_raw_ansi TEXT,body_plain TEXT,hlist_level_seen INTEGER,captured_at TEXT);
+        INSERT INTO help_topics VALUES('KILL YIGOS',5,'[]','Yigos','', 'Hobgoblin Keep Quest: Kill Yigos in the keep.',5,'now');
         CREATE TABLE cartobot_repository_map_assets(asset_path TEXT PRIMARY KEY,asset_type TEXT,area_slug TEXT,source_url TEXT,panel TEXT,heading TEXT,content_sha256 TEXT,byte_size INTEGER,content BLOB,snapshot_id TEXT,imported_at_utc TEXT);
         """)
         blob = b'<svg><title>Arravale</title></svg>'
@@ -58,6 +63,13 @@ class TestRepositoryIndexRuntimeAdapter(unittest.TestCase):
         prices = self.store.search_prices("seeds")
         self.assertEqual(prices[0]["price_text"], "1 sp 3 cp")
         self.assertEqual(prices[0]["evidence_class"], "historical_cartobot_vendor_price")
+
+    def test_quest_help_is_retrievable_when_structured_quest_catalogue_is_empty(self):
+        quests = self.store.search_quests("Yigos")
+        self.assertEqual(quests[0]["quest_name"], "Kill Yigos")
+        self.assertIn("Hobgoblin Keep", quests[0]["story_text"])
+        self.assertEqual(quests[0]["source_sha256"], "sha-quest")
+        self.assertEqual(quests[0]["evidence_class"], "quest_help_reference_not_active_quest_state")
 
     def test_drop_passage_and_discrepancy_retrieval(self):
         drops = self.store.search_drops("ankheg")
