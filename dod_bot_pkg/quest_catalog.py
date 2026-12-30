@@ -902,6 +902,103 @@ class QuestCatalogManager:
                 needs_review_count += 1
         return needs_review_count
 
+    def ingest_help_entry(self, keyword: str, body_plain: str) -> Optional[ParsedCatalogQuest]:
+        parsed = parse_help_quest_or_chronicle(keyword, body_plain)
+        if parsed is None:
+            return None
+
+        # Record rating words raw in quest_catalog and build rating_scale with numeric rank
+        for category_lbl, raw_word in parsed.ratings_seen:
+            rank, is_known = infer_rating_rank(raw_word)
+            self.db.upsert_rating_scale(
+                rating_word=raw_word,
+                numeric_rank=rank,
+                category=category_lbl,
+                is_known_order=is_known,
+            )
+
+        linked_areas, linked_rooms, linked_mobs, needs_review, review_reason = (
+            self._compute_entity_links(parsed.story_text, parsed.title)
+        )
+
+        self.db.upsert_quest_catalog_entry(
+            title=parsed.title,
+            keyword=parsed.keyword,
+            story_text=parsed.story_text,
+            suggested_level=parsed.suggested_level,
+            difficulty=parsed.difficulty,
+            quest_points_rating=parsed.quest_points_rating,
+            mobiles_rating=parsed.mobiles_rating,
+            puzzle_rating=parsed.puzzle_rating,
+            puzzle_note=parsed.puzzle_note,
+            overall_rating=parsed.overall_rating,
+            equipment_rating=parsed.equipment_rating,
+            equipment_note=parsed.equipment_note,
+            raw_text=parsed.raw_text,
+            entry_type=parsed.entry_type,
+            extra_labels=parsed.extra_labels,
+            puzzle_type=parsed.puzzle_type,
+            puzzle_solvable=parsed.puzzle_solvable,
+            linked_areas=linked_areas,
+            linked_rooms=linked_rooms,
+            linked_mobs=linked_mobs,
+            needs_review=needs_review,
+            review_reason=review_reason,
+        )
+        return parsed
+
+    def scan_help_topics(self) -> dict[str, int]:
+        """Scan all stored help_topics bodies for quest & area-guide/chronicle entries."""
+        topics = self.db.get_all_help_topics_with_body()
+        ingested = 0
+        chronicles = 0
+        guides = 0
+        for row in topics:
+            body = row.get("body_plain") or ""
+            kw = row["primary_keyword"]
+            parsed = self.ingest_help_entry(kw, body)
+            if parsed is not None:
+                ingested += 1
+                if parsed.entry_type == "chronicle":
+                    chronicles += 1
+                else:
+                    guides += 1
+        unlinked_count = self.link_all_catalog_quests()
+        return {
+            "scanned": len(topics),
+            "ingested": ingested,
+            "guides": guides,
+            "chronicles": chronicles,
+            "needs_review": unlinked_count,
+        }
+
+    def load_riddles_from_records(self, records: list[dict[str, Any]]) -> dict[str, int]:
+        """Seed or update riddle_bank entries cleanly from structured records."""
+        loaded = 0
+        with_answer = 0
+        for rec in records:
+            if not isinstance(rec, dict):
+                continue
+            raw_text = str(rec.get("text") or rec.get("question") or "").strip()
+            if not raw_text:
+                continue
+            clean_text = strip_ansi(raw_text).strip()
+            norm = normalize_riddle_text(clean_text)
+            raw_ans = rec.get("answer")
+            ans = str(raw_ans).strip().lower() if raw_ans is not None and str(raw_ans).strip() else None
+            src = str(rec.get("source")).strip() if rec.get("source") else None
+            self.db.upsert_riddle(
+                text=clean_text,
+                normalized_text=norm,
+                answer=ans,
+                source=src,
+                needs_review=False if ans else bool(rec.get("needs_review", True)),
+            )
+            loaded += 1
+            if ans:
+                with_answer += 1
+        return {"loaded": loaded, "with_answer": with_answer}
+
     def _rating_rank(self, word: Optional[str]) -> Optional[int]:
         if not word:
             return None
