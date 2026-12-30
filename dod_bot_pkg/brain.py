@@ -282,6 +282,7 @@ class BotBrain:
         capture_recorder: Optional[Any] = None,
         require_existing_db: bool = False,
         verify_db_integrity: bool = False,
+        require_populated_knowledge: bool = False,
     ) -> None:
         self.config = config or BotConfig()
         configured_knowledge_path = resolve_persistent_knowledge_path(self.config)
@@ -298,6 +299,10 @@ class BotBrain:
         self._simulation_isolated: bool = bool(simulation_isolated)
         self._sim_transport_send = sim_transport_send
         self._capture_recorder = capture_recorder
+        self._require_existing_db = bool(require_existing_db)
+        self._verify_db_integrity = bool(verify_db_integrity)
+        self._require_populated_knowledge = bool(require_populated_knowledge)
+        self.startup_knowledge_summary: Optional[dict[str, Any]] = None
         self._shutdown_event: Optional[asyncio.Event] = None
         self.db = BotDatabase(
             self.config.db_path,
@@ -1618,8 +1623,87 @@ class BotBrain:
             "failed_steps": failed_steps,
         }
 
+    _PERSISTENT_KNOWLEDGE_THRESHOLDS: dict[str, int] = {
+        "skills": 1000,
+        "skills_classes": 13,
+        "help_topics": 700,
+        "help_entry_archive": 700,
+        "hlist_manifest": 700,
+        "command_capabilities": 100,
+        "areas": 150,
+        "cartobot_areas": 46,
+        "cartobot_rooms": 2500,
+        "cartobot_exits": 6000,
+        "cartobot_mobs": 800,
+        "cartobot_items": 700,
+        "cartobot_repository_records": 5900,
+        "map_svg": 46,
+        "map_dot": 15,
+        "screenshot": 124,
+        "knowledge_claims": 100,
+        "world_knowledge_entries": 100,
+        "squishums_search_documents": 1000,
+        "squishums_query_templates": 5,
+    }
+
+    def inspect_persistent_knowledge(self) -> dict[str, Any]:
+        """Inspect the pre-populated database without importing or changing source knowledge."""
+        counts: dict[str, int] = {}
+        table_queries = (
+            ("skills", "SELECT COUNT(*) FROM skills"),
+            ("skills_classes", "SELECT COUNT(DISTINCT LOWER(class)) FROM skills"),
+            ("help_topics", "SELECT COUNT(*) FROM help_topics"),
+            ("help_entry_archive", "SELECT COUNT(*) FROM help_entry_archive"),
+            ("hlist_manifest", "SELECT COUNT(*) FROM hlist_manifest"),
+            ("command_capabilities", "SELECT COUNT(*) FROM command_capabilities"),
+            ("areas", "SELECT COUNT(*) FROM areas"),
+            ("cartobot_areas", "SELECT COUNT(*) FROM cartobot_areas"),
+            ("cartobot_rooms", "SELECT COUNT(*) FROM cartobot_rooms"),
+            ("cartobot_exits", "SELECT COUNT(*) FROM cartobot_exits"),
+            ("cartobot_mobs", "SELECT COUNT(*) FROM cartobot_mobs"),
+            ("cartobot_items", "SELECT COUNT(*) FROM cartobot_items"),
+            ("cartobot_repository_records", "SELECT COUNT(*) FROM cartobot_repository_records"),
+            ("knowledge_claims", "SELECT COUNT(*) FROM knowledge_claims"),
+            ("world_knowledge_entries", "SELECT COUNT(*) FROM world_knowledge_entries"),
+            ("squishums_search_documents", "SELECT COUNT(*) FROM squishums_search_documents"),
+            ("squishums_query_templates", "SELECT COUNT(*) FROM squishums_query_templates"),
+        )
+        for key, sql in table_queries:
+            try:
+                row = self.db.conn.execute(sql).fetchone()
+                counts[key] = int(row[0]) if row else 0
+            except Exception:
+                counts[key] = 0
+        for asset_type in ("map_svg", "map_dot", "screenshot"):
+            try:
+                row = self.db.conn.execute(
+                    "SELECT COUNT(*) FROM cartobot_repository_map_assets WHERE asset_type = ?",
+                    (asset_type,),
+                ).fetchone()
+                counts[asset_type] = int(row[0]) if row else 0
+            except Exception:
+                counts[asset_type] = 0
+        missing = [
+            f"{metric}:{int(counts.get(metric, 0))}<{minimum}"
+            for metric, minimum in self._PERSISTENT_KNOWLEDGE_THRESHOLDS.items()
+            if int(counts.get(metric, 0)) < int(minimum)
+        ]
+        return {
+            "status": "ready" if not missing else ("empty" if not any(counts.values()) else "partial"),
+            "ready": not missing,
+            "missing": missing,
+            "counts": counts,
+            "thresholds": dict(self._PERSISTENT_KNOWLEDGE_THRESHOLDS),
+            "repository_available": bool(
+                getattr(self, "knowledge_repo", None)
+                and getattr(self.knowledge_repo, "available", False)
+            ),
+        }
+
     async def _startup_minimal_knowledge(self) -> None:
-        """Fix 8: Run `help <my class>` and `areas` ONCE at startup and save raw captures."""
+        """Live help/areas fallback only when the existing database lacks basic knowledge."""
+        if self._require_populated_knowledge and self.inspect_persistent_knowledge().get("ready"):
+            return
         st = self.db.get_character_state()
         char_class = str(st.get("class_name") or "").strip()
         cmds_to_run: list[tuple[Optional[str], str]] = []
@@ -1832,6 +1916,17 @@ class BotBrain:
         if self.active_transport_mode() == "dev_telnet_research" or self.runtime_phase == "dev_research":
             logger.warning("Blocked autonomous gameplay start during development-only direct Telnet research phase.")
             return
+        if self._require_populated_knowledge or self._require_existing_db or self._verify_db_integrity:
+            self.startup_knowledge_summary = self.inspect_persistent_knowledge()
+            if not self.startup_knowledge_summary.get("ready"):
+                missing_preview = ", ".join(
+                    list(self.startup_knowledge_summary.get("missing") or [])[:6]
+                )
+                self.halt_with_alert(
+                    f"Persistent knowledge incomplete ({missing_preview}); refusing autonomous start.",
+                    reason="persistent_knowledge_incomplete",
+                )
+                return
         self.consecutive_capture_timeouts = 0
         self.panel_alert = ""
         self.crawler.resume()
@@ -3831,10 +3926,12 @@ async def _run_cli(args: argparse.Namespace) -> None:
         connection_mode="mudlet",
     )
     configure_live_logging(cfg.live_log_path)
+    require_existing = bool(getattr(args, "require_existing_db", False))
     brain = BotBrain(
         cfg,
-        require_existing_db=bool(getattr(args, "require_existing_db", False)),
+        require_existing_db=require_existing,
         verify_db_integrity=True,
+        require_populated_knowledge=require_existing,
     )
     brain._bridge_host = listen_host
     brain._bridge_port = listen_port
