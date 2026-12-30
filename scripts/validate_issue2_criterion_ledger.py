@@ -60,6 +60,8 @@ def main() -> int:
         section = ledger[start:end if end >= 0 else len(ledger)]
         absent = [field for field in REQUIRED_FIELDS if field not in section]
         assert not absent, f"{criterion_id} missing required fields: {absent}"
+        duplicates = [field for field in REQUIRED_FIELDS if section.count(field) != 1]
+        assert not duplicates, f"{criterion_id} has duplicate required fields: {duplicates}"
         assert "**Status:** **BLOCKED**." in section, f"{criterion_id} is not explicitly BLOCKED"
     original_requirements = [
         "A reproducible source inventory and line/record coverage report exists, with hashes and explicit exclusions.",
@@ -87,7 +89,7 @@ def main() -> int:
             assert (path.parent / target).resolve().is_file(), f"broken relative link in {path.name}: {target}"
     assert "OVERALL ACCEPTANCE GATE: BLOCKED" in ledger, "overall gate is not BLOCKED"
     print(f"PASS: {len(headings)} unique criterion IDs present (6 original + 5 AUDIT + 4 INGESTION + 6 RUNTIME)")
-    print("PASS: all 21 criteria explicitly BLOCKED and include all 9 required record fields")
+    print("PASS: all 21 criteria explicitly BLOCKED and include all 11 required record fields")
     print("PASS: six original Issue #2 requirement sentences preserved exactly")
     print("PASS: AC-003 requires offline Botbrain + CommandGate trace and explicitly does not require a live response")
     print("PASS: offline/live distinction, canonical UTC timestamp and America/Detroit supplementary timestamp present")
