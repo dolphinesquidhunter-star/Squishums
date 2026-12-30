@@ -582,6 +582,7 @@ def find_shortest_path(
     include_unverified: bool = False,
     exclude_edges: Optional[set[tuple[str, str]]] = None,
     avoid_cartobot_danger: bool = True,
+    repository_death_room_penalty: int = 0,
 ) -> Optional[list[tuple[str, str]]]:
     """Dijkstra shortest path over verified exits (default) or opt-in unified/Cartobot exits.
 
@@ -620,6 +621,31 @@ def find_shortest_path(
         adj_raw, room_meta = db.get_verified_adjacency()
     below_ankheg = eff_level is None or int(eff_level) < int(ankheg_min_level)
     eval_ctx: Optional[dict[str, Any]] = None
+
+    # Historical Cartobot death-room telemetry is a route-cost advisory, not a
+    # hard block. Verified live exits and room safety still govern reachability.
+    repository_death_room_keys: set[str] = set()
+    if int(repository_death_room_penalty or 0) > 0:
+        try:
+            from dod_bot_pkg.knowledge_access import get_repository_room_telemetry
+
+            room_rows = db.conn.execute(
+                "SELECT room_key, vnum FROM rooms WHERE vnum IS NOT NULL"
+            ).fetchall()
+            vnum_to_keys: dict[int, list[str]] = {}
+            for room_row in room_rows:
+                try:
+                    vnum = int(room_row["vnum"])
+                    vnum_to_keys.setdefault(vnum, []).append(str(room_row["room_key"]))
+                except (TypeError, ValueError):
+                    continue
+            if vnum_to_keys:
+                telemetry = get_repository_room_telemetry(db, vnums=set(vnum_to_keys))
+                for vnum, record in telemetry.items():
+                    if record.get("archive_death_room"):
+                        repository_death_room_keys.update(vnum_to_keys.get(int(vnum), []))
+        except Exception:
+            repository_death_room_keys = set()
     excluded_norm: set[tuple[str, str]] = {
         (str(fk), str(d).strip().lower()) for fk, d in (exclude_edges or ())
     }
@@ -795,6 +821,9 @@ def find_shortest_path(
                     step_cost += 15
                 else:
                     continue
+
+            if str(nxt) in repository_death_room_keys:
+                step_cost += int(repository_death_room_penalty)
 
             new_cost = cost + step_cost
             if new_cost < dist.get(nxt, 10**9):
