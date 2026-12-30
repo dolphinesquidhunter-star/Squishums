@@ -35,6 +35,9 @@ on:
       - dod_bot_pkg/equipment.py
       - dod_bot_pkg/planner.py
       - dod_bot_pkg/persistent_knowledge.py
+      - dod_bot_pkg/repository_index_adapter.py
+      - dod_bot_pkg/__init__.py
+      - tests/test_repository_index_runtime_adapter.py
       - tests/test_config.py
       - tests/test_persistent_knowledge.py
       - tests/test_brain.py
@@ -62,6 +65,8 @@ jobs:
           python-version: "3.12"
       - name: Run persistent-knowledge and planner integration tests
         run: python -m unittest discover -s tests -p 'test_persistent_knowledge.py' -v
+      - name: Run repository-index Cartobot runtime adapter tests
+        run: python -m unittest discover -s tests -p 'test_repository_index_runtime_adapter.py' -v
       - name: Run archive path configuration tests
         run: python -m unittest discover -s tests -p 'test_config.py' -v
       - name: Run existing equipment reconciliation regression tests
@@ -71,7 +76,7 @@ jobs:
       - name: Run existing BotBrain regression tests
         run: python -m unittest discover -s tests -p 'test_brain.py' -v
       - name: Compile modified runtime modules
-        run: python -m py_compile dod_bot_pkg/config.py dod_bot_pkg/db.py dod_bot_pkg/brain.py dod_bot_pkg/planner.py dod_bot_pkg/persistent_knowledge.py dod_bot_pkg/equipment.py tests/test_persistent_knowledge.py tests/test_equipment.py
+        run: python -m py_compile dod_bot_pkg/config.py dod_bot_pkg/db.py dod_bot_pkg/brain.py dod_bot_pkg/planner.py dod_bot_pkg/persistent_knowledge.py dod_bot_pkg/repository_index_adapter.py dod_bot_pkg/__init__.py dod_bot_pkg/equipment.py tests/test_persistent_knowledge.py tests/test_repository_index_runtime_adapter.py tests/test_equipment.py
       - name: Validate the 21-group evidence ledger
         run: python scripts/validate_issue2_criterion_ledger.py --root "$GITHUB_WORKSPACE"
       - name: Compile the ledger validator
