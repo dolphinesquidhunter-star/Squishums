@@ -6,6 +6,11 @@ on:
       - chatgpt/issue2-functional-work-2026-12-30
       - chatgpt/cartobot-index-runtime-bridge-pr11-20261230
     paths:
+      - src/components/GoogleDriveDbImporter.tsx
+      - src/lib/driveImport.ts
+      - src/lib/driveImport.test.ts
+      - src/lib/driveAuth.ts
+      - tests/test_zero_importer_contract.py
       - dod_bot_pkg/brain.py
       - dod_bot_pkg/knowledge.py
       - dod_bot_pkg/cartobot_web.py
@@ -48,6 +53,11 @@ on:
       - main
       - chatgpt/issue2-functional-work-2026-12-30
     paths:
+      - src/components/GoogleDriveDbImporter.tsx
+      - src/lib/driveImport.ts
+      - src/lib/driveImport.test.ts
+      - src/lib/driveAuth.ts
+      - tests/test_zero_importer_contract.py
       - dod_bot_pkg/knowledge.py
       - dod_bot_pkg/cartobot_web.py
       - dod_bot_pkg/skills.py
