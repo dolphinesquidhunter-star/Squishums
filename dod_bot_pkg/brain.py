@@ -1800,7 +1800,7 @@ class BotBrain:
                 _sledger = self.db.get_kv("slist_capture_import_ledger")
                 if not isinstance(_sledger, dict) or _sledger.get("file_hash") != _shash:
                     _slist_summary = import_slist_capture(self.db, capture_path=_slist_path)
-                    if _slist_summary.get("imported"):
+                    if _slist_summary.get("imported") and _slist_summary.get("complete"):
                         self.db.set_kv(
                             "slist_capture_import_ledger",
                             {
