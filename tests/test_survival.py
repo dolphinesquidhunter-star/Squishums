@@ -22,6 +22,12 @@ class TestWakeStandConfirmation(unittest.TestCase):
         self.assertFalse(SurvivalPlanner._rest_confirmed(["Ok."]))
         self.assertFalse(SurvivalPlanner._rest_confirmed(["You are too stunned to rest."]))
 
+    def test_sleep_confirmation_is_explicit(self) -> None:
+        self.assertTrue(SurvivalPlanner._sleep_confirmed(["You go to sleep."]))
+        self.assertTrue(SurvivalPlanner._sleep_confirmed(["You are already sleeping."]))
+        self.assertFalse(SurvivalPlanner._sleep_confirmed(["Ok."]))
+        self.assertFalse(SurvivalPlanner._sleep_confirmed(["You are too feverish to sleep."]))
+
 
 class FakeClock:
     def __init__(self, t: float = 1000.0) -> None:
@@ -56,6 +62,22 @@ class TestSurvivalPlanner(unittest.TestCase):
     def tearDown(self) -> None:
         self.db.close()
         self.tmp.cleanup()
+
+    def test_generic_sleep_and_rest_acknowledgements_do_not_change_posture(self) -> None:
+        self.db.update_character_vitals(position="standing")
+        sent: list[str] = []
+
+        async def transport(cmd: str) -> list[str]:
+            sent.append(cmd)
+            return ["Ok."]
+
+        gate = CommandGate(self.db, transport, clock=self.clock)
+        surv = SurvivalPlanner(self.db, gate, clock=self.clock)
+        result = asyncio.run(surv.rest_or_sleep_safe(prefer_sleep=True))
+        self.assertEqual(sent, ["sleep", "rest"])
+        self.assertEqual(result["mode"], "unconfirmed")
+        self.assertFalse(result["rest_confirmed"])
+        self.assertEqual(self.db.get_character_state().get("position"), "standing")
 
     def test_seeded_food_items_present(self) -> None:
         foods = {r["name"]: r["eat_keyword"] for r in self.db.get_food_items()}
