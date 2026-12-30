@@ -3563,6 +3563,7 @@ class BotDatabase:
         wall_clock: Optional[Callable[[], float]] = None,
         require_existing: bool = False,
         verify_integrity: bool = False,
+        initialize_schema: bool = True,
     ) -> None:
         self.db_path = str(db_path)
         self._wall_clock = wall_clock
@@ -3594,31 +3595,47 @@ class BotDatabase:
             ).fetchall()
         }
         had_mob_encounters = "mob_encounters" in pre_existing_tables
-        self.conn.executescript(SCHEMA_SQL)
-        self._migrate_character_state_columns()
-        self._migrate_skills_columns()
-        self._migrate_character_skills_columns()
-        self._migrate_unknown_lines_columns()
-        self._migrate_areas_columns()
-        self._migrate_rooms_columns()
-        self._migrate_room_exits_columns()
-        self._migrate_quests_columns()
-        self._migrate_mobs_columns()
-        self._migrate_items_columns()
-        self._migrate_consumables_columns()
-        self._migrate_shop_items_columns()
-        self._migrate_mob_encounters_columns()
-        self._migrate_mob_spawns_columns()
-        self._migrate_knowledge_tables()
-        self._migrate_discovery_tables()
-        self._ensure_search_fts()
-        self._ensure_singleton_state()
-        self._seed_food_items()
-        self._seed_process_lessons()
-        if pre_existing_tables and not had_mob_encounters:
-            self._migrate_legacy_combat_to_encounters()
-        self.cleanup_polluted_records()
-        self.conn.commit()
+        if not initialize_schema:
+            required_tables = set(re.findall(
+                r"CREATE TABLE IF NOT EXISTS\\s+([A-Za-z0-9_]+)",
+                SCHEMA_SQL,
+                flags=re.IGNORECASE,
+            ))
+            missing_tables = sorted(required_tables - pre_existing_tables)
+            if missing_tables:
+                self.conn.close()
+                raise sqlite3.DatabaseError(
+                    "Existing database schema is incomplete; refusing to create, migrate, seed or clean it: "
+                    + ", ".join(missing_tables[:30])
+                )
+            # Strict production mode is deliberately non-provisioning: no DDL,
+            # migrations, default-data seeds, FTS rebuilds, cleanup or commits.
+        else:
+            self.conn.executescript(SCHEMA_SQL)
+            self._migrate_character_state_columns()
+            self._migrate_skills_columns()
+            self._migrate_character_skills_columns()
+            self._migrate_unknown_lines_columns()
+            self._migrate_areas_columns()
+            self._migrate_rooms_columns()
+            self._migrate_room_exits_columns()
+            self._migrate_quests_columns()
+            self._migrate_mobs_columns()
+            self._migrate_items_columns()
+            self._migrate_consumables_columns()
+            self._migrate_shop_items_columns()
+            self._migrate_mob_encounters_columns()
+            self._migrate_mob_spawns_columns()
+            self._migrate_knowledge_tables()
+            self._migrate_discovery_tables()
+            self._ensure_search_fts()
+            self._ensure_singleton_state()
+            self._seed_food_items()
+            self._seed_process_lessons()
+            if pre_existing_tables and not had_mob_encounters:
+                self._migrate_legacy_combat_to_encounters()
+            self.cleanup_polluted_records()
+            self.conn.commit()
 
     def _ensure_search_fts(self) -> None:
         """Ensure the content-linked FTS index exists; rows are rebuilt by offline tooling."""
