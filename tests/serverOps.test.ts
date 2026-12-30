@@ -450,6 +450,87 @@ test('Drive HTTP routes enforce Bearer auth, verify staged SQLite read-only, req
     assert.equal(overwriteRes.status, 200);
     const overwriteBody = (await overwriteRes.json()) as { backupPath?: string | null };
     assert.ok(overwriteBody.backupPath && fs.existsSync(overwriteBody.backupPath));
+
+    // 6. A failed post-copy verification must not report success or leave the new DB installed.
+    const priorDbPath = path.join(dir, 'prior.db');
+    const priorBuild = spawnSync(
+      'python3',
+      [
+        '-B',
+        '-c',
+        'import sys; from dod_bot_pkg.db import BotDatabase; db = BotDatabase(sys.argv[1]); db.conn.execute("UPDATE character_state SET char_name=?, level=? WHERE id=1", ("Previous", 77)); db.conn.commit(); db.close()',
+        priorDbPath,
+      ],
+      { cwd: repoRoot, encoding: 'utf8' }
+    );
+    assert.equal(priorBuild.status, 0, priorBuild.stderr);
+    const priorBytes = fs.readFileSync(priorDbPath);
+    fs.copyFileSync(priorDbPath, dbPath);
+
+    const pythonLookup = spawnSync('which', ['python3'], { encoding: 'utf8' });
+    const realPython = pythonLookup.stdout.trim();
+    assert.equal(pythonLookup.status, 0, pythonLookup.stderr);
+    assert.ok(realPython);
+    const fakeBin = path.join(dir, 'fake-python-bin');
+    fs.mkdirSync(fakeBin, { recursive: true });
+    const verifyCountPath = path.join(dir, 'verify-count');
+    const fakePythonPath = path.join(fakeBin, 'python3');
+    fs.writeFileSync(
+      fakePythonPath,
+      [
+        '#!/bin/sh',
+        'case "$*" in',
+        '  *"--verify-staged"*)',
+        '    count=0',
+        `    if [ -f "${verifyCountPath}" ]; then count=$(cat "${verifyCountPath}"); fi`,
+        '    count=$((count + 1))',
+        `    printf '%s' "$count" > "${verifyCountPath}"`,
+        '    if [ "$count" -ge 2 ]; then',
+        `      echo '{"ok":false,"error":"injected final verification failure"}'`,
+        '      exit 1',
+        '    fi',
+        '    ;;',
+        'esac',
+        `exec "${realPython}" "$@"`,
+        '',
+      ].join('\n'),
+      { mode: 0o755 }
+    );
+
+    const originalPath = process.env.PATH;
+    process.env.PATH = `${fakeBin}${path.delimiter}${originalPath ?? ''}`;
+    let failedFinalVerifyRes: Response;
+    try {
+      failedFinalVerifyRes = await originalFetch(`${srv.baseUrl}/api/drive/import`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'DoD-Workbench',
+          Authorization: 'Bearer ya29.test_drive_token_12345',
+        },
+        body: JSON.stringify({
+          fileId: '1ValidDriveFileId99',
+          fileName: 'dod_master.db',
+          overwriteConfirmed: true,
+        }),
+      });
+    } finally {
+      if (originalPath === undefined) {
+        delete process.env.PATH;
+      } else {
+        process.env.PATH = originalPath;
+      }
+    }
+    assert.equal(failedFinalVerifyRes.status, 422);
+    const failedFinalVerifyBody = (await failedFinalVerifyRes.json()) as {
+      ok?: boolean;
+      error?: string;
+      backupPath?: string | null;
+    };
+    assert.equal(failedFinalVerifyBody.ok, false);
+    assert.match(failedFinalVerifyBody.error ?? '', /previous database.*restored/i);
+    assert.ok(failedFinalVerifyBody.backupPath && fs.existsSync(failedFinalVerifyBody.backupPath));
+    assert.deepEqual(fs.readFileSync(dbPath), priorBytes);
   } finally {
     globalThis.fetch = originalFetch;
     await srv.close();
