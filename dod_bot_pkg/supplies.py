@@ -2331,8 +2331,7 @@ class SuppliesManager:
                         if SHOP_BUY_REFUSE_RE.search(joined_buy) or not SHOP_BUY_CONFIRM_RE.search(joined_buy):
                             continue
                         if res.outcome == "ok":
-                            if c.get("price") is not None:
-                                self._debit_currency(live_price, cur_unit)
+                            self._debit_currency(live_price, cur_unit)
                             self.db.upsert_consumable(
                                 item_key=c["item_key"],
                                 item_name=c["item_name"],
