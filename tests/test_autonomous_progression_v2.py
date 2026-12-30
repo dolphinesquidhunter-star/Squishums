@@ -397,13 +397,14 @@ class TestAutonomousProgressionV2(unittest.TestCase):
                         room_key=rk_tr,
                     )
 
-                    # SLIST rows are already present in the operational DB; runtime only queries them.
+                    # Explicit live class-SLIST sync is available, but this fixture supplies
+                    # existing operational rows so the runtime only queries them here.
                     brain.db.upsert_skill("Warrior", "Skill", 1, "sword", 95)
                     brain.db.upsert_skill("Warrior", "Skill", 1, "kick", 95)
                     brain.db.upsert_skill("Mage", "Spell", 1, "magic missile", 95)
                     brain.db.upsert_skill("Mage", "Spell", 1, "armor", 95)
                     unlocked = {s["name"].lower() for s in brain.db.get_unlocked_skills("Warrior/Mage", 3)}
-                    self.assertFalse(hasattr(brain.skills, "sync_slist_for_character"))
+                    self.assertTrue(callable(brain.skills.sync_slist_for_character))
                     self.assertTrue({"sword", "kick", "magic missile", "armor"}.issubset(unlocked))
 
                     # Positional call signature works
