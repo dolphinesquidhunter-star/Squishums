@@ -2236,3 +2236,11 @@ This section records subsequent implementation work without changing the origina
 - Added `test_area_readiness_does_not_count_unverified_healing_items`, verifying that eight unverified potions do not inflate two verified healing uses.
 - Commits: `99885894` (runtime), `caa9c9f8` (test). The area readiness test file is already included in the functional workflow path filter from `f5e3ef4e`.
 - Remaining adjacent audit item: recall-scroll readiness also needs an equivalent proof of character recitability when the SuppliesManager is absent or the per-character requirement record is missing. Do not treat a merely identified recall scroll as proven usable without that check.
+
+
+### Recall supply eligibility in area readiness — 2026-12-30
+- The adjacent `AreaReadinessManager._has_recall_capability` fallback also counted any identified positive-count recall consumable without checking `needs_verification`, character level, or order-only membership.
+- It now uses the connected SuppliesManager recall eligibility filter when available; fallback excludes unverified, above-level, and order-only supplies unavailable to the current character. The existing usable Word of Recall spell path remains first.
+- Added `test_area_readiness_does_not_count_unverified_recall_scroll`, using a Warrior with no recall spell and an identified-but-unverified recall scroll; capability must remain false.
+- Commits: `3db655dc` (runtime), `bcc363b0` (test). The test file is in the active workflow path filter.
+- Remaining caveat: when SuppliesManager is absent, a verified recall scroll with no stored per-character recitation requirement may still be counted. A fully fail-closed fallback should verify scroll recitability rather than infer it from identification alone; this remains open until the exact schema/compatibility contract is tested.
