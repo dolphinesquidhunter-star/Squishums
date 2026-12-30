@@ -173,7 +173,7 @@ AC-003 requires a hash-pinned historical input to traverse the real offline Botb
 
 ### Evidence-record schema
 
-Every original and new criterion now specifies expected outcome, evidence required, evidence-artifact path/durable reference, exact source paths/records/assets, reproduction procedure, current observed result, actual unedited output/exit-code availability, missing evidence, timestamp/version and reviewer explanation. Not-yet-created evidence packet paths are explicitly marked missing. Historical summaries, code/test presence, mock/synthetic fixtures, populated-table counts and database transfer/integrity checks remain candidate context only and do not satisfy functional criteria.
+Every original and new criterion now specifies verbatim requirement, expected outcome, evidence required, evidence-artifact path/durable reference, exact source paths/records/assets, reproduction procedure, current observed result, actual unedited output/exit-code availability, missing evidence, timestamp/version and reviewer explanation. Not-yet-created evidence packet paths are explicitly marked missing. Historical summaries, code/test presence, mock/synthetic fixtures, populated-table counts and database transfer/integrity checks remain candidate context only and do not satisfy functional criteria.
 
 ### Reproducible documentation validator
 
@@ -215,7 +215,7 @@ git diff --check origin/main...HEAD
 Unedited validator stdout:
 ```text
 PASS: 21 unique criterion IDs present (6 original + 5 AUDIT + 4 INGESTION + 6 RUNTIME)
-PASS: all 21 criteria explicitly BLOCKED and include all 11 required record fields
+PASS: all 21 criteria explicitly BLOCKED and include all 12 required record fields
 PASS: six original Issue #2 requirement sentences preserved exactly
 PASS: AC-003 requires offline Botbrain + CommandGate trace and explicitly does not require a live response
 PASS: offline/live distinction, canonical UTC timestamp and America/Detroit supplementary timestamp present
