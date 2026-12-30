@@ -260,7 +260,9 @@ class TestBotBrain(unittest.TestCase):
         self.brain.prompt_manager.gate = gate
         self.brain.crawler.gate = gate
         self.brain.orchestrator.gate = gate
-        self.brain.db.update_character_vitals(prompt_verified=1)
+        self.brain.db.update_character_vitals(
+            prompt_verified=1, position="standing", in_combat=0
+        )
         self.brain.prompt_manager.apply_verified_bot_config = lambda: asyncio.sleep(0, result=[])  # type: ignore[method-assign]
         self.brain.orchestrator.run_loop = lambda: asyncio.sleep(0)  # type: ignore[method-assign]
         self.brain.orchestrator.start_background_tasks = lambda: None  # type: ignore[method-assign]

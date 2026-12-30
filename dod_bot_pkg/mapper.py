@@ -3442,14 +3442,18 @@ class WorldMapper:
 
         new_key = await self.sync_current_room()
         dest_room = self.db.get_room(new_key) if new_key else None
-        completed = bool(docked or (new_key and new_key != cur_key))
+        # A dock message is only a cue, not proof that this character reached
+        # another room. Require a fresh room identity change before recording a
+        # verified destination or reporting the trip as complete.
+        room_changed = bool(new_key and new_key != cur_key)
+        completed = room_changed
         if completed:
             self.db.upsert_discovered_transport(
                 room_key=cur_key,
                 transport_type=str(chosen.get("transport_type") or "ship"),
                 transport_name=chosen.get("transport_name"),
                 board_command=board_cmd,
-                dest_room_key=new_key if new_key != cur_key else None,
+                dest_room_key=new_key,
                 dest_area=(dest_room or {}).get("area"),
                 fare_copper=fare_copper,
                 dock_cue="We have docked" if docked else None,
@@ -3464,9 +3468,13 @@ class WorldMapper:
             "boarded": True,
             "waiting_seen": waiting,
             "docked": completed,
+            "verified": completed,
+            "reason": None if completed else (
+                "dock_cue_without_room_change" if docked else "destination_not_verified"
+            ),
             "from_room_key": cur_key,
             "room_key": new_key,
-            "dest_area": (dest_room or {}).get("area"),
+            "dest_area": (dest_room or {}).get("area") if completed else None,
         }
 
     # ------------------------------------------------------------------
@@ -3976,10 +3984,18 @@ class WorldMapper:
                 or (goal_room_key and p.get("dest_room_key") == goal_room_key)
             ):
                 tres = await self.board_transport(str(p["command"]))
-                if tres.get("docked") or (
-                    destination_area and str(tres.get("dest_area") or "").lower() == destination_area.lower()
-                ):
-                    return {"arrived": True, "method": "transport", **tres}
+                # If the caller supplied an exact room target, do not accept
+                # arrival elsewhere in the same area as a substitute.
+                transport_destination_match = (
+                    bool(goal_room_key and tres.get("room_key") == goal_room_key)
+                    if goal_room_key
+                    else bool(
+                        destination_area
+                        and str(tres.get("dest_area") or "").lower() == destination_area.lower()
+                    )
+                )
+                if tres.get("verified") and transport_destination_match:
+                    return {"arrived": True, "verified": True, "method": "transport", **tres}
 
         # Try ladder route hint when starting from/recalling to hub (e.g. Knat)
         if destination_area and ladder is not None and hasattr(ladder, "follow_route_hint"):
@@ -3997,8 +4013,8 @@ class WorldMapper:
                     cur_area = str(self.db.get_character_state().get("room_area") or "").strip()
                 if cur_area.lower() == hub.lower():
                     hres = await ladder.follow_route_hint(destination_area, mapper=self)
-                    if hres.get("arrived"):
-                        return {"arrived": True, "method": "route_hint", **hres}
+                    if hres.get("arrived") and hres.get("verified"):
+                        return {"arrived": True, "verified": True, "method": "route_hint", **hres}
 
         # Fallback: word of recall toward hub if destination is hub/Knat
         if destination_area and destination_area.lower() == "knat":

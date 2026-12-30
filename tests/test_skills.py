@@ -336,6 +336,20 @@ class TestSkillsManager(unittest.TestCase):
         self.assertTrue(allowed["usable"])
         self.assertEqual(allowed["reason"], "usable")
 
+    def test_position_compatibility_fails_closed_for_combat_and_unknown_state(self) -> None:
+        self.assertTrue(BotDatabase.is_position_compatible("resting", "resting", in_combat=False))
+        self.assertFalse(BotDatabase.is_position_compatible("fighting", "resting", in_combat=True))
+        self.assertTrue(BotDatabase.is_position_compatible("fighting", "fighting", in_combat=True))
+        self.assertFalse(BotDatabase.is_position_compatible("sleeping", "resting", in_combat=False))
+        self.assertFalse(BotDatabase.is_position_compatible(None, "resting", in_combat=False))
+        self.assertFalse(BotDatabase.is_position_compatible("fighting", None, in_combat=True))
+        self.assertFalse(BotDatabase.is_position_compatible("fighting", None, in_combat=False))
+        self.assertFalse(BotDatabase.is_position_compatible(None, None, in_combat=False))
+        self.assertFalse(BotDatabase.is_position_compatible("sleeping", None, in_combat=False))
+        self.assertTrue(BotDatabase.is_position_compatible("resting", None, in_combat=False))
+        self.assertFalse(BotDatabase.is_position_compatible("resting", "unknown-position", in_combat=False))
+        self.assertFalse(BotDatabase.is_style_compatible(None, "aggressive"))
+
     def test_unpractised_zero_pct_excluded_across_runtime_callers_and_rotation(self) -> None:
         from dod_bot_pkg.area_readiness import AreaReadinessManager
         from dod_bot_pkg.blood import BloodManager
@@ -487,6 +501,7 @@ class TestSkillsManager(unittest.TestCase):
             resource_max=100,
             room_vnum=1716,
             room_key=r_start,
+            position="standing",
             practice_points=0,  # stale 0 before level-up!
         )
 

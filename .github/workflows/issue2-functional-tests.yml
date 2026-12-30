@@ -5,6 +5,7 @@ on:
     branches:
       - chatgpt/issue2-functional-work-2026-12-30
       - chatgpt/cartobot-index-runtime-bridge-pr11-20261230
+      - chatgpt/critical-safety-navigation-fixes-20261230
     paths:
       - src/components/GoogleDriveDbImporter.tsx
       - src/lib/driveImport.ts
@@ -34,6 +35,9 @@ on:
       - project_knowledge/KNOWLEDGE_INTEGRATION_LEDGER.md
       - dod_bot_pkg/config.py
       - dod_bot_pkg/db.py
+      - dod_bot_pkg/ladder.py
+      - dod_bot_pkg/mapper.py
+      - tests/test_area_ladder_and_knat.py
       - dod_bot_pkg/equipment.py
       - dod_bot_pkg/planner.py
       - dod_bot_pkg/persistent_knowledge.py
