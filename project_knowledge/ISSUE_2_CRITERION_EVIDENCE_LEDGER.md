@@ -592,14 +592,14 @@ This measurement supersedes the earlier 0-row/0%-accounted database-index statem
 
 - Original supplied operational DB SHA-256: `9d063b45b4ca32783ef53cadc5ad1b9f8e359256a3526615d75b87d26c8b5f43`.
 - Earlier read-only indexed copy SHA-256: `852bed0fd7d3697dd26a3b7af23e560a5500663a8c8ae8c6ec2de5eef063d012`.
-- Repository/all-branch index artifact source run: [52682088579](https://github.com/dolphinesquidhunter-star/Squishums/actions/runs/52682088579), exact checkout commit `027f7e5508e32ca5d58c94960ce2091e3f73604f`. The later functional branch commit adds runtime exit/dashboard retrieval and regression coverage; a subsequent all-branch run is being executed against that newer head.
+- Repository/all-branch index artifact source run: [52683102572](https://github.com/dolphinesquidhunter-star/Squishums/actions/runs/52683102572), exact checkout commit `c0f0787d46ca747018398e0ed6ce5ce259fca9bf`. This run includes runtime exit/dashboard retrieval and their regression tests; the complete repository-to-database pipeline and artifact upload both passed.
 - The merged DB was created as a separate output using SQLite backup. The earlier indexed input and original supplied DB remain unchanged. No live MUD request or action was performed.
 
 **Actual merged DB coverage**
 
 - Database source index: **156 tables; 212,118/212,118 rows text-indexed; 0 unaccounted/empty rows**.
 - Embedded database BLOBs: **370 values stored and 370 hash/size-verified**.
-- Repository index: **5,762 source/file/archive-member manifests; 711 unique exact-byte blobs; 36,141 text/binary-descriptor chunks and FTS rows**.
+- Repository index: **5,762 source/file/archive-member manifests; 711 unique exact-byte blobs; 36,147 text/binary-descriptor chunks and FTS rows**.
 - Git coverage: **15 refs, 14 distinct commit IDs**, including the active functional branch, `origin/main`, the Cartobot restore/site-capture branches, Knowledge/Audit, Issue #2 branches and other discovered public refs. Every ref has a complete tracked-file manifest; shared commit tips still have separate ref-path manifests.
 - Cartobot archive: **195 source files; 22,017 source units; 5,992 immutable source records** across areas, rooms, mobs, items, death rooms, unexplored-exit rooms and dashboard data.
 - Current Cartobot snapshot materializations: 46 areas; 2,587 rooms; 888 current snapshot mob rows added to the retained earlier 1,110 rows; 737 current snapshot item rows added to the retained earlier 638 rows; 2 passages; and 6,524 snapshot-scoped exit observations preserved separately so older operational exit IDs/values are not overwritten.
