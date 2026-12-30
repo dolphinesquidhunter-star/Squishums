@@ -1690,8 +1690,9 @@ def seed_world_to_brain(
     *,
     visited_vnums: tuple[int, ...] = (1730,),
     discover_area_hubs: bool = False,
+    import_slist: bool = False,
 ) -> dict[int, str]:
-    """Seed known rooms (default ONLY #1730 at Lv1, or requested hubs) cleanly into BotBrain DB."""
+    """Seed offline simulation rooms only; import_slist is retained as a no-import compatibility flag."""
     vset = set(visited_vnums)
     if discover_area_hubs:
         vset.update(v for v in world.rooms if v != 2)
