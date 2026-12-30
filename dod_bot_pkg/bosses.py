@@ -2044,6 +2044,25 @@ class BossEngine:
         """Farm Ankheg: enter -> fight (NO flee; heal at flee_hp) -> leave -> repeat until XP collapse or <5 heals."""
         req_heals = int(min_heals if min_heals is not None else self.ankheg_farm_min_heals)
         st0 = self.db.get_character_state()
+        entry_room_key = st0.get("room_key")
+        # The direct CommandGate fallback cannot prove that an entry/exit command
+        # reached the intended room. Require mapper-confirmed movement for farming.
+        if mapper is None:
+            return {
+                "ran": False,
+                "kills": 0,
+                "xp_gained": 0,
+                "outcome": "failed",
+                "stop_reason": "verified_mapper_required",
+            }
+        if not entry_room_key or not target_room_key:
+            return {
+                "ran": False,
+                "kills": 0,
+                "xp_gained": 0,
+                "outcome": "failed",
+                "stop_reason": "verified_entry_and_target_rooms_required",
+            }
         readiness = self.evaluate_ankheg_farm_readiness(
             min_heals=req_heals,
             accept_corpse_risk=accept_corpse_risk,
@@ -2092,21 +2111,12 @@ class BossEngine:
                     stop_reason = ",".join(iter_readiness["failed_checks"])
                 break
 
-            # Enter Ankheg room
-            if mapper is not None:
-                ok_in, _ = await mapper.step_move(enter_cmd)
-                if not ok_in:
-                    stop_reason = "enter_failed"
-                    break
-            else:
-                try:
-                    res_in = await self.gate.send(enter_cmd, cooldown_key="farm:ankheg:enter")
-                    if res_in.outcome != "ok":
-                        stop_reason = "enter_failed"
-                        break
-                except FailedActionError:
-                    stop_reason = "enter_failed"
-                    break
+            # Enter Ankheg room and verify the exact destination, not merely command acceptance.
+            ok_in, _ = await mapper.step_move(enter_cmd)
+            entered_room_key = self.db.get_character_state().get("room_key")
+            if not ok_in or entered_room_key != target_room_key:
+                stop_reason = "enter_destination_unverified"
+                break
 
             maybe_coro = combat_fn()
             if hasattr(maybe_coro, "__await__"):
@@ -2153,19 +2163,12 @@ class BossEngine:
 
             kills += 1
 
-            # Exit Ankheg room safely after each kill
-            exit_ok = False
-            if mapper is not None:
-                exit_ok, _ = await mapper.step_move(exit_cmd)
-            else:
-                try:
-                    res_out = await self.gate.send(exit_cmd, cooldown_key="farm:ankheg:exit")
-                    exit_ok = res_out.outcome == "ok"
-                except FailedActionError:
-                    exit_ok = False
-            if not exit_ok:
+            # Exit and verify return to the exact known approach room.
+            exit_ok, _ = await mapper.step_move(exit_cmd)
+            exited_room_key = self.db.get_character_state().get("room_key")
+            if not exit_ok or exited_room_key != entry_room_key:
                 outcome = "exit_failed"
-                stop_reason = "exit_failed"
+                stop_reason = "exit_destination_unverified"
                 break
 
             # Check repeat-kill XP collapse
