@@ -8076,8 +8076,17 @@ class BotDatabase:
         trainer_capped = bool(cs_row.get("trainer_capped")) if cs_row else False
         failed_reason = cs_row.get("practice_failed_reason") if cs_row else None
         deferred_until = cs_row.get("deferred_until_utc") if cs_row else None
-        min_pos = cs_row.get("min_pos") if cs_row else None
-        req_style = cs_row.get("required_style") if cs_row else None
+        # The class SLIST row is authoritative for MinPos/fighting style.
+        # A per-character practice row may omit these fields; never let that
+        # omission silently make a position-restricted ability usable.
+        min_pos = (
+            (slist_row.get("min_pos") if slist_row else None)
+            or (cs_row.get("min_pos") if cs_row else None)
+        )
+        req_style = (
+            (slist_row.get("required_style") if slist_row else None)
+            or (cs_row.get("required_style") if cs_row else None)
+        )
         eff_pos = position if position is not None else st.get("position")
         eff_style = combat_style if combat_style is not None else st.get("combat_style")
         eff_combat = bool(in_combat) if in_combat is not None else bool(st.get("in_combat"))
