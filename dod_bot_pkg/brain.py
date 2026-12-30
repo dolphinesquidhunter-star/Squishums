@@ -1886,7 +1886,7 @@ class BotBrain:
         try:
             from dod_bot_pkg.skills import import_slist_capture
 
-            _slist_path = _Path(__file__).resolve().parent.parent / "knowledge" / "sources" / "gameplay_log_2026-12-20.txt
+            _slist_path = _Path(__file__).resolve().parent.parent / "knowledge" / "sources" / "gameplay_log_2026-12-20.txt"
             if _slist_path.is_file():
                 _shash = _hashlib.sha256(_slist_path.read_bytes()).hexdigest()
                 _sledger = self.db.get_kv("slist_capture_import_ledger")
