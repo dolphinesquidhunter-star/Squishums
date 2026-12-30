@@ -8016,13 +8016,10 @@ class BotDatabase:
         # Missing MinPos is not permission to act from an unknown, sleeping,
         # or combat posture. Require a known awake non-combat position.
         if not req:
-            cur_rank = cls._POSITION_RANKS.get(cur)
-            return (
-                not in_combat
-                and not is_combat_position
-                and cur_rank is not None
-                and cur_rank >= cls._POSITION_RANKS["resting"]
-            )
+            # No SLIST MinPos means there is no additional posture threshold.
+            # Still prohibit asleep and combat states; an explicit MinPos below
+            # continues to require a known compatible current position.
+            return not in_combat and not is_combat_position
         req_rank = cls._POSITION_RANKS.get(req)
         if req_rank is None:
             return False
