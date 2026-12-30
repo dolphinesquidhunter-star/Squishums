@@ -21,6 +21,7 @@ from dod_bot_pkg.db import BotDatabase, valid_utc_epoch as _valid_utc_epoch
 from dod_bot_pkg.mapper import find_shortest_path
 from dod_bot_pkg.parser import FAVOR_RANKS, FUMBLE_RE, STUN_HOLD_SEC, StreamParser, strip_ansi, strip_item_flags
 from dod_bot_pkg.supplies import (
+    SHOP_BUY_CONFIRM_RE,
     SHOP_BUY_REFUSE_RE,
     execute_buy_exact,
     normalize_currency_to_copper,
@@ -2039,8 +2040,9 @@ class SurvivalPlanner:
             commands_tried.append(bcmd_used)
             if bres and bres.outcome == "ok":
                 joined_b = "\n".join(strip_ansi(l) for l in (bres.lines or []))
-                if not SHOP_BUY_REFUSE_RE.search(joined_b):
-                    self._debit_resupply_purchase(offer["price"], offer["currency"])
+                if SHOP_BUY_REFUSE_RE.search(joined_b) or not SHOP_BUY_CONFIRM_RE.search(joined_b):
+                    continue
+                self._debit_resupply_purchase(offer["price"], offer["currency"])
                     ecmd = f"eat {kw}"
                     commands_tried.append(ecmd)
                     try:
@@ -2883,6 +2885,10 @@ class SurvivalPlanner:
                     if bres.outcome != "ok":
                         failed[need] = bres.failure_reason or bres.outcome
                         continue
+                    buy_text = "\n".join(strip_ansi(line) for line in (bres.lines or []))
+                    if SHOP_BUY_REFUSE_RE.search(buy_text) or not SHOP_BUY_CONFIRM_RE.search(buy_text):
+                        failed[need] = "purchase_unconfirmed"
+                        continue
                     self._debit_resupply_purchase(dest.get("price"), str(dest.get("currency") or "gold"))
                     dcmd = f"drink {kw}"
                     commands_tried.append(dcmd)
@@ -2927,6 +2933,10 @@ class SurvivalPlanner:
                     commands_tried.append(bcmd)
                     if not bres or bres.outcome != "ok":
                         failed[need] = (bres.failure_reason or bres.outcome) if bres else "buy_failed"
+                        continue
+                    buy_text = "\n".join(strip_ansi(line) for line in (bres.lines or []))
+                    if SHOP_BUY_REFUSE_RE.search(buy_text) or not SHOP_BUY_CONFIRM_RE.search(buy_text):
+                        failed[need] = "purchase_unconfirmed"
                         continue
                     self._debit_resupply_purchase(dest.get("price"), str(dest.get("currency") or "gold"))
                     ecmd = f"eat {kw}"
