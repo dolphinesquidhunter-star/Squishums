@@ -258,6 +258,11 @@ def ingest_repository(conn,repo_root):
         if (nt+nb+ne)%25==0: conn.commit()
     conn.execute("INSERT INTO botbrain_repository_index_state VALUES(1,?,?,?,?,?,?,?, ?,?)",
                  (commit,len(paths),nt,nb,ne,nc,na,timestamp,VERSION))
+    current_ref = git(root, "branch", "--show-current") or "HEAD"
+    conn.execute(
+        "INSERT OR REPLACE INTO botbrain_repository_ref_state VALUES(?,?,?,?,?,?,?,?,?)",
+        (current_ref, commit, len(paths), nt, nb, ne, nc, na, timestamp),
+    )
     conn.commit()
     return {"git_commit":commit,"tracked_files":len(paths),"indexed_text_files":nt,
             "indexed_binary_files":nb,"excluded_files":ne,"text_chunks":nc,
@@ -265,36 +270,33 @@ def ingest_repository(conn,repo_root):
 
 
 def _cat_file_blobs(root: Path, blob_shas: list[str]):
-    """Stream exact Git blob bytes for a set of object IDs through one git process."""
+    """Read unique Git blobs in one batch request without pipe deadlocks."""
     if not blob_shas:
         return
-    proc = subprocess.Popen(
-        ["git", "cat-file", "--batch"], cwd=root,
-        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    payload = "".join(sha + "\n" for sha in blob_shas).encode("ascii")
+    proc = subprocess.run(
+        ["git", "cat-file", "--batch"], cwd=root, input=payload,
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True,
     )
-    assert proc.stdin is not None and proc.stdout is not None
-    try:
-        proc.stdin.write(("".join(sha + "\n" for sha in blob_shas)).encode("ascii"))
-        proc.stdin.close()
-        for expected in blob_shas:
-            header = proc.stdout.readline().decode("ascii", "replace").strip().split()
-            if len(header) < 3 or header[1] != "blob":
-                raise RuntimeError(f"Git blob unavailable for {expected}: {header}")
-            size = int(header[2])
-            data = proc.stdout.read(size)
-            if len(data) != size:
-                raise RuntimeError(f"Truncated Git blob {expected}: expected {size}, got {len(data)}")
-            if proc.stdout.read(1) != b"\n":
-                raise RuntimeError(f"Malformed git cat-file batch separator for {expected}")
-            yield expected, data
-        code = proc.wait()
-        if code:
-            err = proc.stderr.read().decode("utf-8", "replace") if proc.stderr else ""
-            raise RuntimeError(f"git cat-file --batch exited {code}: {err}")
-    finally:
-        if proc.poll() is None:
-            proc.kill()
-            proc.wait()
+    output = proc.stdout
+    pos = 0
+    for expected in blob_shas:
+        end = output.find(b"\n", pos)
+        if end < 0:
+            raise RuntimeError(f"Missing Git blob header for {expected}")
+        header = output[pos:end].decode("ascii", "replace").split()
+        pos = end + 1
+        if len(header) < 3 or header[1] != "blob":
+            raise RuntimeError(f"Git blob unavailable for {expected}: {header}")
+        size = int(header[2])
+        data = output[pos:pos + size]
+        if len(data) != size:
+            raise RuntimeError(f"Truncated Git blob {expected}: expected {size}, got {len(data)}")
+        pos += size
+        if output[pos:pos + 1] != b"\n":
+            raise RuntimeError(f"Malformed git cat-file batch separator for {expected}")
+        pos += 1
+        yield expected, data
 
 
 def ingest_repository_refs(conn, repo_root, *, refs=None, include_all_branches=False):
