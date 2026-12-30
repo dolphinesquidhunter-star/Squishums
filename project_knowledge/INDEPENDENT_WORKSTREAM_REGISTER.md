@@ -155,8 +155,8 @@ Every criterion now requires its own immutable evidence packet: exact source/com
 
 ## Corrected three-workstream criterion ledger — assessment 2026-12-30
 
-**Assessment timestamp (UTC, canonical):** 2026-12-30T02:11:11Z.
-**Supplementary local time:** 2026-12-29T21:11:11-05:00 [America/Detroit].
+**Assessment timestamp (UTC, canonical):** 2026-12-30T02:12:29Z.
+**Supplementary local time:** 2026-12-29T21:12:29-05:00 [America/Detroit].
 **Timestamp source:** the time service returned 2026-12-29T20:11:11-06:00; converted to canonical UTC, then rendered in America/Detroit (UTC−05:00). UTC is canonical.
 
 The criterion ledger has been expanded without replacing or renumbering the six original Issue #2 acceptance requirements. It now contains 21 separate criteria:
@@ -173,7 +173,7 @@ AC-003 requires a hash-pinned historical input to traverse the real offline Botb
 
 ### Evidence-record schema
 
-Every original and new criterion now specifies verbatim requirement, expected outcome, evidence required, evidence-artifact path/durable reference, exact source paths/records/assets, reproduction procedure, current observed result, actual unedited output/exit-code availability, missing evidence, timestamp/version and reviewer explanation. Not-yet-created evidence packet paths are explicitly marked missing. Historical summaries, code/test presence, mock/synthetic fixtures, populated-table counts and database transfer/integrity checks remain candidate context only and do not satisfy functional criteria.
+Every original and new criterion now specifies verbatim requirement, status, expected outcome, evidence required, evidence-artifact path/durable reference, exact source paths/records/assets, reproduction procedure, current observed result, actual unedited output/exit-code availability, missing evidence, timestamp/version and reviewer explanation. Not-yet-created evidence packet paths are explicitly marked missing. Historical summaries, code/test presence, mock/synthetic fixtures, populated-table counts and database transfer/integrity checks remain candidate context only and do not satisfy functional criteria.
 
 ### Reproducible documentation validator
 
@@ -184,9 +184,9 @@ The new criteria remain BLOCKED until each exact criterion-specific packet is in
 
 ## Independent final verification record — 2026-12-30
 
-**Assessment timestamp (UTC, canonical):** 2026-12-30T02:11:11Z.
-**Supplementary local time:** 2026-12-29T21:11:11-05:00 [America/Detroit].
-**Timestamp evidence:** time service returned `2026-12-29T20:11:11-06:00`; conversion gives `2026-12-30T02:11:11Z`, and the declared America/Detroit winter offset gives `2026-12-29T21:11:11-05:00`.
+**Assessment timestamp (UTC, canonical):** 2026-12-30T02:12:29Z.
+**Supplementary local time:** 2026-12-29T21:12:29-05:00 [America/Detroit].
+**Timestamp evidence:** time service returned `2026-12-29T20:11:11-06:00`; conversion gives `2026-12-30T02:12:29Z`, and the declared America/Detroit winter offset gives `2026-12-29T21:11:11-05:00`.
 
 ### Corrected AC-003 boundary
 
@@ -243,3 +243,14 @@ The validator confirmed all relative Markdown links resolve. The GitHub connecto
 ### Gate
 
 **OVERALL ACCEPTANCE GATE: BLOCKED.** The Actions success proves only the documentation validator, compilation and whitespace checks at the tested PR revision. It does not prove database/schema completeness, ingestion, asset associations, knowledge retrieval, planner causality, CommandGate runtime behavior, character isolation, equipment reconciliation, progression or live gameplay. All criterion-specific evidence packets remain outstanding; no criterion has been promoted to PASS.
+
+
+### Subsequent validator hardening and retained failed runs
+
+The ledger schema was further tightened so every criterion, including the 15 additive AUDIT/INGESTION/RUNTIME records, has an explicit **Verbatim requirement** field. The validator now requires that field on all 21 records and reports the correct total of 12 required fields (verbatim requirement plus the 11 evidence/status fields).
+
+The workflow history intentionally retains the following failed attempts:
+- Run [52660753467](https://github.com/dolphinesquidhunter-star/Squishums/actions/runs/52660753467): criterion validator passed and Python compilation passed; `git diff --check` failed solely on two trailing-whitespace lines in this register's appended timestamp block (exit code 2). Both lines were cleaned.
+- Earlier run [52660751032](https://github.com/dolphinesquidhunter-star/Squishums/actions/runs/52660751032) is also retained in Actions history; its run result is not treated as final evidence.
+
+The successful earlier full PR check remains [run 52660470082](https://github.com/dolphinesquidhunter-star/Squishums/actions/runs/52660470082), which passed the validator, `py_compile`, and `git diff --check` before the later timestamp/requirement-field hardening. A fresh run on the current branch head is required and will be reported separately; the earlier success is not represented as validation of a later commit.
