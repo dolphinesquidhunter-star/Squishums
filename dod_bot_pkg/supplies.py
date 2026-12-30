@@ -208,7 +208,7 @@ def buy_exact_phrase(item_name: Optional[str], keyword: str) -> str:
     raw = strip_ansi(item_name or "").strip()
     if not raw:
         return kw
-    cleaned = re.sub(r"^\(\s*unlimited\s*\)\s*", "", raw, flags=re.IGNORECASE).strip()
+            value = re.sub(r"^\(\s*unlimited\s*\)\s*", "", value, flags=re.IGNORECASE)
     cleaned = re.sub(r"^(?:a|an|the|some)\s+", "", cleaned, flags=re.IGNORECASE).strip()
     cleaned = re.sub(r"['\".,!?;:()\[\]]", " ", cleaned)
     tokens = [t for t in cleaned.split() if t]
@@ -615,8 +615,8 @@ class SuppliesManager:
 
         def clean_name(value: str) -> str:
             value = strip_ansi(value).strip()
-            value = re.sub(r"^\\(\\s*unlimited\\s*\\)\\s*", "", value, flags=re.IGNORECASE)
-            return re.sub(r"^(?:a|an|the|some)\\s+", "", value, flags=re.IGNORECASE).strip().casefold()
+            value = re.sub(r"^\(\s*unlimited\s*\)\s*", "", value, flags=re.IGNORECASE)
+            return re.sub(r"^(?:a|an|the|some)\s+", "", value, flags=re.IGNORECASE).strip().casefold()
 
         wanted = clean_name(item_name)
         rows, _ = parse_shop_list_output(result.lines)
