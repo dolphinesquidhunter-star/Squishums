@@ -7,6 +7,7 @@ on:
       - chatgpt/cartobot-index-runtime-bridge-pr11-20261230
     paths:
       - dod_bot_pkg/brain.py
+      - dod_bot_pkg/crawler.py
       - dod_bot_pkg/knowledge.py
       - dod_bot_pkg/cartobot_web.py
       - dod_bot_pkg/skills.py
@@ -29,6 +30,7 @@ on:
       - dod_bot_pkg/skills.py
       - dod_bot_pkg/db_verify.py
       - dod_bot_pkg/brain.py
+      - dod_bot_pkg/crawler.py
       - dod_bot_pkg/planner.py
       - dod_bot_pkg/db.py
       - dod_bot_pkg/knowledge_access.py
@@ -55,6 +57,7 @@ jobs:
         run: |
           python -m py_compile \
             dod_bot_pkg/brain.py \
+            dod_bot_pkg/crawler.py \
             dod_bot_pkg/planner.py \
             dod_bot_pkg/db.py \
             dod_bot_pkg/knowledge_access.py \
