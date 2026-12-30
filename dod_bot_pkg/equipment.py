@@ -2154,6 +2154,7 @@ class EquipmentManager:
             m_c = CARRY_COUNT_RE.search(clean) or CARRY_PLAIN_RE.search(clean)
             m_w = WEIGHT_LIMIT_RE.search(clean)
             if m_c or m_w:
+                saw_inventory_header = True
                 if m_c:
                     header_carry_cur = int(m_c.group(1))
                     carry_cur = header_carry_cur
@@ -2166,6 +2167,7 @@ class EquipmentManager:
                 continue
 
             if low.startswith("you are carrying"):
+                saw_inventory_header = True
                 if "nothing" in low:
                     saw_nothing = True
                     carry_cur = 0
