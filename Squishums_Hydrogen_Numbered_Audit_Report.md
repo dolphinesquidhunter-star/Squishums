@@ -2228,3 +2228,11 @@ This section records subsequent implementation work without changing the origina
 - Changed wake/stand confirmation to require explicit wakefulness/standing phrases and reject known refusal/stun/exhaustion replies. Added tests for explicit positive, generic acknowledgement, refusal, and parser confusion output. This is deliberately fail-closed; any legitimate server wording not in the positive list must be captured from live output and added as a fixture before it is accepted.
 - Commits: `b0e0146e` (unknown HP runtime), `db3a11e3` (unknown HP test), `f5e3ef4e` (CI path), `fa5b2eaa` (wake/stand runtime), `8ddeb42a` (wake test initial), `41b09522` (test class reference correction).
 - Verification: exact-head CI for these latest commits has not yet completed. Previous overlapping runs are stale revisions and cannot certify these changes.
+
+
+### Area-readiness healing inventory eligibility — 2026-12-30
+- `AreaReadinessManager._identified_heal_potion_uses` counted every identified positive-count consumable matching healing role/name/effect, including records flagged `needs_verification`, items above the character level, and order-only items when the character was not a member. This could incorrectly satisfy area entry healing reserve.
+- It now uses the connected `SuppliesManager._eligible_consumables` filter for heal/healing/cure roles when available. Its fallback explicitly excludes `needs_verification`, above-level, and inaccessible order-only records before counting uses.
+- Added `test_area_readiness_does_not_count_unverified_healing_items`, verifying that eight unverified potions do not inflate two verified healing uses.
+- Commits: `99885894` (runtime), `caa9c9f8` (test). The area readiness test file is already included in the functional workflow path filter from `f5e3ef4e`.
+- Remaining adjacent audit item: recall-scroll readiness also needs an equivalent proof of character recitability when the SuppliesManager is absent or the per-character requirement record is missing. Do not treat a merely identified recall scroll as proven usable without that check.
