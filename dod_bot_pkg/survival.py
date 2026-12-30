@@ -1613,12 +1613,16 @@ class SurvivalPlanner:
             return None
         if result.outcome != "ok" or not result.lines:
             return None
+        # The room may have changed while the list command was in flight.
+        state_after = self.db.get_character_state()
+        if str(state_after.get("room_key") or "") != str(room_key):
+            return None
         from dod_bot_pkg.catalogue import parse_shop_list_output
 
         def clean_name(value: str) -> str:
             value = strip_ansi(value).strip()
-            value = re.sub(r"^\\(\\s*unlimited\\s*\\)\\s*", "", value, flags=re.IGNORECASE)
-            return re.sub(r"^(?:a|an|the|some)\\s+", "", value, flags=re.IGNORECASE).strip().casefold()
+            value = re.sub(r"^\(\s*unlimited\s*\)\s*", "", value, flags=re.IGNORECASE)
+            return re.sub(r"^(?:a|an|the|some)\s+", "", value, flags=re.IGNORECASE).strip().casefold()
 
         wanted = clean_name(item_name)
         rows, _ = parse_shop_list_output(result.lines)
