@@ -1690,18 +1690,8 @@ def seed_world_to_brain(
     *,
     visited_vnums: tuple[int, ...] = (1730,),
     discover_area_hubs: bool = False,
-    import_slist: bool = True,
 ) -> dict[int, str]:
     """Seed known rooms (default ONLY #1730 at Lv1, or requested hubs) cleanly into BotBrain DB."""
-    from dod_bot_pkg.egg_importer import import_egg_knowledge
-    from dod_bot_pkg.skills import import_slist_capture
-
-    # Ensure offline egg help (including HELP TRAIN & KEEP/DUALCLASS) + slist are indexed
-    if not brain.db.get_help_topic_body("train"):
-        import_egg_knowledge(brain.db, world_intel=getattr(brain, "world_intel", None))
-    if import_slist and not brain.db.get_kv("slist_captured:warrior"):
-        import_slist_capture(brain.db)
-
     vset = set(visited_vnums)
     if discover_area_hubs:
         vset.update(v for v in world.rooms if v != 2)
