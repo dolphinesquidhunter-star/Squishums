@@ -12,6 +12,7 @@ on:
       - dod_bot_pkg/bosses.py
       - tests/test_bootstrap_and_data_gates.py
       - tests/test_ankheg_hazard.py
+      - tests/test_hobgoblin_keep.py
       - src/components/GoogleDriveDbImporter.tsx
       - src/lib/driveImport.ts
       - src/lib/driveImport.test.ts
