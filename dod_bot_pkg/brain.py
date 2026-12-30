@@ -1737,55 +1737,6 @@ class BotBrain:
             ),
         }
 
-    async def _startup_minimal_knowledge(self) -> None:
-        """Live help/areas fallback only when the existing database lacks basic knowledge."""
-        if self._require_populated_knowledge and self.inspect_persistent_knowledge().get("ready"):
-            return
-        st = self.db.get_character_state()
-        char_class = str(st.get("class_name") or "").strip()
-        cmds_to_run: list[tuple[Optional[str], str]] = []
-        if char_class:
-            cls_cmd = f"help '{char_class}'" if " " in char_class else f"help {char_class}"
-            cmds_to_run.append((char_class.upper(), cls_cmd))
-        cmds_to_run.append((None, "areas"))
-
-        for help_kw, cmd in cmds_to_run:
-            if (
-                self.kill_switch_active
-                or not self.login.is_logged_in
-                or self.consecutive_capture_timeouts > 0
-            ):
-                break
-            if self.db.has_command_capture(cmd):
-                continue
-            try:
-                res = await self.gate.send(
-                    cmd, cooldown_key=f"startup:{cmd.lower()}", respect_cooldown=False
-                )
-                if res.outcome == "ok" and res.lines:
-                    raw_ansi = "\n".join(res.lines)
-                    plain_lines = [strip_ansi(l) for l in res.lines]
-                    plain = "\n".join(plain_lines)
-                    self.db.save_command_capture(cmd, raw_ansi, plain)
-                    if help_kw is not None:
-                        self.db.upsert_help_topic(
-                            primary_keyword=help_kw,
-                            min_level=0,
-                            aliases=[help_kw],
-                            keywords_raw=help_kw,
-                            body_raw_ansi=raw_ansi,
-                            body_plain=plain,
-                        )
-                    elif cmd == "areas" and hasattr(self.crawler, "_ingest_generic_index_lines"):
-                        try:
-                            self.crawler._ingest_generic_index_lines("areas", res.lines, plain_lines)
-                        except Exception:
-                            pass
-                    if getattr(self, "integration", None) is not None:
-                        self.integration.emit("discovery_updated", {"command": cmd, "topic": help_kw}, source="brain")
-            except Exception as exc:
-                logger.info("Skipping startup %s (%s)", cmd, exc)
-
     async def _startup_sequence(self) -> None:
         try:
             if not self.login.is_logged_in and not self.kill_switch_active:
@@ -1838,14 +1789,6 @@ class BotBrain:
                     and self.consecutive_capture_timeouts == 0
                 ):
                     await self._inspect_eq_inv_and_room()
-
-            # 4. Run `help <my class>` and `areas` ONCE (no full essential/hlist crawl before hunting)
-            if (
-                self.login.is_logged_in
-                and not self.kill_switch_active
-                and self.consecutive_capture_timeouts == 0
-            ):
-                await self._startup_minimal_knowledge()
 
             if (
                 self.login.is_logged_in
