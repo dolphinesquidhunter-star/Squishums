@@ -147,7 +147,7 @@ class TestAreaLadderAndKnatSurvey(unittest.TestCase):
 
         async def transport(cmd: str) -> list[str]:
             nonlocal cur_vnum
-            dirs = {"ne": "northeast", "northeast": "northeast", "u": "up", "up": "up"}
+            dirs = {"ne": "northeast", "northeast": "northeast", "u": "up", "up": "up", "d": "down", "down": "down"}
             if cmd in dirs and dirs[cmd] in rooms[cur_vnum]["exits"]:
                 cur_vnum = rooms[cur_vnum]["exits"][dirs[cmd]]
                 r = rooms[cur_vnum]
@@ -197,6 +197,18 @@ class TestAreaLadderAndKnatSurvey(unittest.TestCase):
         self.assertTrue(ok["verified"])
         tf_after = self.db.get_area_ladder("Tropical Forest")[0]
         self.assertEqual(int(tf_after["verified"]), 1)
+
+        # Traversing the complete hint without destination evidence is not arrival.
+        unconfirmed = asyncio.run(
+            stack["ladder"].follow_route_hint(
+                "Tropical Forest",
+                mapper=stack["mapper"],
+                route_hint="down",
+                confirm_markers=("marker-that-is-not-present",),
+            )
+        )
+        self.assertFalse(unconfirmed["arrived"])
+        self.assertFalse(unconfirmed["verified"])
 
     def test_planner_leaves_keep_when_xp_drops_or_level_exceeds_leave_keep_level(self) -> None:
         r_keep = self.db.upsert_room(1607, "Courtyard", "Hobgoblin Keep", visited=True)
