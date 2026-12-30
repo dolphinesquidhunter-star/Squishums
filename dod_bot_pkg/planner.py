@@ -171,7 +171,9 @@ class TaskPlanner:
         repository_context: dict[str, list[dict[str, Any]]] = {}
         repository_room_telemetry: dict[int, dict[str, Any]] = {}
         repository_map_assets: list[dict[str, Any]] = []
+        repository_item_sources: list[dict[str, Any]] = []
         repository_mob_prior: Optional[dict[str, Any]] = None
+        repository_knowledge_status: dict[str, Any] = {}
         if getattr(self, "knowledge_repo", None) is not None:
             try:
                 repository_context = self.knowledge_repo.decision_context(
@@ -193,15 +195,25 @@ class TaskPlanner:
                     repository_map_assets = self.knowledge_repo.list_map_assets(
                         area_slug=area_slug, include_content=False, limit=12
                     )
+                item_target = str(
+                    player_state.get("target_item") or player_state.get("item_name") or ""
+                ).strip()
+                if item_target:
+                    repository_item_sources = self.knowledge_repo.get_item_sources(
+                        item_target, limit=8
+                    )
                 if hunt_target:
                     repository_mob_prior = self.knowledge_repo.get_mob_prior(hunt_target)
+                repository_knowledge_status = self.knowledge_repo.get_status()
             except Exception:
                 # Missing or stale optional repository indexes must never interrupt
                 # live-state planning or relax CommandGate policy.
                 repository_context = {}
                 repository_room_telemetry = {}
                 repository_map_assets = []
+                repository_item_sources = []
                 repository_mob_prior = None
+                repository_knowledge_status = {}
 
         uncertainties: list[str] = []
         hazards: list[str] = []
@@ -247,7 +259,9 @@ class TaskPlanner:
             "repository_context": repository_context,
             "repository_room_telemetry": repository_room_telemetry,
             "repository_map_assets": repository_map_assets,
+            "repository_item_sources": repository_item_sources,
             "repository_mob_prior": repository_mob_prior,
+            "repository_knowledge_status": repository_knowledge_status,
         }
 
     def _rank_in_room_mobs(
