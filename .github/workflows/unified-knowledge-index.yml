@@ -11,6 +11,7 @@ on:
       - tests/test_knowledge_assimilation_fixes.py
       - tests/test_skills.py
       - dod_bot_pkg/skills.py
+      - dod_bot_pkg/egg_importer.py
       - project_knowledge/KNOWLEDGE_INTEGRATION_LEDGER.md
       - scripts/build_unified_knowledge_index.py
       - scripts/ingest_repository_knowledge.py
@@ -89,6 +90,7 @@ jobs:
             tests/test_knowledge_assimilation_fixes.py \
             dod_bot_pkg/cartobot_importer.py \
             dod_bot_pkg/skills.py \
+            dod_bot_pkg/egg_importer.py \
             tests/test_skills.py
       - name: Run the complete offline repository-to-database ingestion pipeline
         run: |
