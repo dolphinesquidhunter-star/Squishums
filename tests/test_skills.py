@@ -309,7 +309,7 @@ class TestSkillsManager(unittest.TestCase):
         self.assertIn("magic missile", plan.combat_actions[0].command_template)
 
 
-    def test_position_and_style_compatibility_fail_closed_for_combat_and_unknown_state(self) -> None:
+    def test_position_and_style_compatibility_respects_slist_minpos_and_sleep(self) -> None:
         self.assertFalse(self.db.is_position_compatible("fighting", "resting", in_combat=True))
         self.assertFalse(self.db.is_position_compatible(None, "resting", in_combat=False))
         self.assertFalse(self.db.is_position_compatible("standing", "unknown-position", in_combat=False))
