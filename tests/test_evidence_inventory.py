@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import tempfile
 import unittest
 import zipfile
 from pathlib import Path
 
+from dod_bot_pkg.egg_importer import DEFAULT_EGG_PATH, resolve_egg_path
 from scripts.build_evidence_inventory import (
     _calculate_disposition_metrics,
     _unit_metadata,
@@ -16,9 +18,20 @@ from scripts.build_evidence_inventory import (
 
 class EvidenceInventoryTests(unittest.TestCase):
     def test_evidence_scope_includes_known_sources_and_excludes_runtime_code(self) -> None:
-        self.assertTrue(is_evidence_path("egg.txt"))  # legacy path compatibility
+        self.assertFalse(is_evidence_path("egg.txt"))
+        self.assertFalse(is_evidence_path("areas.txt"))
+        self.assertFalse(is_evidence_path("GPTR2.txt"))
+        self.assertFalse(is_evidence_path("GPT3.txt"))
+        self.assertFalse(is_evidence_path("GPTR.txt"))
+        self.assertFalse(is_evidence_path("2026-12-20#23-05-18.txt"))
+        self.assertFalse(is_evidence_path("LL.txt"))
+        self.assertFalse(is_evidence_path("kzi.txt"))
+        self.assertFalse(is_evidence_path("SQUISHUMS_GAMEPLAY_ACCEPTANCE_TESTS.md"))
+        self.assertFalse(is_evidence_path("Squishums_Hydrogen_Numbered_Audit_Report.md"))
         self.assertTrue(is_evidence_path("knowledge/sources/egg.txt"))
         self.assertTrue(is_evidence_path("knowledge/sources/gameplay_log_2026-12-20.txt"))
+        self.assertTrue(is_evidence_path("knowledge/sources/areas.txt"))
+        self.assertTrue(is_evidence_path("knowledge/sources/gptr2.txt"))
         self.assertTrue(is_evidence_path("reports/hydrogen_audit.md"))
         self.assertTrue(is_evidence_path("cartobot/dodbot.py"))
         self.assertTrue(is_evidence_path("project_knowledge/GAMEPLAY_LOG_FINDINGS.md"))
@@ -28,7 +41,29 @@ class EvidenceInventoryTests(unittest.TestCase):
         self.assertFalse(is_evidence_path("project_knowledge/EVIDENCE_DISPOSITIONS.md"))
         self.assertFalse(is_evidence_path("project_knowledge/EVIDENCE_DISPOSITIONS.jsonl"))
 
-    def test_jsonl_counts_nonblank_records_and_reports_malformed_records(self) -> None:
+    def test_move_manifest_resolves_every_moved_file_and_preserves_git_blob_content(self) -> None:
+        root = Path(__file__).resolve().parent.parent
+        manifest = json.loads((root / "docs" / "file_moves.json").read_text(encoding="utf-8"))
+        moves = manifest["moves"]
+        self.assertGreaterEqual(len(moves), 10)
+        self.assertEqual(len({item["old_path"] for item in moves}), len(moves))
+        self.assertEqual(len({item["new_path"] for item in moves}), len(moves))
+        for item in moves:
+            old_path = root / item["old_path"]
+            new_path = root / item["new_path"]
+            self.assertFalse(old_path.exists(), item["old_path"])
+            self.assertTrue(new_path.is_file(), item["new_path"])
+            raw = new_path.read_bytes()
+            git_blob = hashlib.sha1(b"blob " + str(len(raw)).encode("ascii") + b"\0" + raw).hexdigest()
+            self.assertEqual(git_blob, item["blob_sha"], item["new_path"])
+
+    def test_default_egg_import_path_resolves_to_canonical_source(self) -> None:
+        expected = Path(__file__).resolve().parent.parent / "knowledge" / "sources" / "egg.txt"
+        self.assertEqual(DEFAULT_EGG_PATH, expected)
+        self.assertEqual(resolve_egg_path(), expected)
+        self.assertTrue(expected.is_file())
+
+    def test_jsonl_counts_nonblank_records_and_reports_malformed_records(self) -> None
         with tempfile.TemporaryDirectory() as td:
             path = Path(td) / "sample.jsonl"
             raw = b'{"ok": 1}\n\nnot-json\n{"ok": 2}\n'
@@ -190,7 +225,9 @@ class EvidenceInventoryTests(unittest.TestCase):
     def test_workspace_filesystem_walk_without_git(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
-            (root / "egg.txt").write_text("line1\nline2\n", encoding="utf-8")
+            source = root / "knowledge" / "sources"
+            source.mkdir(parents=True)
+            (source / "egg.txt").write_text("line1\nline2\n", encoding="utf-8")
             (root / "dod_master.db").write_bytes(b"sqlite")
             inv = build_inventory(root)
         self.assertEqual(inv["discovery_method"], "deterministic_filesystem_walk")

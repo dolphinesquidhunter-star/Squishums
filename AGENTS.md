@@ -1,6 +1,6 @@
 # Project Instructions for AI Agents
 
-Before modifying Squishums, read `project_knowledge/README.md` and the relevant knowledge files. These notes are mandatory project context, not optional background.
+Before modifying Squishums, read `project_knowledge/README.md`, `docs/PROJECT_LAYOUT.md`, `docs/file_moves.json`, and the relevant knowledge files. These notes are mandatory project context, not optional background. Use canonical paths from the layout map; the move manifest preserves historical names.
 
 ## Evidence-first implementation
 - Reconcile useful Cartobot behavior, all available gameplay logs, help/egg files, GPTR2 captures, verification reports, database knowledge, and user corrections before redesigning or reimplementing existing behavior.

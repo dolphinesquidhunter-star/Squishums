@@ -19,18 +19,7 @@ from pathlib import Path
 from typing import Any
 
 ROOT_FILES = {
-    "GPT3.txt",
-    "GPTR.txt",
-    "GPTR2.txt",
-    "2026-12-20#23-05-18.txt",
-    "LL.txt",
-    "kzi.txt",
-    "egg.txt",
-    "areas.txt",
     "README.md",
-    "cartobot-src (1).zip",
-    "SQUISHUMS_GAMEPLAY_ACCEPTANCE_TESTS.md",
-    "Squishums_Hydrogen_Numbered_Audit_Report.md",
 }
 
 SOURCE_DIRS = (
@@ -48,7 +37,6 @@ STRUCTURED_SUFFIXES = {".json", ".jsonl"}
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
 
 EXPECTED_BUT_NOT_TRACKED = (
-    "cartobot-src (3).zip",
     "dod_local_credentials.json",
     "dod_master.db",
 )
@@ -323,6 +311,7 @@ def build_inventory(root: Path) -> dict[str, Any]:
             "gameplay_or_help_capture"
             if rel
             in {
+                "knowledge/sources/areas.txt",
                 "knowledge/sources/gpt3.txt",
                 "knowledge/sources/gptr.txt",
                 "knowledge/sources/gptr2.txt",
@@ -332,7 +321,7 @@ def build_inventory(root: Path) -> dict[str, Any]:
                 "knowledge/sources/egg.txt",
             }
             else "cartobot_reference"
-            if rel.startswith("cartobot/") or rel == "cartobot-src (1).zip"
+            if rel.startswith("cartobot/")
             else "world_map_snapshot"
             if rel.startswith("knowledge/cartobot/site-capture/")
             else "project_context_or_verification"
