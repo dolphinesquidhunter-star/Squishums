@@ -1,4 +1,5 @@
 import asyncio
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -7,7 +8,7 @@ from dod_bot_pkg.combat import CombatEngine
 from dod_bot_pkg.command_gate import CommandGate
 from dod_bot_pkg.db import BotDatabase
 from dod_bot_pkg.mapper import WorldMapper
-from dod_bot_pkg.skills import SkillsManager
+from dod_bot_pkg.skills import VALID_DOD_SLIST_CLASSES, SkillsManager, import_slist_capture
 from dod_bot_pkg.survival import SurvivalPlanner
 
 
@@ -31,6 +32,33 @@ class TestSkillsManager(unittest.TestCase):
     def tearDown(self) -> None:
         self.db.close()
         self.tmp.cleanup()
+
+    def test_slist_capture_refuses_partial_class_coverage_without_writes(self) -> None:
+        source = Path(__file__).resolve().parent.parent / "2026-12-20#23-05-18.txt"
+        lines = source.read_text(encoding="utf-8", errors="replace").splitlines(keepends=True)
+        start = next(i for i, line in enumerate(lines) if re.match(r"^\\s*slist\\s+angel\\s*$", line.strip(), re.I))
+        end = next(
+            i for i in range(start + 1, len(lines))
+            if re.match(r"^\\s*slist\\s+[A-Za-z]+\\s*$", line.strip(), re.I)
+        )
+        partial_path = Path(self.tmp.name) / "partial-slist.txt"
+        partial_path.write_text("".join(lines[:start] + lines[end:]), encoding="utf-8")
+
+        partial = import_slist_capture(self.db, capture_path=partial_path)
+        self.assertFalse(partial["imported"])
+        self.assertFalse(partial["complete"])
+        self.assertEqual(partial["reason"], "incomplete_class_coverage")
+        self.assertIn("angel", partial["missing_classes"])
+        self.assertEqual(
+            int(self.db.conn.execute("SELECT COUNT(*) FROM skills").fetchone()[0]), 0
+        )
+
+        complete = import_slist_capture(self.db, capture_path=source)
+        self.assertTrue(complete["imported"])
+        self.assertTrue(complete["complete"])
+        self.assertEqual({name.lower() for name in complete["classes"]}, set(VALID_DOD_SLIST_CLASSES))
+        self.assertEqual(complete["missing_classes"], [])
+        self.assertGreater(int(complete["total_entries"]), 0)
 
     def test_replay_skill_unlock_travels_to_trainer_reads_help_and_spends_in_priority_order(self) -> None:
         # Build verified map without any hardcoded location in code:
