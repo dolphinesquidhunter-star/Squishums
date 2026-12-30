@@ -384,8 +384,10 @@ class EquipmentManager:
         world_intel: Optional[Any] = None,
         clock: Optional[Callable[[], float]] = None,
         wall_clock: Optional[Callable[[], float]] = None,
+        persistent_knowledge: Optional[Any] = None,
     ) -> None:
         self.db = db
+        self.persistent_knowledge = persistent_knowledge or db
         self.gate = gate
         eff_survival = (
             survival
@@ -418,7 +420,7 @@ class EquipmentManager:
             from dod_bot_pkg.knowledge_access import KnowledgeRepository
 
             sources.extend(
-                KnowledgeRepository(self.db).get_item_sources(
+                KnowledgeRepository(self.persistent_knowledge).get_item_sources(
                     item_name, seller_category=seller_category, limit=limit
                 )
             )

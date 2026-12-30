@@ -487,6 +487,7 @@ class BotBrain:
             knowledge=self.knowledge,
             world_intel=self.world_intel,
             wall_clock=self._wall_clock,
+            persistent_knowledge=self.persistent_knowledge,
         )
         self.supplies = SuppliesManager(
             db=self.db,
@@ -512,6 +513,7 @@ class BotBrain:
             run_analyzer=self.run_analyzer,
             knowledge=self.knowledge,
             world_intel=self.world_intel,
+            persistent_knowledge=self.persistent_knowledge,
         )
         self.supplies.bosses = self.bosses
         self.catalogue.supplies = self.supplies
@@ -542,6 +544,7 @@ class BotBrain:
             area_readiness=self.area_readiness,
             knowledge=self.knowledge,
             world_intel=self.world_intel,
+            persistent_knowledge=self.persistent_knowledge,
         )
         self.survival.mapper = self.mapper
         self.ladder = AreaLadderManager(
@@ -588,6 +591,7 @@ class BotBrain:
             knowledge=self.knowledge,
             area_readiness=self.area_readiness,
             world_intel=self.world_intel,
+            persistent_knowledge=self.persistent_knowledge,
         )
         self.learning = LearningEngine(
             db=self.db,
@@ -661,6 +665,7 @@ class BotBrain:
             world_intel=self.world_intel,
             ankheg_min_level=self.config.ankheg_min_level,
             wall_clock=self._wall_clock,
+            persistent_knowledge=self.persistent_knowledge,
         )
         self.bootstrap = BootstrapManager(
             db=self.db,
