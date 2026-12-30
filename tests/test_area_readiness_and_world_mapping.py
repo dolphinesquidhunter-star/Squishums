@@ -262,6 +262,16 @@ class TestAreaReadinessGatesAndFrontiers(unittest.TestCase):
         )
         self.assertEqual(self.mgr._identified_heal_potion_uses(), 2)
 
+    def test_area_readiness_does_not_count_unverified_recall_scroll(self) -> None:
+        self._setup_equipped_lv12_cleric()
+        self.db.update_character_vitals(class_name="Warrior", resource_type="mana", resource_cur=0)
+        self.db.upsert_consumable(
+            item_key="unverified-recall", item_name="a scroll of recall",
+            keyword="recall", item_type="scroll", role="recall",
+            count=3, identified=True, needs_verification=True,
+        )
+        self.assertFalse(self.mgr._has_recall_capability(self.db.get_character_state()))
+
     def test_evaluate_resources_to_continue_leveling_two_pull_math(self) -> None:
         self._setup_equipped_lv12_cleric()
         for _ in range(4):
