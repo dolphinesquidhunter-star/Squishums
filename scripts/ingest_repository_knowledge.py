@@ -53,29 +53,129 @@ def sqlite_online_backup(source: Path, destination: Path) -> None:
 
 def verify(path: Path) -> dict[str, Any]:
     conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=60)
+    conn.row_factory = sqlite3.Row
     try:
         integrity = str(conn.execute("PRAGMA integrity_check").fetchone()[0])
         fk = conn.execute("PRAGMA foreign_key_check").fetchall()
-        counts = {}
-        for table in (
-            "cartobot_repository_sources", "cartobot_repository_records",
-            "cartobot_repository_map_assets", "squishums_search_documents",
-            "squishums_search_fts", "squishums_query_templates",
-        ):
+
+        def count(table: str) -> int | None:
             exists = conn.execute(
                 "SELECT 1 FROM sqlite_master WHERE type IN ('table','view') AND name=?",
                 (table,),
             ).fetchone()
-            counts[table] = int(conn.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0]) if exists else None
+            return int(conn.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0]) if exists else None
+
+        counts = {
+            table: count(table) for table in (
+                "cartobot_repository_sources", "cartobot_repository_records",
+                "cartobot_repository_map_assets", "squishums_search_documents",
+                "squishums_search_fts", "squishums_query_templates",
+                "botbrain_knowledge_index_manifest", "botbrain_knowledge_fts",
+                "botbrain_repository_files", "botbrain_repository_blobs",
+                "botbrain_repository_chunks", "botbrain_repository_fts",
+                "botbrain_repository_index_state", "botbrain_repository_ref_state",
+            )
+        }
+        source = conn.execute(
+            "SELECT COUNT(*) AS tables,COALESCE(SUM(source_rows),0) AS source_rows,"
+            "COALESCE(SUM(indexed_rows),0) AS indexed_rows,"
+            "COALESCE(SUM(empty_or_nontext_rows),0) AS empty_rows "
+            "FROM botbrain_knowledge_index_manifest"
+        ).fetchone()
+        database_index = {
+            "tables": int(source["tables"]),
+            "source_rows": int(source["source_rows"]),
+            "indexed_rows": int(source["indexed_rows"]),
+            "empty_or_nontext_rows": int(source["empty_rows"]),
+            "accounted_rows": int(source["indexed_rows"]) + int(source["empty_rows"]),
+            "complete": int(source["source_rows"]) == (
+                int(source["indexed_rows"]) + int(source["empty_rows"])
+            ),
+        }
+
+        repository_state_row = conn.execute(
+            "SELECT git_commit,tracked_files,indexed_text_files,indexed_binary_files,"
+            "excluded_files,text_chunks,archive_entries,indexed_at_utc "
+            "FROM botbrain_repository_index_state WHERE singleton=1"
+        ).fetchone()
+        active_repository = None
+        if repository_state_row:
+            active_tracked = int(conn.execute(
+                "SELECT COUNT(*) FROM botbrain_repository_files "
+                "WHERE source_path NOT LIKE '@gitref/%' AND instr(source_path,'!')=0"
+            ).fetchone()[0])
+            active_repository = {
+                "git_commit": repository_state_row["git_commit"],
+                "tracked_files": int(repository_state_row["tracked_files"]),
+                "manifest_tracked_files": active_tracked,
+                "indexed_text_files": int(repository_state_row["indexed_text_files"]),
+                "indexed_binary_files": int(repository_state_row["indexed_binary_files"]),
+                "excluded_files": int(repository_state_row["excluded_files"]),
+                "text_chunks": int(repository_state_row["text_chunks"]),
+                "archive_entries": int(repository_state_row["archive_entries"]),
+                "indexed_at_utc": repository_state_row["indexed_at_utc"],
+                "complete": int(repository_state_row["tracked_files"]) == active_tracked
+                and int(repository_state_row["tracked_files"]) == (
+                    int(repository_state_row["indexed_text_files"])
+                    + int(repository_state_row["indexed_binary_files"])
+                    + int(repository_state_row["excluded_files"])
+                ),
+            }
+
+        refs = []
+        for row in conn.execute(
+            "SELECT ref_name,git_commit,tracked_files,indexed_text_files,indexed_binary_files,"
+            "excluded_files,text_chunks,archive_entries FROM botbrain_repository_ref_state "
+            "ORDER BY ref_name"
+        ).fetchall():
+            prefix = f"@gitref/{row['ref_name']}/"
+            files = conn.execute(
+                "SELECT COUNT(*) FROM botbrain_repository_files "
+                "WHERE substr(source_path,1,?)=? AND instr(substr(source_path,?), '!')=0",
+                (len(prefix), prefix, len(prefix) + 1),
+            ).fetchone()[0]
+            refs.append({
+                "ref_name": row["ref_name"], "git_commit": row["git_commit"],
+                "tracked_files": int(row["tracked_files"]),
+                "manifest_tracked_files": int(files),
+                "indexed_text_files": int(row["indexed_text_files"]),
+                "indexed_binary_files": int(row["indexed_binary_files"]),
+                "excluded_files": int(row["excluded_files"]),
+                "text_chunks": int(row["text_chunks"]),
+                "archive_entries": int(row["archive_entries"]),
+                "complete": int(row["tracked_files"]) == int(files) and
+                    int(row["tracked_files"]) == (
+                        int(row["indexed_text_files"]) + int(row["indexed_binary_files"])
+                        + int(row["excluded_files"])
+                    ),
+            })
+
         assets = conn.execute(
             "SELECT COUNT(*),COALESCE(SUM(byte_size),0),COUNT(DISTINCT content_sha256) "
             "FROM cartobot_repository_map_assets"
         ).fetchone() if counts["cartobot_repository_map_assets"] is not None else (0,0,0)
+        repo_status = {
+            "active_ref": active_repository,
+            "refs": refs,
+            "all_refs_complete": bool(active_repository and active_repository["complete"])
+                and all(item["complete"] for item in refs),
+            "branch_ref_count": len(refs),
+            "distinct_commit_count": len({item["git_commit"] for item in refs}),
+            "repository_files_total": int(counts["botbrain_repository_files"] or 0),
+            "repository_blobs_total": int(counts["botbrain_repository_blobs"] or 0),
+            "repository_fts_chunks": int(counts["botbrain_repository_fts"] or 0),
+        }
         counts["map_asset_bytes"] = int(assets[1])
         counts["unique_map_asset_hashes"] = int(assets[2])
-        return {"integrity_check": integrity, "foreign_key_violations": len(fk),
-                "table_counts": counts, "database_bytes": path.stat().st_size,
-                "database_sha256": sha256_file(path)}
+        return {
+            "integrity_check": integrity,
+            "foreign_key_violations": len(fk),
+            "table_counts": counts,
+            "database_index": database_index,
+            "repository_index": repo_status,
+            "database_bytes": path.stat().st_size,
+            "database_sha256": sha256_file(path),
+        }
     finally:
         conn.close()
 
@@ -108,7 +208,12 @@ def run(database: Path, repo_root: Path, *, keep_backup: bool = True) -> dict[st
         db.close()
         db = None
         verification = verify(database)
-        if verification["integrity_check"] != "ok" or verification["foreign_key_violations"]:
+        if (
+            verification["integrity_check"] != "ok"
+            or verification["foreign_key_violations"]
+            or not verification["database_index"]["complete"]
+            or not verification["repository_index"]["all_refs_complete"]
+        ):
             raise RuntimeError(f"final database verification failed: {verification}")
         result = {
             "status": "PASS",
