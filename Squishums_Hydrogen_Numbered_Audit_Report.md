@@ -2211,3 +2211,11 @@ This section records subsequent implementation work without changing the origina
 - Commits: `616a7db5` (runtime), `928f9509` (regression), `74997404` (CI path).
 - Remaining caveat: success recognition is intentionally fail-closed. Any legitimate server heal wording not represented by the parser's current heal/regeneration patterns will be treated as unverified and will not be reported as healed. Such wording should be captured from live output and added with a fixture before allowing it.
 - This is an offline code-path correction, not live-game proof. Exact-head CI after these commits is pending.
+
+
+### Healing inventory readiness eligibility correction — 2026-12-30
+- Further caller-level review found `BossEngine.count_carried_heals` counted identified healing consumables even when `needs_verification=1`. This could satisfy Ankheg minimum-heal readiness with supplies the bot itself marks as requiring verification.
+- When `SuppliesManager` is available, the count now delegates to the same combat eligibility filter used for actual consumable selection (`_eligible_consumables(roles=("healing",), in_combat=True, allow_unverified=False)`). The fallback path explicitly excludes unverified consumables and items above character level; the combat-heal fallback selection also skips those records.
+- Added `test_ankheg_heal_count_excludes_items_needing_verification`: two verified heals plus nine identified-but-unverified heals must count as two, not eleven.
+- Commits: `686ae694` (runtime), `92114b25` (regression). Functional workflow already includes `tests/test_bosses.py` from commit `74997404`.
+- Remaining caveat: fallback scroll eligibility still relies on available per-character scroll requirement records; live scroll recitation outcomes and the completeness of the requirement catalogue remain unverified. This change reduces false readiness but does not establish that every counted heal is usable in every live state.
