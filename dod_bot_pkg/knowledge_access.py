@@ -758,13 +758,17 @@ class KnowledgeRepository:
         if self._table_exists("botbrain_knowledge_index_manifest"):
             row = self.conn.execute(
                 "SELECT COUNT(*),COALESCE(SUM(source_rows),0),"
-                "COALESCE(SUM(indexed_rows),0),COALESCE(SUM(empty_or_nontext_rows),0) "
+                "COALESCE(SUM(indexed_rows),0),COALESCE(SUM(empty_or_nontext_rows),0),"
+                "COALESCE(SUM(binary_asset_values),0) "
                 "FROM botbrain_knowledge_index_manifest"
             ).fetchone()
             status["database_index"] = {
                 "tables": int(row[0]), "source_rows": int(row[1]),
                 "indexed_rows": int(row[2]), "empty_or_nontext_rows": int(row[3]),
                 "binary_asset_values": (
+                    int(row[4]) if len(row) > 4 else 0
+                ),
+                "binary_asset_blobs": (
                     int(self.conn.execute(
                         "SELECT COUNT(*) FROM botbrain_knowledge_binary_assets"
                     ).fetchone()[0])
