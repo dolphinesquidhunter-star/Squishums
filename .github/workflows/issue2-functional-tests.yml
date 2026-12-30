@@ -16,6 +16,7 @@ on:
       - tests/test_hobgoblin_keep.py
       - tests/test_bosses.py
       - tests/test_run_analyzer.py
+      - tests/test_login_startup_and_prompt_tracking.py
       - src/components/GoogleDriveDbImporter.tsx
       - src/lib/driveImport.ts
       - src/lib/driveImport.test.ts
