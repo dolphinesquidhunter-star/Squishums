@@ -638,24 +638,43 @@ class KnowledgeRepository:
         seller_category: Optional[str] = None,
         limit: int = 50,
     ) -> list[dict[str, Any]]:
-        """Query archived item acquisition sources preserving distinct seller categories."""
+        """Query archived item acquisition sources, adapting to old/new category columns."""
         if not self._table_exists("cartobot_items"):
             return []
+        columns = {
+            str(row["name"]) for row in self.conn.execute("PRAGMA table_info(cartobot_items)")
+        }
+        seller_select = "seller_category" if "seller_category" in columns else "NULL AS seller_category"
         clauses = ["LOWER(item_name) LIKE LOWER(?)"]
         args: list[Any] = [f"%{str(item_name or '').strip()}%"]
-        if seller_category:
+        if seller_category and "seller_category" in columns:
             clauses.append("seller_category = ?")
             args.append(str(seller_category))
         args.append(max(1, min(int(limit), 500)))
         rows = self.conn.execute(
-            "SELECT item_key, item_name, how_obtained, seller_category, mob_source, "
-            "area_name, room_vnum, room_title, price_text, price_copper, loot_count, "
-            "identified_text, snapshot_id FROM cartobot_items WHERE "
+            "SELECT item_key,item_name,how_obtained," + seller_select + ",mob_source,"
+            "area_name,room_vnum,room_title,price_text,price_copper,loot_count,"
+            "identified_text,snapshot_id FROM cartobot_items WHERE "
             + " AND ".join(clauses)
             + " ORDER BY item_name ASC LIMIT ?",
             tuple(args),
         ).fetchall()
-        return [{**dict(r), "provenance": "cartobot_historical_archive", "equip_eligible": False} for r in rows]
+        result = []
+        for row in rows:
+            item = dict(row)
+            if not item.get("seller_category"):
+                item["seller_category"] = classify_seller_category(
+                    item.get("how_obtained"), seller_name=item.get("mob_source")
+                )
+            if seller_category and item["seller_category"] != str(seller_category):
+                continue
+            result.append({
+                **item,
+                "provenance": "cartobot_historical_archive",
+                "equip_eligible": False,
+                "verification_status": "unverified_requires_live_identification",
+            })
+        return result[:max(1, min(int(limit), 500))]
 
     def get_status(self) -> dict[str, Any]:
         """Return actual imported/indexed coverage, not just schema-presence readiness."""
