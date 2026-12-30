@@ -77,6 +77,7 @@ class ZeroImporterContractTests(unittest.TestCase):
         self.assertNotIn("_startup_minimal_knowledge", brain)
         self.assertNotIn("sync_slist_for_character(", brain)
         self.assertNotIn("sync_character_slist(", brain)
+        self.assertIn("auto_seed=False", brain)
 
     def test_no_google_drive_database_importer_surface_remains(self) -> None:
         forbidden = (
