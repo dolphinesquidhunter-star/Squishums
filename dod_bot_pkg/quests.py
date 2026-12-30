@@ -899,6 +899,10 @@ class QuestManager:
         raw_lvl = st.get("level")
         return int(raw_lvl) if raw_lvl is not None else None
 
+    def learn_patterns_from_help(self) -> dict[str, Any]:
+        """Learn patterns from already-stored help topics; does not load files or seed defaults."""
+        return learn_quest_patterns_from_help(self.db)
+
     def _save_fail_counts(self) -> None:
         self.db.set_kv("quest_cmd_fail_counts", self._cmd_fail_counts)
 
@@ -2119,6 +2123,19 @@ class QuestManager:
             body = clean
 
         patterns = self.db.get_quest_patterns(include_unverified=False)
+        # Immutable defaults remain available even when no pattern rows are pre-populated.
+        # Stored learned patterns take precedence; defaults are never written into SQLite.
+        seen_types = {str(p.get("quest_type") or "") for p in patterns}
+        for reference in DEFAULT_QUEST_PATTERNS:
+            if reference["quest_type"] not in seen_types:
+                patterns.append({
+                    "id": None,
+                    "quest_type": reference["quest_type"],
+                    "pattern_regex": reference["pattern_regex"],
+                    "entity_groups_json": json.dumps(reference["entity_groups"]),
+                    "source": "embedded_default_reference",
+                    "verified": False,
+                })
         for pat in patterns:
             try:
                 rx = re.compile(pat["pattern_regex"], re.IGNORECASE)
