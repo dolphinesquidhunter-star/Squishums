@@ -1,0 +1,53 @@
+"""Contract tests: runtime consumes pre-populated DBs and contains no source importers."""
+from __future__ import annotations
+import ast
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+PACKAGE = ROOT / "dod_bot_pkg"
+FORBIDDEN_MODULES = {
+    "cartobot_importer.py", "egg_importer.py", "repository_knowledge.py",
+    "db_import_verify.py",
+}
+FORBIDDEN_FUNCTIONS = {
+    "import_slist_capture", "import_cartobot_web_snapshot",
+    "extract_db_archive_safely", "consolidate_staged_wal_snapshot",
+    "seed_player_knowledge", "seed_empirical_log_knowledge",
+    "seed_cartobot_knowledge", "seed_player_claims",
+    "seed_empirical_knowledge", "seed_cartobot_knowledge",
+}
+FORBIDDEN_IMPORTS = {"dod_bot_pkg.egg_importer", "dod_bot_pkg.cartobot_importer", "dod_bot_pkg.repository_knowledge"}
+
+class ZeroImporterContractTests(unittest.TestCase):
+    def test_no_importer_modules_remain(self) -> None:
+        found = sorted(p.name for p in PACKAGE.rglob("*.py") if p.name in FORBIDDEN_MODULES)
+        self.assertEqual(found, [])
+        scripts = ROOT / "scripts"
+        if scripts.exists():
+            forbidden = [p.name for p in scripts.rglob("*.py") if "importer" in p.name or p.name.startswith("ingest_repository") or p.name.startswith("build_unified_knowledge")]
+            self.assertEqual(forbidden, [])
+
+    def test_no_importer_or_seed_apis_or_deleted_module_imports(self) -> None:
+        violations = []
+        for path in PACKAGE.rglob("*.py"):
+            tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+            for node in ast.walk(tree):
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name in FORBIDDEN_FUNCTIONS:
+                    violations.append(f"{path.relative_to(ROOT)}:{node.lineno}:{node.name}")
+                if isinstance(node, ast.ImportFrom) and node.module in FORBIDDEN_IMPORTS:
+                    violations.append(f"{path.relative_to(ROOT)}:{node.lineno}:from {node.module}")
+                if isinstance(node, ast.Import):
+                    for alias in node.names:
+                        if alias.name in FORBIDDEN_IMPORTS:
+                            violations.append(f"{path.relative_to(ROOT)}:{node.lineno}:import {alias.name}")
+        self.assertEqual(violations, [])
+
+    def test_cartobot_web_module_has_no_network_or_snapshot_importer(self) -> None:
+        path = PACKAGE / "cartobot_web.py"
+        source = path.read_text(encoding="utf-8")
+        for forbidden in ("urllib.request", "urlopen", "CartobotSyncManager", "import_cartobot_web_snapshot", "HTMLParser"):
+            self.assertNotIn(forbidden, source)
+
+if __name__ == "__main__":
+    unittest.main()
