@@ -1094,6 +1094,10 @@ class BossEngine:
                 if ds:
                     hist_burst = int(ds.get("max_burst") or 0)
         effective_burst = max(int(fight_max_burst), hist_burst)
+        if hp_max is None and effective_burst > 0 and hp_cur <= effective_burst:
+            # Unknown max HP is not a percentage signal, but an observed burst
+            # at least as large as current absolute HP is still actionable danger.
+            hp_pct = 0.0
         thresholds = self._resolve_tactical_thresholds(
             mob_name=mob_name,
             area=st.get("room_area"),
