@@ -13,6 +13,8 @@ on:
       - scripts/ingest_complete_gameplay_knowledge.py
       - tests/test_full_gameplay_catalogue_ingestion.py
       - tests/test_repository_ingestion_verification.py
+      - dod_bot_pkg/unparsed_segment_dispositions.py
+      - tests/test_unparsed_segment_dispositions.py
       - dod_bot_pkg/brain.py
       - dod_bot_pkg/planner.py
       - dod_bot_pkg/db.py
@@ -68,6 +70,8 @@ jobs:
           python-version: "3.12"
       - name: Test full database and Git repository indexer
         run: python -m unittest discover -s tests -p 'test_unified_knowledge_index.py' -v
+      - name: Test complete unparsed-segment provenance dispositions
+        run: python -m unittest discover -s tests -p 'test_unparsed_segment_dispositions.py' -v
       - name: Test HEAD alias completeness verification
         run: python -m unittest discover -s tests -p 'test_repository_ingestion_verification.py' -v
       - name: Test complete captured gameplay help and class skill ingestion
@@ -86,6 +90,8 @@ jobs:
             dod_bot_pkg/slist_importer.py \
             tests/test_full_gameplay_catalogue_ingestion.py \
             tests/test_repository_ingestion_verification.py \
+            dod_bot_pkg/unparsed_segment_dispositions.py \
+            tests/test_unparsed_segment_dispositions.py \
             dod_bot_pkg/brain.py \
             dod_bot_pkg/planner.py \
             dod_bot_pkg/db.py \
