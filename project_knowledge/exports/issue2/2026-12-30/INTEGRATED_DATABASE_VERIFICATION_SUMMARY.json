@@ -1,0 +1,69 @@
+{
+  "status": "PASS",
+  "evidence_class": "offline_actual_functional_database_plus_complete_accessible_repository_ref_index",
+  "created_at_utc": "2026-12-30T05:05:28Z",
+  "database": {
+    "filename": "dod_master_issue2_fully_integrated.db",
+    "bytes": 1208860672,
+    "sha256": "9c7d82f4172018508a834905d04b8c8fa5b4263683606d39eb8e6aea88d03ffb",
+    "original_raw_sha256": "9d063b45b4ca32783ef53cadc5ad1b9f8e359256a3526615d75b87d26c8b5f43",
+    "prior_indexed_base_sha256": "852bed0fd7d3697dd26a3b7af23e560a5500663a8c8ae8c6ec2de5eef063d012",
+    "original_and_base_unchanged": true
+  },
+  "database_index": {
+    "tables": 156,
+    "indexed_rows": 212118,
+    "source_rows": 212118,
+    "unaccounted_rows": 0,
+    "embedded_binary_values": 370,
+    "binary_hash_failures": 0,
+    "sqlite_integrity_check": "ok",
+    "foreign_key_violations": 0
+  },
+  "repository_index": {
+    "files_and_archive_member_manifests": 5762,
+    "exact_byte_blobs": 711,
+    "text_chunks_and_fts_rows": 36150,
+    "git_refs": 15,
+    "distinct_commits": 14,
+    "all_ref_manifests_complete": true,
+    "bad_blob_hashes": 0
+  },
+  "cartobot": {
+    "source_files": 195,
+    "source_units": 22017,
+    "immutable_records": 5992,
+    "map_and_screenshot_assets": 185,
+    "map_dot_files": 15,
+    "map_svg_files": 46,
+    "screenshots": 124,
+    "snapshot_scoped_exit_observations": 6524
+  },
+  "domain_search": {
+    "documents": 4258,
+    "fts_rows": 4258
+  },
+  "package": {
+    "zip_filename": "squishums_issue2_all_knowledge_integrated_2026-12-30.zip",
+    "zip_bytes": 209808183,
+    "zip_sha256": "ed90898af0badb42583b4c7c6a50c4ee1a89585e9d0263128454eefd7b84f797",
+    "gzip_filename": "dod_master_issue2_fully_integrated.db.gz",
+    "gzip_bytes": 209778485,
+    "gzip_sha256": "6f3e5ffc6f56979a88ac16557d4dae255ce50acd2b5279f8d5db9d0467c8ff84",
+    "full_local_report_sha256": "7dec5d729bf468652416f2a7b9fe03aaebaebffeef7c6186c7017f03ed721afe"
+  },
+  "ci_source": {
+    "workflow_run": 52683512618,
+    "artifact_id": 18213252349,
+    "commit": "e26f2594472eca4b420b571303c70522af4e0284",
+    "artifact_sha256": "18e6f603c791746bc4f45bbac9996dc6ec03d38c2e4df612bc458c10ce748d62"
+  },
+  "acceptance_boundary": {
+    "overall_issue2_gate": "BLOCKED",
+    "claim_level_semantic_disposition": "not complete",
+    "hash_pinned_production_botbrain_replay": "not demonstrated",
+    "live_game_verification": "not performed",
+    "private_repository_and_unmounted_drive": "not accessible or enumerated; not assumed empty"
+  },
+  "historical_data_note": "The Cartobot dashboard snapshot is dated 2026-12-28 and is historical, not current state. Character skill names and learned percentages were excluded. Player deaths and mob deaths remain distinct measures."
+}

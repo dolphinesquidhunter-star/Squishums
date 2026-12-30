@@ -1,0 +1,36 @@
+{
+  "verification_status": "PASS",
+  "database": "dod_master_issue2_fully_integrated.db",
+  "database_bytes": 1208860672,
+  "database_sha256": "9c7d82f4172018508a834905d04b8c8fa5b4263683606d39eb8e6aea88d03ffb",
+  "gzip": "dod_master_issue2_fully_integrated.db.gz",
+  "gzip_bytes": 209778485,
+  "gzip_sha256": "6f3e5ffc6f56979a88ac16557d4dae255ce50acd2b5279f8d5db9d0467c8ff84",
+  "bundle": "squishums_issue2_all_knowledge_integrated_2026-12-30.zip",
+  "bundle_bytes": 209808183,
+  "bundle_sha256": "ed90898af0badb42583b4c7c6a50c4ee1a89585e9d0263128454eefd7b84f797",
+  "report_sha256": "7dec5d729bf468652416f2a7b9fe03aaebaebffeef7c6186c7017f03ed721afe",
+  "install_guide_sha256": "dcafc0ab9e51a5b53c9c468509efcfd51f084fbb903450c05b899b2b48629416",
+  "checksum_file_sha256": "f734beb245795d5b8bcf34d7026a732a71643d3a9d5d4637682ce1981cd503d0",
+  "repository_artifact_run": 52683512618,
+  "repository_artifact_commit": "e26f2594472eca4b420b571303c70522af4e0284",
+  "database_coverage": {
+    "tables": 156,
+    "indexed_rows": 212118,
+    "source_rows": 212118,
+    "binary_values": 370
+  },
+  "repository_coverage": {
+    "refs": 15,
+    "files": 5762,
+    "blobs": 711,
+    "text_chunks": 36150
+  },
+  "cartobot_coverage": {
+    "sources": 195,
+    "records": 5992,
+    "map_assets": 185,
+    "snapshot_exit_observations": 6524
+  },
+  "issue2_acceptance": "BLOCKED"
+}
