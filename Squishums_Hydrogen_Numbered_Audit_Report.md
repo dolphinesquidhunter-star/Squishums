@@ -2319,3 +2319,9 @@ This section records subsequent implementation work without changing the origina
 - Therefore the mapper-confirmed Ankheg cycle improvements are helper-level safety coverage, not evidence that autonomous play will actually invoke the cycle. Do not claim Ankheg farming is integrated into live autonomous progression based on these tests.
 - Hydrogen follow-up: decide whether this is intended as a directly schedulable planner action or merely a research/test utility. If it should be operational, add an explicit planner/orchestrator task path with readiness gates, current target/room identity, verified mapper entry/exit, stop/recovery behavior, and an end-to-end planner test proving the task is selected and invoked. Do not call the cycle from arbitrary boss encounters or bypass the normal CommandGate/supervisor flow.
 - Status: confirmed integration gap; no runtime change made pending the intended task semantics.
+
+
+### Functional CI path-filter completeness follow-up — 2026-12-30
+- Final workflow path-filter audit found that `tests/test_area_readiness_and_world_mapping.py` and `tests/test_bosses.py` were covered, but direct edits to `dod_bot_pkg/area_readiness.py` and `dod_bot_pkg/combat.py` would not independently trigger the functional workflow.
+- Added both runtime modules to the push path filter. This closes the gap for future area-readiness and combat safety changes.
+- Commit: `c000b37c`. The workflow itself is a watched path, so this change triggers a fresh exact-head run.
