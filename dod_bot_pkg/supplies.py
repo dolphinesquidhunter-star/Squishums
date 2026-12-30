@@ -2276,7 +2276,7 @@ class SuppliesManager:
                         if res is None:
                             continue
                         joined_buy = "\n".join(strip_ansi(l) for l in (res.lines or []))
-                        if SHOP_BUY_REFUSE_RE.search(joined_buy):
+                        if SHOP_BUY_REFUSE_RE.search(joined_buy) or not SHOP_BUY_CONFIRM_RE.search(joined_buy):
                             continue
                         if res.outcome == "ok":
                             if c.get("price") is not None:
