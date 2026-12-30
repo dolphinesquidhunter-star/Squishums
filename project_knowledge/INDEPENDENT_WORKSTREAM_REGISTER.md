@@ -262,3 +262,54 @@ The workflow history intentionally retains the following failed attempts:
 - Earlier run [52660751032](https://github.com/dolphinesquidhunter-star/Squishums/actions/runs/52660751032) is also retained in Actions history; its run result is not treated as final evidence.
 
 The successful earlier full PR check remains [run 52660470082](https://github.com/dolphinesquidhunter-star/Squishums/actions/runs/52660470082), which passed the validator, `py_compile`, and `git diff --check` before the later timestamp/requirement-field hardening. Fresh final PR validation: [run 52660891869](https://github.com/dolphinesquidhunter-star/Squishums/actions/runs/52660891869) completed with conclusion `success` on branch head `cada575bef757489fb6e6f7d248f37ee40feef49` (PR merge ref `5ac2267ce026af9f9e9444f5a31d461b1ad189d5`). Its raw job log records the 21-ID / 12-field / original-wording / AC-003 / link checks as PASS, followed by successful `py_compile` and `git diff --check`. This is documentation validation only, not functional evidence for any acceptance criterion.
+
+
+
+## Functional continuation after the documentation baseline — 2026-12-30
+
+The Issue #2 work continued on a new isolated feature branch rather than changing PR #9:
+
+- Base: \`6a268363c9425732de23a8c7d5a7cab251cd544e\`.
+- Branch: \`chatgpt/issue2-functional-work-2026-12-30\`.
+- Current commit: \`1426284eec5d8769682df1e0eb5df7215592324b\`.
+- [Compare to PR #9 baseline](https://github.com/dolphinesquidhunter-star/Squishums/compare/6a268363c9425732de23a8c7d5a7cab251cd544e...1426284eec5d8769682df1e0eb5df7215592324b): 18 commits ahead, 0 behind, 10 changed files.
+- [Exact-head functional Actions run](https://github.com/dolphinesquidhunter-star/Squishums/actions/runs/52674699064), job \`163014080684\`: success.
+
+### Functional changes
+
+Added \`dod_bot_pkg/persistent_knowledge.py\` with provenance-aware read-only sidecar retrieval. BotBrain can now accept \`DOD_PERSISTENT_KNOWLEDGE_DB\` or \`--persistent-knowledge-db\`; the path is checked against the operational DB and opened using SQLite read-only/query-only mode. The adapter retrieves archived areas, rooms, mobs, items, drops, shops/prices (zero records in current source DB), help, skills, spells/classes, quests, trainers and map assets. Historical routes are marked non-reconciled and never authorize movement.
+
+The planner's in-room target ranker now uses current safety exclusions, operational avoid guidance, XP/minute and current consider verification before archived Cartobot mob caution as a deterministic secondary tie-break. A synthetic test exercises the production ranker into \`CommandGate.send\` with a capture sink; no live transport is used.
+
+Added character-keyed inventory/equipment snapshot and event tables. Complete inventory and equipment command outputs are stored with raw response SHA-256, observation time and evidence-source labels. Deltas remain non-causal. Full equipment snapshots can replace stale slots; unheaded partial output cannot clear them. The inventory parser now records only when it sees an authoritative carrying/weight header. Tests cover changed/removed equipment, empty inventory, observed inventory removal, duplicate-safe snapshot storage and two-character isolation. This does not yet classify item changes as purchases, sales, loot, consumption, destruction, disarm, mob pickup or corpse recovery.
+
+### Actual DB audit / ingestion state
+
+The mounted original operational DB is \`07ce7c30e940f35a3e21f72ca13df5bc44af034047af88476583fbc03fe43712\` (138,002,432 bytes); it remains unchanged. Read-only audit: 142 user tables, 181 indexes, integrity \`ok\`, no FK violations. The before-import backup has the same SHA.
+
+The isolated destination \`dod_master_issue2_functional.db\` has SHA-256 \`9d063b45b4ca32783ef53cadc5ad1b9f8e359256a3526615d75b87d26c8b5f43\` (162,684,928 bytes), integrity \`ok\`, 0 FK violations. The one-time importer populated 20,412 records in 10 datasets and 185 assets, zero rejected records, zero asset hash failures. Two subsequent runs added zero records/assets and reported all records/assets unchanged. First manifest SHA-256 \`839fd951fff36cf9e6c61eb23ceec5594e38013dd0261cda1259927cdae27179\`; repeat manifest \`aeab107cf1d7a60754a24c15470776c78d3a964c4a6069311cf8ea6c7efd8b23\`.
+
+Critical ingestion gap remains: zero archived rooms/exits match the operational local room/exit keys, 178 of 6,524 archived exits are incomplete, and historic routes cannot be safely promoted to live routes. Screenshot/map assets are hashed and retained, but exact room association is incomplete. Shops and shop_items have zero source rows. The original source DB and Cartobot capture source were never opened for write.
+
+### Exact-head validation
+
+Run [52674699064](https://github.com/dolphinesquidhunter-star/Squishums/actions/runs/52674699064) checked out exact commit \`1426284eec5d8769682df1e0eb5df7215592324b\` and passed:
+
+- \`test_persistent_knowledge.py\`: 11 tests.
+- \`test_config.py\`: 6 tests.
+- \`test_equipment.py\`: 10 tests.
+- \`test_command_gate.py\`: 3 tests.
+- \`test_brain.py\`: 6 tests.
+- Python compilation of changed runtime modules and tests.
+- \`git diff --check origin/main...HEAD\`.
+
+All 36 tests are synthetic or isolated/offline tests. The pass is not live gameplay evidence and does not prove a complete historical-log replay through the full BrainBot loop. No live MUD connection or command was attempted.
+
+### Scope clarification
+
+Earlier sections accurately describe what the PR #9 documentation-only branch had done at that point. They are not a claim that the later independent feature branch is documentation-only. The feature branch contains the functional changes above. PR #9 itself remains the separate draft documentation workstream; no PR was opened for the feature branch, no merge was performed, and main was not modified.
+
+### Remaining blockers
+
+Private repository \`Squishums-private-data\` returned API 404 through the authenticated GitHub connection, and unmounted Google Drive materials are not covered by the 13-item mounted inventory. Do not treat inaccessible locations as empty. The complete source inventory/coverage, claim-level ingestion disposition, full hash-pinned runtime replay, full causal item lifecycle reconciliation, real restoration exercise, and earned progression/remort evidence remain outstanding. All 21 acceptance groups remain **BLOCKED**; none is PASS.
+

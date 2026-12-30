@@ -473,10 +473,121 @@ The following criteria are additive. They do not replace, combine, renumber or m
 - **Reviewer explanation:** A fixture that writes the target levels tests planning at those checkpoints but cannot demonstrate that Squishums earns XP, advances levels, validates skills or remorts correctly. No continuous evidence-driven progression evidence is currently supplied.
 
 
+## Functional implementation progress — 2026-12-30
+
+This progress record supplements the 21 original criterion records above. It does not replace their requirements or promote any criterion to PASS. Work was carried out on a separate branch from PR #9's exact documented baseline.
+
+### Working revision and isolation
+
+- PR #9 baseline: \`6a268363c9425732de23a8c7d5a7cab251cd544e\`.
+- Isolated feature branch: \`chatgpt/issue2-functional-work-2026-12-30\`.
+- Functional work revision: \`1426284eec5d8769682df1e0eb5df7215592324b\`.
+- Compare against PR #9 starting head: 18 commits ahead, 0 behind, 10 changed files.
+- PR #9 remains separate; no rebase, merge, PR #9 branch update, main update, live MUD action or source-capture edit was performed.
+- The original operational source DB was opened read-only. The ingestion output was written only to the isolated destination path. The before-ingestion copy is byte-identical to the source DB.
+
+### AUDIT evidence now available
+
+The mounted-source inventory contains 13 individually hashed artifacts, including the operational DB, Cartobot candidate archive/database, audit reports, prior ingestion evidence and runtime probes. The public Squishums tree at the PR #9 baseline contains 424 entries and was not truncated. The private \`Squishums-private-data\` repository itself returned GitHub API 404 to the connected GitHub identity, and unmounted Google Drive data was not visible in the mounted inventory. Those inaccessible locations are **unknown / not enumerated**, not empty.
+
+Read-only SQLite results:
+
+| Database | SHA-256 | User tables | Indexes | Integrity | FK violations |
+|---|---|---:|---:|---|---:|
+| Original operational source | \`07ce7c30e940f35a3e21f72ca13df5bc44af034047af88476583fbc03fe43712\` | 142 | 181 | \`ok\` | 0 |
+| Cartobot candidate capture DB | \`b7da0ee71d3d3f27e2d3add90654aea854af995c34601f025bbb96703e89574b\` | 146 | 190 | \`ok\` | 0 |
+| Isolated destination after repeat run 2 | \`9d063b45b4ca32783ef53cadc5ad1b9f8e359256a3526615d75b87d26c8b5f43\` | 148 | 193 | \`ok\` | 0 |
+
+The audit enumerated every table/schema object within each accessible DB file, including zero-row tables. The accessible operational table counts include: \`help_topics=938\`, \`skills=1,371\`, \`quest_catalog=71\`, \`mob_drops=25\`, \`items=29\`, \`npc_instructions=8\`, \`shops=0\`, and \`shop_items=0\`. Empty shop tables mean no recorded shop/price answer is available; no shop data or prices are invented.
+
+### INGESTION evidence now available
+
+The one-time local ingestion populated the isolated destination with 20,412 records across 10 datasets and 185 binary assets. Dataset inserts were: areas 46; discrepancies 9,145; exits 6,524; items 735; mobs 888; passages 2; rooms 2,587; snapshots 1; knowledge claims 242; claim evidence 242. Source-to-record mappings: 20,412 on first import. Rejected records: 0. Asset hash failures: 0. The two repeat runs each inserted 0 records, left all 20,412 records unchanged, left all 185 assets unchanged, and reported zero rejections. The destination integrity check was \`ok\`; foreign-key violations were 0.
+
+The first-run source-to-record manifest SHA-256 is \`839fd951fff36cf9e6c61eb23ceec5594e38013dd0261cda1259927cdae27179\`. The repeat manifest SHA-256 is \`aeab107cf1d7a60754a24c15470776c78d3a964c4a6069311cf8ea6c7efd8b23\`. The captured Cartobot snapshot source commit is \`ee049946d13251d06a79de257c8b28b8f6c91b43\`, and its snapshot SHA-256 is \`3464bc6d426c1f070118385d3e390e46a6235d675e4b2496d674af6ac876b517\`.
+
+Asset coverage includes 124 PNG screenshots and 60 DOT/SVG map assets. 166 distinct content hashes were observed among 185 assets; repeated hashes are deduplicated by content hash while each source reference remains in the manifest. Important unresolved location gaps: 1 aggregate map is not area-specific; 60 vector/diagram assets are area-level without exact room association; no binary asset is yet proven to link to a canonical local room; 15 assets lack dimensions. Among 6,524 archived exits, 178 are incomplete; only 144? No, the reconciliation report records **zero matching local rooms and zero matching local exits**, and 6,380 archived exit observations lack a matching local exit. Therefore archive routes remain evidence-only and are not inserted into the operational navigation graph or authorized for movement.
+
+Rollback source: the immutable pre-ingestion copy has SHA-256 \`07ce7c30e940f35a3e21f72ca13df5bc44af034047af88476583fbc03fe43712\`, identical to the original DB. Rollback instructions are to stop all consumers and restore/copy that backup only to the isolated destination path. The original source DB and capture archive are not rollback targets and must never be overwritten. Rollback itself has not been executed.
+
+### RUNTIME implementation and reproducible tests
+
+The functional branch adds a read-only \`PersistentKnowledgeStore\` sidecar path to Botbrain. Configuration is via \`DOD_PERSISTENT_KNOWLEDGE_DB\` or \`--persistent-knowledge-db\`; it is separate from the operational DB, opens SQLite with \`mode=ro\` / \`query_only=ON\`, rejects aliasing the operational DB path, and closes the owned connection at shutdown. The adapter exposes provenance-tagged retrieval for areas, rooms, mobs, items, drops, shops/prices, help topics, skills/spells/classes, quests, trainers, maps/assets and evidence-only historical routes.
+
+Planner integration retrieves contextual archive information and uses historical mob-risk caution only after current live safety exclusions, operational avoid rules, XP/minute and current consider verification. It is only a secondary tie-break; it cannot hard-exclude a mob or authorize a route. A synthetic planner-target test passes the selected target through the production \`CommandGate.send\` method to a capture sink, with no MUD transport.
+
+Inventory/equipment changes add per-character \`character_inventory_snapshots\` and \`character_inventory_events\` tables. Authoritative inventory/equipment command responses are saved with response SHA-256, timestamp and evidence-source label. Snapshot diffs are explicitly non-causal; a changed item is not automatically described as a purchase, sale, loot, consumption, destruction, disarm, mob pickup or recovery. Complete equipment output reconciles changed/absent slots; unheaded/partial output cannot clear them. Synthetic tests cover Alice/Bob character isolation, snapshot idempotency/deltas, changed/absent slots, empty inventory and item removal. Cause-specific lifecycle reconciliation remains incomplete.
+
+**Latest exact-head GitHub Actions run:** [52674699064](https://github.com/dolphinesquidhunter-star/Squishums/actions/runs/52674699064), job \`163014080684\`, checked out exact head \`1426284eec5d8769682df1e0eb5df7215592324b\`, completed \`success\`. Commands and unedited test result:
+
+\`\`\`text
+python -m unittest discover -s tests -p 'test_persistent_knowledge.py' -v
+Ran 11 tests ... OK
+
+python -m unittest discover -s tests -p 'test_config.py' -v
+Ran 6 tests ... OK
+
+python -m unittest discover -s tests -p 'test_equipment.py' -v
+Ran 10 tests ... OK
+
+python -m unittest discover -s tests -p 'test_command_gate.py' -v
+Ran 3 tests ... OK
+
+python -m unittest discover -s tests -p 'test_brain.py' -v
+Ran 6 tests ... OK
+
+python -m py_compile dod_bot_pkg/config.py dod_bot_pkg/db.py dod_bot_pkg/brain.py dod_bot_pkg/planner.py dod_bot_pkg/persistent_knowledge.py dod_bot_pkg/equipment.py tests/test_persistent_knowledge.py tests/test_equipment.py
+exit 0
+
+git diff --check origin/main...HEAD
+exit 0
+\`\`\`
+
+All test commands, compilation and whitespace checks passed. These are synthetic/offline unit and subsystem-integration tests. They do **not** prove a hash-pinned historical log has traversed the complete production Botbrain loop, real DB sidecar, actual decision trace, and deny-by-default CommandGate in one replay run. No live game session was used.
+
+### Criterion-by-criterion status after this increment
+
+All statuses remain **BLOCKED**; none is PASS.
+
+| Criterion group | Evidence progress | Why it remains BLOCKED |
+|---|---|---|
+| ISSUE2-AC-001 | Mounted inventory and per-DB schema audits exist with hashes and explicit external access boundary. | Not every source location/private repository/Drive artifact is accessible or enumerated; whole-source coverage not complete. |
+| ISSUE2-AC-002 | Operational tables and persistent archive retrieval domains were measured; runtime consumers were added for planner context. | No complete claim-by-claim accounting across every in-scope source unit and decision/help consumer. |
+| ISSUE2-AC-003 | Synthetic planner→CommandGate capture test and simulation tests exist. | No complete hash-pinned historical source replay through the actual full Botbrain runtime path with expected/observed results and trace. |
+| ISSUE2-AC-004 | Isolated destination contains 20,412 records and 185 assets, with provenance, manifests, zero rejections, repeat checks and rollback backup. | Map/room reconciliation is incomplete; unsupported/conflicting/unmatched evidence is not yet fully reconciled; rollback not executed. |
+| ISSUE2-AC-005 | Exact head, tests, raw Actions log, commit and evidence manifest hashes are recorded. | Full issue-wide progress percentages, all source-accounting coverage, and live status not complete. |
+| ISSUE2-AC-006 | Offline/live separation remains explicit. | Offline completion is well below 100%; live evidence is not provided or attempted. |
+| AUDIT-AC-001 | 13 mounted artifacts individually inventoried; public repository tree enumerated. | Private repo and unmounted Drive sources are inaccessible through current connection; cannot claim full corpus accounting. |
+| AUDIT-AC-002 | 142 source DB tables, 181 indexes, integrity \`ok\`, 0 FK violations; capture DB audited. | DB file audit is not a complete audit of all source materials or every semantic record. |
+| AUDIT-AC-003 | Key operational domain table counts measured; runtime queries added. | Domain completeness/cross-reference quality and all help/class/skill coverage not proven exhaustively. |
+| AUDIT-AC-004 | Sidecar provenance and planner consumer integration implemented and unit-tested. | Not every useful claim has a documented actual consumer and full decision trace. |
+| AUDIT-AC-005 | 185 hashed binary assets, screenshot/map type counts and location gaps measured. | Exact room/area association is incomplete; one aggregate map unresolved, dimensions missing for 15 assets. |
+| INGESTION-AC-001 | 20,412 records mapped, 0 rejected, first/repeat manifests and raw outputs exist. | Some record conflicts/ambiguities and corpus-wide sources remain unresolved; full provenance review incomplete. |
+| INGESTION-AC-002 | 185 assets stored with hashes and retrieval checks. | Exact room-level links are not yet supported; no evidence all external maps/screenshots are available. |
+| INGESTION-AC-003 | Two repeat runs inserted 0 rows/assets and reported identical counts. | Need a committed independent full DB comparison and recovery evidence across all source changes. |
+| INGESTION-AC-004 | Immutable pre-import backup and written restore instructions exist. | Restore has not been exercised end-to-end. |
+| RUNTIME-AC-001 | Read-only sidecar, BrainBot wiring and retrieval APIs; synthetic tests pass. | Current CI uses synthetic fixtures, not a checked-in verified production sidecar snapshot with complete SQL provenance evidence. |
+| RUNTIME-AC-002 | Production planner ranker consumes historical guidance as a secondary tie-break; regression tests prove precedence. | Full decision/reasoning trace across all domains and real historical replay not demonstrated. |
+| RUNTIME-AC-003 | Production CommandGate capture sink is exercised by synthetic planner-selection test; existing CommandGate suite passes. | Full Botbrain end-to-end replay with prove-zero-network/write and actual raw trace still missing. |
+| RUNTIME-AC-004 | Sidecar is distinct/read-only; character inventory events are character-keyed; Alice/Bob isolation test passes. | Full multi-character operational DB session isolation and sidecar ownership tests not all covered. |
+| RUNTIME-AC-005 | Inventory/equipment snapshots now persist and reconcile positive observed changes; 10 equipment tests pass. | Cause-specific reconciliation for purchase/sale/loot/consume/destroy/disarm/mob pickup/death/recovery and safe gear replacement remains incomplete. |
+| RUNTIME-AC-006 | Existing progression tests remain in suite but not claimed as proof. | Continuous earned XP/level/class/remort scenario without manually seeded checkpoints is not implemented/evidenced. |
+
+### Remaining work / explicit stop conditions
+
+- Do not merge this branch or PR #9, and do not change main without explicit authorization.
+- Do not configure the sidecar in a live character environment until the operator verifies the path points to the isolated destination and confirms backups.
+- Do not merge captured routes into operational room exits until a defensible room-vnum reconciliation exists.
+- Do not label inventory deltas by cause without explicit server-response evidence.
+- Obtain access to the complete private repository and any missing Drive/capture materials before claiming complete source accounting.
+- Build and run a real hash-pinned historical Botbrain replay into a network-deny capture sink; compare expected/observed outcomes and preserve raw trace.
+- Extend gear lifecycle handling and progression tests before reconsidering RUNTIME-AC-005/006.
+- Execute a restore exercise on a disposable copy before treating rollback as verified.
+
 ## Global gate decision
 
 **OVERALL ACCEPTANCE GATE: BLOCKED.**
 
-All six original Issue #2 criteria and fifteen additional workstream criteria (five AUDIT, four INGESTION, six RUNTIME INTEGRATION) are individually recorded: 21 criteria total. Every criterion is BLOCKED. None is PASS. AC-002 and AC-006 have direct reported evidence of 0% source disposition/unmeasured functional integration. The remaining criteria are blocked because their criterion-specific raw artifacts and full verification chains have not been assembled or independently reproduced. The additional workstream criteria are requirements and evidence ledgers only; no completion is implied by documenting them. Existing commits, populated tables, unit-test presence, green workflow summaries, and historical PR descriptions are not substitutes.
+All six original Issue #2 criteria and fifteen additional workstream criteria (five AUDIT, four INGESTION, six RUNTIME INTEGRATION) are individually recorded: 21 criteria total. Every criterion is BLOCKED. None is PASS. AC-002 and AC-006 have direct reported evidence of 0% source disposition/unmeasured functional integration. The remaining criteria are blocked because their criterion-specific raw artifacts and full verification chains have not been assembled or independently reproduced. The additional workstream criteria now have partial functional implementations and synthetic test evidence on a separate feature branch, as detailed in the functional progress record above. Existing commits, populated tables, green workflow summaries, and synthetic unit tests are not substitutes for each criterion's full required evidence.
 
-No source/database updates or live gameplay actions are authorized by this ledger. AC-003 is strictly an offline replay criterion: a live server response is not required to pass it. Live verification is separate and must never be inferred from offline evidence. The source database remains the immutable transfer input; an enriched destination and its complete ingestion evidence must be created and separately hashed before any DB-update criterion can be reconsidered.
+No source/database updates or live gameplay actions are authorized by this ledger. AC-003 is strictly an offline replay criterion: a live server response is not required to pass it. Live verification is separate and must never be inferred from offline evidence. The source database remains the immutable transfer input. An isolated enriched destination now exists with independent hashes, manifests and repeat-run results; DB-update criteria remain blocked pending complete source accounting, location reconciliation, restore exercise and criterion-specific verification.
