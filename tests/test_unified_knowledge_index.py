@@ -143,6 +143,7 @@ class TestRepositoryIndex(unittest.TestCase):
             subprocess.run(["git","add","-A"],cwd=root,check=True)
             subprocess.run(["git","commit","-qm","main"],cwd=root,check=True)
             subprocess.run(["git","branch","archivebranch"],cwd=root,check=True)
+            subprocess.run(["git","branch","aliasmain"],cwd=root,check=True)
             subprocess.run(["git","checkout","-q","archivebranch"],cwd=root,check=True)
             (root/"knowledge").mkdir()
             unique=b'{"mob":"ankheg","danger":"high","deaths":3}\n'
@@ -157,10 +158,10 @@ class TestRepositoryIndex(unittest.TestCase):
             db=sqlite3.connect(":memory:")
             indexer.build_database_index(db,force=True)
             active=indexer.ingest_repository(db,root)
-            refs=indexer.ingest_repository_refs(db,root,refs=["archivebranch"])
+            refs=indexer.ingest_repository_refs(db,root,refs=["archivebranch","aliasmain"])
             self.assertEqual(active["tracked_files"],1)
-            self.assertEqual(refs["refs"],1)
-            self.assertEqual(refs["tracked_files"],2)
+            self.assertEqual(refs["refs"],2)
+            self.assertEqual(refs["tracked_files"],3)
             self.assertEqual(db.execute(
               "SELECT git_commit FROM botbrain_repository_ref_state WHERE ref_name='archivebranch'"
             ).fetchone()[0],archive_commit)
@@ -179,6 +180,12 @@ class TestRepositoryIndex(unittest.TestCase):
               "WHERE botbrain_repository_fts MATCH 'ankheg'"
             ).fetchall()
             self.assertTrue(any(x[0]=="@gitref/archivebranch/knowledge/branch-only.jsonl" for x in hits))
+            alias_row=db.execute(
+              "SELECT git_commit,content_sha256 FROM botbrain_repository_files "
+              "WHERE source_path='@gitref/aliasmain/README.md'"
+            ).fetchone()
+            self.assertIsNotNone(alias_row)
+            self.assertEqual(alias_row[0],indexer.git(root,"rev-parse","aliasmain"))
             db.close()
 
     def test_secret_paths_and_safe_templates(self):
