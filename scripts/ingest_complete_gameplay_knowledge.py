@@ -36,12 +36,28 @@ def run(database:Path,repo_root:Path,*,keep_backup:bool=True)->dict[str,Any]:
         egg_result=import_egg_knowledge(db,egg_path=egg_path,run_indexers=True)
         slist_result=import_slist_capture(db,slist_path)
         db.conn.commit()
+        status_rows=db.conn.execute(
+            "SELECT COALESCE(NULLIF(status,''),'unclassified'),COUNT(*) FROM hlist_manifest GROUP BY COALESCE(NULLIF(status,''),'unclassified')"
+        ).fetchall()
+        hlist_status_counts={str(row[0]):int(row[1]) for row in status_rows}
         counts={"help_topics":_count(db.conn,"help_topics"),"hlist_manifest":_count(db.conn,"hlist_manifest"),
           "help_entry_archive":_count(db.conn,"help_entry_archive"),"skills":_count(db.conn,"skills"),
           "skill_classes":int(db.conn.execute('SELECT COUNT(DISTINCT "class") FROM skills').fetchone()[0]),
-          "slist_skill_source_evidence":_count(db.conn,"slist_skill_source_evidence")}
+          "slist_skill_source_evidence":_count(db.conn,"slist_skill_source_evidence"),
+          "hlist_declared_total":int(egg_result.get("hlist_declared_total") or 0),
+          "hlist_duplicate_entries":max(0,int(egg_result.get("hlist_declared_total") or 0)-_count(db.conn,"hlist_manifest")),
+          "hlist_status_counts":hlist_status_counts,
+          "hlist_dispositioned":sum(hlist_status_counts.values()),
+          "hlist_unresolved_count":hlist_status_counts.get("pending",0)+hlist_status_counts.get("refused",0),
+          "hlist_immortal_only_count":hlist_status_counts.get("immortal_only",0),
+          "help_entries_parsed":int(egg_result.get("help_entries_parsed") or 0),
+          "help_captured":int(egg_result.get("help_captured") or 0),
+          "help_refused":int(egg_result.get("help_refused") or 0),
+          "help_immortal_only":int(egg_result.get("help_immortal_only") or 0)}
         if counts["help_topics"]<800 or counts["hlist_manifest"]<800:
             raise RuntimeError(f"egg.txt help coverage incomplete: {counts}")
+        if counts["hlist_dispositioned"]!=counts["hlist_manifest"] or counts["hlist_status_counts"].get("unclassified",0):
+            raise RuntimeError(f"One or more HLIST entries lack an explicit disposition: {counts}")
         if counts["skills"]<1000 or counts["skill_classes"]<12:
             raise RuntimeError(f"SLIST class/skill coverage incomplete: {counts}")
         db.close(); db=None
