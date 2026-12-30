@@ -3442,7 +3442,8 @@ class WorldMapper:
 
         new_key = await self.sync_current_room()
         dest_room = self.db.get_room(new_key) if new_key else None
-        completed = bool(docked or (new_key and new_key != cur_key))
+        # A dock cue is not proof of arrival; require an observed room transition.
+        completed = bool(new_key and new_key != cur_key)
         if completed:
             self.db.upsert_discovered_transport(
                 room_key=cur_key,
@@ -3464,6 +3465,8 @@ class WorldMapper:
             "boarded": True,
             "waiting_seen": waiting,
             "docked": completed,
+            "verified": completed,
+            "reason": None if completed else ("dock_cue_without_room_change" if docked else "room_change_not_verified"),
             "from_room_key": cur_key,
             "room_key": new_key,
             "dest_area": (dest_room or {}).get("area"),
@@ -3997,7 +4000,7 @@ class WorldMapper:
                     cur_area = str(self.db.get_character_state().get("room_area") or "").strip()
                 if cur_area.lower() == hub.lower():
                     hres = await ladder.follow_route_hint(destination_area, mapper=self)
-                    if hres.get("arrived"):
+                    if hres.get("arrived") and hres.get("verified"):
                         return {"arrived": True, "method": "route_hint", **hres}
 
         # Fallback: word of recall toward hub if destination is hub/Knat
