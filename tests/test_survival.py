@@ -132,7 +132,7 @@ class TestSurvivalPlanner(unittest.TestCase):
         result = asyncio.run(planner.satisfy_hunger(
             inventory_lines=["You are carrying:", "  nothing."], room_lines=[]
         ))
-        self.assertTrue(result.satisfied)
+        self.assertTrue(result.satisfied, f"result={result!r}; sent={sent!r}")
         self.assertEqual(result.source_used, "create_food")
         self.assertIn("cast 'create food'", sent)
         self.assertNotIn("buy apple", sent)
