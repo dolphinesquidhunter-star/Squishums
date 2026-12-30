@@ -443,13 +443,14 @@ class TestGorstalYigosAndAnkhegHazard(unittest.TestCase):
         self.assertEqual(result["stop_reason"], "heal_not_verified_by_combat_callback")
 
 
-    def test_unknown_hp_max_is_never_treated_as_full_health(self) -> None:
+    def test_unknown_hp_max_does_not_trigger_percentage_based_panic_flee(self) -> None:
         self.db.update_character_vitals(hp_cur=20, hp_max=0)
         gate = CommandGate(self.db, lambda _cmd: asyncio.sleep(0, result=["Ok."]))
         surv = SurvivalPlanner(self.db, gate)
         bosses = BossEngine(self.db, gate, surv)
         decision = bosses.decide_survival_action(allow_flee=True)
-        self.assertEqual(decision["action"], "flee")
+        self.assertEqual(decision["action"], "fight")
+        self.assertEqual(decision["hp_pct"], 1.0)
 
 
 if __name__ == "__main__":
