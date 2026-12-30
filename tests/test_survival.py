@@ -10,11 +10,11 @@ from dod_bot_pkg.survival import SurvivalPlanner
 
 class TestWakeStandConfirmation(unittest.TestCase):
     def test_wake_stand_requires_explicit_success_text(self) -> None:
-        self.assertTrue(SurvivalManager._wake_or_stand_confirmed(["You wake and climb to your feet."]))
-        self.assertTrue(SurvivalManager._wake_or_stand_confirmed(["You are already standing."]))
-        self.assertFalse(SurvivalManager._wake_or_stand_confirmed(["Ok."]))
-        self.assertFalse(SurvivalManager._wake_or_stand_confirmed(["You fail to wake."]))
-        self.assertFalse(SurvivalManager._wake_or_stand_confirmed(["Huh?"]))
+        self.assertTrue(SurvivalPlanner._wake_or_stand_confirmed(["You wake and climb to your feet."]))
+        self.assertTrue(SurvivalPlanner._wake_or_stand_confirmed(["You are already standing."]))
+        self.assertFalse(SurvivalPlanner._wake_or_stand_confirmed(["Ok."]))
+        self.assertFalse(SurvivalPlanner._wake_or_stand_confirmed(["You fail to wake."]))
+        self.assertFalse(SurvivalPlanner._wake_or_stand_confirmed(["Huh?"]))
 
 
 class FakeClock:
