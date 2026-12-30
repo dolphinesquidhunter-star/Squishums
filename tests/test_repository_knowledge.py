@@ -158,6 +158,7 @@ class TestRepositoryKnowledgeIntegration(unittest.TestCase):
             exits[0]["verification_status"],
             "historical_unverified_not_route_authority",
         )
+        self.db.conn.commit()
 
         # The Cartobot source remains separate from locally observed rooms/exits.
         self.assertEqual(self.db.conn.execute("SELECT COUNT(*) FROM rooms").fetchone()[0], 0)
@@ -196,6 +197,7 @@ class TestRepositoryKnowledgeIntegration(unittest.TestCase):
             "excluded": ["character skill names and learned percentages"],
         }
         self.db.set_kv("cartobot_repository_dashboard", historical)
+        rebuild_search_index(self.db)
         status = KnowledgeRepository(self.db).get_status()
         self.assertTrue(status["dashboard_available"])
         self.assertEqual(status["dashboard_summary"], historical)
