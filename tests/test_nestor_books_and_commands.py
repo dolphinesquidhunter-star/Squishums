@@ -110,6 +110,21 @@ class TestNestorBooksAndCommands(unittest.TestCase):
         rejected = asyncio.run(supplies2._verify_live_shop_offer(room_key, "apple"))
         self.assertIsNone(rejected)
 
+    def test_supplies_purchase_inventory_refresh_requires_authoritative_header(self) -> None:
+        responses = {
+            "inventory": ["You are carrying (1/20):", "a silver sword"],
+        }
+        gate = CommandGate(self.db, lambda cmd: asyncio.sleep(0, result=responses.get(cmd, [])), clock=self.clock)
+        equipment = EquipmentManager(self.db, gate)
+        supplies = SuppliesManager(self.db, gate, equipment=equipment)
+        items = asyncio.run(supplies._refresh_live_inventory_for_purchase())
+        self.assertIsNotNone(items)
+        assert items is not None
+        self.assertEqual(supplies._inventory_item_count(items, "the silver sword"), 1)
+        gate2 = CommandGate(self.db, lambda cmd: asyncio.sleep(0, result=["Ok."]), clock=self.clock)
+        supplies2 = SuppliesManager(self.db, gate2, equipment=EquipmentManager(self.db, gate2))
+        self.assertIsNone(asyncio.run(supplies2._refresh_live_inventory_for_purchase()))
+
     def test_command_registry_essential_topics_and_immortal_refusal_no_loop(self) -> None:
         for req in ("read", "recite", "drop", "where", "affects", "pcolors", "immprompt"):
             self.assertIn(req, ESSENTIAL_HELP_TOPICS)
