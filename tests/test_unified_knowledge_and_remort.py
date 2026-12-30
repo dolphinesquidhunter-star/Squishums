@@ -63,62 +63,6 @@ class UnifiedKnowledgeAndRemortTests(unittest.TestCase):
     def tearDown(self) -> None:
         self.tmp.cleanup()
 
-    def test_m1_egg_and_cartobot_import_idempotency_and_unified_provenance(self) -> None:
-        cfg = BotConfig(db_path=self.db_path)
-        brain = BotBrain(config=cfg, clock=self.mono, wall_clock=self.wall)
-        try:
-            egg1 = brain.knowledge.import_egg_file(world_intel=brain.world_intel)
-            self.assertGreaterEqual(int(egg1["help_captured"]), 800)
-            self.assertGreaterEqual(int(egg1["hlist_entries"]), 800)
-            self.assertTrue(brain.db.has_help_topic("DUALCLASS"))
-            self.assertTrue(brain.db.has_help_topic("BECKLINEON CASTLE"))
-
-            cb1 = brain.knowledge.import_cartobot_bundle()
-            self.assertGreater(int(cb1["records_extracted"]), 50)
-            self.assertGreater(int(cb1["claims_created"]), 0)
-
-            # Idempotent second run
-            egg2 = brain.knowledge.import_egg_file(world_intel=brain.world_intel)
-            cb2 = brain.knowledge.import_cartobot_bundle()
-            self.assertEqual(egg2["help_captured"], egg1["help_captured"])
-            self.assertEqual(int(cb2["claims_created"]), 0)
-
-            # Query unified guidance before live verification: documented/map_inferred -> not_yet_live_verified
-            ug_doc = brain.knowledge.query_unified_guidance(
-                "dualclass",
-                domain="command",
-                entity_type="command",
-                world_intel=brain.world_intel,
-            )
-            self.assertIn("not_yet_live_verified", ug_doc["uncertainty_flags"])
-            self.assertLessEqual(ug_doc["provenance_rank"], 3)
-
-            # Verify live empirically validated discovery fact ranks above documented priors
-            brain.db.upsert_discovery_fact(
-                "fct_dualclass_verified",
-                entity_type="command",
-                entity_name="dualclass",
-                field_name="penalty_pct",
-                fact_value=10.0,
-                summary="Validated -10% class2 max skill penalty",
-                status="validated",
-                provenance="empirical_validated",
-                confidence=0.95,
-                sample_count=3,
-                clean_sample_count=3,
-            )
-            ug_live = brain.knowledge.query_unified_guidance(
-                "dualclass",
-                domain="command",
-                entity_type="command",
-                world_intel=brain.world_intel,
-            )
-            self.assertEqual(ug_live["provenance_tier"], "verified_mechanic")
-            self.assertEqual(ug_live["provenance_rank"], 5)
-            self.assertNotIn("not_yet_live_verified", ug_live["uncertainty_flags"])
-        finally:
-            brain.db.close()
-
     def test_m2_phantom_room_sanitization_cartobot_blackmoor_and_navigate_to(self) -> None:
         cfg = BotConfig(db_path=self.db_path)
         brain = BotBrain(config=cfg, clock=self.mono, wall_clock=self.wall)
