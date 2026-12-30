@@ -20,9 +20,11 @@ REQUIRED_FIELDS = (
     "**Status:**",
     "**Expected outcome:**",
     "**Evidence required:**",
+    "**Evidence artifact path / durable reference:**",
     "**Exact source files / records / assets:**",
     "**Reproduction procedure:**",
     "**Current observed result:**",
+    "**Actual unedited output / exit code:**",
     "**Missing evidence:**",
     "**Assessment timestamp/version:**",
     "**Reviewer explanation:**",
@@ -80,7 +82,7 @@ def main() -> int:
     assert "a live game response is not required" in standard.lower(), "standard incorrectly requires live response for offline replay"
     assert "production CommandGate" in standard and "live-game behavior claims" in standard.lower(), "standard missing separate gate/live rules"
     assert "ISSUE_2_CRITERION_EVIDENCE_LEDGER.md" in register and "ACCEPTANCE_EVIDENCE_STANDARD.md" in register, "register links missing"
-    for path in (standard_path, register_path):
+    for path in (ledger_path, standard_path, register_path):
         for target in re.findall(r"\]\((?!https?://)([^)#]+)(?:#[^)]+)?\)", path.read_text(encoding="utf-8")):
             assert (path.parent / target).resolve().is_file(), f"broken relative link in {path.name}: {target}"
     assert "OVERALL ACCEPTANCE GATE: BLOCKED" in ledger, "overall gate is not BLOCKED"
