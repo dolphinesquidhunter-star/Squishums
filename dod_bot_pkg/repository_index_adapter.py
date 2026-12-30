@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from collections import deque
 from typing import Any
 
@@ -21,12 +22,17 @@ def install(PersistentKnowledgeStore: type) -> None:
     original_map_assets = PersistentKnowledgeStore.get_map_assets
     original_get_asset = PersistentKnowledgeStore.get_asset
     original_find_route = PersistentKnowledgeStore.find_route
+    original_search_drops = PersistentKnowledgeStore.search_drops
+    original_search_shops = PersistentKnowledgeStore.search_shops
+    original_search_prices = PersistentKnowledgeStore.search_prices
+    original_decision_context = PersistentKnowledgeStore.decision_context
 
     tables = {
         "cartobot_areas": ("cartobot_areas", "area", ("area", "slug", "status_text")),
         "cartobot_rooms": ("cartobot_rooms", "vnum", ("name", "area", "flags")),
         "cartobot_mobs": ("cartobot_mobs", "mob_key", ("mob_line", "keyword", "notes")),
         "cartobot_items": ("cartobot_items", "item_key", ("item_name", "area_name", "mob_source")),
+        "cartobot_exits": ("cartobot_exits", "id", ("from_vnum", "to_vnum", "direction", "raw_token", "conflict_status")),
     }
 
     def direct_records(self: Any, dataset: str, *, query: str | None = None,
@@ -142,6 +148,158 @@ def install(PersistentKnowledgeStore: type) -> None:
         })
         return item
 
+    def search_drops(self: Any, mob_name: str, limit: int = 20) -> list[dict[str, Any]]:
+        if self._table_exists("mob_drops") and int(self.conn.execute("SELECT COUNT(*) FROM mob_drops").fetchone()[0]) > 0:
+            return original_search_drops(self, mob_name, limit=limit)
+        if not self._table_exists("cartobot_items"):
+            return original_search_drops(self, mob_name, limit=limit)
+        q = f"%{str(mob_name).lower()}%"
+        rows = self.conn.execute(
+            "SELECT * FROM cartobot_items WHERE LOWER(COALESCE(how_obtained,'')) LIKE '%dropped by%' "
+            "AND (LOWER(COALESCE(mob_source,'')) LIKE ? OR LOWER(COALESCE(how_obtained,'')) LIKE ?) "
+            "ORDER BY item_name LIMIT ?",
+            (q, q, max(1, min(int(limit), 100))),
+        ).fetchall()
+        result = []
+        for row in rows:
+            item = dict(row)
+            count_match = re.search(r"(\d+)\s+looted", str(item.get("price_text") or ""), re.I)
+            result.append({
+                **item, "mob_name": item.get("mob_source"),
+                "drop_count": item.get("loot_count") if item.get("loot_count") is not None
+                    else (int(count_match.group(1)) if count_match else None),
+                "source_table": "cartobot_items",
+                "evidence_class": "historical_cartobot_drop_observation",
+                "verification_status": "not_live_verified",
+            })
+        return result
+
+    def search_shops(self: Any, query: str = "", limit: int = 20) -> dict[str, Any]:
+        if self._table_exists("shops") and self._table_exists("shop_items"):
+            if int(self.conn.execute("SELECT COUNT(*) FROM shops").fetchone()[0]) > 0:
+                return original_search_shops(self, query, limit=limit)
+        if not self._table_exists("cartobot_items"):
+            return original_search_shops(self, query, limit=limit)
+        q = f"%{str(query).lower()}%"
+        rows = self.conn.execute(
+            "SELECT * FROM cartobot_items WHERE LOWER(COALESCE(how_obtained,''))='sold' "
+            "AND (LOWER(COALESCE(item_name,'')) LIKE ? OR LOWER(COALESCE(area_name,'')) LIKE ? "
+            "OR LOWER(COALESCE(room_title,'')) LIKE ?)",
+            (q, q, q),
+        ).fetchall()
+        shops: dict[tuple[str, int | None, str], dict[str, Any]] = {}
+        items = []
+        for row in rows:
+            item = dict(row)
+            area_name = str(item.get("area_name") or "")
+            room_vnum = int(item["room_vnum"]) if item.get("room_vnum") is not None else None
+            room_title = str(item.get("room_title") or "")
+            key = (area_name, room_vnum, room_title)
+            shop_key = f"cartobot-shop:{area_name}:{room_vnum}:{room_title}"
+            shop = shops.setdefault(key, {
+                "shop_key": shop_key, "shopkeeper": None, "shopkeeper_identified": False,
+                "area": area_name, "room_vnum": room_vnum, "room_title": room_title,
+                "item_count": 0, "snapshot_id": item.get("snapshot_id"),
+                "source_table": "cartobot_items",
+                "evidence_class": "historical_vendor_stock_location",
+                "verification_status": "not_live_verified",
+            })
+            shop["item_count"] += 1
+            items.append({
+                "shop_key": shop_key, "item_name": item.get("item_name"),
+                "price": item.get("price_text"), "price_text": item.get("price_text"),
+                "price_copper": item.get("price_copper"), "area": area_name,
+                "room_vnum": room_vnum, "room_title": room_title,
+                "source_record_key": item.get("item_key"), "snapshot_id": item.get("snapshot_id"),
+                "source_table": "cartobot_items",
+                "evidence_class": "historical_vendor_stock_listing",
+                "verification_status": "not_live_verified",
+            })
+        shop_rows = sorted(shops.values(), key=lambda x: (x["area"], x["room_vnum"] or -1, x["room_title"]))
+        return {
+            "available": True, "shops": shop_rows[:max(1, min(int(limit), 100))],
+            "shop_items": items[:max(1, min(int(limit) * 30, 500))],
+            "populated": bool(shop_rows or items), "shopkeeper_names_available": False,
+            "source_table_counts": {"cartobot_sold_items": len(items), "cartobot_vendor_locations": len(shop_rows)},
+            "evidence_class": "historical_cartobot_vendor_stock",
+            "verification_status": "documented_not_live_verified",
+        }
+
+    def search_prices(self: Any, query: str = "", limit: int = 30) -> list[dict[str, Any]]:
+        if self._table_exists("shop_items") and int(self.conn.execute("SELECT COUNT(*) FROM shop_items").fetchone()[0]) > 0:
+            return original_search_prices(self, query, limit=limit)
+        if not self._table_exists("cartobot_items"):
+            return original_search_prices(self, query, limit=limit)
+        q = f"%{str(query).lower()}%"
+        rows = self.conn.execute(
+            "SELECT * FROM cartobot_items WHERE LOWER(COALESCE(how_obtained,''))='sold' "
+            "AND COALESCE(price_text,'')<>'' "
+            "AND (LOWER(COALESCE(item_name,'')) LIKE ? OR LOWER(COALESCE(area_name,'')) LIKE ? "
+            "OR LOWER(COALESCE(room_title,'')) LIKE ?) ORDER BY item_name LIMIT ?",
+            (q, q, q, max(1, min(int(limit), 100))),
+        ).fetchall()
+        return [{
+            **dict(row), "price": row["price_text"], "source_table": "cartobot_items",
+            "evidence_class": "historical_cartobot_vendor_price",
+            "verification_status": "documented_not_live_verified",
+        } for row in rows]
+
+    def search_passages(self: Any, query: str = "", limit: int = 20) -> list[dict[str, Any]]:
+        if not self._table_exists("cartobot_passages"):
+            return []
+        q = f"%{str(query).lower()}%"
+        rows = self.conn.execute(
+            "SELECT * FROM cartobot_passages WHERE LOWER(COALESCE(destination,'')) LIKE ? "
+            "OR LOWER(COALESCE(npc_name,'')) LIKE ? OR CAST(from_vnum AS TEXT) LIKE ? "
+            "ORDER BY destination LIMIT ?",
+            (q, q, q, max(1, min(int(limit), 100))),
+        ).fetchall()
+        return [{
+            **dict(row), "source_table": "cartobot_passages",
+            "evidence_class": "historical_cartobot_passage_observation",
+            "verification_status": "not_live_verified",
+            "command_authorization": "requires_live_room_and_npc_reconciliation",
+        } for row in rows]
+
+    def search_discrepancies(self: Any, *, room_vnum: int | None = None,
+                             category: str | None = None, limit: int = 50) -> list[dict[str, Any]]:
+        if not self._table_exists("cartobot_discrepancies"):
+            return []
+        clauses = []
+        args: list[Any] = []
+        if room_vnum is not None:
+            clauses.append("vnum=?")
+            args.append(int(room_vnum))
+        if category:
+            clauses.append("category=?")
+            args.append(str(category))
+        where = " WHERE " + " AND ".join(clauses) if clauses else ""
+        rows = self.conn.execute(
+            "SELECT * FROM cartobot_discrepancies" + where
+            + " ORDER BY category,vnum,direction LIMIT ?",
+            (*args, max(1, min(int(limit), 500))),
+        ).fetchall()
+        return [{
+            **dict(row), "source_table": "cartobot_discrepancies",
+            "evidence_class": "historical_map_reconciliation_discrepancy",
+            "verification_status": "unresolved_until_local_reconciliation",
+            "command_authorization": "not_authorized",
+        } for row in rows]
+
+    def decision_context(self: Any, *, area: str | None = None,
+                         room_vnum: int | None = None, target_mob: str | None = None,
+                         class_name: str | None = None, level: int | None = None) -> dict[str, Any]:
+        result = original_decision_context(
+            self, area=area, room_vnum=room_vnum, target_mob=target_mob,
+            class_name=class_name, level=level,
+        )
+        if area or room_vnum is not None:
+            result["passages"] = self.search_passages(area or str(room_vnum), limit=8)
+        if room_vnum is not None:
+            result["cartobot_discrepancies"] = self.search_discrepancies(room_vnum=int(room_vnum), limit=30)
+            result["cartobot_exit_candidates"] = self._records("cartobot_exits", query=str(room_vnum), limit=12)
+        return result
+
     def find_route(self: Any, from_vnum: int, to_vnum: int, *, max_nodes: int = 10000) -> dict[str, Any]:
         if self._table_exists("issue2_cartobot_records"):
             return original_find_route(self, from_vnum, to_vnum, max_nodes=max_nodes)
@@ -202,4 +360,10 @@ def install(PersistentKnowledgeStore: type) -> None:
     PersistentKnowledgeStore.get_map_assets = map_assets
     PersistentKnowledgeStore.get_asset = get_asset
     PersistentKnowledgeStore.find_route = find_route
+    PersistentKnowledgeStore.search_drops = search_drops
+    PersistentKnowledgeStore.search_shops = search_shops
+    PersistentKnowledgeStore.search_prices = search_prices
+    PersistentKnowledgeStore.search_passages = search_passages
+    PersistentKnowledgeStore.search_discrepancies = search_discrepancies
+    PersistentKnowledgeStore.decision_context = decision_context
     PersistentKnowledgeStore._repository_index_adapter_installed = True
