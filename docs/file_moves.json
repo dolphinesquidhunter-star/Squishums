@@ -1,0 +1,68 @@
+{
+  "title": "File move and rename history",
+  "policy": "File contents were preserved byte-for-byte. Original paths are recorded here for provenance and AI retrieval.",
+  "branch": "dawn-of-demise-world-knowledge",
+  "source_commit": "5f2eb56c6ac610c83f5ae267fc929bb109634ecd",
+  "moves": [
+    {
+      "old_path": "2026-12-20#23-05-18.txt",
+      "new_path": "knowledge/sources/gameplay_log_2026-12-20.txt",
+      "blob_sha": "0347c98362430a67bd53a0439a3526dec5dbe3f2",
+      "size": 68629
+    },
+    {
+      "old_path": "GPT3.txt",
+      "new_path": "knowledge/sources/gpt3.txt",
+      "blob_sha": "b92d2d6353e49a0bcf10420bc18dd307e18de56a",
+      "size": 12986
+    },
+    {
+      "old_path": "GPTR.txt",
+      "new_path": "knowledge/sources/gptr.txt",
+      "blob_sha": "6b1a25328e18ef8ba0a0dc09a08916996ec3ab04",
+      "size": 10184
+    },
+    {
+      "old_path": "GPTR2.txt",
+      "new_path": "knowledge/sources/gptr2.txt",
+      "blob_sha": "458a2f5b3d33acc82f46e4dae570db5c65bb9b56",
+      "size": 20838
+    },
+    {
+      "old_path": "LL.txt",
+      "new_path": "knowledge/sources/ll.txt",
+      "blob_sha": "b4707c2bf2053c8e9de4054fcdcd4fba87bb5c5c",
+      "size": 211786
+    },
+    {
+      "old_path": "areas.txt",
+      "new_path": "knowledge/sources/areas.txt",
+      "blob_sha": "cc2b0758366c3991fd7217ca4d01c02d173255e7",
+      "size": 11859
+    },
+    {
+      "old_path": "egg.txt",
+      "new_path": "knowledge/sources/egg.txt",
+      "blob_sha": "25d269088f4a67cdecc96eca96d302f61df4d4ef",
+      "size": 965667
+    },
+    {
+      "old_path": "kzi.txt",
+      "new_path": "knowledge/sources/kzi.txt",
+      "blob_sha": "29bdbcd90decb73d4a7250c6592aa6f7b04048aa",
+      "size": 36263
+    },
+    {
+      "old_path": "Squishums_Hydrogen_Numbered_Audit_Report.md",
+      "new_path": "reports/hydrogen_audit.md",
+      "blob_sha": "013dba2d7fa6fc97678882e57b952f76e1d2fcda",
+      "size": 684164
+    },
+    {
+      "old_path": "SQUISHUMS_GAMEPLAY_ACCEPTANCE_TESTS.md",
+      "new_path": "docs/gameplay_acceptance.md",
+      "blob_sha": "076780120c92d79aad67b438d48ba85d445c0d57",
+      "size": 9941
+    }
+  ]
+}
