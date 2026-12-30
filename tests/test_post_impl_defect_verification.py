@@ -13,7 +13,7 @@ from dod_bot_pkg.combat import CombatEngine
 from dod_bot_pkg.command_gate import CommandGate, FailedActionError
 from dod_bot_pkg.config import BotConfig
 from dod_bot_pkg.db import BotDatabase
-from dod_bot_pkg.egg_importer import import_egg_knowledge
+from dod_bot_pkg.egg_importer import import_egg_knowledge, parse_egg_file
 from dod_bot_pkg.equipment import EquipmentManager
 from dod_bot_pkg.hunting import HuntingManager
 from dod_bot_pkg.knowledge import KnowledgeManager
@@ -292,8 +292,21 @@ class TestArea3HelpKnowledgeUsability(unittest.TestCase):
 
         first = import_egg_knowledge(km, egg_path=egg_path, run_indexers=True, world_intel=wi)
         self.assertGreaterEqual(first["help_captured"], 814)
+        parsed_egg = parse_egg_file(egg_path.read_text(encoding="utf-8", errors="replace"))
+        expected_topic_keys = {
+            str(entry.get("primary_keyword") or "").strip().upper()
+            for source_entries in (parsed_egg["hlist_entries"], parsed_egg["help_entries"])
+            for entry in source_entries
+            if str(entry.get("primary_keyword") or "").strip()
+        }
+        self.assertEqual(first["hlist_entries"], first["hlist_declared_total"])
+        self.assertEqual(first["help_entries_parsed"], len(parsed_egg["help_entries"]))
+        self.assertEqual(
+            first["help_captured"] + first["help_refused"] + first["help_immortal_only"],
+            first["help_entries_parsed"],
+        )
         topic_count_1 = self.db.conn.execute("SELECT COUNT(*) FROM help_topics").fetchone()[0]
-        self.assertEqual(topic_count_1, 817, msg=f"Egg import summary: {first!r}")
+        self.assertEqual(topic_count_1, len(expected_topic_keys), msg=f"Egg import summary: {first!r}")
 
         dup_count = self.db.conn.execute(
             "SELECT COUNT(*) FROM (SELECT UPPER(primary_keyword) AS u FROM help_topics GROUP BY u HAVING COUNT(*) > 1)"

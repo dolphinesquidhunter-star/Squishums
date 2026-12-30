@@ -5,6 +5,7 @@ on:
       - dawn-of-demise-world-knowledge
   pull_request:
     branches:
+      - main
       - dawn-of-demise-world-knowledge
   workflow_dispatch:
 permissions:

@@ -227,6 +227,10 @@ class TestCartobotWebIntegration(unittest.TestCase):
         self.assertEqual(res_ok["status"], "ok", msg=f"Cartobot sync failure details: {res_ok!r}")
         self.assertTrue(res_ok["imported"])
         self.assertEqual(res_ok["stats"]["mobs"], 2)  # AFK Loriska filtered!
+        projected = self.db.conn.execute(
+            "SELECT COUNT(*) FROM world_knowledge_entries WHERE source_topic = 'CARTOBOT_WEB'"
+        ).fetchone()[0]
+        self.assertGreater(projected, 0, "World-intelligence priors must sync after the import transaction commits")
 
         # 304 ETag -> unchanged
         res_304 = sync_ok.sync_now(force=True)

@@ -63,6 +63,13 @@
       "new_path": "docs/gameplay_acceptance.md",
       "blob_sha": "076780120c92d79aad67b438d48ba85d445c0d57",
       "size": 9941
+    },
+    {
+      "old_path": "cartobot-src (1).zip",
+      "new_path": "cartobot/archive/cartobot-src (1)-superseded.zip",
+      "blob_sha": "a34fbd965178fbf4a0e7e9b23ae43c8cd11c83b5",
+      "size": 234051,
+      "source_commit": "171b51042d7b37b2f49a1b483f8e795aec46a900"
     }
   ]
 }

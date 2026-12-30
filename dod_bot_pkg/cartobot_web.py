@@ -955,7 +955,7 @@ def reconcile_cartobot_with_local(
                 (new_status, fv, d_low),
             )
 
-    if world_intel is not None and hasattr(world_intel, "sync_from_cartobot_tables"):
+    if world_intel is not None and not inside_savepoint and hasattr(world_intel, "sync_from_cartobot_tables"):
         try:
             world_intel.sync_from_cartobot_tables()
         except Exception as exc:
@@ -1130,6 +1130,13 @@ def import_cartobot_web_snapshot(
         )
         db.conn.execute(f"RELEASE SAVEPOINT {sp_name}")
         db.conn.commit()
+        # World-intelligence projection uses DB helpers that commit internally; defer it
+        # until the raw Cartobot import SAVEPOINT has been released.
+        if world_intel is not None and hasattr(world_intel, "sync_from_cartobot_tables"):
+            try:
+                world_intel.sync_from_cartobot_tables()
+            except Exception as exc:
+                logger.debug("Skipping post-commit world-intel Cartobot sync (%s)", exc)
     except Exception:
         db.conn.execute(f"ROLLBACK TO SAVEPOINT {sp_name}")
         db.conn.execute(f"RELEASE SAVEPOINT {sp_name}")
