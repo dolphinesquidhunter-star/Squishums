@@ -611,8 +611,9 @@ class KnowledgeRepository:
             return {}
         wanted = {int(v) for v in vnums} if vnums is not None else None
         rows = self.conn.execute(
-            "SELECT dataset, record_json FROM cartobot_repository_records "
-            "WHERE dataset IN ('rooms', 'death_rooms', 'unexplored_exit_rooms')"
+            "SELECT dataset,record_json,source_path,source_url,snapshot_id "
+            "FROM cartobot_repository_records "
+            "WHERE dataset IN ('rooms','death_rooms','unexplored_exit_rooms')"
         ).fetchall()
         result: dict[int, dict[str, Any]] = {}
         for row in rows:
@@ -628,11 +629,24 @@ class KnowledgeRepository:
                     "archive_unexplored_exit_room": False,
                     "archive_visit_count": None,
                     "archive_source_flags": "",
+                    "archive_name": None,
+                    "archive_area": None,
+                    "archive_exits": None,
+                    "archive_source_url": None,
+                    "archive_snapshot_id": None,
+                    "archive_evidence": [],
                     "provenance": "cartobot_repository_snapshot",
                     "snapshot_date": "2026-12-28",
+                    "verification_status": "historical_unverified_not_live_room_state",
                 },
             )
             dataset = str(row["dataset"])
+            entry["archive_evidence"].append({
+                "dataset": dataset,
+                "source_path": row["source_path"],
+                "source_url": row["source_url"] or payload.get("source_url"),
+                "snapshot_id": row["snapshot_id"],
+            })
             if dataset == "death_rooms":
                 entry["archive_death_room"] = True
             elif dataset == "unexplored_exit_rooms":
@@ -641,7 +655,49 @@ class KnowledgeRepository:
                 visits = _int_or_none(payload.get("visits"))
                 entry["archive_visit_count"] = max(0, visits or 0)
                 entry["archive_source_flags"] = str(payload.get("flags") or "")
+                entry["archive_name"] = payload.get("name")
+                entry["archive_area"] = payload.get("area")
+                entry["archive_exits"] = payload.get("exits")
+                entry["archive_source_url"] = row["source_url"] or payload.get("source_url")
+                entry["archive_snapshot_id"] = row["snapshot_id"]
         return result
+
+    def get_exit_observations(
+        self,
+        *,
+        from_vnum: Optional[int] = None,
+        direction: Optional[str] = None,
+        snapshot_id: Optional[str] = None,
+        limit: int = 50,
+    ) -> list[dict[str, Any]]:
+        """Return snapshot-scoped Cartobot exits with provenance; never mark them live-verified."""
+        if not self._table_exists("cartobot_repository_exit_observations"):
+            return []
+        clauses = ["1=1"]
+        args: list[Any] = []
+        if from_vnum is not None:
+            clauses.append("from_vnum=?")
+            args.append(int(from_vnum))
+        if direction:
+            clauses.append("LOWER(direction)=LOWER(?)")
+            args.append(str(direction))
+        if snapshot_id:
+            clauses.append("snapshot_id=?")
+            args.append(str(snapshot_id))
+        args.append(max(1, min(int(limit), 500)))
+        rows = self.conn.execute(
+            "SELECT snapshot_id,source_exit_id,from_vnum,direction,to_vnum,is_locked,"
+            "is_incomplete,raw_token,conflict_status,local_verified,last_verified_ts "
+            "FROM cartobot_repository_exit_observations WHERE " + " AND ".join(clauses) +
+            " ORDER BY from_vnum,direction,source_exit_id LIMIT ?",
+            tuple(args),
+        ).fetchall()
+        return [{
+            **dict(row),
+            "provenance": "cartobot_repository_snapshot",
+            "verification_status": "historical_unverified_not_route_authority",
+            "is_live_verified": False,
+        } for row in rows]
 
     def get_mob_prior(self, mob_name: str) -> Optional[dict[str, Any]]:
         """Return an unambiguous exact-line or exact-keyword historical mob prior."""
@@ -737,8 +793,15 @@ class KnowledgeRepository:
             if self._table_exists("cartobot_repository_map_assets")
             else []
         )
+        dashboard = self.db.get_kv("cartobot_repository_dashboard")
+        dashboard = dashboard if isinstance(dashboard, dict) else {}
         status: dict[str, Any] = {
             "status": "ready" if archive else "not_imported",
+            "dashboard_available": bool(dashboard),
+            "dashboard_summary": dashboard,
+            "dashboard_verification_status": (
+                "historical_snapshot_not_current_player_state" if dashboard else None
+            ),
             "archive_imported": bool(archive),
             "source_files": int(archive.get("source_files") or 0),
             "source_units": int(archive.get("source_units") or 0),
