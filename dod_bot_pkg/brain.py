@@ -65,6 +65,7 @@ from dod_bot_pkg.knowledge import (
     seed_empirical_log_knowledge,
     seed_player_knowledge,
 )
+from dod_bot_pkg.persistent_knowledge import PersistentKnowledgeStore
 from dod_bot_pkg.ladder import AreaLadderManager, KnatSurveyManager
 from dod_bot_pkg.learning import LearningEngine
 from dod_bot_pkg.login import (
@@ -397,6 +398,7 @@ class BotBrain:
         from dod_bot_pkg.world_intelligence import WorldIntelligenceEngine
 
         self.knowledge = KnowledgeManager(self.db, clock=self._wall_clock)
+        self.persistent_knowledge = PersistentKnowledgeStore(self.db)
         self.knowledge_seed_summary = seed_player_knowledge(self.knowledge)
         self.world_intel = WorldIntelligenceEngine(self.db, wall_clock=self._wall_clock)
         self.run_analyzer.knowledge = self.knowledge
@@ -727,6 +729,7 @@ class BotBrain:
             bootstrap=self.bootstrap,
             knowledge=self.knowledge,
             world_intel=self.world_intel,
+            persistent_knowledge=self.persistent_knowledge,
             enforce_catalogue_phase=True,
             quest_priority_min_level=self.config.quest_priority_min_level,
         )
