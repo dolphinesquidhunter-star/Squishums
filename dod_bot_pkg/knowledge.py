@@ -2045,7 +2045,7 @@ class KnowledgeManager:
             if wanted and normalize_subject(name) != wanted:
                 return
             conditions, scalar = normalize_conditions(spec.get("conditions"))
-            ambiguous = bool(spec.get("is_ambiguous"))
+            ambiguous = bool(spec.get("is_ambiguous", origin in ("inferred", "unverified")))
             rows.append({
                 "id": None,
                 "claim_key": f"embedded:{origin}:{spec.get('seed_key', '')}",
@@ -2066,7 +2066,7 @@ class KnowledgeManager:
                 "parser_version": "embedded_reference_catalog_v1",
                 **scalar,
                 "conditions": conditions,
-                "prerequisites": dict(spec.get("prerequisites") or {}),
+                "prerequisites": list(spec.get("prerequisites") or []),
                 "costs": dict(spec.get("costs") or {}),
                 "effects": dict(spec.get("effects") or {}),
                 "restrictions": dict(spec.get("restrictions") or {}),
