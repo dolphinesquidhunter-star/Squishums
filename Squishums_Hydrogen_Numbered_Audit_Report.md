@@ -2219,3 +2219,12 @@ This section records subsequent implementation work without changing the origina
 - Added `test_ankheg_heal_count_excludes_items_needing_verification`: two verified heals plus nine identified-but-unverified heals must count as two, not eleven.
 - Commits: `686ae694` (runtime), `92114b25` (regression). Functional workflow already includes `tests/test_bosses.py` from commit `74997404`.
 - Remaining caveat: fallback scroll eligibility still relies on available per-character scroll requirement records; live scroll recitation outcomes and the completeness of the requirement catalogue remain unverified. This change reduces false readiness but does not establish that every counted heal is usable in every live state.
+
+
+### Unknown-HP leveling gate and wake/stand proof — 2026-12-30
+- `AreaReadinessManager.evaluate_resources_to_continue_leveling` previously blocked unknown HP maximum only when clean combat telemetry existed. With no combat logs and a positive current HP value, the fallback could set required HP equal to current HP and return `continue=True`. This was a confirmed false-readiness path.
+- Changed the gate to treat either missing current HP or missing/non-positive HP maximum as `hp_unknown`, force `low_hp=True`, and return `alert_prompt_max_hp`. Added `test_continue_leveling_blocks_unknown_hp_max_even_without_combat_logs`.
+- Caller review of survival recovery found `_wake_or_stand_confirmed` treated any non-empty non-refusal reply as proof of waking/standing. A generic `Ok.` could therefore update persisted posture to standing without explicit evidence.
+- Changed wake/stand confirmation to require explicit wakefulness/standing phrases and reject known refusal/stun/exhaustion replies. Added tests for explicit positive, generic acknowledgement, refusal, and parser confusion output. This is deliberately fail-closed; any legitimate server wording not in the positive list must be captured from live output and added as a fixture before it is accepted.
+- Commits: `b0e0146e` (unknown HP runtime), `db3a11e3` (unknown HP test), `f5e3ef4e` (CI path), `fa5b2eaa` (wake/stand runtime), `8ddeb42a` (wake test initial), `41b09522` (test class reference correction).
+- Verification: exact-head CI for these latest commits has not yet completed. Previous overlapping runs are stale revisions and cannot certify these changes.
