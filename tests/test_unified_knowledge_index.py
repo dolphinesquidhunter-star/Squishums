@@ -75,9 +75,14 @@ class TestRepositoryIndex(unittest.TestCase):
             (root/"maps").mkdir()
             image_bytes=b"\x89PNG\r\n\x1a\nFAKE-MAP-BYTES"
             (root/"maps"/"town.png").write_bytes(image_bytes)
+            nested_archive = __import__("io").BytesIO()
+            with zipfile.ZipFile(nested_archive,"w") as nested:
+                nested.writestr("nested/guide.txt","Nested archive: ankheg also burrows.\n")
             with zipfile.ZipFile(root/"source.zip","w") as zf:
                 zf.writestr("archive/guide.txt","Guide: ankheg is dangerous.\n")
                 zf.writestr(".env","PASSWORD=archive-secret\n")
+                zf.writestr("maps/inside.png",b"\x89PNG\r\n\x1a\ninner-map")
+                zf.writestr("nested.zip",nested_archive.getvalue())
             subprocess.run(["git","add","-A"],cwd=root,check=True)
             subprocess.run(["git","commit","-qm","fixture"],cwd=root,check=True)
             db=sqlite3.connect(":memory:")
@@ -102,6 +107,15 @@ class TestRepositoryIndex(unittest.TestCase):
                             "WHERE botbrain_repository_fts MATCH 'ankheg'").fetchall()
             self.assertTrue(any(r[0]=="README.md" for r in hits))
             self.assertTrue(any(r[0]=="source.zip" and r[1]=="archive/guide.txt" for r in hits))
+            self.assertTrue(any(r[0]=="source.zip" and r[1]=="nested.zip!nested/guide.txt" for r in hits))
+            self.assertTrue(any(r[0]=="source.zip" and r[1]=="maps/inside.png" for r in db.execute(
+              "SELECT source_path,archive_entry FROM botbrain_repository_fts "
+              "WHERE category='archive_member_asset'")))
+            inner_image=db.execute(
+              "SELECT content FROM botbrain_repository_blobs "
+              "WHERE first_source_path='source.zip!maps/inside.png'"
+            ).fetchone()[0]
+            self.assertEqual(inner_image,b"\x89PNG\r\n\x1a\ninner-map")
             template=db.execute("SELECT content FROM botbrain_repository_fts "
                                 "WHERE source_path='.env.example'").fetchone()[0]
             self.assertIn("[REDACTED]",template)
