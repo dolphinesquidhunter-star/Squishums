@@ -4144,22 +4144,6 @@ def get_claims_by_knowledge_origin(
     return km.get_claims_by_knowledge_origin(origin, limit=limit)
 
 
-def import_cartobot_bundle(
-    target: KnowledgeManager | BotDatabase,
-    *,
-    bundle_path: Optional[str | Path] = None,
-    observed_at_utc: Optional[float] = None,
-) -> dict[str, Any]:
-    """Parse Cartobot source bundle and idempotently persist claims into `target`."""
-    from dod_bot_pkg.cartobot_importer import import_cartobot_bundle as _import_bundle
-
-    return _import_bundle(
-        target,
-        bundle_path=bundle_path,
-        observed_at_utc=observed_at_utc,
-    )
-
-
 def query_imported_cartobot_knowledge(
     target: KnowledgeManager | BotDatabase,
     *,
@@ -4270,38 +4254,5 @@ def get_cartobot_import_summary(target: KnowledgeManager | BotDatabase) -> dict[
         "verified_locally_true_count": verified_locally_true,
         "ledger": ledger,
     }
-
-
-if __name__ == "__main__":
-    import argparse
-
-    ap = argparse.ArgumentParser(description="Seed Phase 3B player-supplied DoD knowledge claims.")
-    ap.add_argument("--db", default="dod_master.db", help="Path to SQLite database")
-    ap.add_argument("--player", default="player_brief", help="Speaker label for seeded claims")
-    ap.add_argument("--empirical", action="store_true", help="Also seed verified empirical log mechanics")
-    ap.add_argument("--cartobot", action="store_true", help="Also seed provenance-tagged Cartobot knowledge")
-    ap.add_argument("--bundle", default=None, help="Optional Cartobot source bundle path")
-    args = ap.parse_args()
-
-    _db = BotDatabase(args.db)
-    try:
-        res: dict[str, Any] = seed_player_knowledge(_db, player_name=args.player)
-        if args.empirical:
-            res = {
-                "player_seed": res,
-                "empirical_seed": seed_empirical_log_knowledge(_db),
-            }
-        if args.cartobot:
-            if not isinstance(res, dict) or "player_seed" not in res:
-                res = {"player_seed": res}
-            res["cartobot_seed"] = seed_cartobot_knowledge(_db)
-            from dod_bot_pkg.cartobot_importer import resolve_cartobot_bundle_path
-
-            _bpath = resolve_cartobot_bundle_path(args.bundle)
-            if _bpath.exists():
-                res["cartobot_bundle_import"] = import_cartobot_bundle(_db, bundle_path=_bpath)
-        print(json.dumps(res, indent=2, sort_keys=True))
-    finally:
-        _db.close()
 
 
