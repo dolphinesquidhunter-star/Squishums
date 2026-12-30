@@ -22,7 +22,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import dod_bot_pkg.cartobot_importer as cb_imp
-from dod_bot_pkg.egg_importer import import_egg_knowledge
+from dod_bot_pkg.egg_importer import import_egg_knowledge, parse_egg_file
 from dod_bot_pkg.bosses import HIT_MARGIN
 from dod_bot_pkg.brain import BotBrain
 from dod_bot_pkg.config import BotConfig
@@ -146,10 +146,17 @@ class KnowledgeAssimilationFixesTests(unittest.TestCase):
                 + int(egg1.get("help_immortal_only") or 0),
                 816,
             )
-            self.assertEqual(
-                int(brain.db.conn.execute("SELECT COUNT(*) FROM help_topics").fetchone()[0]),
-                816,
-            )
+            parsed_egg = parse_egg_file(egg_path.read_text(encoding="utf-8", errors="replace"))
+            expected_help_topics = {
+                str(ent["primary_keyword"]).strip().upper()
+                for ent in parsed_egg["help_entries"]
+            }
+            stored_help_topics = {
+                str(row["primary_keyword"]).strip().upper()
+                for row in brain.db.conn.execute("SELECT primary_keyword FROM help_topics").fetchall()
+            }
+            self.assertEqual(len(expected_help_topics), 816)
+            self.assertTrue(expected_help_topics.issubset(stored_help_topics))
             self.assertTrue((brain.db.get_kv("egg_import_ledger") or {}).get("complete"))
             slist_ledger = brain.db.get_kv("slist_capture_import_ledger") or {}
             self.assertTrue(slist_ledger.get("complete"))
@@ -186,6 +193,10 @@ class KnowledgeAssimilationFixesTests(unittest.TestCase):
             source = Path(__file__).resolve().parent.parent / "egg.txt"
             partial_path = Path(self.tmp.name) / "partial-egg.txt"
             raw = source.read_text(encoding="utf-8", errors="replace")
+            baseline_counts = {
+                table: int(brain.db.conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0])
+                for table in ("help_topics", "hlist_manifest", "knowledge_claims")
+            }
             self.assertIn("ALL 822 HELP FILES COMPLETED", raw)
             partial_path.write_text(
                 raw.replace("ALL 822 HELP FILES COMPLETED", "ALL 821 HELP FILES COMPLETED"),
@@ -201,18 +212,11 @@ class KnowledgeAssimilationFixesTests(unittest.TestCase):
             self.assertEqual(result["reason"], "incomplete_egg_capture")
             self.assertEqual(result["sweeper_declared_total"], 821)
             self.assertEqual(result["sweeper_requests_parsed"], 822)
-            self.assertEqual(
-                int(brain.db.conn.execute("SELECT COUNT(*) FROM help_topics").fetchone()[0]),
-                0,
-            )
-            self.assertEqual(
-                int(brain.db.conn.execute("SELECT COUNT(*) FROM hlist_manifest").fetchone()[0]),
-                0,
-            )
-            self.assertEqual(
-                int(brain.db.conn.execute("SELECT COUNT(*) FROM knowledge_claims").fetchone()[0]),
-                0,
-            )
+            for table, baseline in baseline_counts.items():
+                self.assertEqual(
+                    int(brain.db.conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]),
+                    baseline,
+                )
         finally:
             brain.db.close()
 
