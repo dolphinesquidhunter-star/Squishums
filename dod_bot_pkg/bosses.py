@@ -1062,10 +1062,12 @@ class BossEngine:
         hp_cur = int(st.get("hp_cur") or 0)
         raw_hp_max = st.get("hp_max")
         hp_max = int(raw_hp_max) if (raw_hp_max is not None and int(raw_hp_max) > 0) else None
-        if hp_max is not None:
+        if hp_max is not None and 0 <= hp_cur <= hp_max:
             hp_pct = max(0.0, float(hp_cur) / float(hp_max))
         else:
-            hp_pct = 1.0 if hp_cur > 0 else 0.0
+            # Unknown or inconsistent HP telemetry is danger, never evidence
+            # that the character is at full health.
+            hp_pct = 0.0
         cur_room = st.get("room_key")
 
         # Determine if random flee is forbidden in current/adjacent danger context
@@ -1952,6 +1954,7 @@ class BossEngine:
         st = player_state if player_state is not None else self.db.get_character_state()
         lvl = int(st.get("level") or 1)
         hp_cur = int(st.get("hp_cur") or 0)
+        hp_max = int(st.get("hp_max") or 0)
         res_cur = int(st.get("resource_cur") or 0)
         res_max = int(st.get("resource_max") or 0)
 
@@ -1970,7 +1973,11 @@ class BossEngine:
 
         danger = self.compute_mob_danger("Ankheg", area="Hobgoblin Keep", room_key=target_room_key)
         min_hp_req = max(1, 4 * int(danger.expected_burst or 15))
-        if hp_cur < min_hp_req:
+        if hp_max <= 0:
+            failed.append("hp_max_unknown")
+        elif hp_cur < 0 or hp_cur > hp_max:
+            failed.append("hp_current_invalid")
+        elif hp_cur < min_hp_req:
             failed.append(f"hp_{hp_cur}_below_4x_burst_{min_hp_req}")
 
         if res_max <= 0:
