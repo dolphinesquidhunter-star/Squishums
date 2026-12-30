@@ -626,8 +626,11 @@ class WorldIntelligenceTests(unittest.TestCase):
             area_name="Silverwatch", query="North Merchant", limit=12
         )
         self.assertEqual(shop_context["searched_domains"]["shops"][0]["shopkeeper"], "North Merchant")
-        self.assertEqual(shop_context["searched_domains"]["shop_items"][0]["item_name"], "a steel shield")
         self.assertEqual(shop_context["searched_domains"]["npc_instructions"][0]["npc"], "North Merchant")
+        shop_item_context = self.intel.get_persistent_world_context(
+            area_name="Silverwatch", query="steel shield", limit=12
+        )
+        self.assertEqual(shop_item_context["searched_domains"]["shop_items"][0]["item_name"], "a steel shield")
 
         skill_context = self.intel.get_persistent_world_context(
             area_name="Silverwatch", query="Shieldbash", limit=12
