@@ -23,7 +23,6 @@ from dod_bot_pkg.hunting import HuntingManager
 from dod_bot_pkg.knowledge import (
     KnowledgeManager,
     get_claims_by_knowledge_origin,
-    seed_cartobot_knowledge,
 )
 from dod_bot_pkg.ladder import KnatSurveyManager
 from dod_bot_pkg.learning import LearningEngine
@@ -259,27 +258,22 @@ class TestCartobotAssimilation(unittest.TestCase):
         flee_suppressed, _ = combat.should_flee()
         self.assertFalse(flee_suppressed)
 
-    # 3. Provenance preservation for Cartobot vs empirical knowledge
-    def test_03_cartobot_knowledge_seeding_and_provenance_isolation(self) -> None:
+    # 3. Provenance preservation without a bulk seed/import API
+    def test_03_explicit_cartobot_claims_preserve_origin_and_unverified_status(self) -> None:
         km = KnowledgeManager(self.db)
-        sum1 = seed_cartobot_knowledge(km)
-        self.assertGreaterEqual(sum1["claims_created"], 15)
-        # Idempotent re-seed does not duplicate
-        sum2 = seed_cartobot_knowledge(km)
-        self.assertEqual(sum2["claims_created"], 0)
-
-        tested = get_claims_by_knowledge_origin(self.db, "cartobot_tested")
-        inferred = get_claims_by_knowledge_origin(self.db, "inferred")
-        unverified = get_claims_by_knowledge_origin(self.db, "unverified")
-        documented = get_claims_by_knowledge_origin(self.db, "documented")
-        self.assertGreaterEqual(len(tested), 1)
-        self.assertGreaterEqual(len(inferred), 1)
-        self.assertGreaterEqual(len(unverified), 1)
-        self.assertGreaterEqual(len(documented), 1)
-        # Every seeded claim keeps non-empirical provenance distinct from live empirical measurements
-        for c in tested + inferred + unverified + documented:
-            self.assertNotEqual(c["source_type"], "empirical")
-            self.assertFalse(bool((c.get("metadata") or {}).get("verified_locally")))
+        origins = ("cartobot_tested", "inferred", "unverified", "documented")
+        for origin in origins:
+            km.submit_player_claim(
+                f"Reference note for {origin}.", player_name="fixture",
+                subject=f"fixture {origin}", domain="reference",
+                metadata={"knowledge_origin": origin, "verified_locally": False},
+                is_ambiguous=(origin in ("inferred", "unverified")),
+            )
+        for origin in origins:
+            claims = get_claims_by_knowledge_origin(self.db, origin)
+            self.assertEqual(len(claims), 1)
+            self.assertNotEqual(claims[0]["source_type"], "empirical")
+            self.assertFalse(bool((claims[0].get("metadata") or {}).get("verified_locally")))
 
     # 4. Mapper: Limbo #2 escape, hallucination freeze, search bounds, 3-tuple portal unpack
     def test_04_mapper_limbo_escape_halluc_freeze_search_and_portal(self) -> None:
