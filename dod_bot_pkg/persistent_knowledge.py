@@ -240,13 +240,18 @@ class PersistentKnowledgeStore:
             'AND LOWER(ev."skill_name")=LOWER(s."name")'
         )
         if {"class_name", "skill_type", "skill_level", "skill_name"}.issubset(evidence_columns):
+            order_terms = []
+            if "captured_at" in evidence_columns:
+                order_terms.append('COALESCE(ev."captured_at", \'\') DESC')
+            if "source_line_start" in evidence_columns:
+                order_terms.append('ev."source_line_start"')
+            order_clause = (" ORDER BY " + ", ".join(order_terms)) if order_terms else ""
             for alias, column in evidence_fields.items():
                 if column not in evidence_columns:
                     continue
                 selected.append(
                     f'(SELECT ev."{column}" FROM "slist_skill_source_evidence" AS ev '
-                    f'WHERE {evidence_join} '
-                    f'ORDER BY COALESCE(ev."captured_at",\'\') DESC, ev."source_line_start" LIMIT 1) '
+                    f'WHERE {evidence_join}{order_clause} LIMIT 1) '
                     f'AS "{alias}"'
                 )
         sql = (
