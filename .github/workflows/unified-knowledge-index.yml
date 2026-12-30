@@ -84,5 +84,14 @@ jobs:
             --repo-root "$GITHUB_WORKSPACE" \
             --remove-backup-on-success \
             | tee /tmp/squishums-repository-ingestion-ci.json
+      - name: Upload reproducible repository-ingestion database
+        uses: actions/upload-artifact@v4
+        with:
+          name: issue2-repository-knowledge-index-${{ github.sha }}
+          path: |
+            /tmp/squishums-repository-ingestion-ci.db
+            /tmp/squishums-repository-ingestion-ci.json
+          if-no-files-found: error
+          retention-days: 7
       - name: Check patch whitespace
         run: git diff --check origin/main...HEAD
