@@ -1166,7 +1166,27 @@ class HuntingManager:
         forbidden_keys: set[str] = set()
         all_rooms = self.db.conn.execute("SELECT * FROM rooms").fetchall()
         room_map: dict[str, dict[str, Any]] = {str(r["room_key"]): dict(r) for r in all_rooms}
+        repo_telem: dict[int, dict[str, Any]] = {}
+        try:
+            from dod_bot_pkg.knowledge_access import get_repository_room_telemetry
+
+            vnums = {
+                int(rd["vnum"])
+                for rd in room_map.values()
+                if rd.get("vnum") is not None
+            }
+            if vnums:
+                repo_telem = get_repository_room_telemetry(self.db, vnums=vnums)
+        except Exception:
+            repo_telem = {}
         for r_key, r_data in room_map.items():
+            rv = r_data.get("vnum")
+            if rv is not None and int(rv) in repo_telem:
+                rt = repo_telem[int(rv)]
+                r_data["archive_death_room"] = bool(rt.get("archive_death_room"))
+                r_data["archive_unexplored_exit_room"] = bool(rt.get("archive_unexplored_exit_room"))
+                r_data["archive_visit_count"] = rt.get("archive_visit_count")
+                r_data["archive_telemetry_provenance"] = rt.get("provenance")
             if (
                 r_data.get("dangerous")
                 or r_data.get("aggro_on_entry")
@@ -1477,6 +1497,7 @@ class HuntingManager:
                     char_level=lvl,
                     ankheg_min_level=self.ankheg_min_level,
                     now_utc=now_utc,
+                    repository_death_room_penalty=100,
                 )
                 if not path or any(step_key in forbidden_keys for _, step_key in path):
                     continue
@@ -1486,6 +1507,9 @@ class HuntingManager:
             conf_bonus = (info["confidence"] * 45.0) + (info["respawn_confidence"] * 35.0)
             same_area_bonus = 60.0 if (cur_area and area_cand.lower() == cur_area.lower()) else 0.0
             keep_west_bonus = 120.0 if (lvl <= leave_keep_lvl and self.is_keep_western_wing_room(r_data)) else 0.0
+            archive_death_penalty = -260.0 if r_data.get("archive_death_room") else 0.0
+            archive_visits = max(0, int(r_data.get("archive_visit_count") or 0))
+            archive_visit_bonus = min(24.0, archive_visits * 0.15)
             total_score = (
                 mob_score
                 + presence_bonus
@@ -1493,6 +1517,8 @@ class HuntingManager:
                 + same_area_bonus
                 + keep_west_bonus
                 + band_bonus
+                + archive_death_penalty
+                + archive_visit_bonus
                 - (len(path) * 15.0)
             )
             kws = derive_mob_keywords(info["mob_name"])
@@ -1507,6 +1533,8 @@ class HuntingManager:
                     "steps": len(path),
                     "score": round(total_score, 2),
                     "western_wing": self.is_keep_western_wing_room(r_data),
+                    "archive_death_room": bool(r_data.get("archive_death_room")),
+                    "archive_visit_count": r_data.get("archive_visit_count"),
                 }
             )
 
@@ -1604,6 +1632,7 @@ class HuntingManager:
                     char_level=lvl,
                     ankheg_min_level=self.ankheg_min_level,
                     now_utc=now_utc,
+                    repository_death_room_penalty=100,
                 )
                 if not path or any(step_key in forbidden_keys for _, step_key in path):
                     continue
@@ -1657,6 +1686,7 @@ class HuntingManager:
                     char_level=lvl,
                     ankheg_min_level=self.ankheg_min_level,
                     now_utc=now_utc,
+                    repository_death_room_penalty=100,
                 )
                 if not path or any(step_key in forbidden_keys for _, step_key in path):
                     continue
@@ -1954,6 +1984,7 @@ class HuntingManager:
                 char_level=lvl,
                 ankheg_min_level=self.ankheg_min_level,
                 now_utc=now_utc,
+                repository_death_room_penalty=100,
             )
             if not path:
                 continue
@@ -1984,8 +2015,19 @@ class HuntingManager:
                 if (lvl <= leave_keep_lvl and self.is_keep_western_wing_room(r_data))
                 else 0.0
             )
+            archive_death_penalty = -260.0 if r_data.get("archive_death_room") else 0.0
+            archive_visits = max(0, int(r_data.get("archive_visit_count") or 0))
+            archive_visit_bonus = min(24.0, archive_visits * 0.15)
             step_penalty = len(path) * (20.0 if prefer_easy else 15.0)
-            score = top_combined + same_area_bonus + keep_west_bonus + band_bonus - step_penalty
+            score = (
+                top_combined
+                + same_area_bonus
+                + keep_west_bonus
+                + band_bonus
+                + archive_death_penalty
+                + archive_visit_bonus
+                - step_penalty
+            )
             if score > best_score:
                 best_score = score
                 best_choice = {
@@ -1998,6 +2040,8 @@ class HuntingManager:
                     "path": path,
                     "steps": len(path),
                     "western_wing": self.is_keep_western_wing_room(r_data),
+                    "archive_death_room": bool(r_data.get("archive_death_room")),
+                    "archive_visit_count": r_data.get("archive_visit_count"),
                 }
 
         return best_choice
@@ -2141,6 +2185,7 @@ class HuntingManager:
                         char_level=lvl,
                         ankheg_min_level=self.ankheg_min_level,
                         now_utc=self._now_utc(),
+                        repository_death_room_penalty=100,
                     )
                     if p:
                         chosen_path = p
@@ -2159,6 +2204,7 @@ class HuntingManager:
                         ankheg_min_level=self.ankheg_min_level,
                         now_utc=self._now_utc(),
                         allow_cartobot=True,
+                        repository_death_room_penalty=100,
                     )
                     if p_uni:
                         chosen_path = p_uni
@@ -2177,6 +2223,7 @@ class HuntingManager:
                             ankheg_min_level=self.ankheg_min_level,
                             now_utc=self._now_utc(),
                             allow_cartobot=True,
+                            repository_death_room_penalty=100,
                         )
                         if p_uni:
                             chosen_path = p_uni

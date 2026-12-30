@@ -65,6 +65,7 @@ from dod_bot_pkg.knowledge import (
     seed_empirical_log_knowledge,
     seed_player_knowledge,
 )
+from dod_bot_pkg.knowledge_access import KnowledgeRepository
 from dod_bot_pkg.ladder import AreaLadderManager, KnatSurveyManager
 from dod_bot_pkg.learning import LearningEngine
 from dod_bot_pkg.login import (
@@ -284,6 +285,7 @@ class BotBrain:
         capture_recorder: Optional[Any] = None,
         require_existing_db: bool = False,
         verify_db_integrity: bool = False,
+        require_populated_knowledge: bool = False,
     ) -> None:
         self.config = config or BotConfig()
         self._clock = clock or time.monotonic
@@ -291,6 +293,9 @@ class BotBrain:
         self._simulation_isolated: bool = bool(simulation_isolated)
         self._sim_transport_send = sim_transport_send
         self._capture_recorder = capture_recorder
+        self._require_existing_db: bool = bool(require_existing_db)
+        self._verify_db_integrity: bool = bool(verify_db_integrity)
+        self._require_populated_knowledge: bool = bool(require_populated_knowledge)
         self._shutdown_event: Optional[asyncio.Event] = None
         self.db = BotDatabase(
             self.config.db_path,
@@ -298,6 +303,8 @@ class BotBrain:
             require_existing=require_existing_db,
             verify_integrity=verify_db_integrity,
         )
+        self.knowledge_repo = KnowledgeRepository(self.db)
+        self.startup_knowledge_summary: Optional[dict[str, Any]] = None
         self.parser = StreamParser()
 
         self.writer: Optional[asyncio.StreamWriter] = None
@@ -399,6 +406,7 @@ class BotBrain:
         self.knowledge = KnowledgeManager(self.db, clock=self._wall_clock)
         self.knowledge_seed_summary = seed_player_knowledge(self.knowledge)
         self.world_intel = WorldIntelligenceEngine(self.db, wall_clock=self._wall_clock)
+        self.startup_knowledge_summary = self.inspect_persistent_knowledge()
         self.run_analyzer.knowledge = self.knowledge
         self.run_analyzer.world_intel = self.world_intel
         self.cartobot_bundle_import_summary: Optional[dict[str, Any]] = None
@@ -1129,6 +1137,7 @@ class BotBrain:
             "orchestrator": orch_payload,
             "verification": verif_payload,
             "diagnostics": self.get_diagnostics(),
+            "knowledge_readiness": self.inspect_persistent_knowledge(),
         }
 
     def record_world_command_response(
@@ -1613,8 +1622,99 @@ class BotBrain:
             "failed_steps": failed_steps,
         }
 
+    _PERSISTENT_KNOWLEDGE_THRESHOLDS: dict[str, int] = {
+        "skills": 1000,
+        "skills_classes": 13,
+        "help_topics": 700,
+        "help_entry_archive": 700,
+        "hlist_manifest": 700,
+        "command_capabilities": 100,
+        "areas": 150,
+        "cartobot_areas": 46,
+        "cartobot_rooms": 2500,
+        "cartobot_exits": 6000,
+        "cartobot_mobs": 800,
+        "cartobot_items": 700,
+        "cartobot_repository_records": 5900,
+        "map_svg": 46,
+        "map_dot": 15,
+        "screenshot": 124,
+        "knowledge_claims": 100,
+        "world_knowledge_entries": 100,
+        "squishums_search_documents": 1000,
+        "squishums_query_templates": 5,
+    }
+
+    def inspect_persistent_knowledge(self) -> dict[str, Any]:
+        """Read-only inspection of already-populated persistent game & Cartobot knowledge."""
+        counts: dict[str, int] = {}
+        table_queries = (
+            ("skills", "SELECT COUNT(*) FROM skills"),
+            ("skills_classes", "SELECT COUNT(DISTINCT LOWER(class)) FROM skills"),
+            ("help_topics", "SELECT COUNT(*) FROM help_topics"),
+            ("help_entry_archive", "SELECT COUNT(*) FROM help_entry_archive"),
+            ("hlist_manifest", "SELECT COUNT(*) FROM hlist_manifest"),
+            ("command_capabilities", "SELECT COUNT(*) FROM command_capabilities"),
+            ("areas", "SELECT COUNT(*) FROM areas"),
+            ("cartobot_areas", "SELECT COUNT(*) FROM cartobot_areas"),
+            ("cartobot_rooms", "SELECT COUNT(*) FROM cartobot_rooms"),
+            ("cartobot_exits", "SELECT COUNT(*) FROM cartobot_exits"),
+            ("cartobot_mobs", "SELECT COUNT(*) FROM cartobot_mobs"),
+            ("cartobot_items", "SELECT COUNT(*) FROM cartobot_items"),
+            ("cartobot_repository_records", "SELECT COUNT(*) FROM cartobot_repository_records"),
+            ("knowledge_claims", "SELECT COUNT(*) FROM knowledge_claims"),
+            ("world_knowledge_entries", "SELECT COUNT(*) FROM world_knowledge_entries"),
+            ("squishums_search_documents", "SELECT COUNT(*) FROM squishums_search_documents"),
+            ("squishums_query_templates", "SELECT COUNT(*) FROM squishums_query_templates"),
+        )
+        for key, sql in table_queries:
+            try:
+                row = self.db.conn.execute(sql).fetchone()
+                counts[key] = int(row[0]) if row else 0
+            except Exception:
+                counts[key] = 0
+
+        for asset_type in ("map_svg", "map_dot", "screenshot"):
+            try:
+                row = self.db.conn.execute(
+                    "SELECT COUNT(*) FROM cartobot_repository_map_assets WHERE asset_type = ?",
+                    (asset_type,),
+                ).fetchone()
+                counts[asset_type] = int(row[0]) if row else 0
+            except Exception:
+                counts[asset_type] = 0
+
+        missing: list[str] = []
+        for metric, minimum in self._PERSISTENT_KNOWLEDGE_THRESHOLDS.items():
+            actual = int(counts.get(metric, 0))
+            if actual < int(minimum):
+                missing.append(f"{metric}:{actual}<{minimum}")
+
+        total_present = sum(counts.values())
+        ready = len(missing) == 0
+        if ready:
+            status = "ready"
+        elif total_present == 0:
+            status = "empty"
+        else:
+            status = "partial"
+        return {
+            "status": status,
+            "ready": ready,
+            "missing": missing,
+            "counts": counts,
+            "thresholds": dict(self._PERSISTENT_KNOWLEDGE_THRESHOLDS),
+            "repository_available": bool(getattr(self, "knowledge_repo", None) and self.knowledge_repo.available),
+        }
+
+    def check_runtime_knowledge_readiness(self) -> dict[str, Any]:
+        """Alias returning inspect_persistent_knowledge() summary for startup/API readiness checks."""
+        summary = self.inspect_persistent_knowledge()
+        self.startup_knowledge_summary = summary
+        return summary
+
     async def _startup_minimal_knowledge(self) -> None:
-        """Fix 8: Run `help <my class>` and `areas` ONCE at startup and save raw captures."""
+        """Fallback minimal help/areas lookup only if persistent knowledge tables are unpopulated."""
         st = self.db.get_character_state()
         char_class = str(st.get("class_name") or "").strip()
         cmds_to_run: list[tuple[Optional[str], str]] = []
@@ -1713,9 +1813,18 @@ class BotBrain:
                 ):
                     await self._inspect_eq_inv_and_room()
 
-            # 4. Run `help <my class>` and `areas` ONCE (no full essential/hlist crawl before hunting)
+            # 4. Run fallback minimal help/areas ONLY when DB is unpopulated (populated dod_master.db skips this cleanly)
+            k_summary = self.inspect_persistent_knowledge()
+            has_populated_basics = bool(
+                k_summary.get("ready")
+                or (
+                    int((k_summary.get("counts") or {}).get("help_topics", 0)) > 0
+                    and int((k_summary.get("counts") or {}).get("areas", 0)) > 0
+                )
+            )
             if (
-                self.login.is_logged_in
+                not has_populated_basics
+                and self.login.is_logged_in
                 and not self.kill_switch_active
                 and self.consecutive_capture_timeouts == 0
             ):
@@ -1748,7 +1857,11 @@ class BotBrain:
                 and not self.kill_switch_active
                 and self.consecutive_capture_timeouts == 0
             ):
-                self.assimilate_repository_knowledge()
+                self.startup_knowledge_summary = self.inspect_persistent_knowledge()
+                try:
+                    self.survival.learn_regen_rooms_from_help()
+                except Exception:
+                    pass
                 self.self_improver.recheck_blocked_goals()
             if self.login.is_logged_in and not self.kill_switch_active:
                 self.orchestrator.start("#botstart")
@@ -1937,6 +2050,19 @@ class BotBrain:
             return
         if self.active_transport_mode() == "dev_telnet_research" or self.runtime_phase == "dev_research":
             logger.warning("Blocked autonomous gameplay start during development-only direct Telnet research phase.")
+            return
+        self.startup_knowledge_summary = self.inspect_persistent_knowledge()
+        enforce_readiness = bool(
+            self._require_populated_knowledge
+            or self._require_existing_db
+            or self._verify_db_integrity
+        )
+        if enforce_readiness and not self.startup_knowledge_summary.get("ready"):
+            missing_preview = ", ".join(list(self.startup_knowledge_summary.get("missing") or [])[:6])
+            self.halt_with_alert(
+                f"Persistent knowledge incomplete ({missing_preview}) — rebuild dod_master.db first.",
+                reason="persistent_knowledge_incomplete",
+            )
             return
         self.consecutive_capture_timeouts = 0
         self.panel_alert = ""
@@ -3887,11 +4013,28 @@ class BotBrain:
                 except (NotImplementedError, RuntimeError):
                     pass
 
+        self.startup_knowledge_summary = self.inspect_persistent_knowledge()
+        enforce_readiness = bool(
+            self._require_populated_knowledge
+            or self._require_existing_db
+            or self._verify_db_integrity
+        )
+        if enforce_readiness and not self.startup_knowledge_summary.get("ready"):
+            missing_preview = ", ".join(list(self.startup_knowledge_summary.get("missing") or [])[:6])
+            self.halt_with_alert(
+                f"Persistent knowledge incomplete ({missing_preview}) — rebuild dod_master.db first.",
+                reason="persistent_knowledge_incomplete",
+            )
         server = await asyncio.start_server(
             self.handle_client, self._bridge_host, self._bridge_port
         )
         addrs = ", ".join(str(s.getsockname()) for s in server.sockets)
-        logger.info("DoD Python Brain listening on %s (DB: %s, mode: mudlet)", addrs, self.config.db_path)
+        logger.info(
+            "DoD Python Brain listening on %s (DB: %s, mode: mudlet, knowledge=%s)",
+            addrs,
+            self.config.db_path,
+            self.startup_knowledge_summary.get("status"),
+        )
         async with server:
             serve_task = asyncio.create_task(server.serve_forever())
             stop_task = asyncio.create_task(self._shutdown_event.wait())

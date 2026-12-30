@@ -582,6 +582,7 @@ def find_shortest_path(
     include_unverified: bool = False,
     exclude_edges: Optional[set[tuple[str, str]]] = None,
     avoid_cartobot_danger: bool = True,
+    repository_death_room_penalty: int = 0,
 ) -> Optional[list[tuple[str, str]]]:
     """Dijkstra shortest path over verified exits (default) or opt-in unified/Cartobot exits.
 
@@ -623,6 +624,28 @@ def find_shortest_path(
     excluded_norm: set[tuple[str, str]] = {
         (str(fk), str(d).strip().lower()) for fk, d in (exclude_edges or ())
     }
+    death_room_penalty = max(0, int(repository_death_room_penalty or 0))
+    archive_death_vnums: set[int] = set()
+    if death_room_penalty > 0:
+        try:
+            from dod_bot_pkg.knowledge_access import get_repository_room_telemetry
+
+            meta_vnums: set[int] = set()
+            for rk_m, m_dict in room_meta.items():
+                rv = m_dict.get("vnum")
+                if rv is not None:
+                    meta_vnums.add(int(rv))
+                else:
+                    head = str(rk_m).split("::", 1)[0].strip()
+                    if head.isdigit():
+                        meta_vnums.add(int(head))
+            if meta_vnums:
+                telem = get_repository_room_telemetry(db, vnums=meta_vnums)
+                archive_death_vnums = {
+                    int(vn) for vn, td in telem.items() if td.get("archive_death_room")
+                }
+        except Exception:
+            archive_death_vnums = set()
 
     # Optionally build synthetic reverse edges for unmapped return corridors (never across one_way/permanent)
     loose_adj: dict[str, list[dict[str, Any]]] = {}
@@ -795,6 +818,16 @@ def find_shortest_path(
                     step_cost += 15
                 else:
                     continue
+
+            if death_room_penalty > 0 and archive_death_vnums:
+                nxt_vnum_raw = (room_meta.get(nxt) or {}).get("vnum")
+                if nxt_vnum_raw is None:
+                    head = str(nxt).split("::", 1)[0].strip()
+                    nxt_vnum = int(head) if head.isdigit() else None
+                else:
+                    nxt_vnum = int(nxt_vnum_raw)
+                if nxt_vnum is not None and nxt_vnum in archive_death_vnums:
+                    step_cost += death_room_penalty
 
             new_cost = cost + step_cost
             if new_cost < dist.get(nxt, 10**9):

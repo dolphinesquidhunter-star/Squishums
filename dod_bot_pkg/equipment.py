@@ -405,6 +405,23 @@ class EquipmentManager:
         self._last_smithy_request_ts: Optional[float] = None
         self._carry_noop_backoff_until: float = 0.0
 
+    def get_repository_item_sources(
+        self,
+        item_name: str,
+        *,
+        seller_category: Optional[str] = None,
+        limit: int = 20,
+    ) -> list[dict[str, Any]]:
+        """Query pre-populated historical item sources retaining distinct seller_category and equip_eligible=False."""
+        try:
+            from dod_bot_pkg.knowledge_access import KnowledgeRepository
+
+            return KnowledgeRepository(self.db).get_item_sources(
+                item_name, seller_category=seller_category, limit=limit
+            )
+        except Exception:
+            return []
+
     def get_recommended_gear_targets(
         self,
         level: int,
@@ -419,7 +436,12 @@ class EquipmentManager:
         rec = self.world_intel.recommend_for_character(
             level=level, classes=classes, equipped_items=equipped_items or (), limit=limit
         )
-        return list(rec.get("equipment") or [])
+        targets = list(rec.get("equipment") or [])
+        for entry in targets:
+            nm = str(entry.get("item_name") or entry.get("name") or "").strip()
+            if nm:
+                entry.setdefault("repository_sources", self.get_repository_item_sources(nm, limit=5))
+        return targets
 
     def is_carry_backoff_active(self) -> bool:
         return self._clock() < self._carry_noop_backoff_until

@@ -2896,6 +2896,8 @@ def import_slist_capture(
                 int(ent["level"]),
                 str(ent["name"]),
                 int(ent["adept_pct"]),
+                min_pos=ent.get("min_pos"),
+                required_style=ent.get("required_style"),
             )
             total_entries += 1
         imported_counts[cls_canon] = len(entries)

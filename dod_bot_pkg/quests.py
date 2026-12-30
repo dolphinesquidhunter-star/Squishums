@@ -860,6 +860,16 @@ class QuestManager:
                 )
             except Exception:
                 unified = {}
+        repo_matches: list[dict[str, Any]] = []
+        try:
+            from dod_bot_pkg.knowledge_access import KnowledgeRepository
+
+            repo = KnowledgeRepository(self.db)
+            repo_matches = repo.search(quest_name_or_area, domain="quests", level=player_level, limit=5)
+            if not repo_matches:
+                repo_matches = repo.search(quest_name_or_area, domain="help", level=player_level, limit=3)
+        except Exception:
+            repo_matches = []
         if self.world_intel is None:
             return {
                 "query": quest_name_or_area,
@@ -867,6 +877,7 @@ class QuestManager:
                 "travel_methods": [],
                 "unified_guidance": unified,
                 "uncertainty_flags": unified.get("uncertainty_flags", []),
+                "repository_matches": repo_matches,
             }
         matches = self.world_intel.search_entities(quest_name_or_area, category="quest", limit=10)
         if player_level is not None:
@@ -882,6 +893,7 @@ class QuestManager:
             "travel_methods": travel,
             "unified_guidance": unified,
             "uncertainty_flags": unified.get("uncertainty_flags", []),
+            "repository_matches": repo_matches,
         }
 
     def _now_utc(self) -> float:

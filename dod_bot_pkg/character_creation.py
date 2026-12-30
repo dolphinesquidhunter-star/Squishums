@@ -1337,7 +1337,13 @@ class ResearchCharacterCreator:
         except Exception:
             pass
         try:
-            await self.brain._startup_minimal_knowledge()
+            k_summary = (
+                self.brain.inspect_persistent_knowledge()
+                if hasattr(self.brain, "inspect_persistent_knowledge")
+                else {"ready": False}
+            )
+            if not k_summary.get("ready"):
+                await self.brain._startup_minimal_knowledge()
         except Exception:
             pass
 

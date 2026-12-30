@@ -1145,6 +1145,7 @@ CREATE TABLE IF NOT EXISTS items (
     origin_mob TEXT,
     origin_room_key TEXT,
     source TEXT,
+    seller_category TEXT NOT NULL DEFAULT 'unknown',
     seen_char_class TEXT,
     seen_char_level INTEGER,
     needs_review INTEGER NOT NULL DEFAULT 0,
@@ -3156,6 +3157,7 @@ CREATE TABLE IF NOT EXISTS cartobot_exits (
     is_incomplete INTEGER NOT NULL DEFAULT 0,
     raw_token TEXT,
     conflict_status TEXT NOT NULL DEFAULT 'unverified',
+    exit_provenance TEXT NOT NULL DEFAULT 'observed',
     local_verified INTEGER NOT NULL DEFAULT 0,
     last_verified_ts TEXT,
     UNIQUE(from_vnum, direction)
@@ -3181,6 +3183,7 @@ CREATE TABLE IF NOT EXISTS cartobot_items (
     item_key TEXT PRIMARY KEY,
     item_name TEXT NOT NULL,
     how_obtained TEXT,
+    seller_category TEXT NOT NULL DEFAULT 'unknown',
     mob_source TEXT,
     area_name TEXT,
     room_vnum INTEGER,
@@ -3221,6 +3224,73 @@ CREATE TABLE IF NOT EXISTS cartobot_discrepancies (
     resolved_at_utc TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_cartobot_discrep_vnum ON cartobot_discrepancies(vnum, resolution_status);
+
+-- Persistent repository evidence & unified search index tables.
+-- Opened and queried in place by KnowledgeRepository; never populated from source files at runtime.
+CREATE TABLE IF NOT EXISTS cartobot_repository_sources (
+    source_path TEXT PRIMARY KEY,
+    source_sha256 TEXT NOT NULL,
+    byte_size INTEGER NOT NULL,
+    unit_count INTEGER NOT NULL,
+    unit_kind TEXT NOT NULL,
+    importer_version TEXT NOT NULL,
+    snapshot_id TEXT NOT NULL,
+    imported_at_utc TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS cartobot_repository_records (
+    dataset TEXT NOT NULL,
+    record_key TEXT NOT NULL,
+    source_path TEXT NOT NULL,
+    source_url TEXT,
+    record_json TEXT NOT NULL,
+    snapshot_id TEXT NOT NULL,
+    PRIMARY KEY(dataset, record_key)
+);
+CREATE INDEX IF NOT EXISTS idx_cartobot_repo_records_source
+    ON cartobot_repository_records(source_path);
+
+CREATE TABLE IF NOT EXISTS cartobot_repository_map_assets (
+    asset_path TEXT PRIMARY KEY,
+    asset_type TEXT NOT NULL,
+    area_slug TEXT,
+    source_url TEXT,
+    panel INTEGER,
+    heading TEXT,
+    content_sha256 TEXT NOT NULL,
+    byte_size INTEGER NOT NULL,
+    content BLOB NOT NULL,
+    snapshot_id TEXT NOT NULL,
+    imported_at_utc TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_cartobot_repo_map_area
+    ON cartobot_repository_map_assets(area_slug, asset_type);
+
+CREATE TABLE IF NOT EXISTS squishums_search_documents (
+    doc_key TEXT PRIMARY KEY,
+    domain TEXT NOT NULL,
+    source_table TEXT NOT NULL,
+    source_record_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    body TEXT NOT NULL,
+    provenance TEXT NOT NULL,
+    confidence REAL NOT NULL DEFAULT 0.5,
+    verification_status TEXT NOT NULL DEFAULT 'unverified',
+    applicable_class TEXT,
+    applicable_race TEXT,
+    min_level INTEGER,
+    max_level INTEGER,
+    captured_at TEXT,
+    metadata_json TEXT NOT NULL DEFAULT '{}'
+);
+CREATE INDEX IF NOT EXISTS idx_search_docs_domain ON squishums_search_documents(domain, source_table);
+
+CREATE TABLE IF NOT EXISTS squishums_query_templates (
+    query_key TEXT PRIMARY KEY,
+    description TEXT NOT NULL,
+    sql_text TEXT NOT NULL,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
 """
 
 VALID_RUNTIME_PHASES: frozenset[str] = frozenset({"dev_research", "mudlet_gameplay"})
@@ -3550,6 +3620,8 @@ class BotDatabase:
         self._migrate_mob_spawns_columns()
         self._migrate_knowledge_tables()
         self._migrate_discovery_tables()
+        self._migrate_cartobot_columns()
+        self._ensure_search_fts()
         self._ensure_singleton_state()
         self._seed_food_items()
         self._seed_process_lessons()
@@ -3915,6 +3987,7 @@ class BotDatabase:
             ("origin_mob", "TEXT"),
             ("origin_room_key", "TEXT"),
             ("source", "TEXT"),
+            ("seller_category", "TEXT NOT NULL DEFAULT 'unknown'"),
             ("times_seen", "INTEGER NOT NULL DEFAULT 1"),
             ("spells_line", "TEXT"),
             ("seen_char_class", "TEXT"),
@@ -3925,6 +3998,41 @@ class BotDatabase:
         for col, col_def in migrations:
             if col not in existing:
                 self.conn.execute(f"ALTER TABLE items ADD COLUMN {col} {col_def}")
+
+    def _migrate_cartobot_columns(self) -> None:
+        item_cols = {
+            row["name"]
+            for row in self.conn.execute("PRAGMA table_info(cartobot_items)").fetchall()
+        }
+        if "seller_category" not in item_cols:
+            self.conn.execute(
+                "ALTER TABLE cartobot_items ADD COLUMN seller_category TEXT NOT NULL DEFAULT 'unknown'"
+            )
+        exit_cols = {
+            row["name"]
+            for row in self.conn.execute("PRAGMA table_info(cartobot_exits)").fetchall()
+        }
+        if "exit_provenance" not in exit_cols:
+            self.conn.execute(
+                "ALTER TABLE cartobot_exits ADD COLUMN exit_provenance TEXT NOT NULL DEFAULT 'observed'"
+            )
+
+    def _ensure_search_fts(self) -> None:
+        try:
+            self.conn.execute(
+                """
+                CREATE VIRTUAL TABLE IF NOT EXISTS squishums_search_fts USING fts5(
+                    title,
+                    body,
+                    domain,
+                    provenance,
+                    content='squishums_search_documents',
+                    content_rowid='rowid'
+                )
+                """
+            )
+        except sqlite3.Error:
+            pass
 
     def _migrate_mobs_columns(self) -> None:
         existing = {
@@ -8917,20 +9025,22 @@ class BotDatabase:
         seen_char_level: Optional[int] = None,
         needs_review: Optional[bool] = None,
         review_reason: Optional[str] = None,
+        seller_category: Optional[str] = None,
     ) -> str:
         item_key = f"{name.lower()}::{item_type or ''}::{level if level is not None else ''}::{weight if weight is not None else ''}"
         now = utc_now_iso()
         seen_delta = 1 if increment_seen else 0
         needs_rev_int = 1 if needs_review else 0
+        seller_cat = str(seller_category or "unknown").strip() or "unknown"
         self.conn.execute(
             """
             INSERT INTO items (
                 item_key, name, keywords, item_type, wear_location, special_properties,
                 weight, value, level, capacity, spells_line, raw_identify_text,
-                unrecognized_lines_flagged, origin_mob, origin_room_key, source,
+                unrecognized_lines_flagged, origin_mob, origin_room_key, source, seller_category,
                 seen_char_class, seen_char_level, needs_review, review_reason,
                 times_seen, first_seen, last_seen
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
             ON CONFLICT(item_key) DO UPDATE SET
                 keywords = COALESCE(NULLIF(excluded.keywords, ''), items.keywords),
                 wear_location = COALESCE(excluded.wear_location, items.wear_location),
@@ -8943,6 +9053,10 @@ class BotDatabase:
                 origin_mob = COALESCE(excluded.origin_mob, items.origin_mob),
                 origin_room_key = COALESCE(excluded.origin_room_key, items.origin_room_key),
                 source = COALESCE(excluded.source, items.source),
+                seller_category = CASE
+                    WHEN excluded.seller_category != 'unknown' THEN excluded.seller_category
+                    ELSE items.seller_category
+                END,
                 seen_char_class = COALESCE(excluded.seen_char_class, items.seen_char_class),
                 seen_char_level = COALESCE(excluded.seen_char_level, items.seen_char_level),
                 needs_review = CASE
@@ -8970,6 +9084,7 @@ class BotDatabase:
                 origin_mob,
                 origin_room_key,
                 source,
+                seller_cat,
                 seen_char_class,
                 int(seen_char_level) if seen_char_level is not None else None,
                 needs_rev_int,
@@ -19177,6 +19292,7 @@ class BotDatabase:
         is_incomplete: bool = False,
         raw_token: str = "",
         conflict_status: str = "unverified",
+        exit_provenance: str = "observed",
         local_verified: bool = False,
         commit: bool = False,
     ) -> None:
@@ -19185,8 +19301,8 @@ class BotDatabase:
             """
             INSERT INTO cartobot_exits (
                 from_vnum, direction, to_vnum, is_locked, is_incomplete,
-                raw_token, conflict_status, local_verified, last_verified_ts
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                raw_token, conflict_status, exit_provenance, local_verified, last_verified_ts
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(from_vnum, direction) DO UPDATE SET
                 to_vnum = excluded.to_vnum,
                 is_locked = excluded.is_locked,
@@ -19195,6 +19311,10 @@ class BotDatabase:
                 conflict_status = CASE
                     WHEN cartobot_exits.local_verified = 1 THEN cartobot_exits.conflict_status
                     ELSE excluded.conflict_status
+                END,
+                exit_provenance = CASE
+                    WHEN cartobot_exits.exit_provenance = 'observed' THEN cartobot_exits.exit_provenance
+                    ELSE excluded.exit_provenance
                 END,
                 local_verified = MAX(cartobot_exits.local_verified, excluded.local_verified),
                 last_verified_ts = COALESCE(excluded.last_verified_ts, cartobot_exits.last_verified_ts)
@@ -19207,6 +19327,7 @@ class BotDatabase:
                 1 if is_incomplete else 0,
                 str(raw_token or ""),
                 str(conflict_status or "unverified"),
+                str(exit_provenance or "observed"),
                 1 if local_verified else 0,
                 now,
             ),
@@ -19274,6 +19395,7 @@ class BotDatabase:
         item_key: str,
         item_name: str,
         how_obtained: Optional[str] = None,
+        seller_category: Optional[str] = None,
         mob_source: Optional[str] = None,
         area_name: Optional[str] = None,
         room_vnum: Optional[int] = None,
@@ -19287,15 +19409,20 @@ class BotDatabase:
         commit: bool = False,
     ) -> None:
         now = utc_now_iso()
+        seller_cat = str(seller_category or "unknown").strip() or "unknown"
         self.conn.execute(
             """
             INSERT INTO cartobot_items (
-                item_key, item_name, how_obtained, mob_source, area_name,
+                item_key, item_name, how_obtained, seller_category, mob_source, area_name,
                 room_vnum, room_title, price_text, price_copper, loot_count,
                 identified_text, structured_stats_json, snapshot_id, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(item_key) DO UPDATE SET
                 how_obtained = COALESCE(excluded.how_obtained, cartobot_items.how_obtained),
+                seller_category = CASE
+                    WHEN excluded.seller_category != 'unknown' THEN excluded.seller_category
+                    ELSE cartobot_items.seller_category
+                END,
                 mob_source = COALESCE(excluded.mob_source, cartobot_items.mob_source),
                 area_name = COALESCE(excluded.area_name, cartobot_items.area_name),
                 room_vnum = COALESCE(excluded.room_vnum, cartobot_items.room_vnum),
@@ -19315,6 +19442,7 @@ class BotDatabase:
                 str(item_key),
                 str(item_name).strip(),
                 how_obtained,
+                seller_cat,
                 mob_source,
                 area_name,
                 int(room_vnum) if room_vnum is not None else None,

@@ -2307,6 +2307,7 @@ class BotOrchestrator:
                             now_utc=self._now_utc(),
                             exclude_edges=excluded_edges,
                             allow_cartobot=allow_cb_flag,
+                            repository_death_room_penalty=100,
                         )
                     elif goal_rk_opt and now_rk == goal_rk_opt:
                         return walked, False
@@ -2325,6 +2326,7 @@ class BotOrchestrator:
                                 now_utc=self._now_utc(),
                                 exclude_edges=excluded_edges,
                                 allow_cartobot=allow_cb_flag,
+                                repository_death_room_penalty=100,
                             )
                             if p_alt is not None:
                                 new_path = p_alt
@@ -2391,6 +2393,7 @@ class BotOrchestrator:
                             avoid_dangerous=True,
                             char_level=char_lvl,
                             now_utc=now_utc,
+                            repository_death_room_penalty=100,
                         )
                         if p:
                             steps, move_failed = await _walk_path_with_recovery(

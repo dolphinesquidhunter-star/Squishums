@@ -3558,23 +3558,28 @@ class WorldIntelligenceEngine:
         counts = {"areas": 0, "mobs": 0, "items": 0, "passages": 0}
 
         def _has_stronger_entry(category: str, name: str) -> bool:
-            row = self.db.conn.execute(
-                "SELECT provenance FROM world_knowledge WHERE category = ? AND LOWER(name) = LOWER(?) LIMIT 1",
+            rows = self.db.conn.execute(
+                "SELECT provenance FROM world_knowledge_entries WHERE category = ? AND LOWER(name) = LOWER(?)",
                 (category, name),
-            ).fetchone()
-            if not row:
+            ).fetchall()
+            if not rows:
                 return False
-            existing_rank = WORLD_INTEL_PROVENANCE_RANK.get(str(row["provenance"] or ""), 0)
-            return existing_rank > WORLD_INTEL_PROVENANCE_RANK.get("map_inferred", 1)
+            map_rank = WORLD_INTEL_PROVENANCE_RANK.get("map_inferred", 1)
+            return any(
+                WORLD_INTEL_PROVENANCE_RANK.get(str(r["provenance"] or ""), 0) > map_rank
+                for r in rows
+            )
 
         for ar in self.db.list_cartobot_areas():
             a_name = str(ar.get("area") or "").strip()
             if not a_name or _has_stronger_entry("area", a_name):
                 continue
             danger_rooms = 0 if is_town_of_blackmoor(a_name) else int(ar.get("danger_rooms") or 0)
-            self.db.upsert_world_knowledge(
+            self._record_entry(
                 category="area",
                 name=a_name,
+                source_topic="cartobot_web",
+                source_sha256=str(ar.get("snapshot_id") or "cartobot_web"),
                 summary=f"Cartobot area #{ar.get('vnum_min')}-#{ar.get('vnum_max')} ({ar.get('room_count', 0)} rooms)",
                 structured={
                     "vnum_min": ar.get("vnum_min"),
@@ -3585,7 +3590,6 @@ class WorldIntelligenceEngine:
                     "status_text": ar.get("status_text") or "",
                     "cartobot_source": True,
                 },
-                source_topic="cartobot_web",
                 provenance="map_inferred",
                 confidence=0.45,
             )
@@ -3612,9 +3616,11 @@ class WorldIntelligenceEngine:
             mline = str(mb.get("mob_line") or "").strip()
             if not mline or is_non_mob_entity(mline) or _has_stronger_entry("mob", mline):
                 continue
-            self.db.upsert_world_knowledge(
+            self._record_entry(
                 category="mob",
                 name=mline,
+                source_topic="cartobot_web",
+                source_sha256=str(mb.get("snapshot_id") or "cartobot_web"),
                 summary=f"Cartobot mob (lv~{mb.get('kill_level') or '?'}, wins={mb.get('wins', 0)})",
                 structured={
                     "keyword": mb.get("keyword"),
@@ -3625,23 +3631,31 @@ class WorldIntelligenceEngine:
                     "guessed_areas": mb.get("guessed_areas") or [],
                     "cartobot_source": True,
                 },
-                source_topic="cartobot_web",
                 provenance="map_inferred",
                 confidence=0.42,
             )
             counts["mobs"] += 1
+
+        from dod_bot_pkg.knowledge_access import classify_seller_category
 
         for it in self.db.list_cartobot_items():
             iname = str(it.get("item_name") or "").strip()
             if not iname or _has_stronger_entry("item", iname):
                 continue
             st_stats = dict(it.get("structured_stats") or {})
-            self.db.upsert_world_knowledge(
+            seller_cat = it.get("seller_category") or classify_seller_category(
+                it.get("how_obtained"),
+                seller_name=it.get("mob_source"),
+            )
+            self._record_entry(
                 category="item",
                 name=iname,
+                source_topic="cartobot_web",
+                source_sha256=str(it.get("snapshot_id") or "cartobot_web"),
                 summary=f"Cartobot item ({it.get('how_obtained') or 'observed'})",
                 structured={
                     "how_obtained": it.get("how_obtained"),
+                    "seller_category": seller_cat,
                     "mob_source": it.get("mob_source"),
                     "area_name": it.get("area_name"),
                     "room_vnum": it.get("room_vnum"),
@@ -3649,7 +3663,6 @@ class WorldIntelligenceEngine:
                     "stats": st_stats,
                     "cartobot_source": True,
                 },
-                source_topic="cartobot_web",
                 provenance="map_inferred",
                 confidence=0.42,
             )

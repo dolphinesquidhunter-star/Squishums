@@ -1055,6 +1055,7 @@ def import_cartobot_web_snapshot(
                 is_incomplete=bool(ex.get("is_incomplete") or tv is None),
                 raw_token=str(ex.get("raw_token") or ""),
                 conflict_status="unverified",
+                exit_provenance=str(ex.get("exit_provenance") or "observed"),
                 local_verified=False,
                 commit=False,
             )
@@ -1078,15 +1079,23 @@ def import_cartobot_web_snapshot(
                 commit=False,
             )
 
+        from dod_bot_pkg.knowledge_access import classify_seller_category
+
         for it in items:
             iname = str(it.get("item_name") or "").strip()
             if not iname:
                 continue
             ikey = str(it.get("item_key") or _make_key(iname, prefix="item"))
+            seller_cat = it.get("seller_category") or classify_seller_category(
+                it.get("how_obtained"),
+                source=it.get("source"),
+                seller_name=it.get("mob_source"),
+            )
             db.upsert_cartobot_item(
                 item_key=ikey,
                 item_name=iname,
                 how_obtained=it.get("how_obtained"),
+                seller_category=seller_cat,
                 mob_source=it.get("mob_source"),
                 area_name=it.get("area_name"),
                 room_vnum=it.get("room_vnum"),
@@ -1160,11 +1169,28 @@ def get_cartobot_area_intelligence(
     db: BotDatabase, area_name: Optional[str] = None
 ) -> dict[str, Any]:
     """Return offline-available intelligence summary from persisted Cartobot tables."""
+    from dod_bot_pkg.knowledge_access import KnowledgeRepository
+
     areas = db.list_cartobot_areas()
     rooms = db.list_cartobot_rooms(area=area_name)
     mobs = db.list_cartobot_mobs()
     items = db.list_cartobot_items(area_name=area_name)
     passages = db.list_cartobot_passages()
+
+    repo = KnowledgeRepository(db)
+    vnums_set = {int(r["vnum"]) for r in rooms if r.get("vnum") is not None}
+    telemetry = repo.get_room_telemetry(vnums=vnums_set) if vnums_set else {}
+    for room in rooms:
+        vnum = int(room.get("vnum") or 0)
+        t_row = telemetry.get(vnum)
+        if t_row:
+            room["archive_death_room"] = bool(t_row.get("archive_death_room"))
+            room["archive_visit_count"] = t_row.get("archive_visit_count")
+            room["archive_source_flags"] = str(t_row.get("archive_source_flags") or "")
+            room["archive_telemetry_provenance"] = "cartobot_dashboard_snapshot_2026-12-28"
+
+    area_slug = re.sub(r"[^a-z0-9]+", "_", area_name.lower()).strip("_") if area_name else None
+    repository_map_assets = repo.list_map_assets(area_slug=area_slug, include_content=False, limit=1000)
 
     if area_name:
         alow = area_name.strip().lower()
@@ -1192,6 +1218,8 @@ def get_cartobot_area_intelligence(
         "items": items,
         "passages": passages,
         "discrepancies": discrepancies,
+        "repository_map_assets": repository_map_assets,
+        "historical_dashboard_snapshot": repo.get_historical_dashboard(),
         "latest_snapshot": db.get_latest_cartobot_snapshot(),
     }
 

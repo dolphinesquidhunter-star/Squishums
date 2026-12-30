@@ -173,6 +173,39 @@ class TaskPlanner:
         if any(tok in room_flags_low for tok in ("shut", "locked", "no_recall")):
             hazards.append("room:restricted_exit_or_recall")
 
+        repo_available = False
+        repo_context: dict[str, list[dict[str, Any]]] = {}
+        repo_room_telemetry: Optional[dict[str, Any]] = None
+        repo_mob_prior: Optional[dict[str, Any]] = None
+        try:
+            from dod_bot_pkg.knowledge_access import KnowledgeRepository
+
+            repo = KnowledgeRepository(self.db)
+            repo_available = bool(repo.available)
+            vnum_val = player_state.get("room_vnum")
+            if vnum_val is None and rk:
+                head = str(rk).split("::", 1)[0].strip()
+                if head.isdigit():
+                    vnum_val = int(head)
+            if vnum_val is not None:
+                telem = repo.get_room_telemetry(vnums={int(vnum_val)})
+                repo_room_telemetry = telem.get(int(vnum_val))
+                if repo_room_telemetry and repo_room_telemetry.get("archive_death_room"):
+                    if "room:cartobot_historical_death_room" not in hazards:
+                        hazards.append("room:cartobot_historical_death_room")
+            if hunt_target:
+                repo_mob_prior = repo.get_mob_prior(hunt_target)
+            raw_lvl = player_state.get("level")
+            repo_context = repo.decision_context(
+                area=cur_area or None,
+                target_mob=hunt_target or None,
+                class_name=cls_name or None,
+                race=str(player_state.get("race") or "").strip() or None,
+                level=int(raw_lvl) if raw_lvl is not None else None,
+            )
+        except Exception:
+            repo_available = False
+
         return {
             "current_area": cur_area or None,
             "area_provenance": area_g.get("provenance_tier") if area_g else None,
@@ -185,6 +218,10 @@ class TaskPlanner:
             "guided_area_count": len((guided or {}).get("areas") or []),
             "guided_ability_count": len((guided or {}).get("abilities") or []),
             "guided_quest_count": len((guided or {}).get("quests") or []),
+            "repository_available": repo_available,
+            "repository_room_telemetry": repo_room_telemetry,
+            "repository_mob_prior": repo_mob_prior,
+            "repository_context": repo_context,
         }
 
     def get_knowledge_guided_priorities(self, player_state: dict[str, Any]) -> dict[str, Any]:
