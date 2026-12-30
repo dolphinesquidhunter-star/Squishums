@@ -97,7 +97,7 @@ class TestSurvivalPlanner(unittest.TestCase):
 
 
     def test_practiced_create_food_precedes_local_shop_food(self) -> None:
-        self.db.update_character_vitals(resource_type="mana", resource_cur=120, position="standing", in_combat=0)
+        self.db.update_character_vitals(level=5, resource_type="mana", resource_cur=120, position="standing", in_combat=0)
         self.db.upsert_skill("Cleric", "Spell", 5, "create food", 90)
         self.db.upsert_character_skill(
             char_name="TestBot", class_name="Cleric", skill_type="Spell",
