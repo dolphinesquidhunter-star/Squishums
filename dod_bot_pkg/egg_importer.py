@@ -42,7 +42,7 @@ from dod_bot_pkg.parser import (
     strip_ansi,
 )
 
-EGG_IMPORTER_VERSION = "egg_importer_v1.0"
+EGG_IMPORTER_VERSION = "egg_importer_v1.1"
 
 DEFAULT_EGG_PATH = Path(__file__).resolve().parent.parent / "egg.txt"
 
@@ -452,6 +452,51 @@ def import_egg_knowledge(
         now_f = time.time()
 
     parsed = parse_egg_file(raw_text)
+    hlist_entries = parsed["hlist_entries"]
+    help_entries = parsed["help_entries"]
+    duplicate_topics = list(parsed.get("duplicate_topics") or [])
+    duplicate_conflicts = list(parsed.get("duplicate_conflicts") or [])
+    hlist_declared = parsed.get("hlist_declared_total")
+    sweeper_declared = parsed.get("sweeper_declared_total")
+    sweeper_requests = int(parsed.get("sweeper_request_count") or 0)
+    help_unique = len(help_entries)
+    valid_help_entries = all(
+        str(ent.get("primary_keyword") or "").strip()
+        and str(ent.get("body_plain") or "").strip()
+        and ent.get("status") in {"captured", "refused", "immortal_only"}
+        for ent in help_entries
+    )
+    coverage_complete = bool(
+        hlist_declared is not None
+        and int(hlist_declared) == len(hlist_entries)
+        and sweeper_declared is not None
+        and int(sweeper_declared) == sweeper_requests
+        and int(sweeper_declared) == len(hlist_entries)
+        and sweeper_requests == help_unique + len(duplicate_topics)
+        and len({str(ent.get("primary_keyword") or "").strip().upper() for ent in help_entries}) == help_unique
+        and valid_help_entries
+        and not duplicate_conflicts
+    )
+    coverage = {
+        "hlist_declared_total": hlist_declared,
+        "hlist_entries_parsed": len(hlist_entries),
+        "sweeper_declared_total": sweeper_declared,
+        "sweeper_requests_parsed": sweeper_requests,
+        "help_entries_parsed": help_unique,
+        "duplicate_topics": duplicate_topics,
+        "duplicate_conflicts": duplicate_conflicts,
+    }
+    if not coverage_complete:
+        return {
+            "imported": False,
+            "complete": False,
+            "reason": "incomplete_egg_capture",
+            "egg_path": str(epath),
+            "egg_name": epath.name,
+            "file_hash": file_hash,
+            **coverage,
+        }
+
     diag_stats = _seed_runtime_diagnostics(
         km, parsed["runtime_diagnostics"], file_hash=file_hash, observed_at_utc=now_f
     )
@@ -538,14 +583,20 @@ def import_egg_knowledge(
         wi_index_summary = wi.index_all_help_topics(incremental=True)
 
     ledger = {
+        "complete": True,
         "importer_version": EGG_IMPORTER_VERSION,
         "egg_path": str(epath),
         "egg_name": epath.name,
         "file_hash": file_hash,
         "imported_at_utc": now_f,
         "hlist_entries": hlist_imported,
+        "hlist_entries_parsed": len(parsed["hlist_entries"]),
         "hlist_declared_total": parsed["hlist_declared_total"],
+        "sweeper_requests_parsed": parsed["sweeper_request_count"],
+        "sweeper_declared_total": parsed["sweeper_declared_total"],
         "help_entries_parsed": len(parsed["help_entries"]),
+        "duplicate_topics": list(parsed.get("duplicate_topics") or []),
+        "duplicate_conflicts": list(parsed.get("duplicate_conflicts") or []),
         "help_captured": captured,
         "help_refused": refused,
         "help_immortal_only": immortal_only,
@@ -555,6 +606,7 @@ def import_egg_knowledge(
 
     return {
         **ledger,
+        "imported": True,
         "knowledge_extraction": km_extract_summary,
         "world_intelligence_index": wi_index_summary,
     }
