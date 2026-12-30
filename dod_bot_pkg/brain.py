@@ -1792,13 +1792,28 @@ class BotBrain:
 
         # Preload full Lv1-100 slist unlocks for all 13 DoD classes (idempotent by file hash)
         try:
-            from dod_bot_pkg.skills import import_slist_capture
+            from dod_bot_pkg.skills import VALID_DOD_SLIST_CLASSES, import_slist_capture
 
             _slist_path = _Path(__file__).resolve().parent.parent / "2026-12-20#23-05-18.txt"
             if _slist_path.is_file():
                 _shash = _hashlib.sha256(_slist_path.read_bytes()).hexdigest()
                 _sledger = self.db.get_kv("slist_capture_import_ledger")
-                if not isinstance(_sledger, dict) or _sledger.get("file_hash") != _shash:
+                _expected_slist_classes = set(VALID_DOD_SLIST_CLASSES)
+                _ledger_classes = {
+                    str(name).strip().lower()
+                    for name in (_sledger.get("classes") or {})
+                } if isinstance(_sledger, dict) else set()
+                _ledger_complete = (
+                    isinstance(_sledger, dict)
+                    and _sledger.get("complete") is True
+                    and _ledger_classes == _expected_slist_classes
+                    and int(_sledger.get("total_entries") or 0) > 0
+                )
+                if (
+                    not isinstance(_sledger, dict)
+                    or _sledger.get("file_hash") != _shash
+                    or not _ledger_complete
+                ):
                     _slist_summary = import_slist_capture(self.db, capture_path=_slist_path)
                     if _slist_summary.get("imported") and _slist_summary.get("complete"):
                         self.db.set_kv(
@@ -1807,12 +1822,16 @@ class BotBrain:
                                 "file_hash": _shash,
                                 "path": str(_slist_path),
                                 "classes": _slist_summary.get("classes"),
+                                "expected_classes": _slist_summary.get("expected_classes"),
+                                "missing_classes": _slist_summary.get("missing_classes"),
+                                "skipped_typos": _slist_summary.get("skipped_typos"),
+                                "complete": True,
                                 "total_entries": _slist_summary.get("total_entries"),
                             },
                         )
                         _synced_new_knowledge = True
                 else:
-                    _slist_summary = {"imported": False, "reason": "already_up_to_date", "file_hash": _shash}
+                    _slist_summary = {"imported": False, "complete": True, "reason": "already_up_to_date", "file_hash": _shash}
         except Exception as exc:
             logger.debug("Skipping startup slist capture import (%s)", exc)
         self.slist_import_summary = _slist_summary
