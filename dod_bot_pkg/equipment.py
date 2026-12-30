@@ -1370,7 +1370,7 @@ class EquipmentManager:
                 worn,
                 complete=True,
                 source="equipment_command",
-                evidence_excerpt="\\n".join(strip_ansi(x).strip() for x in lines if strip_ansi(x).strip())[:1000],
+                evidence_excerpt="\n".join(strip_ansi(x).strip() for x in lines if strip_ansi(x).strip())[:1000],
             )
         return worn
 
@@ -2039,6 +2039,20 @@ class EquipmentManager:
             item_name=ev.name,
             keyword=item_keyword,
             score=ev.score,
+        )
+        self.db.record_inventory_event(
+            "equip",
+            status="confirmed",
+            item_name=ev.name,
+            item_key=ev.item_key,
+            room_key=self.db.get_character_state().get("room_key"),
+            source="EquipmentManager.equip_if_upgrade",
+            evidence_excerpt=raw_lines_text[:1000],
+            details={
+                "slot": chosen_slot,
+                "replaced": cur_gear["item_name"] if cur_gear else None,
+                "removed_conflicts": removed_conflicts,
+            },
         )
         if removed_items or cur_gear is not None:
             self.db.record_gear_swap_history(
@@ -3246,7 +3260,7 @@ class EquipmentManager:
                         f"get {kw} corpse",
                         cooldown_key=f"equipment:get_corpse:{kw}",
                     )
-                    corpse_text = "\\n".join(strip_ansi(l) for l in (cres.lines or []))
+                    corpse_text = "\n".join(strip_ansi(l) for l in (cres.lines or []))
                     c_joined = corpse_text.lower()
                     corpse_missing_err = any(
                         p in c_joined
@@ -3274,7 +3288,7 @@ class EquipmentManager:
             if not picked:
                 try:
                     gres = await self.gate.send(f"get {kw}", cooldown_key=f"equipment:get:{kw}")
-                    direct_text = "\\n".join(strip_ansi(l) for l in (gres.lines or []))
+                    direct_text = "\n".join(strip_ansi(l) for l in (gres.lines or []))
                     picked = gres.outcome == "ok" and bool(GET_ITEM_SUCCESS_RE.search(direct_text))
                     if picked:
                         pickup_evidence = direct_text
