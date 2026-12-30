@@ -196,7 +196,7 @@ class AreaLadderManager:
         config: Optional[BotConfig] = None,
         clock: Optional[Callable[[], float]] = None,
         knowledge: Optional[Any] = None,
-        auto_seed: bool = True,
+        auto_seed: bool = False,
         world_intel: Optional[Any] = None,
     ) -> None:
         self.db = db
