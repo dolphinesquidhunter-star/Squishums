@@ -1027,6 +1027,10 @@ class BossEngine:
             if self.survival is not None and hasattr(self.survival, "is_stomach_potion_blocked"):
                 stomach_blk, _ = self.survival.is_stomach_potion_blocked()
             for top in heals:
+                if bool(top.get("needs_verification")):
+                    continue
+                if top.get("item_level") is not None and int(top["item_level"]) > int(st.get("level") or 1):
+                    continue
                 itype = str(top.get("item_type") or "").lower()
                 if stomach_blk and itype == "potion":
                     continue
@@ -1932,14 +1936,26 @@ class BossEngine:
         return lo, hi
 
     def count_carried_heals(self) -> int:
-        rows = self.db.get_all_consumables(include_empty=False, role="healing")
-        order_ok = bool(self.db.get_character_state().get("order_member"))
-        char_name = (self.db.get_character_state().get("char_name") or "Player").strip()
+        # Use the same combat eligibility filter as actual consumable selection
+        # whenever SuppliesManager is available; raw inventory counts are not
+        # proof that an item can be used by this character in combat.
+        if self.supplies is not None and hasattr(self.supplies, "_eligible_consumables"):
+            rows = self.supplies._eligible_consumables(
+                roles=("healing",), in_combat=True, allow_unverified=False
+            )
+        else:
+            rows = self.db.get_all_consumables(include_empty=False, role="healing")
+        st = self.db.get_character_state()
+        order_ok = bool(st.get("order_member"))
+        char_name = (st.get("char_name") or "Player").strip()
+        char_level = int(st.get("level") or 1)
         total = 0
         for r in rows:
+            if not bool(r.get("identified")) or bool(r.get("needs_verification")):
+                continue
             if bool(r.get("order_only")) and not order_ok:
                 continue
-            if not bool(r.get("identified")):
+            if r.get("item_level") is not None and int(r["item_level"]) > char_level:
                 continue
             if str(r.get("item_type") or "").lower() == "scroll":
                 req = self.db.get_scroll_requirement(r["item_key"], char_name)
