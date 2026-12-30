@@ -559,6 +559,26 @@ class SurvivalPlanner:
         return any(tok in joined for tok in success)
 
     @staticmethod
+    def _rest_confirmed(lines: Optional[list[str]]) -> bool:
+        cleaned = [strip_ansi(l).strip() for l in (lines or []) if strip_ansi(l).strip()]
+        if not cleaned:
+            return False
+        joined = "\n".join(cleaned).lower()
+        refusal = ("you can't rest", "you cannot rest", "too stunned", "hurt far too bad", "in your dreams", "huh?")
+        if any(tok in joined for tok in refusal):
+            return False
+        success = (
+            "you sit down and rest",
+            "you settle down to rest",
+            "you begin resting",
+            "you are now resting",
+            "you are already resting",
+            "you rest.",
+            "you rest!",
+        )
+        return any(tok in joined for tok in success)
+
+    @staticmethod
     def _move_lines_confirmed(lines: Optional[list[str]]) -> bool:
         cleaned = [strip_ansi(l).strip() for l in (lines or []) if strip_ansi(l).strip()]
         if not cleaned:
@@ -4813,7 +4833,7 @@ class SurvivalPlanner:
         if not self.gate.is_on_cooldown("survival:rest"):
             try:
                 rres = await self.gate.send("rest", cooldown_key="survival:rest")
-                if rres.outcome == "ok" and self._wake_or_stand_confirmed(rres.lines):
+                if rres.outcome == "ok" and self._rest_confirmed(rres.lines):
                     commands_sent.append("rest")
                     self.db.update_character_vitals(position="resting")
             except FailedActionError:
