@@ -2297,3 +2297,10 @@ This section records subsequent implementation work without changing the origina
 - Updated the sleep-hazard fixture to return explicit wake and standing replies instead of generic `Ok.`, and added direct tests that generic acknowledgements do not prove rest.
 - Commits: `541204b8` (runtime), `596e3f19` (sleep hazard fixture), `1b1650f7` (CI path), `9a8abbcf` (rest confirmation tests).
 - The earlier 610-test run on `246d6f81` had eight failures, including this rest/wake fixture issue, the old unknown-HP expectation, transport, and the heal simulator fixture. Those failures predate the follow-up corrections; only an exact-head run can establish the remaining count.
+
+
+### Room-special-trigger caller verification — 2026-12-30
+- Continued travel caller tracing found the same result-contract mismatch for special room triggers. `WorldMapper.execute_room_special_trigger` returns `executed=True, moved=False` when the command is accepted but the room does not change. The orchestrator previously set `move_failed=False` from `executed` while counting zero steps, then excluded `room_trigger` from fallback exploration. This could silently treat a no-op trigger as a non-failing travel action.
+- Added `_room_trigger_verified`, requiring both command execution and a verified room change. The travel branch now records failure/recovery unless both are true.
+- Added `test_room_trigger_result_requires_verified_room_change`; orchestrator code/test paths are already included in the functional workflow filter.
+- Commits: `c2cc238d` (runtime), `446e7a1a` (test).
