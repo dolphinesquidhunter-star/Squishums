@@ -83,6 +83,33 @@ class TestNestorBooksAndCommands(unittest.TestCase):
         self.db.close()
         self.tmp.cleanup()
 
+    def test_supplies_live_shop_offer_rejects_cached_stock_and_room_race(self) -> None:
+        room_key = self.db.get_character_state().get("room_key")
+        sent: list[str] = []
+
+        async def transport(cmd: str) -> list[str]:
+            sent.append(cmd)
+            if cmd == "list":
+                return ["5 copper an apple"]
+            return []
+
+        gate = CommandGate(self.db, transport, clock=self.clock)
+        supplies = SuppliesManager(self.db, gate)
+        offer = asyncio.run(supplies._verify_live_shop_offer(room_key, "apple"))
+        self.assertEqual(offer, {"item_name": "an apple", "price": 5, "currency": "copper"})
+        self.assertEqual(sent, ["list"])
+
+        async def changing_transport(cmd: str) -> list[str]:
+            if cmd == "list":
+                self.db.update_character_vitals(room_key="different-room")
+                return ["5 copper an apple"]
+            return []
+
+        gate2 = CommandGate(self.db, changing_transport, clock=self.clock)
+        supplies2 = SuppliesManager(self.db, gate2)
+        rejected = asyncio.run(supplies2._verify_live_shop_offer(room_key, "apple"))
+        self.assertIsNone(rejected)
+
     def test_command_registry_essential_topics_and_immortal_refusal_no_loop(self) -> None:
         for req in ("read", "recite", "drop", "where", "affects", "pcolors", "immprompt"):
             self.assertIn(req, ESSENTIAL_HELP_TOPICS)
