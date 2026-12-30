@@ -40,6 +40,7 @@ from dod_bot_pkg.bosses import BossEngine
 from dod_bot_pkg.catalogue import CatalogueManager
 from dod_bot_pkg.combat import CombatEngine
 from dod_bot_pkg.command_gate import CommandGate, DIRECTION_COMMANDS
+from dod_bot_pkg.crawler import MasterCrawler
 from dod_bot_pkg.config import (
     BotConfig,
     KNOWN_CLASSES,
@@ -433,8 +434,17 @@ class BotBrain:
             world_intel=self.world_intel,
         )
         self.prompt_manager = PromptManager(db=self.db, gate=self.gate)
-        # Static help/SLIST knowledge is supplied in the pre-populated DB; no runtime crawler/importer.
-        self.crawler = None
+        # Live in-game help/SLIST discovery remains available; external corpus importers are removed.
+        self.crawler = MasterCrawler(
+            db=self.db,
+            gate=self.gate,
+            is_stopped=lambda: self.kill_switch_active,
+            quest_report_path=self.config.quest_report_path,
+            is_captures_failing=lambda: self.consecutive_capture_timeouts > 0,
+            knowledge=self.knowledge,
+            world_intel=self.world_intel,
+            wall_clock=self._wall_clock,
+        )
         self.catalogue = CatalogueManager(
             db=self.db,
             gate=self.gate,
