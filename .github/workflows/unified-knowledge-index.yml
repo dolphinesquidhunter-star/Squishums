@@ -4,7 +4,12 @@ on:
   push:
     branches:
       - chatgpt/issue2-functional-work-2026-12-30
+      - chatgpt/issue2-semantic-integration-2026-12-30
     paths:
+      - cartobot-src (3).zip
+      - dod_bot_pkg/cartobot_importer.py
+      - tests/test_knowledge_assimilation_fixes.py
+      - project_knowledge/KNOWLEDGE_INTEGRATION_LEDGER.md
       - scripts/build_unified_knowledge_index.py
       - scripts/ingest_repository_knowledge.py
       - dod_bot_pkg/brain.py
@@ -61,6 +66,8 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_repository_knowledge.py' -v
       - name: Test BotBrain read-only knowledge and planner integration
         run: python -m unittest discover -s tests -p 'test_persistent_knowledge.py' -v
+      - name: Verify authoritative Cartobot (3) source selection and assimilation
+        run: python -m unittest discover -s tests -p 'test_knowledge_assimilation_fixes.py' -v
       - name: Compile all modified ingestion and runtime modules
         run: |
           python -m py_compile \
@@ -74,7 +81,9 @@ jobs:
             dod_bot_pkg/persistent_knowledge.py \
             tests/test_unified_knowledge_index.py \
             tests/test_repository_knowledge.py \
-            tests/test_persistent_knowledge.py
+            tests/test_persistent_knowledge.py \
+            tests/test_knowledge_assimilation_fixes.py \
+            dod_bot_pkg/cartobot_importer.py
       - name: Run the complete offline repository-to-database ingestion pipeline
         run: |
           python - <<'PY'
