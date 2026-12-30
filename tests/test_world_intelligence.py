@@ -609,6 +609,25 @@ class WorldIntelligenceTests(unittest.TestCase):
             "INSERT INTO npc_instructions (npc, text, phrase, context, used, outcome, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             ("North Merchant", "Ask about repairs.", "repairs", "trainer and shop reference", 0, "unknown", "2026-12-28T00:00:00Z", "2026-12-28T00:00:00Z"),
         )
+        self.db.conn.execute(
+            "INSERT INTO scroll_requirements (item_key, item_name, character_name, min_int_seen, result, raw_text, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            ("scroll:scry", "a scroll of scry", "Aldric", 20, "too_low_int", "A scroll of scry requires 20 intelligence.", "2026-12-28T00:00:00Z"),
+        )
+        self.db.conn.execute(
+            """
+            INSERT INTO help_claims (
+                claim_id, topic, entity_type, entity_name, category, predicate,
+                claim_text, source_snippet, source_table, source_command,
+                provenance, verification_status, confidence, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                "claim:scry-spell", "scry", "spell", "Scry", "spell_effect",
+                "effect", "Scry reveals a remote location.", "Scry reveals a remote location.",
+                "help_topics", "help scry", "documented_help", "untested", 0.6,
+                "2026-12-28T00:00:00Z", "2026-12-28T00:00:00Z",
+            ),
+        )
 
         asset_bytes = b"synthetic DOT map bytes"
         asset_sha = hashlib.sha256(asset_bytes).hexdigest()
@@ -663,6 +682,12 @@ class WorldIntelligenceTests(unittest.TestCase):
             area_name="Silverwatch", query="Golem Hunt", limit=12
         )
         self.assertEqual(quest_context["searched_domains"]["quest_catalog"][0]["keyword"], "golem-hunt")
+        spell_context = self.intel.get_persistent_world_context(
+            area_name="Silverwatch", query="Scry", limit=12
+        )
+        self.assertEqual(spell_context["searched_domains"]["help_claims"][0]["entity_type"], "spell")
+        self.assertEqual(spell_context["searched_domains"]["scroll_requirements"][0]["item_name"], "a scroll of scry")
+        self.assertFalse(spell_context["domain_table_presence"]["trainer_locations"])
         self.assertEqual(quest_context["evidence_class"], "offline_database_reference")
         self.assertFalse(quest_context["local_verification_performed"])
 
