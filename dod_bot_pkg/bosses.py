@@ -627,7 +627,35 @@ class BossEngine:
         if consider_text:
             reasons.append(f"consider={tier}")
 
-        base_kill_lvl = mob_level if mob_level is not None else mob_dict.get("kill_level")
+        archive_prior: Optional[dict[str, Any]] = None
+        try:
+            from dod_bot_pkg.knowledge_access import get_repository_mob_prior
+
+            archive_prior = get_repository_mob_prior(self.db, mob_name)
+        except Exception:
+            archive_prior = None
+
+        archive_loss_risk = 0.0
+        archive_level = archive_prior.get("kill_level") if archive_prior else None
+        if archive_prior:
+            arch_deaths = int(archive_prior.get("deaths") or 0)
+            arch_flees = int(archive_prior.get("flees") or 0)
+            if mob_level is None and archive_level is not None:
+                mob_level = int(archive_level)
+            if archive_level is not None:
+                reasons.append(f"cartobot_historical_level={int(archive_level)}")
+            if arch_deaths > 0:
+                reasons.append(f"cartobot_historical_deaths={arch_deaths}")
+            if arch_flees > 0:
+                reasons.append(f"cartobot_historical_flees={arch_flees}")
+            if arch_deaths > 0 or arch_flees > 0:
+                archive_loss_risk = min(2.0, arch_deaths * 0.6 + arch_flees * 0.3)
+
+        base_kill_lvl = (
+            mob_level
+            if mob_level is not None
+            else (mob_dict.get("kill_level") if mob_dict.get("kill_level") is not None else archive_level)
+        )
         mob_wins = int(mob_dict.get("wins_count") or 0)
         mob_flees = int(mob_dict.get("flees_count") or 0)
         mob_deaths = int(mob_dict.get("deaths_count") or 0)
@@ -814,6 +842,7 @@ class BossEngine:
             + burst_ratio
             + len(special_attacks) * 1.2
             + loss_score
+            + archive_loss_risk
         )
         if hp_scale:
             burst_frac = 0.35 if (hp_scale < 100 and deaths == 0 and flees == 0 and not special_attacks) else 0.20
