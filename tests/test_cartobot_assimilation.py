@@ -465,6 +465,7 @@ class TestCartobotAssimilation(unittest.TestCase):
                 result=(
                     ["You are carrying (0/20): nothing."] if c == "inventory"
                     else ["10 copper a scroll of healing"] if c == "list"
+                    else ["Gold: 100"] if c == "score"
                     else ["Come back later, we are closed for the night."] if c.startswith("buy")
                     else ["Ok."]
                 ),
