@@ -11,6 +11,7 @@ and clearly use synthetic fixtures — they do NOT represent live MUD acquisitio
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import tempfile
 import unittest
 from pathlib import Path
@@ -488,10 +489,30 @@ class WorldIntelligenceTests(unittest.TestCase):
 
             # 3. TaskPlanner
             prio = brain.planner.get_knowledge_guided_priorities(
-                {"level": 12, "classes": ["Warrior", "Mage"], "area": "Silverwatch"}
+                {"level": 12, "classes": ["Warrior", "Mage"], "class_name": "Warrior", "area": "Silverwatch", "room_area": "Silverwatch", "room_vnum": 4100}
             )
             self.assertGreaterEqual(len(prio["areas"]), 1)
             self.assertGreaterEqual(len(prio["equipment"]), 1)
+            self.assertEqual(
+                prio["map_assets"][0]["asset_id"],
+                "asset:synthetic-silverwatch-map",
+            )
+            self.assertIn(
+                "asset:synthetic-silverwatch-map",
+                prio["knowledge_context"]["persistent_world_knowledge"]["map_asset_ids"],
+            )
+            # Planning itself carries the persistent knowledge references into the
+            # selected task metadata; no outbound command or live transport is used.
+            player_state = brain.db.get_character_state()
+            player_state.update({
+                "level": 12, "classes": ["Warrior", "Mage"], "class_name": "Warrior",
+                "area": "Silverwatch", "room_area": "Silverwatch", "room_key": "4100",
+                "room_vnum": 4100, "hp_cur": 100, "hp_max": 100,
+                "mp_cur": 100, "mp_max": 100, "moves_cur": 100, "moves_max": 100,
+            })
+            planned = brain.planner.plan_next_task(player_state)
+            planned_context = planned.metadata.get("knowledge_context", {}).get("persistent_world_knowledge", {})
+            self.assertIn("asset:synthetic-silverwatch-map", planned_context.get("map_asset_ids", []))
 
             # 4. CombatEngine
             guidance = brain.combat.get_documented_combat_guidance(
@@ -518,6 +539,108 @@ class WorldIntelligenceTests(unittest.TestCase):
             self.assertGreater(status["world_intelligence"]["relationships_total"], 0)
         finally:
             brain.db.conn.close()
+
+
+    def test_persistent_context_retrieves_exact_map_area_room_and_domains(self) -> None:
+        """Synthetic offline test for persistent DB search and asset lookup."""
+        self.db.upsert_cartobot_area(
+            area="Silverwatch",
+            slug="silverwatch",
+            vnum_min=4100,
+            vnum_max=4102,
+            room_count=3,
+            commit=True,
+        )
+        self.db.upsert_cartobot_room(
+            vnum=4100, name="West Gate", area="Silverwatch",
+            area_slug="silverwatch", flags="danger", visits=17, commit=True,
+        )
+        self.db.upsert_cartobot_room(
+            vnum=4101, name="Town Square", area="Silverwatch",
+            area_slug="silverwatch", flags="", visits=22, commit=True,
+        )
+        self.db.upsert_cartobot_exit(
+            from_vnum=4100, direction="east", to_vnum=4101,
+            is_incomplete=False, raw_token="east", commit=True,
+        )
+        self.db.conn.execute(
+            "INSERT INTO mob_drops (mob_name, item_name, drop_count, last_seen) VALUES (?, ?, ?, ?)",
+            ("Frost Golem", "Runed Iron Blade", 3, "2026-12-28T00:00:00Z"),
+        )
+        self.db.conn.execute(
+            "INSERT INTO shops (shop_key, shopkeeper, room_key, room_vnum, area, raw_list_text, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            ("4101::North Merchant", "North Merchant", "4101", 4101, "Silverwatch", "a steel shield 20 gold", "2026-12-28T00:00:00Z"),
+        )
+        self.db.conn.execute(
+            "INSERT INTO shop_items (shop_key, item_name, price, currency, raw_line, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+            ("4101::North Merchant", "a steel shield", 20, "gold", "a steel shield costs 20 gold", "2026-12-28T00:00:00Z"),
+        )
+        self.db.conn.execute(
+            "INSERT INTO skills (class, type, level, name, adept_pct, min_pos, required_style, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            ("Warrior", "skill", 12, "Shieldbash", 80, "standing", "shield", "2026-12-28T00:00:00Z"),
+        )
+        self.db.conn.execute(
+            "INSERT INTO quest_catalog (title, keyword, raw_text, created_at, updated_at, linked_areas_json, linked_mobs_json) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            ("Golem Hunt", "golem-hunt", "Defeat the Frost Golem in Silverwatch.", "2026-12-28T00:00:00Z", "2026-12-28T00:00:00Z", '["Silverwatch"]', '["Frost Golem"]'),
+        )
+        self.db.conn.execute(
+            "INSERT INTO npc_instructions (npc, text, phrase, context, used, outcome, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            ("North Merchant", "Ask about repairs.", "repairs", "trainer and shop reference", 0, "unknown", "2026-12-28T00:00:00Z", "2026-12-28T00:00:00Z"),
+        )
+
+        asset_bytes = b"synthetic DOT map bytes"
+        asset_sha = hashlib.sha256(asset_bytes).hexdigest()
+        asset_id = "asset:test-silverwatch-map"
+        self.db.upsert_knowledge_asset(
+            asset_id=asset_id,
+            source_path="maps/silverwatch.dot",
+            source_sha256=asset_sha,
+            content=asset_bytes,
+            media_type="text/vnd.graphviz",
+            asset_format="dot",
+            provenance="synthetic_test_fixture",
+            area_slug="silverwatch",
+            area_name="Silverwatch",
+            location_status="exact_area_map",
+            metadata={"evidence_class": "synthetic"},
+        )
+
+        context = self.intel.get_persistent_world_context(
+            area_name="Silverwatch",
+            room_vnum=4100,
+            query="Frost Golem",
+            limit=12,
+        )
+        self.assertTrue(context["area"]["resolved"])
+        self.assertEqual(context["rooms"][0]["vnum"], 4100)
+        self.assertEqual(context["exits"][0]["direction"], "east")
+        self.assertEqual(context["mob_area_association_status"], "not_available_in_capture")
+        self.assertEqual(context["searched_domains"]["mob_drops"][0]["item_name"], "Runed Iron Blade")
+        self.assertEqual(context["map_assets"][0]["asset_id"], asset_id)
+        self.assertFalse(context["map_assets"][0]["verified_locally"])
+        stored = self.db.get_knowledge_asset(asset_id)
+        self.assertEqual(stored["content"], asset_bytes)
+        self.assertEqual(hashlib.sha256(stored["content"]).hexdigest(), asset_sha)
+
+        shop_context = self.intel.get_persistent_world_context(
+            area_name="Silverwatch", query="North Merchant", limit=12
+        )
+        self.assertEqual(shop_context["searched_domains"]["shops"][0]["shopkeeper"], "North Merchant")
+        self.assertEqual(shop_context["searched_domains"]["shop_items"][0]["item_name"], "a steel shield")
+        self.assertEqual(shop_context["searched_domains"]["npc_instructions"][0]["npc"], "North Merchant")
+
+        skill_context = self.intel.get_persistent_world_context(
+            area_name="Silverwatch", query="Shieldbash", limit=12
+        )
+        self.assertEqual(skill_context["searched_domains"]["skills"][0]["name"], "Shieldbash")
+
+        quest_context = self.intel.get_persistent_world_context(
+            area_name="Silverwatch", query="Golem Hunt", limit=12
+        )
+        self.assertEqual(quest_context["searched_domains"]["quest_catalog"][0]["keyword"], "golem-hunt")
+        self.assertEqual(quest_context["evidence_class"], "offline_database_reference")
+        self.assertFalse(quest_context["local_verification_performed"])
+
 
 
 if __name__ == "__main__":
