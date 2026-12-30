@@ -272,7 +272,7 @@ The Issue #2 work continued on a new isolated feature branch rather than changin
 - Base: `6a268363c9425732de23a8c7d5a7cab251cd544e`.
 - Branch: `chatgpt/issue2-functional-work-2026-12-30`.
 - Functional code commit / tested implementation revision: `1426284eec5d8769682df1e0eb5df7215592324b`.
-- [Compare to PR #9 baseline](https://github.com/dolphinesquidhunter-star/Squishums/compare/6a268363c9425732de23a8c7d5a7cab251cd544e...1426284eec5d8769682df1e0eb5df7215592324b): 18 commits ahead, 0 behind, 10 changed files.
+- [Compare to PR #9 baseline at the implementation-test commit](https://github.com/dolphinesquidhunter-star/Squishums/compare/6a268363c9425732de23a8c7d5a7cab251cd544e...1426284eec5d8769682df1e0eb5df7215592324b): 18 commits ahead, 0 behind, 10 changed files.
 - [Exact-head functional Actions run](https://github.com/dolphinesquidhunter-star/Squishums/actions/runs/52674699064), job `163014080684`: success.
 
 ### Functional changes
@@ -287,7 +287,7 @@ Added character-keyed inventory/equipment snapshot and event tables. Complete in
 
 The mounted original operational DB is `07ce7c30e940f35a3e21f72ca13df5bc44af034047af88476583fbc03fe43712` (138,002,432 bytes); it remains unchanged. Read-only audit: 142 user tables, 181 indexes, integrity `ok`, no FK violations. The before-import backup has the same SHA.
 
-The isolated destination `dod_master_issue2_functional.db` has SHA-256 `9d063b45b4ca32783ef53cadc5ad1b9f8e359256a3526615d75b87d26c8b5f43` (162,684,928 bytes), integrity `ok`, 0 FK violations. The one-time importer populated 20,412 records in 10 datasets and 185 assets, zero rejected records, zero asset hash failures. Two subsequent runs added zero records/assets and reported all records/assets unchanged. First manifest SHA-256 `839fd951fff36cf9e6c61eb23ceec5594e38013dd0261cda1259927cdae27179`; repeat manifest `aeab107cf1d7a60754a24c15470776c78d3a964c4a6069311cf8ea6c7efd8b23`.
+The isolated destination `dod_master_issue2_functional.db` has SHA-256 `9d063b45b4ca32783ef53cadc5ad1b9f8e359256a3526615d75b87d26c8b5f43` (162,684,928 bytes), integrity `ok`, 0 FK violations. The one-time importer populated 20,412 records in 10 datasets and 185 assets, zero rejected records, zero asset hash failures. Two subsequent runs added zero record/asset payloads and reported all records/assets unchanged. The first repeat completed 185 asset source-to-record mapping rows missing from the first-run export (20,412 mappings initially; 20,597 thereafter). The second repeat preserved 20,597 mappings. The run journal is append-only and the SQLite file SHA changes per run; logical payload idempotency is established after this mapping reconciliation, not byte-for-byte file idempotency. First run manifest-core SHA-256 `839fd951fff36cf9e6c61eb23ceec5594e38013dd0261cda1259927cdae27179`; reconciled repeat manifest-core SHA-256 `aeab107cf1d7a60754a24c15470776c78d3a964c4a6069311cf8ea6c7efd8b23`. The first `source-to-record.jsonl` has 20,412 lines; repeat exports have 20,597, including all 185 binary assets.
 
 Critical ingestion gap remains: zero archived rooms/exits match the operational local room/exit keys, 178 of 6,524 archived exits are incomplete, and historic routes cannot be safely promoted to live routes. Screenshot/map assets are hashed and retained, but exact room association is incomplete. Shops and shop_items have zero source rows. The original source DB and Cartobot capture source were never opened for write.
 
@@ -301,7 +301,7 @@ Run [52674699064](https://github.com/dolphinesquidhunter-star/Squishums/actions/
 - `test_command_gate.py`: 3 tests.
 - `test_brain.py`: 6 tests.
 - Python compilation of changed runtime modules and tests.
-- `git diff --check origin/main...HEAD`.
+- `git diff --check origin/main...HEAD` (passed on the exact implementation test SHA before the ledger/register-only follow-up; a fresh combined run will validate the final document edits).
 
 All 36 tests are synthetic or isolated/offline tests. The pass is not live gameplay evidence and does not prove a complete historical-log replay through the full BrainBot loop. No live MUD connection or command was attempted.
 
@@ -312,4 +312,3 @@ Earlier sections accurately describe what the PR #9 documentation-only branch ha
 ### Remaining blockers
 
 Private repository `Squishums-private-data` returned API 404 through the authenticated GitHub connection, and unmounted Google Drive materials are not covered by the 13-item mounted inventory. Do not treat inaccessible locations as empty. The complete source inventory/coverage, claim-level ingestion disposition, full hash-pinned runtime replay, full causal item lifecycle reconciliation, real restoration exercise, and earned progression/remort evidence remain outstanding. All 21 acceptance groups remain **BLOCKED**; none is PASS.
-
