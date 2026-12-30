@@ -1368,6 +1368,34 @@ CREATE TABLE IF NOT EXISTS character_inventory_events (
 CREATE INDEX IF NOT EXISTS idx_character_inventory_events
     ON character_inventory_events(character_key, created_at);
 
+CREATE TABLE IF NOT EXISTS knowledge_assets (
+    asset_id TEXT PRIMARY KEY,
+    source_path TEXT NOT NULL,
+    source_sha256 TEXT NOT NULL,
+    byte_size INTEGER NOT NULL,
+    media_type TEXT NOT NULL,
+    asset_format TEXT NOT NULL,
+    width INTEGER,
+    height INTEGER,
+    area_slug TEXT,
+    area_name TEXT,
+    room_vnum INTEGER,
+    location_status TEXT NOT NULL DEFAULT 'unresolved',
+    metadata_json TEXT NOT NULL DEFAULT '{}',
+    provenance TEXT NOT NULL,
+    source_commit TEXT,
+    content BLOB NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE(source_path, source_sha256)
+);
+CREATE INDEX IF NOT EXISTS idx_knowledge_assets_area
+    ON knowledge_assets(area_slug, asset_format);
+CREATE INDEX IF NOT EXISTS idx_knowledge_assets_room
+    ON knowledge_assets(room_vnum);
+CREATE INDEX IF NOT EXISTS idx_knowledge_assets_hash
+    ON knowledge_assets(source_sha256);
+
 CREATE TABLE IF NOT EXISTS gear_want_list (
     item_name TEXT PRIMARY KEY,
     item_key TEXT,
@@ -10057,6 +10085,118 @@ class BotDatabase:
             details={"slots": normalized, "slot_count": len(normalized)},
         )
         return True
+
+    def upsert_knowledge_asset(
+        self,
+        *,
+        asset_id: str,
+        source_path: str,
+        source_sha256: str,
+        content: bytes,
+        media_type: str,
+        asset_format: str,
+        provenance: str,
+        area_slug: Optional[str] = None,
+        area_name: Optional[str] = None,
+        room_vnum: Optional[int] = None,
+        location_status: str = "unresolved",
+        width: Optional[int] = None,
+        height: Optional[int] = None,
+        metadata: Optional[dict[str, Any]] = None,
+        source_commit: Optional[str] = None,
+        commit: bool = True,
+    ) -> dict[str, str]:
+        """Persist one immutable binary asset version, idempotent by path + SHA-256."""
+        prior = self.conn.execute(
+            "SELECT asset_id FROM knowledge_assets WHERE source_path = ? AND source_sha256 = ?",
+            (str(source_path), str(source_sha256)),
+        ).fetchone()
+        if prior:
+            return {"status": "unchanged", "asset_id": str(prior["asset_id"])}
+        prior_path = self.conn.execute(
+            "SELECT 1 FROM knowledge_assets WHERE source_path = ? LIMIT 1",
+            (str(source_path),),
+        ).fetchone()
+        now = utc_now_iso()
+        self.conn.execute(
+            """
+            INSERT INTO knowledge_assets (
+                asset_id, source_path, source_sha256, byte_size, media_type,
+                asset_format, width, height, area_slug, area_name, room_vnum,
+                location_status, metadata_json, provenance, source_commit,
+                content, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                str(asset_id), str(source_path), str(source_sha256), len(content),
+                str(media_type), str(asset_format).lower(), width, height,
+                str(area_slug) if area_slug else None,
+                str(area_name) if area_name else None,
+                int(room_vnum) if room_vnum is not None else None,
+                str(location_status or "unresolved"),
+                json.dumps(metadata or {}, ensure_ascii=False, sort_keys=True),
+                str(provenance), str(source_commit) if source_commit else None,
+                sqlite3.Binary(content), now, now,
+            ),
+        )
+        if commit:
+            self.conn.commit()
+        return {
+            "status": "new_version" if prior_path else "inserted",
+            "asset_id": str(asset_id),
+        }
+
+    def get_knowledge_asset(self, asset_id: str) -> Optional[dict[str, Any]]:
+        row = self.conn.execute(
+            "SELECT * FROM knowledge_assets WHERE asset_id = ?",
+            (str(asset_id),),
+        ).fetchone()
+        if not row:
+            return None
+        result = dict(row)
+        try:
+            result["metadata"] = json.loads(result.pop("metadata_json") or "{}")
+        except (TypeError, ValueError):
+            result["metadata"] = {}
+        return result
+
+    def list_knowledge_assets(
+        self,
+        *,
+        area_slug: Optional[str] = None,
+        asset_format: Optional[str] = None,
+        limit: int = 5000,
+    ) -> list[dict[str, Any]]:
+        clauses: list[str] = []
+        params: list[Any] = []
+        if area_slug is not None:
+            clauses.append("area_slug = ?")
+            params.append(str(area_slug))
+        if asset_format is not None:
+            clauses.append("asset_format = ?")
+            params.append(str(asset_format).lower())
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        params.append(max(1, min(int(limit), 50000)))
+        rows = self.conn.execute(
+            f"""
+            SELECT asset_id, source_path, source_sha256, byte_size, media_type,
+                   asset_format, width, height, area_slug, area_name, room_vnum,
+                   location_status, metadata_json, provenance, source_commit,
+                   created_at, updated_at
+            FROM knowledge_assets {where}
+            ORDER BY source_path, source_sha256 LIMIT ?
+            """,
+            tuple(params),
+        ).fetchall()
+        out: list[dict[str, Any]] = []
+        for row in rows:
+            item = dict(row)
+            try:
+                item["metadata"] = json.loads(item.pop("metadata_json") or "{}")
+            except (TypeError, ValueError):
+                item["metadata"] = {}
+            out.append(item)
+        return out
 
     def replace_gear_want_list(self, entries: list[dict[str, Any]]) -> None:
         self.conn.execute("DELETE FROM gear_want_list")
