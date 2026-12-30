@@ -72,6 +72,14 @@ class ZeroImporterContractTests(unittest.TestCase):
         self.assertNotIn("CartobotSyncManager", brain)
         self.assertNotIn("import_cartobot_web_snapshot", brain)
 
+    def test_live_crawler_retains_help_quest_and_world_index_finalization(self) -> None:
+        crawler = (PACKAGE / "crawler.py").read_text(encoding="utf-8")
+        self.assertIn("self.quest_catalog.scan_help_topics()", crawler)
+        self.assertIn("self.knowledge.extract_from_all_help_topics()", crawler)
+        self.assertIn("self.world_intel.index_all_help_topics(incremental=True)", crawler)
+        self.assertIn("self.world_intel.ingest_structured_tables()", crawler)
+        self.assertIn("self.quest_catalog.write_quest_report(self.quest_report_path)", crawler)
+
     def test_startup_has_no_knowledge_capture_or_class_slist_preload(self) -> None:
         brain = (PACKAGE / "brain.py").read_text(encoding="utf-8")
         self.assertNotIn("_startup_minimal_knowledge", brain)
