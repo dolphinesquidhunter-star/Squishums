@@ -119,6 +119,10 @@ rooms,30,30,0
 runs,147,34,0
 scroll_requirements,0,7,0
 secret_discoveries,31,7,0
+shop_items,0,10,1
+shops,0,7,0
+sim_verification_runs,0,17,0
+sim_verification_steps,0,14,1
 skill_performance,5,12,0
 skills,1371,6,0
 socials_headers,690,2,0
