@@ -7,6 +7,14 @@ on:
       - chatgpt/cartobot-index-runtime-bridge-pr11-20261230
     paths:
       - dod_bot_pkg/brain.py
+      - dod_bot_pkg/knowledge.py
+      - dod_bot_pkg/cartobot_web.py
+      - dod_bot_pkg/skills.py
+      - dod_bot_pkg/db_verify.py
+      - dod_bot_pkg/knowledge.py
+      - dod_bot_pkg/cartobot_web.py
+      - dod_bot_pkg/skills.py
+      - dod_bot_pkg/db_verify.py
       - dod_bot_pkg/planner.py
       - dod_bot_pkg/db.py
       - dod_bot_pkg/knowledge_access.py
@@ -51,7 +59,11 @@ jobs:
             dod_bot_pkg/db.py \
             dod_bot_pkg/knowledge_access.py \
             dod_bot_pkg/persistent_knowledge.py \
-            dod_bot_pkg/repository_index_adapter.py
+            dod_bot_pkg/repository_index_adapter.py \
+            dod_bot_pkg/knowledge.py \
+            dod_bot_pkg/cartobot_web.py \
+            dod_bot_pkg/skills.py \
+            dod_bot_pkg/db_verify.py
       - name: Test read-only persistent knowledge access
         run: python -m unittest discover -s tests -p 'test_persistent_knowledge.py' -v
       - name: Test BotBrain does not ingest or mutate knowledge at startup
@@ -59,6 +71,11 @@ jobs:
       - name: Enforce importer-free runtime startup
         run: |
           test ! -e scripts/ingest_repository_knowledge.py
-          ! grep -En 'ingest_repository_knowledge|import_cartobot_repository_archive|rebuild_search_index|seed_player_knowledge|seed_empirical_knowledge|seed_cartobot_knowledge|assimilate_repository_knowledge|CartobotSyncManager' dod_bot_pkg/brain.py
+          test ! -e dod_bot_pkg/cartobot_importer.py
+          test ! -e dod_bot_pkg/egg_importer.py
+          test ! -e dod_bot_pkg/repository_knowledge.py
+          test ! -e dod_bot_pkg/db_import_verify.py
+          test ! -e scripts/build_unified_knowledge_index.py
+          ! grep -R -n -E 'import_slist_capture|import_cartobot_web_snapshot|CartobotSyncManager|extract_db_archive_safely|consolidate_staged_wal_snapshot|def seed_player_knowledge|def seed_empirical_log_knowledge|def seed_cartobot_knowledge|def seed_player_claims|def seed_empirical_knowledge|def seed_cartobot_knowledge' dod_bot_pkg/
       - name: Check patch whitespace
         run: git diff --check
