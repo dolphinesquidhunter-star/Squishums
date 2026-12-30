@@ -551,6 +551,54 @@ class KnowledgeRepository:
             "git_blob_sha": row["git_blob_sha"],
         }
 
+    def list_database_binary_assets(
+        self, *, source_table: Optional[str] = None, limit: int = 100
+    ) -> list[dict[str, Any]]:
+        """List byte-exact BLOB assets held in source database tables."""
+        if not self._table_exists("botbrain_knowledge_binary_assets"):
+            return []
+        clauses = ["1=1"]
+        args: list[Any] = []
+        if source_table:
+            clauses.append("source_table=?")
+            args.append(str(source_table))
+        args.append(max(1, min(int(limit), 5000)))
+        rows = self.conn.execute(
+            "SELECT source_table,source_key,source_column,content_sha256,byte_size,"
+            "media_type,evidence_class,indexed_at_utc "
+            "FROM botbrain_knowledge_binary_assets WHERE " + " AND ".join(clauses) +
+            " ORDER BY source_table,source_key,source_column LIMIT ?",
+            tuple(args),
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+    def get_database_binary_asset_bytes(
+        self, source_table: str, source_key: str, source_column: str
+    ) -> Optional[dict[str, Any]]:
+        """Return an original DB BLOB only after exact SHA-256 and byte-length verification."""
+        if not self._table_exists("botbrain_knowledge_binary_assets"):
+            return None
+        row = self.conn.execute(
+            "SELECT source_table,source_key,source_column,content_sha256,byte_size,"
+            "media_type,evidence_class,content FROM botbrain_knowledge_binary_assets "
+            "WHERE source_table=? AND source_key=? AND source_column=?",
+            (str(source_table),str(source_key),str(source_column)),
+        ).fetchone()
+        if row is None:
+            return None
+        payload = bytes(row["content"])
+        actual = hashlib.sha256(payload).hexdigest()
+        if actual != str(row["content_sha256"]) or len(payload) != int(row["byte_size"]):
+            raise ValueError(
+                f"Database asset integrity mismatch for {source_table}/{source_key}/{source_column}"
+            )
+        return {
+            "source_table":row["source_table"],"source_key":row["source_key"],
+            "source_column":row["source_column"],"content":payload,
+            "content_sha256":actual,"byte_size":len(payload),
+            "media_type":row["media_type"],"evidence_class":row["evidence_class"],
+        }
+
     def get_historical_dashboard(self) -> Optional[dict[str, Any]]:
         payload = self.db.get_kv("cartobot_repository_dashboard")
         return payload if isinstance(payload, dict) else None
