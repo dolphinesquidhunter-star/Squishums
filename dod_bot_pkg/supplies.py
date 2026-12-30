@@ -2357,7 +2357,7 @@ class SuppliesManager:
                     try:
                         inventory_before = await self._refresh_live_inventory_for_purchase()
                         if inventory_before is None:
-                        continue
+                            continue
                         item_name_for_delta = str(live_offer["item_name"])
                         count_before = self._inventory_item_count(inventory_before, item_name_for_delta)
                         res, _, shop_shut = await execute_buy_exact(
@@ -2371,12 +2371,12 @@ class SuppliesManager:
                                 clk = getattr(self.gate, "_clock", None)
                                 now_clk = clk() if clk is not None else self._now_utc()
                                 self.gate._cooldowns[shop_key_cd.lower()] = (1, now_clk + 300.0)
-                        continue
+                            continue
                         if res is None:
-                        continue
+                            continue
                         joined_buy = "\n".join(strip_ansi(l) for l in (res.lines or []))
                         if SHOP_BUY_REFUSE_RE.search(joined_buy) or not SHOP_BUY_CONFIRM_RE.search(joined_buy):
-                        continue
+                            continue
                         if res.outcome == "ok":
                             inventory_after = await self._refresh_live_inventory_for_purchase()
                             if (
@@ -2387,7 +2387,7 @@ class SuppliesManager:
                                     "Shop buy confirmation lacked a verified inventory increase for %s; "
                                     "leaving purchase accounting unchanged", item_name_for_delta
                                 )
-                        continue
+                            continue
                             self._debit_currency(live_price, cur_unit)
                             self.db.upsert_consumable(
                                 item_key=c["item_key"],
