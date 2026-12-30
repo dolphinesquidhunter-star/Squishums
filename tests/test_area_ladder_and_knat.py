@@ -198,6 +198,81 @@ class TestAreaLadderAndKnatSurvey(unittest.TestCase):
         tf_after = self.db.get_area_ladder("Tropical Forest")[0]
         self.assertEqual(int(tf_after["verified"]), 1)
 
+    def test_route_hint_fails_closed_without_exits_and_without_destination_confirmation(self) -> None:
+        origin = self.db.upsert_room(901, "Origin Room", "Start Zone", description="A quiet origin.", visited=True)
+        destination = self.db.upsert_room(902, "Unconfirmed Room", "Other Zone", description="A quiet destination.")
+        self.db.update_character_vitals(
+            room_vnum=901, room_title="Origin Room", room_area="Start Zone", room_key=origin,
+            position="standing", in_combat=0,
+        )
+        sent: list[str] = []
+
+        async def transport(cmd: str) -> list[str]:
+            sent.append(cmd)
+            if cmd == "look":
+                return ["Origin Room", "A quiet origin.", "Exits: north"]
+            if cmd == "north":
+                self.db.update_character_vitals(
+                    room_vnum=902, room_title="Unconfirmed Room", room_area="Other Zone",
+                    room_key=destination,
+                )
+                return [
+                    "Unconfirmed Room", "A quiet destination.", "Exits: south",
+                    "[100/100hp 100/100mana 100/100mv Room: <#902> ] >",
+                ]
+            return ["Ok."]
+
+        stack = self._build_stack(transport)
+        # No recorded exits is not permission to follow a seeded route.
+        blocked = asyncio.run(stack["ladder"].follow_route_hint(
+            "Target Zone", mapper=stack["mapper"], route_hint="north",
+        ))
+        self.assertFalse(blocked["arrived"])
+        self.assertFalse(blocked["verified"])
+        self.assertIn("unverified_exit", blocked["reason"])
+        self.assertEqual(sent, [])
+
+        # Even after a valid, verified edge is traversed, missing destination
+        # markers must not be reported as arrival.
+        self.db.upsert_room_exit(origin, "north", to_room_key=destination, to_vnum=902, verified=True)
+        unconfirmed = asyncio.run(stack["ladder"].follow_route_hint(
+            "Target Zone", mapper=stack["mapper"], route_hint="north",
+            confirm_markers=("marker-that-is-not-present",),
+        ))
+        self.assertFalse(unconfirmed["arrived"])
+        self.assertFalse(unconfirmed["verified"])
+        self.assertEqual(unconfirmed["reason"], "destination_unconfirmed")
+
+    def test_transport_dock_cue_without_room_change_is_not_verified_arrival(self) -> None:
+        room_key = self.db.upsert_room(910, "Harbor", "Knat", description="A busy harbor.", visited=True)
+        self.db.update_character_vitals(
+            room_vnum=910, room_title="Harbor", room_area="Knat", room_key=room_key,
+            position="standing", in_combat=0,
+        )
+        sent: list[str] = []
+
+        async def transport(cmd: str) -> list[str]:
+            sent.append(cmd)
+            if cmd == "board ferry":
+                return ["The ferry pulls away.", "We have docked at the far pier."]
+            if cmd == "look":
+                return [
+                    "Harbor", "A busy harbor.", "Exits: north",
+                    "[100/100hp 100/100mana 100/100mv Room: <#910> ] >",
+                ]
+            return ["Ok."]
+
+        stack = self._build_stack(transport)
+        result = asyncio.run(stack["mapper"].board_transport({
+            "room_key": room_key, "transport_type": "ferry",
+            "board_command": "board ferry", "fare_copper": 0,
+        }))
+        self.assertTrue(result["boarded"])
+        self.assertFalse(result["docked"])
+        self.assertFalse(result["verified"])
+        self.assertEqual(result["reason"], "dock_cue_without_room_change")
+        self.assertEqual(result["room_key"], room_key)
+
     def test_planner_leaves_keep_when_xp_drops_or_level_exceeds_leave_keep_level(self) -> None:
         r_keep = self.db.upsert_room(1607, "Courtyard", "Hobgoblin Keep", visited=True)
         self.db.upsert_area("Hobgoblin Keep", level_range="1-12", raw_line="Hobgoblin Keep 1-12", rec_min_level=1, rec_max_level=12)
