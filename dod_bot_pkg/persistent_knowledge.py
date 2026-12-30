@@ -110,6 +110,33 @@ class PersistentKnowledgeStore:
         except (TypeError, ValueError):
             return {}
 
+    @staticmethod
+    def _mob_key(value: Any) -> str:
+        tokens = PersistentKnowledgeStore._normal(value).split()
+        while tokens and tokens[0] in {"a", "an", "the"}:
+            tokens.pop(0)
+        return " ".join(tokens)
+
+    def _matching_mob_rows(self, table: str, name_columns: tuple[str, ...], mob_name: str,
+                           *, limit: int = 100) -> list[dict[str, Any]]:
+        """Exact normalized mob identity lookup; avoids broad substring false positives."""
+        columns = self._columns(table)
+        if not columns:
+            return []
+        usable = [column for column in name_columns if column in columns]
+        if not usable:
+            return []
+        wanted = self._mob_key(mob_name)
+        if not wanted:
+            return []
+        rows = self.conn.execute(f'SELECT * FROM "{table}" LIMIT ?', (max(1, min(limit, 500)),)).fetchall()
+        matches = []
+        for row in rows:
+            item = dict(row)
+            if any(self._mob_key(item.get(column)) == wanted for column in usable):
+                matches.append(item)
+        return matches
+
     def _records(
         self, dataset: str, *, query: Optional[str] = None,
         area: Optional[str] = None, room_vnum: Optional[int] = None,
@@ -393,49 +420,203 @@ class PersistentKnowledgeStore:
         return item
 
     def mob_guidance(self, mob_name: str, *, character_level: Optional[int] = None) -> dict[str, Any]:
-        """Historical guidance is advisory only; it never excludes or authorizes an attack."""
-        clean = self._normal(mob_name)
+        """Combine historical Cartobot reference and exact operational observations.
+
+        This is advisory context only. It cannot authorize an attack, exclude a target,
+        or replace current live consider/safety/CommandGate checks.
+        """
+        clean = self._mob_key(mob_name)
         if not clean:
-            return {"matched": False, "advisory_caution": False}
-        scored = []
-        for record in self.search_mobs(clean, limit=12):
+            return {"matched": False, "advisory_caution": False, **self.provenance}
+
+        cartobot_matches = []
+        for record in self.search_mobs(clean, limit=100):
             payload = record["payload"]
-            line = self._normal(payload.get("mob_line"))
-            keyword = self._normal(payload.get("keyword"))
-            if clean in line:
-                rank = 3
-            elif line and any(token in line for token in clean.split()):
-                rank = 2
-            elif keyword and (keyword in clean.split() or clean in keyword):
-                rank = 1
-            else:
-                continue
-            deaths = int(payload.get("deaths") or 0)
-            wins = int(payload.get("wins") or 0)
+            candidates = (
+                self._mob_key(payload.get("mob_line")),
+                self._mob_key(payload.get("keyword")),
+                self._mob_key(record.get("entity_name")),
+            )
+            if clean in candidates:
+                cartobot_matches.append(record)
+
+        ops_danger = self._matching_mob_rows("mob_danger_stats", ("mob_name",), mob_name)
+        ops_mobs = self._matching_mob_rows("mobs", ("name",), mob_name)
+        ops_encounters = self._matching_mob_rows(
+            "mob_encounters", ("mob_name", "norm_mob_name"), mob_name
+        )
+        ops_deaths = self._matching_mob_rows("death_analyses", ("mob_name",), mob_name)
+        ops_kills = self._matching_mob_rows("kill_history", ("mob_name",), mob_name)
+        ops_spawns = self._matching_mob_rows("mob_spawns", ("mob_name",), mob_name)
+        ops_respawns = self._matching_mob_rows("mob_respawns", ("mob_name",), mob_name)
+
+        ranked = []
+        for record in cartobot_matches:
+            payload = record["payload"]
+            line = self._mob_key(payload.get("mob_line"))
+            keyword = self._mob_key(payload.get("keyword"))
+            rank = 3 if clean == line else (2 if clean == self._mob_key(record.get("entity_name")) else 1)
+            try:
+                deaths = int(payload.get("deaths") or 0)
+                wins = int(payload.get("wins") or 0)
+                flees = int(payload.get("flees") or 0)
+            except (TypeError, ValueError):
+                deaths = wins = flees = 0
             kill_level = payload.get("kill_level")
             under_estimate = False
             try:
-                under_estimate = character_level is not None and kill_level is not None and int(character_level) < int(kill_level)
+                under_estimate = (
+                    character_level is not None and kill_level is not None
+                    and int(character_level) < int(kill_level)
+                )
             except (TypeError, ValueError):
                 pass
-            scored.append((rank, int(deaths > wins or under_estimate), record, deaths, wins, kill_level, under_estimate))
-        if not scored:
-            return {"matched": False, "advisory_caution": False, **self.provenance}
-        scored.sort(key=lambda x: (-x[0], -x[1], x[2]["record_id"]))
-        _, _, record, deaths, wins, kill_level, under_estimate = scored[0]
-        return {
-            "matched": True, "mob_name": mob_name,
-            "source_mob_line": record["payload"].get("mob_line"),
-            "wins": wins, "deaths": deaths,
-            "flees": int(record["payload"].get("flees") or 0),
-            "kill_level_estimate": kill_level,
-            "character_level": character_level,
-            "under_kill_level_estimate": under_estimate,
-            "advisory_caution": bool(deaths > wins or under_estimate),
+            ranked.append((rank, int(deaths > wins or under_estimate), record,
+                           deaths, wins, flees, kill_level, under_estimate, keyword))
+        ranked.sort(key=lambda x: (-x[0], -x[1], x[2]["record_id"]))
+        chosen = ranked[0] if ranked else None
+
+        def _int_sum(rows: list[dict[str, Any]], key: str) -> int:
+            total = 0
+            for row in rows:
+                try:
+                    total += int(row.get(key) or 0)
+                except (TypeError, ValueError):
+                    pass
+            return total
+
+        danger_deaths = max(
+            (_int_sum([row], "deaths") for row in ops_danger), default=0
+        )
+        mob_deaths = _int_sum(ops_mobs, "deaths_count")
+        mob_wins = _int_sum(ops_mobs, "wins_count")
+        mob_flees = _int_sum(ops_mobs, "flees_count")
+        clean_encounters = [
+            row for row in ops_encounters
+            if str(row.get("measurement_confidence") or "").lower() == "clean"
+        ]
+        outcomes: dict[str, int] = {}
+        for row in ops_encounters:
+            outcome = str(row.get("outcome") or "unknown").lower()
+            outcomes[outcome] = outcomes.get(outcome, 0) + 1
+
+        advisory_caution = bool(
+            (chosen and (chosen[3] > chosen[4] or chosen[7]))
+            or danger_deaths > 0 or mob_deaths > 0 or bool(ops_deaths)
+        )
+        danger_profiles = []
+        for row in ops_danger:
+            danger_profiles.append({
+                "mob_name": row.get("mob_name"),
+                "danger_score": row.get("danger_score"),
+                "max_burst": row.get("max_burst"),
+                "avg_dpr": row.get("avg_dpr"),
+                "special_attacks": self._loads(row.get("special_attacks_json"))
+                    if isinstance(row.get("special_attacks_json"), str)
+                    and str(row.get("special_attacks_json")).lstrip().startswith("{")
+                    else row.get("special_attacks_json"),
+                "deaths": row.get("deaths"), "flees": row.get("flees"),
+                "victories": row.get("victories"), "is_boss": row.get("is_boss"),
+                "notes": row.get("notes"), "updated_at": row.get("updated_at"),
+                "source_table": "mob_danger_stats",
+                "evidence_class": "derived_operational_combat_observation",
+            })
+
+        clean_metrics = {
+            "sample_count": len(clean_encounters),
+            "avg_clean_damage_taken": (
+                sum(float(row.get("clean_damage_taken") or 0) for row in clean_encounters)
+                / len(clean_encounters) if clean_encounters else None
+            ),
+            "max_clean_burst": max(
+                (int(row.get("clean_max_burst") or 0) for row in clean_encounters),
+                default=None,
+            ) if clean_encounters else None,
+            "clean_outcomes": {
+                key: sum(1 for row in clean_encounters
+                         if str(row.get("outcome") or "unknown").lower() == key)
+                for key in sorted({str(row.get("outcome") or "unknown").lower() for row in clean_encounters})
+            },
+        }
+
+        matched = bool(chosen or ops_danger or ops_mobs or ops_encounters or ops_deaths
+                       or ops_kills or ops_spawns or ops_respawns)
+        result: dict[str, Any] = {
+            "matched": matched, "mob_name": mob_name,
+            "advisory_caution": advisory_caution,
             "policy": "secondary_planner_tiebreak_only_never_autonomous_exclusion",
-            "source_record_key": record["source_record_key"],
+            "operational_observations": {
+                "danger_profiles": danger_profiles,
+                "mob_counters": [{
+                    "mob_name": row.get("name"), "mob_level": row.get("mob_level"),
+                    "kill_level": row.get("kill_level"), "wins": row.get("wins_count"),
+                    "flees": row.get("flees_count"), "deaths": row.get("deaths_count"),
+                    "mauled_count": row.get("mauled_count"),
+                    "source_table": "mobs", "evidence_class": "historical_operational_observation",
+                } for row in ops_mobs],
+                "encounter_count": len(ops_encounters),
+                "clean_encounter_metrics": clean_metrics,
+                "encounter_outcomes": outcomes,
+                "measurement_confidence_counts": {
+                    level: sum(1 for row in ops_encounters
+                               if str(row.get("measurement_confidence") or "unknown").lower() == level)
+                    for level in sorted({str(row.get("measurement_confidence") or "unknown").lower()
+                                         for row in ops_encounters})
+                },
+                "death_analysis_count": len(ops_deaths),
+                "death_analyses": [{
+                    "ts": row.get("ts"), "level": row.get("level"), "area": row.get("area"),
+                    "room_vnum": row.get("room_vnum"), "primary_cause": row.get("primary_cause"),
+                    "evidence": row.get("evidence_json"), "recommendations": row.get("recommendations_json"),
+                    "source_table": "death_analyses", "evidence_class": "historical_death_analysis",
+                } for row in ops_deaths[:10]],
+                "kill_history_count": len(ops_kills),
+                "kill_history": [{
+                    "ts": row.get("ts"), "room_vnum": row.get("room_vnum"),
+                    "area": row.get("area"), "xp_gained": row.get("xp_gained"),
+                    "time_to_kill_sec": row.get("time_to_kill_sec"),
+                    "damage_taken": row.get("damage_taken"), "source_table": "kill_history",
+                    "evidence_class": "historical_operational_observation",
+                } for row in ops_kills[:10]],
+                "spawn_locations": [{
+                    "room_vnum": row.get("room_vnum"), "room_key": row.get("room_key"),
+                    "area": row.get("area"), "seen_count": row.get("seen_count"),
+                    "state": row.get("state"), "confidence": row.get("confidence"),
+                    "source_table": "mob_spawns",
+                } for row in ops_spawns[:20]],
+                "respawn_observations": [{
+                    "area": row.get("area"), "room_key": row.get("room_key"),
+                    "avg_respawn_sec": row.get("avg_respawn_sec"),
+                    "min_respawn_sec": row.get("min_respawn_sec"),
+                    "max_respawn_sec": row.get("max_respawn_sec"),
+                    "samples": row.get("samples"), "source_table": "mob_respawns",
+                } for row in ops_respawns[:20]],
+                "evidence_class": "mixed_historical_operational_observations",
+                "verification_status": "documented_not_live_verified",
+            },
             **self.provenance,
         }
+        if chosen:
+            _, _, record, deaths, wins, flees, kill_level, under_estimate, keyword = chosen
+            result.update({
+                "source_mob_line": record["payload"].get("mob_line"),
+                "wins": wins, "deaths": deaths, "flees": flees,
+                "kill_level_estimate": kill_level, "character_level": character_level,
+                "under_kill_level_estimate": under_estimate,
+                "source_record_key": record["source_record_key"],
+                "source_record_sha256": record["record_sha256"],
+                "cartobot_snapshot_id": record["payload"].get("snapshot_id"),
+            })
+        else:
+            result.update({
+                "under_kill_level_estimate": False,
+                "source_record_key": None,
+                "source_record_sha256": None,
+            })
+        result["observed_deaths"] = max(danger_deaths, mob_deaths)
+        result["observed_wins"] = mob_wins
+        result["observed_flees"] = mob_flees
+        return result
 
     def find_route(self, from_vnum: int, to_vnum: int, *, max_nodes: int = 10000) -> dict[str, Any]:
         """Return an archive graph route labelled unreconciled; never a sendable command plan."""
