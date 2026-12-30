@@ -1847,10 +1847,23 @@ class BotBrain:
             _epath = resolve_egg_path()
             if _epath.exists():
                 _egg_hash = _hashlib.sha256(_epath.read_bytes()).hexdigest()
+                _egg_ledger_complete = (
+                    isinstance(_egg_ledger, dict)
+                    and _egg_ledger.get("complete") is True
+                    and int(_egg_ledger.get("hlist_entries_parsed") or -1)
+                    == int(_egg_ledger.get("hlist_declared_total") or -2)
+                    and int(_egg_ledger.get("sweeper_requests_parsed") or -1)
+                    == int(_egg_ledger.get("sweeper_declared_total") or -2)
+                    and int(_egg_ledger.get("help_entries_parsed") or 0)
+                    + len(_egg_ledger.get("duplicate_topics") or [])
+                    == int(_egg_ledger.get("sweeper_requests_parsed") or -1)
+                    and not (_egg_ledger.get("duplicate_conflicts") or [])
+                )
                 if (
                     not isinstance(_egg_ledger, dict)
                     or _egg_ledger.get("importer_version") != EGG_IMPORTER_VERSION
                     or _egg_ledger.get("file_hash") != _egg_hash
+                    or not _egg_ledger_complete
                 ):
                     self.egg_import_summary = import_egg_knowledge(
                         self.knowledge,
@@ -1858,7 +1871,15 @@ class BotBrain:
                         run_indexers=True,
                         world_intel=self.world_intel,
                     )
-                    _synced_new_knowledge = True
+                    if self.egg_import_summary.get("complete"):
+                        _synced_new_knowledge = True
+                else:
+                    self.egg_import_summary = {
+                        "imported": False,
+                        "complete": True,
+                        "reason": "already_up_to_date",
+                        "file_hash": _egg_hash,
+                    }
         except Exception as exc:
             logger.debug("Skipping egg.txt import (%s)", exc)
 
