@@ -873,6 +873,14 @@ class SkillsManager:
         unlocked_names = {s["name"].strip().lower() for s in untrained}
         untrained.sort(
             key=lambda x: (
+                0 if x["name"].strip().lower() in weapon_cands else 1,
+                PRIORITY_ORDER.get(x["category"], 9),
+                -self.get_tactical_practice_weight(x["name"], eff_lvl, unlocked_names),
+                x["level"],
+                x["name"].lower(),
+            )
+        )
+        return untrained
 
     async def use_frenzy_warcry(
         self,
