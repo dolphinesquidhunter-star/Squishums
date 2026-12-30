@@ -188,6 +188,41 @@ class TestRepositoryIndex(unittest.TestCase):
             self.assertEqual(alias_row[0],indexer.git(root,"rev-parse","aliasmain"))
             db.close()
 
+    def test_database_binary_blobs_are_preserved_and_manifested(self):
+        db=sqlite3.connect(":memory:")
+        db.row_factory=sqlite3.Row
+        image=b"\x89PNG\r\n\x1a\nembedded-source-db-asset"
+        db.execute(
+            "CREATE TABLE map_asset_rows(id INTEGER PRIMARY KEY,area TEXT,asset_content BLOB,raw_b64 TEXT)"
+        )
+        db.execute(
+            "INSERT INTO map_asset_rows VALUES(1,'Blackmoor',?,'must-not-index')",
+            (sqlite3.Binary(image),),
+        )
+        result=indexer.build_database_index(db,force=True)
+        self.assertEqual(result["source_rows"],1)
+        self.assertEqual(result["indexed_rows"],1)
+        self.assertEqual(result["binary_asset_values"],1)
+        asset=db.execute(
+            "SELECT source_table,source_key,source_column,content_sha256,byte_size,media_type,content "
+            "FROM botbrain_knowledge_binary_assets"
+        ).fetchone()
+        self.assertEqual(asset["source_table"],"map_asset_rows")
+        self.assertEqual(asset["source_key"],"id=1")
+        self.assertEqual(asset["source_column"],"asset_content")
+        self.assertEqual(asset["content"],image)
+        self.assertEqual(asset["content_sha256"],indexer.digest(image))
+        self.assertEqual(asset["media_type"],"image/png")
+        manifest=db.execute(
+            "SELECT source_rows,indexed_rows,empty_or_nontext_rows,binary_asset_values "
+            "FROM botbrain_knowledge_index_manifest WHERE source_table='map_asset_rows'"
+        ).fetchone()
+        self.assertEqual(tuple(manifest),(1,1,0,1))
+        self.assertNotIn("must-not-index",db.execute(
+            "SELECT content FROM botbrain_knowledge_fts WHERE source_table='map_asset_rows'"
+        ).fetchone()[0])
+        db.close()
+
     def test_secret_paths_and_safe_templates(self):
         self.assertEqual(indexer.classify(".env")[1],"excluded")
         self.assertEqual(indexer.classify(".env.production")[1],"excluded")
