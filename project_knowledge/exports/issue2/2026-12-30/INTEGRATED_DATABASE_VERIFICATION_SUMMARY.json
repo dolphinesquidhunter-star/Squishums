@@ -1,0 +1,727 @@
+{
+  "acceptance_boundary": {
+    "all_accessible_public_refs_indexed": true,
+    "claim_level_semantic_disposition": "not complete",
+    "full_hash_pinned_production_botbrain_replay": "not yet demonstrated",
+    "live_game_verification": "not performed",
+    "overall_issue2_gate": "BLOCKED",
+    "private_repository_and_unmounted_drive_materials": "not accessible / not enumerated; not assumed empty"
+  },
+  "cartobot_snapshot": {
+    "archive_ledger": {
+      "archive_sha256": "4d87bbf6bca98689629e846c3e08e41f519c2207f299412fdd855e0e143008ea",
+      "importer_version": "cartobot_repository_archive_v2",
+      "map_assets": 185,
+      "records": {
+        "areas": 46,
+        "death_rooms": 1336,
+        "items": 737,
+        "mobs": 1243,
+        "rooms": 2587,
+        "unexplored_exit_rooms": 42
+      },
+      "snapshot_id": "cartobot-repository:4d87bbf6bca98689629e",
+      "source_files": 195,
+      "source_units": 22017
+    },
+    "assets": 185,
+    "dashboard": {
+      "captured_at": "2026-12-28 20:28:45",
+      "excluded": [
+        "character skill names and learned percentages"
+      ],
+      "historical_player_snapshot": {
+        "areas_visited": 46,
+        "captured_at": "2026-12-28 18:21:07",
+        "currency_copper": 571,
+        "deaths": 76,
+        "deity": "Aer'isalia",
+        "experience_earned": 128942601,
+        "favor": "loved",
+        "kills": 33123,
+        "level": 84,
+        "note": "Earlier dashboard snapshot retained as historical. The refreshed index page did not expose these summary fields; do not treat as current.",
+        "rooms_mapped": 2587,
+        "unexplored_exits": 144
+      },
+      "known_passages": [
+        {
+          "destination": "Blackmoor",
+          "from_room": 2207,
+          "paid_to": "drarec",
+          "price": "1 electrum",
+          "taken": "yes"
+        },
+        {
+          "destination": "Myrlith Isle",
+          "from_room": 50827,
+          "paid_to": "umeaf",
+          "price": "1 electrum",
+          "taken": "no"
+        }
+      ],
+      "most_killed_mobs": [
+        {
+          "mob": "An orc thief is sneaking around here.",
+          "wins": 2385
+        },
+        {
+          "mob": "A hobgoblin is standing here, eyeing you suspiciously.",
+          "wins": 654
+        },
+        {
+          "mob": "A carrion crawler is foraging for food.",
+          "wins": 482
+        },
+        {
+          "mob": "A young hobgoblin wanders about muttering.",
+          "wins": 475
+        },
+        {
+          "mob": "A boalisk snake slithers towards you.",
+          "wins": 455
+        },
+        {
+          "mob": "A traveling merchant stands here.",
+          "wins": 450
+        },
+        {
+          "mob": "A lizardman is lurking throughout the area.",
+          "wins": 380
+        },
+        {
+          "mob": "A little girl is frolicking about.",
+          "wins": 379
+        },
+        {
+          "mob": "An older lady stands here, concerned.",
+          "wins": 363
+        },
+        {
+          "mob": "A giant sized ant moves cautiously about the area.",
+          "wins": 353
+        }
+      ],
+      "page_built": "2026-12-28 20:29",
+      "source_url": "https://gangien8000.ngrok.app/index.html",
+      "world_statistics": {
+        "area_danger_room_count_sum": 1336,
+        "area_unexplored_exit_count_sum": 144,
+        "areas": 46,
+        "map_marked_death_rooms": 1336,
+        "mob_deaths": 41,
+        "mob_flees": 127,
+        "mob_rows": 1243,
+        "mob_wins": 20098,
+        "mobs_without_numeric_kill_level": 57,
+        "notes": [
+          "Room-table danger flags and map death-room markers are distinct fields.",
+          "Mob deaths are separate from the player's historical death count.",
+          "Kill level is the source bot's estimate, not a universal combat threshold."
+        ],
+        "rooms": 2587,
+        "rooms_with_danger_flag": 1309,
+        "total_room_visits": 1687213
+      }
+    },
+    "exit_observations_current_snapshot": 6524,
+    "records_by_dataset": {
+      "areas": 46,
+      "dashboard": 1,
+      "death_rooms": 1336,
+      "items": 737,
+      "mobs": 1243,
+      "rooms": 2587,
+      "unexplored_exit_rooms": 42
+    },
+    "source_records": 5992,
+    "sources": 195
+  },
+  "ci_source_run": {
+    "artifact_database_sha256": "9793617c346c22604d08ee977d981736c6cf9dc4f58047c9ec2fd6613f042f98",
+    "artifact_id": 18213252349,
+    "artifact_sha256": "sha256:18e6f603c791746bc4f45bbac9996dc6ec03d38c2e4df612bc458c10ce748d62",
+    "head_commit": "e26f2594472eca4b420b571303c70522af4e0284",
+    "run_id": 52683512618,
+    "workflow_report": {
+      "archive_ingestion": {
+        "archive_sha256": "4d87bbf6bca98689629e846c3e08e41f519c2207f299412fdd855e0e143008ea",
+        "imported": true,
+        "importer_version": "cartobot_repository_archive_v2",
+        "map_assets": 185,
+        "records": {
+          "areas": 46,
+          "death_rooms": 1336,
+          "items": 737,
+          "mobs": 1243,
+          "rooms": 2587,
+          "unexplored_exit_rooms": 42
+        },
+        "snapshot": "cartobot-repository:4d87bbf6bca98689629e",
+        "snapshot_id": "cartobot-repository:4d87bbf6bca98689629e",
+        "source_files": 195,
+        "source_units": 22017,
+        "status": "imported"
+      },
+      "backup": "squishums-repository-ingestion-ci.db.pre-repository-knowledge.20261230T050232Z.bak",
+      "backup_sha256": "83606c8541368a69842d14656e9b742f3488210bf2361c8eb4183ac7bed6c679",
+      "database": "squishums-repository-ingestion-ci.db",
+      "database_full_text_index": {
+        "binary_asset_values": 185,
+        "empty_or_nontext_rows": 0,
+        "excluded_sensitive_columns": 3,
+        "index_version": "1.1.0",
+        "indexed_rows": 31227,
+        "source_rows": 31227,
+        "source_tables": 149
+      },
+      "domain_search_index": {
+        "query_templates": 5,
+        "search_documents": 4258
+      },
+      "evidence_class": "offline_repository_ingestion_no_live_game_actions",
+      "repository_branch_index": {
+        "archive_text_entries": 144,
+        "excluded_files": 14,
+        "indexed_binary_files": 1285,
+        "indexed_text_files": 3871,
+        "refs": 15,
+        "text_chunks": 32209,
+        "tracked_files": 5170
+      },
+      "repository_file_index": {
+        "archive_text_entries": 12,
+        "excluded_files": 1,
+        "git_commit": "e26f2594472eca4b420b571303c70522af4e0284",
+        "index_version": "1.1.0",
+        "indexed_binary_files": 128,
+        "indexed_text_files": 307,
+        "text_chunks": 2528,
+        "tracked_files": 436,
+        "unaccounted_files": 0
+      },
+      "status": "PASS",
+      "verification": {
+        "database_bytes": 699486208,
+        "database_index": {
+          "accounted_rows": 31227,
+          "binary_asset_blobs": 185,
+          "binary_asset_values": 185,
+          "binary_assets_complete": true,
+          "complete": true,
+          "empty_or_nontext_rows": 0,
+          "indexed_rows": 31227,
+          "source_rows": 31227,
+          "tables": 149
+        },
+        "database_sha256": "9793617c346c22604d08ee977d981736c6cf9dc4f58047c9ec2fd6613f042f98",
+        "foreign_key_violations": 0,
+        "integrity_check": "ok",
+        "repository_index": {
+          "active_ref": {
+            "archive_entries": 12,
+            "complete": true,
+            "excluded_files": 1,
+            "git_commit": "e26f2594472eca4b420b571303c70522af4e0284",
+            "indexed_at_utc": "2026-12-30T05:02:34Z",
+            "indexed_binary_files": 128,
+            "indexed_text_files": 307,
+            "manifest_tracked_files": 436,
+            "text_chunks": 2528,
+            "tracked_files": 436
+          },
+          "all_refs_complete": true,
+          "branch_ref_count": 15,
+          "distinct_commit_count": 14,
+          "refs": [
+            {
+              "archive_entries": 12,
+              "complete": true,
+              "excluded_files": 1,
+              "git_commit": "e26f2594472eca4b420b571303c70522af4e0284",
+              "indexed_binary_files": 128,
+              "indexed_text_files": 307,
+              "manifest_tracked_files": 436,
+              "ref_name": "chatgpt/issue2-functional-work-2026-12-30",
+              "text_chunks": 2528,
+              "tracked_files": 436
+            },
+            {
+              "archive_entries": 12,
+              "complete": true,
+              "excluded_files": 1,
+              "git_commit": "3da594a2d1df6507a0d7505332dc2d99549cedf2",
+              "indexed_binary_files": 3,
+              "indexed_text_files": 212,
+              "manifest_tracked_files": 216,
+              "ref_name": "origin/Audit",
+              "text_chunks": 2302,
+              "tracked_files": 216
+            },
+            {
+              "archive_entries": 12,
+              "complete": true,
+              "excluded_files": 1,
+              "git_commit": "375140300a7bf6b896005744c666c4eb4ad2fac5",
+              "indexed_binary_files": 127,
+              "indexed_text_files": 283,
+              "manifest_tracked_files": 411,
+              "ref_name": "origin/cartobot/restore-site-telemetry-2026-12-28",
+              "text_chunks": 2438,
+              "tracked_files": 411
+            },
+            {
+              "archive_entries": 12,
+              "complete": true,
+              "excluded_files": 1,
+              "git_commit": "be0b2afc9a603efe7b301d0dade6d544c616cc37",
+              "indexed_binary_files": 127,
+              "indexed_text_files": 280,
+              "manifest_tracked_files": 408,
+              "ref_name": "origin/cartobot/site-capture-2026-12-28",
+              "text_chunks": 2357,
+              "tracked_files": 408
+            },
+            {
+              "archive_entries": 12,
+              "complete": true,
+              "excluded_files": 1,
+              "git_commit": "dbeb1f05ebad95f1a65974fa048e6110f67068b6",
+              "indexed_binary_files": 128,
+              "indexed_text_files": 291,
+              "manifest_tracked_files": 420,
+              "ref_name": "origin/chatgpt/drive-import-final-verify-rollback",
+              "text_chunks": 2458,
+              "tracked_files": 420
+            },
+            {
+              "archive_entries": 12,
+              "complete": true,
+              "excluded_files": 1,
+              "git_commit": "6a268363c9425732de23a8c7d5a7cab251cd544e",
+              "indexed_binary_files": 128,
+              "indexed_text_files": 295,
+              "manifest_tracked_files": 424,
+              "ref_name": "origin/chatgpt/independent-workstream-2026-12-29",
+              "text_chunks": 2479,
+              "tracked_files": 424
+            },
+            {
+              "archive_entries": 12,
+              "complete": true,
+              "excluded_files": 1,
+              "git_commit": "e26f2594472eca4b420b571303c70522af4e0284",
+              "indexed_binary_files": 128,
+              "indexed_text_files": 307,
+              "manifest_tracked_files": 436,
+              "ref_name": "origin/chatgpt/issue2-functional-work-2026-12-30",
+              "text_chunks": 2528,
+              "tracked_files": 436
+            },
+            {
+              "archive_entries": 6,
+              "complete": true,
+              "excluded_files": 1,
+              "git_commit": "248bc7127f8f69c081c25e70fff1920a5a227bbe",
+              "indexed_binary_files": 2,
+              "indexed_text_files": 197,
+              "manifest_tracked_files": 200,
+              "ref_name": "origin/copilot/directional-log-replay",
+              "text_chunks": 1557,
+              "tracked_files": 200
+            },
+            {
+              "archive_entries": 6,
+              "complete": true,
+              "excluded_files": 1,
+              "git_commit": "a4fbc227ed88bfe68f9054c18f55e07f0b36a260",
+              "indexed_binary_files": 2,
+              "indexed_text_files": 175,
+              "manifest_tracked_files": 178,
+              "ref_name": "origin/dolphinesquidhunter-star-Knowledge",
+              "text_chunks": 1387,
+              "tracked_files": 178
+            },
+            {
+              "archive_entries": 12,
+              "complete": true,
+              "excluded_files": 1,
+              "git_commit": "e09c881b30735f9bc2be1be1ed7625b3f8069596",
+              "indexed_binary_files": 128,
+              "indexed_text_files": 303,
+              "manifest_tracked_files": 432,
+              "ref_name": "origin/feature/issue2-functional-knowledge-2026-12-30",
+              "text_chunks": 2502,
+              "tracked_files": 432
+            },
+            {
+              "archive_entries": 12,
+              "complete": true,
+              "excluded_files": 1,
+              "git_commit": "75ba973d7a07372813c2a518bb747915b0c2cef3",
+              "indexed_binary_files": 127,
+              "indexed_text_files": 294,
+              "manifest_tracked_files": 422,
+              "ref_name": "origin/issue-2/persistent-local-knowledge",
+              "text_chunks": 2466,
+              "tracked_files": 422
+            },
+            {
+              "archive_entries": 12,
+              "complete": true,
+              "excluded_files": 1,
+              "git_commit": "499a8541a737eabca4a0f4ecaf866b67de74bd4b",
+              "indexed_binary_files": 127,
+              "indexed_text_files": 289,
+              "manifest_tracked_files": 417,
+              "ref_name": "origin/issue-2/phase1-replay-accounting",
+              "text_chunks": 2452,
+              "tracked_files": 417
+            },
+            {
+              "archive_entries": 0,
+              "complete": true,
+              "excluded_files": 1,
+              "git_commit": "1528069eba762bd37adca4233a61672fd5e149ef",
+              "indexed_binary_files": 1,
+              "indexed_text_files": 184,
+              "manifest_tracked_files": 186,
+              "ref_name": "origin/knowledge-pack",
+              "text_chunks": 1291,
+              "tracked_files": 186
+            },
+            {
+              "archive_entries": 12,
+              "complete": true,
+              "excluded_files": 1,
+              "git_commit": "171b51042d7b37b2f49a1b483f8e795aec46a900",
+              "indexed_binary_files": 128,
+              "indexed_text_files": 297,
+              "manifest_tracked_files": 426,
+              "ref_name": "origin/main",
+              "text_chunks": 2481,
+              "tracked_files": 426
+            },
+            {
+              "archive_entries": 0,
+              "complete": true,
+              "excluded_files": 0,
+              "git_commit": "c3e2ab2942864cc34d0e3226f4a29ad7a8e92544",
+              "indexed_binary_files": 1,
+              "indexed_text_files": 157,
+              "manifest_tracked_files": 158,
+              "ref_name": "origin/squishums-live-diagnostic",
+              "text_chunks": 983,
+              "tracked_files": 158
+            }
+          ],
+          "repository_blobs_total": 711,
+          "repository_files_total": 5762,
+          "repository_fts_chunks": 36150
+        },
+        "table_counts": {
+          "botbrain_knowledge_binary_assets": 185,
+          "botbrain_knowledge_fts": 31227,
+          "botbrain_knowledge_index_manifest": 149,
+          "botbrain_repository_blobs": 711,
+          "botbrain_repository_chunks": 36150,
+          "botbrain_repository_files": 5762,
+          "botbrain_repository_fts": 36150,
+          "botbrain_repository_index_state": 1,
+          "botbrain_repository_ref_state": 15,
+          "cartobot_repository_map_assets": 185,
+          "cartobot_repository_records": 5992,
+          "cartobot_repository_sources": 195,
+          "map_asset_bytes": 1715397,
+          "squishums_query_templates": 5,
+          "squishums_search_documents": 4258,
+          "squishums_search_fts": 4258,
+          "unique_map_asset_hashes": 166
+        }
+      }
+    }
+  },
+  "created_at_utc": "2026-12-30T05:05:28Z",
+  "database": {
+    "base_database_unchanged": true,
+    "base_indexed_database_sha256": "852bed0fd7d3697dd26a3b7af23e560a5500663a8c8ae8c6ec2de5eef063d012",
+    "bytes": 1208860672,
+    "original_raw_database_sha256": "9d063b45b4ca32783ef53cadc5ad1b9f8e359256a3526615d75b87d26c8b5f43",
+    "original_raw_database_unchanged": true,
+    "path": "/mnt/data/dod_master_issue2_fully_integrated.db",
+    "sha256": "9c7d82f4172018508a834905d04b8c8fa5b4263683606d39eb8e6aea88d03ffb"
+  },
+  "database_index": {
+    "binary_asset_blobs": 370,
+    "binary_asset_hash_failures": [],
+    "binary_asset_values": 370,
+    "binary_blob_bytes": 3430794,
+    "complete": true,
+    "empty_or_nontext_rows": 0,
+    "indexed_rows": 212118,
+    "source_rows": 212118,
+    "tables": 156,
+    "unaccounted_rows": 0
+  },
+  "database_search_match_counts": {
+    "ankheg": 681,
+    "death": 10707,
+    "fireball": 61,
+    "hobgoblin": 38976,
+    "map": 2971,
+    "quest": 710,
+    "shargugh": 19
+  },
+  "domain_search": {
+    "complete": true,
+    "documents": 4258,
+    "fts_rows": 4258
+  },
+  "evidence_class": "offline_actual_functional_database_plus_complete_accessible_repository_ref_index",
+  "foreign_key_violations": 0,
+  "prior_issue2_capture": {
+    "issue2_cartobot_assets": 185,
+    "issue2_cartobot_records": 20412,
+    "issue2_ingestion_runs": 3,
+    "issue2_rejected_records": 0,
+    "issue2_source_to_record": 20597
+  },
+  "repository_index": {
+    "active": {
+      "archive_entries": 12,
+      "excluded_files": 1,
+      "git_commit": "e26f2594472eca4b420b571303c70522af4e0284",
+      "indexed_at_utc": "2026-12-30T05:02:34Z",
+      "indexed_binary_files": 128,
+      "indexed_text_files": 307,
+      "text_chunks": 2528,
+      "tracked_files": 436
+    },
+    "active_complete": true,
+    "active_manifest_files": 436,
+    "all_refs_complete": true,
+    "bad_blob_hashes": [],
+    "bad_map_asset_paths": [],
+    "blob_bytes": 40676355,
+    "blobs": 711,
+    "chunks": 36150,
+    "files": 5762,
+    "fts_rows": 36150,
+    "map_asset_bytes": 1715397,
+    "map_asset_count": 185,
+    "map_asset_types": {
+      "map_dot": {
+        "bytes": 491351,
+        "count": 15
+      },
+      "map_svg": {
+        "bytes": 898028,
+        "count": 46
+      },
+      "screenshot": {
+        "bytes": 326018,
+        "count": 124
+      }
+    },
+    "refs": [
+      {
+        "archive_entries": 12,
+        "complete": true,
+        "excluded_files": 1,
+        "git_commit": "e26f2594472eca4b420b571303c70522af4e0284",
+        "indexed_binary_files": 128,
+        "indexed_text_files": 307,
+        "manifest_tracked_files": 436,
+        "ref_name": "chatgpt/issue2-functional-work-2026-12-30",
+        "text_chunks": 2528,
+        "tracked_files": 436
+      },
+      {
+        "archive_entries": 12,
+        "complete": true,
+        "excluded_files": 1,
+        "git_commit": "3da594a2d1df6507a0d7505332dc2d99549cedf2",
+        "indexed_binary_files": 3,
+        "indexed_text_files": 212,
+        "manifest_tracked_files": 216,
+        "ref_name": "origin/Audit",
+        "text_chunks": 2302,
+        "tracked_files": 216
+      },
+      {
+        "archive_entries": 12,
+        "complete": true,
+        "excluded_files": 1,
+        "git_commit": "375140300a7bf6b896005744c666c4eb4ad2fac5",
+        "indexed_binary_files": 127,
+        "indexed_text_files": 283,
+        "manifest_tracked_files": 411,
+        "ref_name": "origin/cartobot/restore-site-telemetry-2026-12-28",
+        "text_chunks": 2438,
+        "tracked_files": 411
+      },
+      {
+        "archive_entries": 12,
+        "complete": true,
+        "excluded_files": 1,
+        "git_commit": "be0b2afc9a603efe7b301d0dade6d544c616cc37",
+        "indexed_binary_files": 127,
+        "indexed_text_files": 280,
+        "manifest_tracked_files": 408,
+        "ref_name": "origin/cartobot/site-capture-2026-12-28",
+        "text_chunks": 2357,
+        "tracked_files": 408
+      },
+      {
+        "archive_entries": 12,
+        "complete": true,
+        "excluded_files": 1,
+        "git_commit": "dbeb1f05ebad95f1a65974fa048e6110f67068b6",
+        "indexed_binary_files": 128,
+        "indexed_text_files": 291,
+        "manifest_tracked_files": 420,
+        "ref_name": "origin/chatgpt/drive-import-final-verify-rollback",
+        "text_chunks": 2458,
+        "tracked_files": 420
+      },
+      {
+        "archive_entries": 12,
+        "complete": true,
+        "excluded_files": 1,
+        "git_commit": "6a268363c9425732de23a8c7d5a7cab251cd544e",
+        "indexed_binary_files": 128,
+        "indexed_text_files": 295,
+        "manifest_tracked_files": 424,
+        "ref_name": "origin/chatgpt/independent-workstream-2026-12-29",
+        "text_chunks": 2479,
+        "tracked_files": 424
+      },
+      {
+        "archive_entries": 12,
+        "complete": true,
+        "excluded_files": 1,
+        "git_commit": "e26f2594472eca4b420b571303c70522af4e0284",
+        "indexed_binary_files": 128,
+        "indexed_text_files": 307,
+        "manifest_tracked_files": 436,
+        "ref_name": "origin/chatgpt/issue2-functional-work-2026-12-30",
+        "text_chunks": 2528,
+        "tracked_files": 436
+      },
+      {
+        "archive_entries": 6,
+        "complete": true,
+        "excluded_files": 1,
+        "git_commit": "248bc7127f8f69c081c25e70fff1920a5a227bbe",
+        "indexed_binary_files": 2,
+        "indexed_text_files": 197,
+        "manifest_tracked_files": 200,
+        "ref_name": "origin/copilot/directional-log-replay",
+        "text_chunks": 1557,
+        "tracked_files": 200
+      },
+      {
+        "archive_entries": 6,
+        "complete": true,
+        "excluded_files": 1,
+        "git_commit": "a4fbc227ed88bfe68f9054c18f55e07f0b36a260",
+        "indexed_binary_files": 2,
+        "indexed_text_files": 175,
+        "manifest_tracked_files": 178,
+        "ref_name": "origin/dolphinesquidhunter-star-Knowledge",
+        "text_chunks": 1387,
+        "tracked_files": 178
+      },
+      {
+        "archive_entries": 12,
+        "complete": true,
+        "excluded_files": 1,
+        "git_commit": "e09c881b30735f9bc2be1be1ed7625b3f8069596",
+        "indexed_binary_files": 128,
+        "indexed_text_files": 303,
+        "manifest_tracked_files": 432,
+        "ref_name": "origin/feature/issue2-functional-knowledge-2026-12-30",
+        "text_chunks": 2502,
+        "tracked_files": 432
+      },
+      {
+        "archive_entries": 12,
+        "complete": true,
+        "excluded_files": 1,
+        "git_commit": "75ba973d7a07372813c2a518bb747915b0c2cef3",
+        "indexed_binary_files": 127,
+        "indexed_text_files": 294,
+        "manifest_tracked_files": 422,
+        "ref_name": "origin/issue-2/persistent-local-knowledge",
+        "text_chunks": 2466,
+        "tracked_files": 422
+      },
+      {
+        "archive_entries": 12,
+        "complete": true,
+        "excluded_files": 1,
+        "git_commit": "499a8541a737eabca4a0f4ecaf866b67de74bd4b",
+        "indexed_binary_files": 127,
+        "indexed_text_files": 289,
+        "manifest_tracked_files": 417,
+        "ref_name": "origin/issue-2/phase1-replay-accounting",
+        "text_chunks": 2452,
+        "tracked_files": 417
+      },
+      {
+        "archive_entries": 0,
+        "complete": true,
+        "excluded_files": 1,
+        "git_commit": "1528069eba762bd37adca4233a61672fd5e149ef",
+        "indexed_binary_files": 1,
+        "indexed_text_files": 184,
+        "manifest_tracked_files": 186,
+        "ref_name": "origin/knowledge-pack",
+        "text_chunks": 1291,
+        "tracked_files": 186
+      },
+      {
+        "archive_entries": 12,
+        "complete": true,
+        "excluded_files": 1,
+        "git_commit": "171b51042d7b37b2f49a1b483f8e795aec46a900",
+        "indexed_binary_files": 128,
+        "indexed_text_files": 297,
+        "manifest_tracked_files": 426,
+        "ref_name": "origin/main",
+        "text_chunks": 2481,
+        "tracked_files": 426
+      },
+      {
+        "archive_entries": 0,
+        "complete": true,
+        "excluded_files": 0,
+        "git_commit": "c3e2ab2942864cc34d0e3226f4a29ad7a8e92544",
+        "indexed_binary_files": 1,
+        "indexed_text_files": 157,
+        "manifest_tracked_files": 158,
+        "ref_name": "origin/squishums-live-diagnostic",
+        "text_chunks": 983,
+        "tracked_files": 158
+      }
+    ]
+  },
+  "repository_search_match_counts": {
+    "ankheg": 1583,
+    "cartobot": 5341,
+    "death": 7721,
+    "issue2": 475,
+    "kill": 12368,
+    "screenshot": 141
+  },
+  "source_repository_coverage_search_matches": {
+    "212118": 0,
+    "ISSUE2": 475,
+    "acceptance": 591,
+    "snapshot": 2622,
+    "source_path": 125
+  },
+  "sqlite_integrity_check": "ok",
+  "status": "PASS",
+  "verification_elapsed_seconds": 7.02
+}
