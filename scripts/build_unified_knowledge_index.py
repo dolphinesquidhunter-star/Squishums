@@ -1,16 +1,18 @@
 #!/usr/bin/env python3
 """Idempotent FTS index of every non-secret database row and Git-tracked repository file."""
 from __future__ import annotations
-import argparse, hashlib, json, mimetypes, re, sqlite3, subprocess, zipfile
+import argparse, hashlib, io, json, mimetypes, re, sqlite3, subprocess, zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 
 VERSION = "1.0.0"
 SECRET_COLUMNS = ("password","passwd","secret","token","credential","private_key",
                   "access_key","api_key","cookie","raw_b64","authorization_header")
-SECRET_PATHS = ("secrets/","private_data/","private-data/")
+SECRET_PATHS = ("secrets/","private_data/","private-data/","private_keys/","private-keys/")
 SECRET_NAMES = {".env",".env.local",".env.production",".env.development",
-                "dod_local_credentials.json","credentials.json","secrets.json"}
+                "dod_local_credentials.json","credentials.json","secrets.json",
+                "id_rsa","id_dsa","id_ed25519","known_hosts"}
+PRIVATE_KEY_SUFFIXES = {".pem",".p12",".pfx",".key",".jks",".keystore"}
 SAFE_TEMPLATES = {".env.example",".env.template",".env.sample"}
 TEXT_EXTS = {".txt",".md",".rst",".py",".pyi",".js",".jsx",".ts",".tsx",".json",".jsonl",
              ".yaml",".yml",".toml",".ini",".cfg",".conf",".xml",".html",".htm",".css",
@@ -42,6 +44,8 @@ def sensitive_path(path: str) -> bool:
     if name in SECRET_NAMES or (name.startswith(".env.") and name not in SAFE_TEMPLATES):
         return True
     if any(p in low for p in SECRET_PATHS):
+        return True
+    if Path(name).suffix.lower() in PRIVATE_KEY_SUFFIXES:
         return True
     if "credential" in name and not name.endswith((".example",".example.json",".template",".template.json")):
         return True
@@ -197,6 +201,112 @@ def add_repo_chunk(conn,path,category,member,n,start,end,content):
     conn.execute("INSERT INTO botbrain_repository_fts VALUES(?,?,?,?,?,?)",
                  (path,category,member or "",str(start),str(end),content))
 
+def index_archive_members(conn, container_path, archive_bytes, git_commit,
+                         container_git_blob_sha, timestamp, *, depth=0, member_prefix=""):
+    """Index every non-directory archive member, retaining exact bytes or explicit exclusion.
+
+    Nested archives are recursively inspected. Each member gets its own source-manifest row;
+    text is FTS-indexed with line provenance, while binary images/maps are stored byte-exact
+    and get searchable metadata descriptors. Sensitive entries are recorded as excluded
+    without reading or persisting their content.
+    """
+    stats = {"entries": 0, "text_chunks": 0, "binary_assets": 0,
+             "excluded_entries": 0, "nested_archives": 0}
+    if depth > 4 or not zipfile.is_zipfile(io.BytesIO(archive_bytes)):
+        return stats
+    try:
+        with zipfile.ZipFile(io.BytesIO(archive_bytes)) as archive:
+            for info in archive.infolist():
+                if info.is_dir():
+                    continue
+                entry_name = f"{member_prefix}{info.filename}"
+                member_source = f"{container_path}!{entry_name}"
+                stats["entries"] += 1
+                if sensitive_path(info.filename):
+                    marker_hash = digest(
+                        f"EXCLUDED:{member_source}:{info.file_size}".encode("utf-8")
+                    )
+                    mime = mimetypes.guess_type(info.filename)[0] or "application/octet-stream"
+                    conn.execute(
+                        "INSERT OR REPLACE INTO botbrain_repository_files(source_path,git_commit,git_blob_sha,"
+                        "content_sha256,byte_size,mime_type,category,disposition,disposition_reason,line_count,"
+                        "indexed_chunks,blob_sha256,indexed_at_utc) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                        (member_source, git_commit, container_git_blob_sha, marker_hash,
+                         int(info.file_size), mime, "excluded_sensitive", "excluded",
+                         "credential/private-key archive member; raw bytes not read or stored",
+                         None, 0, None, timestamp),
+                    )
+                    stats["excluded_entries"] += 1
+                    continue
+                try:
+                    member_bytes = archive.read(info)
+                except Exception as exc:
+                    raise RuntimeError(f"Unable to read archive member {member_source}: {exc}") from exc
+                if len(member_bytes) != int(info.file_size):
+                    raise RuntimeError(
+                        f"Archive member size mismatch for {member_source}: "
+                        f"expected {info.file_size}, got {len(member_bytes)}"
+                    )
+                member_hash = digest(member_bytes)
+                mime = mimetypes.guess_type(info.filename)[0] or "application/octet-stream"
+                conn.execute(
+                    "INSERT OR IGNORE INTO botbrain_repository_blobs VALUES(?,?,?,?,?)",
+                    (member_hash, len(member_bytes), sqlite3.Binary(member_bytes), mime, member_source),
+                )
+                category, disposition, reason = classify(info.filename)
+                line_count = None
+                chunk_count = 0
+                if disposition == "indexed_text":
+                    try:
+                        member_text = member_bytes.decode("utf-8-sig")
+                    except UnicodeDecodeError:
+                        member_text = member_bytes.decode("latin-1")
+                    member_text = redacted(member_text)
+                    line_count = len(member_text.splitlines())
+                    for number, (start, end, chunk) in enumerate(chunks(member_text), 1):
+                        add_repo_chunk(
+                            conn, container_path, "archive_member_reference",
+                            entry_name, number, start, end, chunk,
+                        )
+                        chunk_count += 1
+                        stats["text_chunks"] += 1
+                else:
+                    descriptor = (
+                        f"Archive asset: {member_source}\nCategory: {category}\nMIME: {mime}\n"
+                        f"Bytes: {len(member_bytes)}\nSHA256: {member_hash}\n"
+                        f"Container Git commit: {git_commit}\nContainer Git blob: {container_git_blob_sha}"
+                    )
+                    add_repo_chunk(
+                        conn, container_path, "archive_member_asset",
+                        entry_name, 1, 0, 0, descriptor,
+                    )
+                    chunk_count = 1
+                    stats["binary_assets"] += 1
+                conn.execute(
+                    "INSERT OR REPLACE INTO botbrain_repository_files(source_path,git_commit,git_blob_sha,"
+                    "content_sha256,byte_size,mime_type,category,disposition,disposition_reason,line_count,"
+                    "indexed_chunks,blob_sha256,indexed_at_utc) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (member_source, git_commit, container_git_blob_sha, member_hash,
+                     len(member_bytes), mime, category, disposition,
+                     reason + "; member of " + container_path, line_count,
+                     chunk_count, member_hash, timestamp),
+                )
+                if zipfile.is_zipfile(io.BytesIO(member_bytes)):
+                    nested = index_archive_members(
+                        conn, container_path, member_bytes, git_commit,
+                        container_git_blob_sha, timestamp, depth=depth + 1,
+                        member_prefix=entry_name + "!",
+                    )
+                    stats["entries"] += nested["entries"]
+                    stats["text_chunks"] += nested["text_chunks"]
+                    stats["binary_assets"] += nested["binary_assets"]
+                    stats["excluded_entries"] += nested["excluded_entries"]
+                    stats["nested_archives"] += nested["nested_archives"] + 1
+    except (OSError, zipfile.BadZipFile) as exc:
+        raise RuntimeError(f"Invalid repository archive {container_path}: {exc}") from exc
+    return stats
+
+
 def ingest_repository(conn,repo_root):
     root=Path(repo_root).resolve(); commit=git(root,"rev-parse","HEAD")
     raw=subprocess.run(["git","ls-files","-z"],cwd=root,check=True,stdout=subprocess.PIPE).stdout
@@ -227,29 +337,13 @@ def ingest_repository(conn,repo_root):
             else:
                 marker=f"Repository asset: {rel}\nCategory: {category}\nMIME: {mime}\nBytes: {size}\nSHA256: {h}\nGit blob: {blob_sha}"
                 add_repo_chunk(conn,rel,category,None,1,0,0,marker); n=1; nb+=1
-            if zipfile.is_zipfile(path):
-                try:
-                    with zipfile.ZipFile(path) as zf:
-                        for info in zf.infolist():
-                            if info.is_dir() or info.file_size>20*1024*1024 or sensitive_path(info.filename): continue
-                            try: member_bytes=zf.read(info)
-                            except Exception: continue
-                            member_path=f"{rel}!{info.filename}"
-                            member_hash=digest(member_bytes)
-                            member_mime=mimetypes.guess_type(info.filename)[0] or "application/octet-stream"
-                            conn.execute("INSERT OR IGNORE INTO botbrain_repository_blobs VALUES(?,?,?,?,?)",
-                                         (member_hash,len(member_bytes),sqlite3.Binary(member_bytes),member_mime,member_path))
-                            ext=Path(info.filename).suffix.lower()
-                            if ext in TEXT_EXTS or not ext:
-                                try: member_text=member_bytes.decode("utf-8-sig")
-                                except UnicodeDecodeError: member_text=member_bytes.decode("latin-1")
-                                member_text=redacted(member_text)
-                                for no,(a,b,chunk) in enumerate(chunks(member_text),1):
-                                    add_repo_chunk(conn,rel,"archive_member_reference",info.filename,no,a,b,chunk)
-                                    n+=1; nc+=1
-                                na+=1
-                except (OSError, zipfile.BadZipFile):
-                    reason += "; ZIP member scan failed"
+            if zipfile.is_zipfile(io.BytesIO(data)):
+                archive_stats = index_archive_members(
+                    conn, rel, data, commit, blob_sha, timestamp
+                )
+                n += archive_stats["text_chunks"] + archive_stats["binary_assets"]
+                nc += archive_stats["text_chunks"] + archive_stats["binary_assets"]
+                na += archive_stats["entries"]
         conn.execute("INSERT OR REPLACE INTO botbrain_repository_files(source_path,git_commit,git_blob_sha,"
                      "content_sha256,byte_size,mime_type,category,disposition,disposition_reason,line_count,"
                      "indexed_chunks,blob_sha256,indexed_at_utc) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -392,38 +486,14 @@ def ingest_repository_refs(conn, repo_root, *, refs=None, include_all_branches=F
                     add_repo_chunk(conn, source_path, category, None, 1, 0, 0, marker)
                     chunk_count = 1
                     counts["indexed_binary_files"] += 1
-                if zipfile.is_zipfile(__import__("io").BytesIO(data)):
-                    try:
-                        with zipfile.ZipFile(__import__("io").BytesIO(data)) as archive:
-                            for info in archive.infolist():
-                                if info.is_dir() or info.file_size > 20 * 1024 * 1024 or sensitive_path(info.filename):
-                                    continue
-                                try:
-                                    member = archive.read(info)
-                                except Exception:
-                                    continue
-                                member_path = f"{source_path}!{info.filename}"
-                                member_hash = digest(member)
-                                member_mime = mimetypes.guess_type(info.filename)[0] or "application/octet-stream"
-                                conn.execute(
-                                    "INSERT OR IGNORE INTO botbrain_repository_blobs VALUES(?,?,?,?,?)",
-                                    (member_hash, len(member), sqlite3.Binary(member), member_mime, member_path),
-                                )
-                                ext = Path(info.filename).suffix.lower()
-                                if ext in TEXT_EXTS or not ext:
-                                    try:
-                                        member_text = member.decode("utf-8-sig")
-                                    except UnicodeDecodeError:
-                                        member_text = member.decode("latin-1")
-                                    member_text = redacted(member_text)
-                                    for number, (start, end, chunk) in enumerate(chunks(member_text), 1):
-                                        add_repo_chunk(conn, source_path, "archive_member_reference",
-                                                       info.filename, number, start, end, chunk)
-                                        chunk_count += 1
-                                        counts["text_chunks"] += 1
-                                    counts["archive_text_entries"] += 1
-                    except (OSError, zipfile.BadZipFile):
-                        reason += "; ZIP member scan failed"
+                if zipfile.is_zipfile(io.BytesIO(data)):
+                    archive_stats = index_archive_members(
+                        conn, source_path, data, commit, blob_sha, timestamp
+                    )
+                    archive_chunks = archive_stats["text_chunks"] + archive_stats["binary_assets"]
+                    chunk_count += archive_chunks
+                    counts["text_chunks"] += archive_chunks
+                    counts["archive_text_entries"] += archive_stats["entries"]
             conn.execute(
                 "INSERT OR REPLACE INTO botbrain_repository_files(source_path,git_commit,git_blob_sha,"
                 "content_sha256,byte_size,mime_type,category,disposition,disposition_reason,line_count,"
