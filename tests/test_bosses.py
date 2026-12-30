@@ -541,5 +541,23 @@ class TestBossEnginePart2(unittest.TestCase):
         )
         self.assertIsNone(result)
 
+    def test_ankheg_heal_count_excludes_items_needing_verification(self) -> None:
+        self.db.upsert_consumable(
+            item_key="verified-heal", item_name="verified healing potion",
+            keyword="verified", item_type="potion", role="healing",
+            count=2, identified=True, needs_verification=False,
+        )
+        self.db.upsert_consumable(
+            item_key="unverified-heal", item_name="unverified healing potion",
+            keyword="unverified", item_type="potion", role="healing",
+            count=9, identified=True, needs_verification=True,
+        )
+        async def transport(_cmd: str) -> list[str]:
+            return []
+        gate = CommandGate(self.db, transport, clock=self.clock)
+        surv = SurvivalPlanner(self.db, gate, clock=self.clock)
+        bosses = BossEngine(self.db, gate, surv, clock=self.clock)
+        self.assertEqual(bosses.count_carried_heals(), 2)
+
 if __name__ == "__main__":
     unittest.main()
