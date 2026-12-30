@@ -80,9 +80,6 @@ def resolve_egg_path(egg_path: Optional[str | Path] = None) -> Path:
         return Path(egg_path)
     if DEFAULT_EGG_PATH.exists():
         return DEFAULT_EGG_PATH
-    alt = Path("egg.txt")
-    if alt.exists():
-        return alt
     return DEFAULT_EGG_PATH
 
 

@@ -6,6 +6,7 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest.mock import patch
 
 from dod_bot_pkg.egg_importer import DEFAULT_EGG_PATH, resolve_egg_path
 from scripts.build_evidence_inventory import (
@@ -62,6 +63,16 @@ class EvidenceInventoryTests(unittest.TestCase):
         self.assertEqual(DEFAULT_EGG_PATH, expected)
         self.assertEqual(resolve_egg_path(), expected)
         self.assertTrue(expected.is_file())
+
+    def test_missing_canonical_egg_does_not_fall_back_to_cwd_legacy_file(self) -> None:
+        missing_canonical = Path("/definitely/missing/knowledge/sources/egg.txt")
+        with patch("dod_bot_pkg.egg_importer.DEFAULT_EGG_PATH", missing_canonical):
+            with patch(
+                "pathlib.Path.exists",
+                autospec=True,
+                side_effect=lambda path: path == Path("egg.txt"),
+            ):
+                self.assertEqual(resolve_egg_path(), missing_canonical)
 
     def test_jsonl_counts_nonblank_records_and_reports_malformed_records(self) -> None:
         with tempfile.TemporaryDirectory() as td:
