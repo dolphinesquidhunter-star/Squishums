@@ -195,6 +195,40 @@ class TestSurvivalPlanner(unittest.TestCase):
         self.assertNotIn("drink waterskin", sent)
         self.assertEqual(int(self.db.get_character_state().get("total_copper") or 0), 50)
 
+    def test_live_shop_offer_uses_current_list_price_and_requires_current_room(self) -> None:
+        room_key = self.db.get_character_state().get("room_key")
+        sent: list[str] = []
+
+        async def transport(cmd: str) -> list[str]:
+            sent.append(cmd)
+            if cmd == "list":
+                return ["5 copper an apple"]
+            return []
+
+        gate = CommandGate(self.db, transport, clock=self.clock)
+        planner = SurvivalPlanner(self.db, gate, clock=self.clock)
+        offer = asyncio.run(planner._verify_live_shop_offer(room_key, "an apple"))
+        self.assertEqual(offer, {"item_name": "an apple", "price": 5, "currency": "copper"})
+        self.assertEqual(sent, ["list"])
+
+        self.db.update_character_vitals(room_key="different-room")
+        missing = asyncio.run(planner._verify_live_shop_offer(room_key, "an apple"))
+        self.assertIsNone(missing)
+        self.assertEqual(sent, ["list"])
+
+    def test_live_shop_offer_rejects_missing_or_changed_stock(self) -> None:
+        room_key = self.db.get_character_state().get("room_key")
+
+        async def transport(cmd: str) -> list[str]:
+            if cmd == "list":
+                return ["5 copper a loaf of bread"]
+            return []
+
+        gate = CommandGate(self.db, transport, clock=self.clock)
+        planner = SurvivalPlanner(self.db, gate, clock=self.clock)
+        offer = asyncio.run(planner._verify_live_shop_offer(room_key, "an apple"))
+        self.assertIsNone(offer)
+
     def test_hilorex_and_room_and_auto_learn_food(self) -> None:
         sent: list[str] = []
         inv_state = ["You are carrying:", "  nothing."]
