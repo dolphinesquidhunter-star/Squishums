@@ -16,7 +16,7 @@ Do not use COMPLETE, VERIFIED, CLOSED, DONE, or equivalent wording as a criterio
 
 ## 2. Required record for every criterion
 
-Every criterion record must contain all of the following. A field that does not apply must say why; it must not be silently omitted. The criterion ledger uses explicit fields for status, expected outcome, evidence required, evidence artifact path/durable reference, exact sources, reproduction procedure, current observed result, actual unedited output/exit code, missing evidence, timestamp/version, and reviewer explanation.
+Every criterion record must contain all of the following. A field that does not apply must say why; it must not be silently omitted. The criterion ledger uses explicit fields for verbatim requirement, status, expected outcome, evidence required, evidence artifact path/durable reference, exact sources, reproduction procedure, current observed result, actual unedited output/exit code, missing evidence, timestamp/version, and reviewer explanation.
 
 1. **Criterion identity:** unique ID; verbatim acceptance requirement; status.
 2. **Evidence reference:** exact repository path, immutable commit URL, GitHub Actions run/artifact ID, database repository/commit/path, or other durable reference. Link directly to the file/artifact that proves the claim, not only to a PR summary or workflow overview.
