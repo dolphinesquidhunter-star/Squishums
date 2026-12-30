@@ -88,6 +88,10 @@ jobs:
               python scripts/audit_issue2_database.py --database "$db" --output "artifacts/$candidate/database-audit.json" || true
             fi
           done
+      - name: Verify actual Botbrain retrieval and planner use against ingested candidates
+        run: |
+          python scripts/verify_issue2_runtime_integration.py --database artifacts/root-candidate/destination.db --output artifacts/root-candidate/runtime-integration.json
+          python scripts/verify_issue2_runtime_integration.py --database artifacts/nested-candidate/destination.db --output artifacts/nested-candidate/runtime-integration.json
       - name: Upload isolated DBs, source-to-record manifests, rejections and backups
         if: always()
         uses: actions/upload-artifact@v4
