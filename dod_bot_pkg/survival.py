@@ -579,6 +579,24 @@ class SurvivalPlanner:
         return any(tok in joined for tok in success)
 
     @staticmethod
+    def _sleep_confirmed(lines: Optional[list[str]]) -> bool:
+        cleaned = [strip_ansi(l).strip() for l in (lines or []) if strip_ansi(l).strip()]
+        if not cleaned:
+            return False
+        joined = "\n".join(cleaned).lower()
+        refusal = ("too feverish", "you can't sleep", "you cannot sleep", "too stunned", "in your dreams", "huh?")
+        if any(tok in joined for tok in refusal):
+            return False
+        success = (
+            "you go to sleep",
+            "you fall asleep",
+            "you drift off",
+            "you are now sleeping",
+            "you are already sleeping",
+        )
+        return any(tok in joined for tok in success)
+
+    @staticmethod
     def _move_lines_confirmed(lines: Optional[list[str]]) -> bool:
         cleaned = [strip_ansi(l).strip() for l in (lines or []) if strip_ansi(l).strip()]
         if not cleaned:
@@ -1052,12 +1070,22 @@ class SurvivalPlanner:
                         return {"command": "wake", "mode": "standing", "hazard_triggered": True, "lines": lines}
                     if h.get("fever"):
                         rres = await self.gate.send("rest", cooldown_key="survival:fever_rest", respect_cooldown=False)
-                        return {"command": "rest", "mode": "resting", "fever_fallback": True, "lines": rres.lines}
-                if sres.outcome == "ok":
+                        rest_ok = rres.outcome == "ok" and self._rest_confirmed(rres.lines)
+                        if rest_ok:
+                            self.db.update_character_vitals(position="resting")
+                        return {
+                            "command": "rest",
+                            "mode": "resting" if rest_ok else "unconfirmed",
+                            "rest_confirmed": rest_ok,
+                            "fever_fallback": True,
+                            "lines": rres.lines,
+                        }
+                if sres.outcome == "ok" and self._sleep_confirmed(lines):
                     self.db.update_character_vitals(position="sleeping")
                     return {
                         "command": "sleep",
                         "mode": "sleeping",
+                        "sleep_confirmed": True,
                         "fever_fallback": False,
                         "moved_from_wet": bool(evac.get("moved")),
                         "lines": lines,
@@ -1067,11 +1095,13 @@ class SurvivalPlanner:
 
         try:
             rres = await self.gate.send("rest", cooldown_key="survival:safe_rest", respect_cooldown=False)
-            if rres.outcome == "ok":
+            rest_ok = rres.outcome == "ok" and self._rest_confirmed(rres.lines)
+            if rest_ok:
                 self.db.update_character_vitals(position="resting")
             return {
                 "command": "rest",
-                "mode": "resting",
+                "mode": "resting" if rest_ok else "unconfirmed",
+                "rest_confirmed": rest_ok,
                 "fever_fallback": False,
                 "moved_from_wet": bool(evac.get("moved")),
                 "lines": rres.lines,
