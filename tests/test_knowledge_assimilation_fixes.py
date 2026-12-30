@@ -107,6 +107,13 @@ class KnowledgeAssimilationFixesTests(unittest.TestCase):
                 "slist_capture_import_ledger",
                 {"file_hash": slist_hash, "classes": {"Mage": 12, "Cleric": 8}, "total_entries": 20},
             )
+            egg_path = Path(__file__).resolve().parent.parent / "egg.txt"
+            egg_hash = hashlib.sha256(egg_path.read_bytes()).hexdigest()
+            # Simulate a same-hash legacy egg ledger without source-coverage proof.
+            brain.db.set_kv(
+                "egg_import_ledger",
+                {"importer_version": "egg_importer_v1.0", "file_hash": egg_hash, "help_entries_parsed": 816},
+            )
             summary1 = brain.assimilate_repository_knowledge()
             slist1 = summary1.get("slist") or {}
             self.assertTrue(slist1.get("imported"))
@@ -120,6 +127,29 @@ class KnowledgeAssimilationFixesTests(unittest.TestCase):
             self.assertTrue(all(int(count) > 0 for count in imported_classes.values()))
             self.assertGreater(int(slist1.get("total_entries") or 0), 0)
             self.assertIn("psioncist", [str(x).lower() for x in slist1.get("skipped_typos") or []])
+            egg1 = summary1.get("egg") or {}
+            self.assertTrue(egg1.get("complete"))
+            self.assertEqual(egg1.get("hlist_declared_total"), 822)
+            self.assertEqual(egg1.get("hlist_entries_parsed"), 822)
+            self.assertEqual(egg1.get("sweeper_declared_total"), 822)
+            self.assertEqual(egg1.get("sweeper_requests_parsed"), 822)
+            self.assertEqual(egg1.get("help_entries_parsed"), 816)
+            self.assertEqual(
+                set(egg1.get("duplicate_topics") or []),
+                {"HELP", "IMCLIST", "RCHANNELS", "RQUERY", "RWHO", "SAVE"},
+            )
+            self.assertEqual(egg1.get("duplicate_conflicts"), [])
+            self.assertEqual(
+                int(egg1.get("help_captured") or 0)
+                + int(egg1.get("help_refused") or 0)
+                + int(egg1.get("help_immortal_only") or 0),
+                816,
+            )
+            self.assertEqual(
+                int(brain.db.conn.execute("SELECT COUNT(*) FROM help_topics").fetchone()[0]),
+                816,
+            )
+            self.assertTrue((brain.db.get_kv("egg_import_ledger") or {}).get("complete"))
             slist_ledger = brain.db.get_kv("slist_capture_import_ledger") or {}
             self.assertTrue(slist_ledger.get("complete"))
             self.assertEqual({name.lower() for name in slist_ledger.get("classes") or {}}, expected_classes)
@@ -144,6 +174,7 @@ class KnowledgeAssimilationFixesTests(unittest.TestCase):
             summary2 = brain.assimilate_repository_knowledge()
             self.assertFalse((summary2.get("slist") or {}).get("imported"))
             self.assertEqual((summary2.get("slist") or {}).get("reason"), "already_up_to_date")
+            self.assertEqual((summary2.get("egg") or {}).get("reason"), "already_up_to_date")
         finally:
             brain.db.close()
 
