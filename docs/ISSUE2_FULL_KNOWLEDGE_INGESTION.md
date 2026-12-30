@@ -1,57 +1,28 @@
-# Issue #2 — complete knowledge database and repository ingestion
+# Issue #2 — pre-populated knowledge database runtime contract
 
-This feature branch makes BotBrain use its operational SQLite database through a separate read-only connection, adds all-table full-text retrieval and byte-exact BLOB storage, imports the repository's domain-aware Cartobot capture, and indexes every tracked file/archive member plus every distinct Git branch/ref with source provenance.
+## Non-negotiable architecture
+Squishums contains no source-data importer, archive-ingestion command, repository index builder, help/egg importer, SLIST importer, Cartobot importer, or runtime synchronization pipeline. The game bot opens an already-populated SQLite database and queries it. If the required database is missing or incomplete, preflight must fail clearly; it must not attempt to populate, repair, rebuild, or substitute another database.
 
-## Actual supplied functional database snapshot
+## Runtime database
+- `BotConfig.db_path` identifies the operational database.
+- `PersistentKnowledgeStore` opens the configured database read-only (or uses the already-open operational connection when explicitly configured that way).
+- Runtime queries must not create or seed gameplay knowledge tables, import files, download archives, rebuild indexes, or mutate historical Cartobot data.
+- Historical Cartobot records are advisory only. Live room observations and CommandGate checks remain authoritative for movement and combat.
 
-The uploaded functional database snapshot was copied using SQLite's online backup and indexed independently on 2026-12-30.
+## Required preflight evidence
+Before starting gameplay, verify:
+1. The configured database exists and is a valid SQLite database.
+2. SQLite `quick_check` and `integrity_check` pass.
+3. Required gameplay tables are present and non-empty: `help_topics`, `skills`, `rooms`, `knowledge_claims`, and `world_knowledge_entries`, plus any required quest/shop/item tables.
+4. SLIST coverage exists for all supported classes and levels 1–100.
+5. Help-topic coverage and source provenance are intact.
+6. Cartobot data is present only where supplied in the pre-populated database, with historical/unverified status preserved.
+7. A read-only startup test proves that table contents and database bytes are unchanged.
 
-| Check | Result |
-|---|---:|
-| Source tables | 148 |
-| Source rows | 192,297 |
-| Text rows indexed | 192,297 |
-| Empty/non-text rows | 0 |
-| Embedded binary asset values | 185 |
-| Byte-exact BLOB copies verified by hash/size | 185 |
-| SQLite integrity | `ok` |
-| Foreign-key violations | 0 |
-| Original source database unchanged | yes |
+A valid SQLite file or a repository-index-only database is not sufficient. Empty help, skills, quest, or shop tables must fail readiness.
 
-The complete table-by-table row inventory, source/output hashes, compressed artifact hash, and search smoke-test counts are recorded in [ACTUAL_FUNCTIONAL_DATABASE_INDEX.json](../evidence/issue2/2026-12-30/ACTUAL_FUNCTIONAL_DATABASE_INDEX.json).
+## Database provisioning
+The operational database must be supplied as an already-populated database artifact by the project owner or deployment environment. No script in this repository may create it by importing project files. Record the exact source artifact, byte size, SHA-256, schema/table inventory, row counts, and integrity checks in the acceptance evidence. Do not describe a CI-generated temporary database as deployed or operational.
 
-## Install the indexed database
-
-The downloadable package contains `dod_master_issue2_functional_indexed.db.gz`, the full JSON report, an archive SHA-256 file, and restoration instructions. Decompress it to `dod_master_issue2_functional_indexed.db` and retain the original DB as a rollback copy.
-
-Use the indexed file as BotBrain's `BotConfig.db_path`. When no separate persistent-knowledge path is configured, BotBrain opens this same database using a second SQLite connection in query-only mode. It does not share the operational write connection.
-
-## Ingest the full repository and all branches into the same database
-
-From the root of a complete checkout of this branch:
-
-```bash
-python scripts/ingest_repository_knowledge.py \
-  --database /absolute/path/to/dod_master_issue2_functional_indexed.db \
-  --repo-root .
-```
-
-This single command:
-1. Takes a SQLite online backup before changing the DB.
-2. Imports the Cartobot site-capture archive into separate historical/unverified tables; it does not overwrite locally observed rooms/exits.
-3. Rebuilds domain-specific FTS for topology, historical mobs, combat evidence, world claims, help, skills, items, and quests.
-4. Indexes every row in every operational table and preserves database BLOB values byte-exactly.
-5. Indexes every Git-tracked file, archive member, nested archive, binary map, screenshot, and source asset with content hash and provenance.
-6. Indexes each distinct local/remote branch/ref under its own path/commit namespace, so branch-only material is not silently omitted.
-7. Verifies all row manifests, all branch file manifests, binary counts, SQLite integrity, and foreign keys.
-8. Restores the exact pre-run backup if ingestion or verification fails.
-
-A successful script run reports `database_index.complete=true`, `repository_index.all_refs_complete=true`, binary-asset completeness, and `integrity_check=ok`. Keep the backup created by the script.
-
-## Runtime decision use and safety boundaries
-
-BotBrain and TaskPlanner now receive both the broad persistent full-text store and the domain-aware KnowledgeRepository. Planner context can retrieve area/topology, historical mobs, map assets, room telemetry, item acquisition sources, class/help, quest, and claim evidence. Historical mob outcomes and kill-level estimates can inform advisory ranking; historic death rooms can add route cost; historical item acquisition remains explicitly ineligible as proof that an item is currently identified or safe to equip. None of this bypasses live consider checks, CommandGate, current room/exit state, or other live safety gates.
-
-## Evidence boundary
-
-The actual-database JSON report proves full text-row accounting and BLOB preservation for that supplied snapshot. CI separately exercises the complete repository ingestion pipeline using a clean temporary database, all branch refs, synthetic/offline fixtures, idempotence checks, and runtime retrieval tests. The full repository/all-branch index has not yet been materialized into the delivered actual-database copy; run the combined command above to complete that last database-specific step. No live game session is claimed.
+## Acceptance boundary
+This document specifies runtime consumption and verification only. It intentionally provides no import command, no database build command, and no fallback ingestion instructions. Level 1–100 autonomous gameplay and remort still require live server evidence; offline database tests cannot satisfy that criterion.
