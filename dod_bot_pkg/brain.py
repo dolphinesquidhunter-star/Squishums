@@ -3950,15 +3950,23 @@ if __name__ == "__main__":
     parser.add_argument(
         "--persistent-knowledge-db",
         default=None,
-        help="Optional pre-ingested knowledge sidecar SQLite DB (read-only; or DOD_PERSISTENT_KNOWLEDGE_DB)",
+        help="Optional pre-populated knowledge sidecar SQLite DB (read-only; or DOD_PERSISTENT_KNOWLEDGE_DB)",
     )
     parser.add_argument("--profiles", default=None, help="Profiles JSON path (default dod_profiles.json)")
     parser.add_argument("--credentials", default=None, help="Local credentials JSON path (default dod_local_credentials.json)")
     parser.add_argument("--env-file", default=None, help="Optional .env file path")
     parser.add_argument(
         "--require-existing-db",
+        dest="require_existing_db",
         action="store_true",
-        help="Fail immediately if the target SQLite DB does not already exist instead of creating a new DB",
+        default=True,
+        help="Require an existing, integrity-checked, populated operational knowledge DB (default)",
+    )
+    parser.add_argument(
+        "--allow-empty-db-for-development",
+        dest="require_existing_db",
+        action="store_false",
+        help="Development/test only: allow creation of an empty DB; autonomous start remains unsafe until knowledge is populated",
     )
     _cli_args = parser.parse_args()
     asyncio.run(_run_cli(_cli_args))
