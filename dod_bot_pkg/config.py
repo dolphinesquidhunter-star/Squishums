@@ -142,6 +142,8 @@ class BotConfig:
     fix_demote_failures: int = 3
 
     cartobot_sync_enabled: bool = True
+    # Optional pre-ingested archive sidecar; runtime opens it read-only.
+    persistent_knowledge_path: Optional[str] = None
     trusted_players: tuple[str, ...] = field(default_factory=tuple)
 
 
@@ -348,6 +350,32 @@ def resolve_db_path(
     if not fallback.is_absolute() and base_dir is not None and (base_dir / fallback).is_file():
         return base_dir / fallback
     return fallback
+
+
+def resolve_persistent_knowledge_path(
+    config: Optional[BotConfig] = None,
+    *,
+    env: Optional[Mapping[str, str]] = None,
+    explicit_path: Optional[str | Path] = None,
+) -> Optional[Path]:
+    """Resolve optional read-only archive DB: CLI > DOD_PERSISTENT_KNOWLEDGE_DB > config."""
+    if explicit_path is not None and str(explicit_path).strip():
+        return Path(str(explicit_path).strip()).expanduser()
+    cfg = config or BotConfig()
+    env_path = Path(cfg.env_file) if cfg.env_file else (Path(cfg.profiles_path).parent / ".env")
+    base_dir = env_path.parent if str(env_path.parent) not in ("", ".") else None
+    merged = _merged_env(env_path, env=env)
+    configured = str(
+        merged.get("DOD_PERSISTENT_KNOWLEDGE_DB")
+        or cfg.persistent_knowledge_path
+        or ""
+    ).strip()
+    if not configured:
+        return None
+    candidate = Path(configured).expanduser()
+    if not candidate.is_absolute() and base_dir is not None:
+        candidate = base_dir / candidate
+    return candidate
 
 
 def redact_secrets(text: str, secrets: list[str]) -> str:

@@ -48,6 +48,7 @@ from dod_bot_pkg.config import (
     resolve_bridge_config,
     resolve_db_path,
     resolve_mud_connection_config,
+    resolve_persistent_knowledge_path,
     scrub_log_text,
 )
 from dod_bot_pkg.crawler import MasterCrawler
@@ -287,6 +288,15 @@ class BotBrain:
         verify_db_integrity: bool = False,
     ) -> None:
         self.config = config or BotConfig()
+        self.persistent_knowledge_path = resolve_persistent_knowledge_path(self.config)
+        if self.persistent_knowledge_path is not None:
+            operational_path = Path(self.config.db_path).expanduser().resolve()
+            archive_path = self.persistent_knowledge_path.expanduser().resolve()
+            if operational_path == archive_path:
+                raise ValueError(
+                    "Persistent knowledge must use a separate sidecar database; "
+                    "it cannot point at the operational Botbrain database."
+                )
         self._clock = clock or time.monotonic
         self._wall_clock = wall_clock
         self._simulation_isolated: bool = bool(simulation_isolated)
@@ -398,7 +408,12 @@ class BotBrain:
         from dod_bot_pkg.world_intelligence import WorldIntelligenceEngine
 
         self.knowledge = KnowledgeManager(self.db, clock=self._wall_clock)
-        self.persistent_knowledge = PersistentKnowledgeStore(self.db)
+        # The archive is pre-ingested separately and must remain read-only at runtime.
+        self.persistent_knowledge = (
+            PersistentKnowledgeStore(self.persistent_knowledge_path)
+            if self.persistent_knowledge_path is not None
+            else PersistentKnowledgeStore(self.db)
+        )
         self.knowledge_seed_summary = seed_player_knowledge(self.knowledge)
         self.world_intel = WorldIntelligenceEngine(self.db, wall_clock=self._wall_clock)
         self.run_analyzer.knowledge = self.knowledge
@@ -3871,6 +3886,8 @@ class BotBrain:
                 await self._login_worker_task
             except asyncio.CancelledError:
                 pass
+        if getattr(self, "persistent_knowledge", None) is not None:
+            self.persistent_knowledge.close()
 
     async def run(self) -> None:
         if self._simulation_isolated:
@@ -3918,6 +3935,10 @@ async def _run_cli(args: argparse.Namespace) -> None:
         credentials_path=args.credentials or BotConfig.credentials_path,
     )
     resolved_db = resolve_db_path(base_cfg, explicit_db_path=args.db)
+    resolved_archive_db = resolve_persistent_knowledge_path(
+        base_cfg,
+        explicit_path=getattr(args, "persistent_knowledge_db", None),
+    )
     bridge_cfg = resolve_bridge_config(base_cfg)
     listen_host = str(args.host or bridge_cfg["host"] or "127.0.0.1")
     listen_port = int(args.port or bridge_cfg["port"] or 4765)
@@ -3926,6 +3947,9 @@ async def _run_cli(args: argparse.Namespace) -> None:
         port=listen_port,
         env_file=base_cfg.env_file,
         db_path=str(resolved_db),
+        persistent_knowledge_path=(
+            str(resolved_archive_db) if resolved_archive_db is not None else None
+        ),
         profiles_path=base_cfg.profiles_path,
         credentials_path=base_cfg.credentials_path,
         connection_mode="mudlet",
@@ -3950,6 +3974,11 @@ if __name__ == "__main__":
     parser.add_argument("--host", default=None, help="Bridge listen host (default DOD_BRIDGE_HOST or 127.0.0.1)")
     parser.add_argument("--port", type=int, default=None, help="Bridge listen port (default DOD_BRIDGE_PORT or 4765)")
     parser.add_argument("--db", default=None, help="SQLite DB path (default DOD_DB_PATH or dod_master.db)")
+    parser.add_argument(
+        "--persistent-knowledge-db",
+        default=None,
+        help="Optional pre-ingested knowledge sidecar SQLite DB (read-only; or DOD_PERSISTENT_KNOWLEDGE_DB)",
+    )
     parser.add_argument("--profiles", default=None, help="Profiles JSON path (default dod_profiles.json)")
     parser.add_argument("--credentials", default=None, help="Local credentials JSON path (default dod_local_credentials.json)")
     parser.add_argument("--env-file", default=None, help="Optional .env file path")

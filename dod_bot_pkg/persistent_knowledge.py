@@ -11,7 +11,9 @@ import json
 import re
 import sqlite3
 from collections import deque
+from pathlib import Path
 from typing import Any, Optional
+from urllib.parse import quote
 
 
 class PersistentKnowledgeStore:
@@ -19,9 +21,44 @@ class PersistentKnowledgeStore:
 
     def __init__(self, db_or_connection: Any) -> None:
         self.db = db_or_connection if hasattr(db_or_connection, "conn") else None
-        self.conn: sqlite3.Connection = db_or_connection.conn if self.db is not None else db_or_connection
-        self.available = self._table_exists("issue2_cartobot_records") and self._table_exists("issue2_cartobot_assets")
+        self.path: Optional[Path] = None
+        self._owns_connection = False
+        if self.db is not None:
+            self.conn: sqlite3.Connection = self.db.conn
+        elif isinstance(db_or_connection, (str, Path)):
+            self.path = Path(db_or_connection).expanduser().resolve()
+            if not self.path.is_file():
+                raise FileNotFoundError(
+                    f"Configured persistent knowledge sidecar does not exist: {self.path}"
+                )
+            uri_path = quote(self.path.as_posix(), safe="/:")
+            self.conn = sqlite3.connect(
+                f"file:{uri_path}?mode=ro", uri=True, timeout=10.0
+            )
+            self.conn.row_factory = sqlite3.Row
+            self.conn.execute("PRAGMA query_only=ON")
+            self._owns_connection = True
+        else:
+            self.conn = db_or_connection
+        self.available = (
+            self._table_exists("issue2_cartobot_records")
+            and self._table_exists("issue2_cartobot_assets")
+        )
         self._sources = self._load_sources()
+
+    def close(self) -> None:
+        """Close only a file-backed read-only sidecar, not a shared BotDatabase."""
+        if self._owns_connection:
+            self.conn.close()
+            self._owns_connection = False
+
+    def _columns(self, table: str) -> set[str]:
+        if not self._table_exists(table):
+            return set()
+        return {
+            str(row[1])
+            for row in self.conn.execute(f'PRAGMA table_info("{table}")').fetchall()
+        }
 
     def _table_exists(self, table: str) -> bool:
         try:
