@@ -773,6 +773,107 @@ class SkillsManager:
             self.build_combat_rotation(class_name=str(cls_raw))
         return {"synced": updated > 0, "skills_updated": updated, "entries": len(entries)}
 
+    def _equipped_weapon_skill_candidates(self) -> set[str]:
+        """Resolve candidate weapon skill names for the currently wielded weapon."""
+        candidates: set[str] = set()
+        raw_wt = str(self.db.get_kv("equipped_weapon_type") or "").strip().lower()
+        if not raw_wt:
+            for g in self.db.get_equipped_gear():
+                slot_low = str(g.get("slot") or "").lower()
+                if slot_low in ("wield", "wielded", "main_hand", "weapon") and g.get("item_name"):
+                    item_row = self.db.conn.execute(
+                        "SELECT raw_identify_text FROM items WHERE LOWER(name) = LOWER(?) LIMIT 1",
+                        (g["item_name"],),
+                    ).fetchone()
+                    txt = str((item_row["raw_identify_text"] if item_row else "") or g["item_name"]).lower()
+                    for wt in ("sword", "dagger", "pierce", "slash", "bludgeon", "mace", "axe", "whip", "polearm", "staff", "spear", "flail", "claw", "pugilism", "talon"):
+                        if wt in txt:
+                            raw_wt = wt
+                            break
+                    if raw_wt:
+                        break
+        if not raw_wt:
+            return candidates
+        candidates.add(raw_wt)
+        candidates.add(f"{raw_wt}s")
+        candidates.add(f"{raw_wt} arms")
+        alias_map: dict[str, tuple[str, ...]] = {
+            "slash": ("swords", "long blades", "slash", "bludgeon"),
+            "sword": ("swords", "long blades", "slash"),
+            "pierce": ("daggers", "pierce", "short blades"),
+            "dagger": ("daggers", "pierce", "short blades"),
+            "bludgeon": ("maces", "bludgeon", "hammers"),
+            "mace": ("maces", "bludgeon"),
+            "claw": ("talonous arms", "claw"),
+            "talon": ("talonous arms", "claw"),
+            "whip": ("whips", "whip"),
+            "pugilism": ("pugilism",),
+        }
+        for k, vals in alias_map.items():
+            if k in raw_wt:
+                candidates.update(vals)
+        return candidates
+
+    @staticmethod
+    def choose_melee_tactical_skill(
+        level: int,
+        unlocked_names: Optional[set[str]] = None,
+    ) -> str:
+        """Compare kick (avg (L+1)/2) vs pummel (L30+, min(L, 40) cap -> avg (min(L,40)+1)/2)."""
+        lvl = max(1, int(level))
+        unlocked_low = {s.strip().lower() for s in (unlocked_names or set())}
+        has_kick = (not unlocked_low) or ("kick" in unlocked_low)
+        has_pummel = (not unlocked_low) or ("pummel" in unlocked_low)
+        if lvl < 30 or not has_pummel:
+            return "kick" if has_kick else "pummel"
+        if not has_kick:
+            return "pummel"
+        kick_avg = (lvl + 1) / 2.0
+        pummel_cap = min(lvl, 40)
+        pummel_avg = (pummel_cap + 1) / 2.0
+        # Kick overtakes capped pummel above L40; inside L30..40 pummel matches kick peak cleanly.
+        return "pummel" if pummel_avg >= kick_avg else "kick"
+
+    @staticmethod
+    def get_tactical_practice_weight(
+        skill_name: str,
+        level: int,
+        unlocked_names: Optional[set[str]] = None,
+    ) -> float:
+        """Give pummel a ~33% training/priority share when weaker than kick (> L40)."""
+        low = skill_name.strip().lower()
+        lvl = max(1, int(level))
+        unlocked_low = {s.strip().lower() for s in (unlocked_names or set())}
+        if low == "pummel" and lvl > 40 and ((not unlocked_low) or ("kick" in unlocked_low)):
+            return 0.33
+        return 1.0
+
+    def get_untrained_unlocked_skills(
+        self,
+        *,
+        class_name: Optional[str] = None,
+        level: Optional[int] = None,
+        char_name: Optional[str] = None,
+        respect_practice_cap: bool = False,
+    ) -> list[dict[str, Any]]:
+        untrained = [
+            sk
+            for sk in self.get_unlocked_skills_for_character(
+                class_name=class_name,
+                level=level,
+                char_name=char_name,
+                include_deferred=False,
+                exclude_no_practice=True,
+                respect_practice_cap=respect_practice_cap,
+            )
+            if sk["needs_training"]
+        ]
+        weapon_cands = self._equipped_weapon_skill_candidates()
+        eff_lvl = int(level if level is not None else (self.db.get_character_state().get("level") or 1))
+        unlocked_names = {s["name"].strip().lower() for s in untrained}
+        untrained.sort(
+            key=lambda x: (
+
     async def use_frenzy_warcry(
         self,
         *,
