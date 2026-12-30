@@ -5,7 +5,7 @@ import argparse, hashlib, io, json, mimetypes, re, sqlite3, subprocess, zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 SECRET_COLUMNS = ("password","passwd","secret","token","credential","private_key",
                   "access_key","api_key","cookie","raw_b64","authorization_header")
 SECRET_PATHS = ("secrets/","private_data/","private-data/","private_keys/","private-keys/")
@@ -108,7 +108,13 @@ def create_schema(conn):
     CREATE TABLE IF NOT EXISTS botbrain_knowledge_index_manifest(
       source_table TEXT PRIMARY KEY,source_rows INTEGER NOT NULL,indexed_rows INTEGER NOT NULL,
       empty_or_nontext_rows INTEGER NOT NULL,excluded_columns_json TEXT NOT NULL,
-      schema_sha256 TEXT NOT NULL,indexed_at_utc TEXT NOT NULL,index_version TEXT NOT NULL);
+      schema_sha256 TEXT NOT NULL,indexed_at_utc TEXT NOT NULL,index_version TEXT NOT NULL,
+      binary_asset_values INTEGER NOT NULL DEFAULT 0);
+    CREATE TABLE IF NOT EXISTS botbrain_knowledge_binary_assets(
+      asset_id INTEGER PRIMARY KEY,source_table TEXT NOT NULL,source_key TEXT NOT NULL,
+      source_column TEXT NOT NULL,content_sha256 TEXT NOT NULL,byte_size INTEGER NOT NULL,
+      media_type TEXT NOT NULL,content BLOB NOT NULL,evidence_class TEXT NOT NULL,
+      indexed_at_utc TEXT NOT NULL,UNIQUE(source_table,source_key,source_column));
     CREATE VIRTUAL TABLE IF NOT EXISTS botbrain_knowledge_fts USING fts5(
       source_table UNINDEXED,source_key UNINDEXED,evidence_class UNINDEXED,content,
       tokenize='unicode61 remove_diacritics 2');
@@ -139,6 +145,33 @@ def create_schema(conn):
       excluded_files INTEGER NOT NULL,text_chunks INTEGER NOT NULL,archive_entries INTEGER NOT NULL,
       indexed_at_utc TEXT NOT NULL);
     """)
+    manifest_columns = {
+        str(row[1]) for row in conn.execute(
+            "PRAGMA table_info(botbrain_knowledge_index_manifest)"
+        ).fetchall()
+    }
+    if "binary_asset_values" not in manifest_columns:
+        conn.execute(
+            "ALTER TABLE botbrain_knowledge_index_manifest "
+            "ADD COLUMN binary_asset_values INTEGER NOT NULL DEFAULT 0"
+        )
+
+def detect_media_type(column: str, data: bytes) -> str:
+    """Identify common binary media types without changing original bytes."""
+    name = str(column or "").lower()
+    if data.startswith(bytes.fromhex("89504e470d0a1a0a")):
+        return "image/png"
+    if data.startswith(bytes.fromhex("ffd8ff")):
+        return "image/jpeg"
+    if data.startswith((b"GIF87a", b"GIF89a")):
+        return "image/gif"
+    if data.startswith(b"RIFF") and data[8:12] == b"WEBP":
+        return "image/webp"
+    if data.startswith(bytes.fromhex("504b0304")):
+        return "application/zip"
+    if data.lstrip().startswith((b"<svg", b"<?xml")):
+        return "image/svg+xml"
+    return "application/octet-stream"
 
 def evidence_class(table: str) -> str:
     t=table.lower()
