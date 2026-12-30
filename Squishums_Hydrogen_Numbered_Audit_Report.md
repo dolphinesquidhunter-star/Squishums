@@ -2289,3 +2289,11 @@ This section records subsequent implementation work without changing the origina
 - The base branch has additional changes in overlapping files including `dod_bot_pkg/area_readiness.py`, `bosses.py`, `combat.py`, `mapper.py`, and two readiness regression test files. It also has non-overlapping integration updates in `brain.py`, `equipment.py`, `hunting.py`, persistent knowledge tests, and ledger validation.
 - Comparison confirms these are real overlapping edits, not merely behind-only commits. Do not force-update, rebase, retarget, or merge blindly. Preserve the current isolated branch and reconcile the base changes with the safety fixes after exact-head CI; specifically retain the base branch's stronger unknown-HP regression coverage and its BossEngine persistent-knowledge wiring.
 - No changes were made to main or the PR base branch. PR #16 is not merge-ready until branch/base reconciliation, a clean exact-head full suite, and final validators all pass.
+
+
+### Wake/stand and rest confirmation separation — 2026-12-30
+- Follow-up CI on `246d6f81` exposed an interaction: `_wake_or_stand_confirmed` was also being used to verify the `rest` command in `rest_for_next_fight`. Tightening that helper to require explicit posture success caused valid rest replies such as `You sit down and rest your tired bones.` to be rejected, preventing the subsequent stand step and leaving a repeated-rest loop.
+- Added a separate `_rest_confirmed` helper with explicit resting success phrases and refusal handling; `rest_for_next_fight` now uses it. Wake/stand callers retain the stricter posture helper.
+- Updated the sleep-hazard fixture to return explicit wake and standing replies instead of generic `Ok.`, and added direct tests that generic acknowledgements do not prove rest.
+- Commits: `541204b8` (runtime), `596e3f19` (sleep hazard fixture), `1b1650f7` (CI path), `9a8abbcf` (rest confirmation tests).
+- The earlier 610-test run on `246d6f81` had eight failures, including this rest/wake fixture issue, the old unknown-HP expectation, transport, and the heal simulator fixture. Those failures predate the follow-up corrections; only an exact-head run can establish the remaining count.
