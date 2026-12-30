@@ -7,6 +7,7 @@ on:
     paths:
       - dod_bot_pkg/brain.py
       - dod_bot_pkg/config.py
+      - dod_bot_pkg/db.py
       - dod_bot_pkg/equipment.py
       - dod_bot_pkg/planner.py
       - dod_bot_pkg/persistent_knowledge.py
@@ -22,6 +23,7 @@ on:
     paths:
       - dod_bot_pkg/brain.py
       - dod_bot_pkg/config.py
+      - dod_bot_pkg/db.py
       - dod_bot_pkg/equipment.py
       - dod_bot_pkg/planner.py
       - dod_bot_pkg/persistent_knowledge.py
@@ -58,6 +60,6 @@ jobs:
       - name: Run existing BotBrain regression tests
         run: python -m unittest discover -s tests -p 'test_brain.py' -v
       - name: Compile modified runtime modules
-        run: python -m py_compile dod_bot_pkg/config.py dod_bot_pkg/brain.py dod_bot_pkg/planner.py dod_bot_pkg/persistent_knowledge.py dod_bot_pkg/equipment.py tests/test_persistent_knowledge.py
+        run: python -m py_compile dod_bot_pkg/config.py dod_bot_pkg/db.py dod_bot_pkg/brain.py dod_bot_pkg/planner.py dod_bot_pkg/persistent_knowledge.py dod_bot_pkg/equipment.py tests/test_persistent_knowledge.py tests/test_equipment.py
       - name: Check diff whitespace
         run: git diff --check origin/main...HEAD
