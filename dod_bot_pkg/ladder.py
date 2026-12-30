@@ -625,12 +625,12 @@ class AreaLadderManager:
                     "steps": steps_taken,
                 }
             if exits[canon].get("blocked_reason"):
-                    return {
-                        "arrived": False,
-                        "verified": False,
-                        "reason": f"blocked_exit:{canon}",
-                        "steps": steps_taken,
-                    }
+                return {
+                    "arrived": False,
+                    "verified": False,
+                    "reason": f"blocked_exit:{canon}",
+                    "steps": steps_taken,
+                }
             ok_m, _ = await mapper.step_move(canon)
             if not ok_m:
                 return {"arrived": False, "verified": False, "reason": f"move_failed:{canon}", "steps": steps_taken}
