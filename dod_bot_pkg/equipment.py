@@ -413,14 +413,37 @@ class EquipmentManager:
         limit: int = 20,
     ) -> list[dict[str, Any]]:
         """Return historical acquisition references; never authorizes equipping an item."""
+        sources: list[dict[str, Any]] = []
         try:
             from dod_bot_pkg.knowledge_access import KnowledgeRepository
 
-            return KnowledgeRepository(self.db).get_item_sources(
-                item_name, seller_category=seller_category, limit=limit
+            sources.extend(
+                KnowledgeRepository(self.db).get_item_sources(
+                    item_name, seller_category=seller_category, limit=limit
+                )
             )
         except Exception:
-            return []
+            pass
+        # Keep the original Hobgoblin Keep acquisition facts available even when
+        # the optional repository-index database is absent. These are advisory
+        # references only and never authorize equipping an unidentified item.
+        try:
+            sources.extend(self.catalogue.get_reference_gear_sources(item_name))
+        except Exception:
+            pass
+        deduped: list[dict[str, Any]] = []
+        seen: set[tuple[str, str]] = set()
+        for source in sources:
+            key = (
+                str(source.get("source_name") or "").strip().lower(),
+                str(source.get("item_name") or "").strip().lower(),
+            )
+            if key in seen:
+                continue
+            seen.add(key)
+            source.setdefault("advisory_only", True)
+            deduped.append(source)
+        return deduped[: max(0, int(limit))]
 
     def get_recommended_gear_targets(
         self,
