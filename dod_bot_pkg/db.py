@@ -8014,10 +8014,11 @@ class BotDatabase:
         combat_positions = {"fighting", "berserk", "aggressive", "defensive", "evasive"}
         is_combat_position = cur in combat_positions
         if not req:
-            # No SLIST MinPos means there is no additional posture threshold.
-            # Still prohibit asleep and combat states; an explicit MinPos below
-            # continues to require a known compatible current position.
-            return not in_combat and not is_combat_position
+            # No SLIST MinPos means no additional posture threshold. The
+            # explicit sleeping prohibition above still applies. Abilities
+            # with special combat restrictions (for example Create Spring)
+            # must enforce those restrictions at their call site.
+            return True
         req_rank = cls._POSITION_RANKS.get(req)
         if req_rank is None:
             return False
