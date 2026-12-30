@@ -1,0 +1,43 @@
+name: Issue 2 criterion evidence ledger validation
+
+on:
+  push:
+    branches:
+      - chatgpt/independent-workstream-2026-12-29
+    paths:
+      - project_knowledge/ACCEPTANCE_EVIDENCE_STANDARD.md
+      - project_knowledge/ISSUE_2_CRITERION_EVIDENCE_LEDGER.md
+      - project_knowledge/INDEPENDENT_WORKSTREAM_REGISTER.md
+      - scripts/validate_issue2_criterion_ledger.py
+      - .github/workflows/criterion-ledger-validation.yml
+  pull_request:
+    branches:
+      - main
+    paths:
+      - project_knowledge/ACCEPTANCE_EVIDENCE_STANDARD.md
+      - project_knowledge/ISSUE_2_CRITERION_EVIDENCE_LEDGER.md
+      - project_knowledge/INDEPENDENT_WORKSTREAM_REGISTER.md
+      - scripts/validate_issue2_criterion_ledger.py
+      - .github/workflows/criterion-ledger-validation.yml
+
+permissions:
+  contents: read
+
+jobs:
+  validate-ledger:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out exact revision
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Validate criterion IDs, fields, links and gate
+        run: python scripts/validate_issue2_criterion_ledger.py --root "$GITHUB_WORKSPACE"
+      - name: Compile validator
+        run: python -m py_compile scripts/validate_issue2_criterion_ledger.py
+      - name: Check patch whitespace
+        run: git diff --check origin/main...HEAD
