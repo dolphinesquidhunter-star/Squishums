@@ -200,6 +200,46 @@ class PersistentKnowledgeStore:
     def search_areas(self, query: str = "", limit: int = 20) -> list[dict[str, Any]]:
         return self._records("cartobot_areas", query=query or None, limit=limit)
 
+    def get_class_skills(
+        self, class_name: str, *, max_level: Optional[int] = None
+    ) -> list[dict[str, Any]]:
+        """Return historical class SLIST catalogue rows as non-executable reference evidence."""
+        if not self._table_exists("skills"):
+            return []
+        columns = self._columns("skills")
+        required = {"class", "type", "level", "name", "adept_pct"}
+        if not required.issubset(columns):
+            return []
+        optional = [name for name in ("min_pos", "required_style") if name in columns]
+        selected = ['"class"', '"type"', '"level"', '"name"', '"adept_pct"']
+        selected.extend(f'"{name}"' for name in optional)
+        sql = "SELECT " + ", ".join(selected) + ' FROM "skills" WHERE LOWER("class")=LOWER(?)'
+        args: list[Any] = [str(class_name or "").strip()]
+        if max_level is not None:
+            sql += ' AND CAST("level" AS INTEGER)<=?'
+            args.append(int(max_level))
+        sql += ' ORDER BY CAST("level" AS INTEGER), LOWER("name") LIMIT 3000'
+        try:
+            rows = self.conn.execute(sql, tuple(args)).fetchall()
+        except sqlite3.Error:
+            return []
+        result: list[dict[str, Any]] = []
+        for row in rows:
+            item = dict(row)
+            item["class"] = str(item.get("class") or class_name)
+            item["type"] = str(item.get("type") or "Skill")
+            item["level"] = int(item.get("level") or 1)
+            item["name"] = str(item.get("name") or "").strip()
+            item["adept_pct"] = int(item.get("adept_pct") or 95)
+            item["min_pos"] = item.get("min_pos")
+            item["required_style"] = item.get("required_style")
+            item["source_provenance"] = "historical_slist_capture"
+            item["verification_status"] = "historical_not_live_verified"
+            item["catalogue_only"] = True
+            item["executable"] = False
+            result.append(item)
+        return result
+
     def get_area(self, area: str) -> Optional[dict[str, Any]]:
         rows = self._records("cartobot_areas", query=area, limit=10)
         exact = [r for r in rows if self._normal(r["payload"].get("area")) == self._normal(area)]
