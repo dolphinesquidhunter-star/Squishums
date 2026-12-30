@@ -119,6 +119,93 @@ DECORATIVE_LINE_RE = re.compile(r"^[-=+*~_| ]+$")
 
 # Data-driven pattern definitions seeded into `quest_patterns` (new patterns can be added to
 # this table or inserted directly into `quest_patterns` without changing classifier code).
+DEFAULT_QUEST_PATTERNS: list[dict[str, Any]] = [
+    {
+        "quest_type": "speak_phrase",
+        "priority": 10,
+        "pattern_regex": (
+            r"\b(?:speak|say|utter|tell|whisper|repeat)\s+"
+            r"(?:to\s+(?:the\s+)?(?P<npc>[A-Za-z0-9' -]{2,45}?)\s+)?"
+            r"['\"](?P<phrase>[^'\"]{2,120})['\"]"
+            r"(?:\s+to\s+(?:the\s+)?(?P<npc2>[A-Za-z0-9' -]{2,45}?))?"
+            r"(?:\s+(?:within|inside|in|at)\s+(?:the\s+)?(?P<area>[A-Z][A-Za-z0-9' -]{2,45}?))?"
+            r"(?=\s+(?:for\s+\d+|to\s+earn|to\s+receive)\b|[.!?\n]|$)"
+        ),
+        "entity_groups": {"npc": "npc", "npc2": "npc2", "phrase": "phrase", "area": "area"},
+    },
+    {
+        "quest_type": "deliver_item",
+        "priority": 20,
+        "pattern_regex": (
+            r"\b(?:deliver|bring|hand|take|carry)\s+"
+            r"(?:the\s+|a\s+|an\s+)?(?P<item>[A-Za-z0-9' -]{2,50}?)\s+to\s+"
+            r"(?:the\s+)?(?P<npc>[A-Za-z0-9' -]{2,45}?)"
+            r"(?:\s+(?:within|inside|in|at)\s+(?:the\s+)?(?P<area>[A-Z][A-Za-z0-9' -]{2,45}?))?"
+            r"(?=\s+(?:for\s+\d+|to\s+earn|to\s+receive)\b|[.!?\n]|$)"
+        ),
+        "entity_groups": {"item": "item", "npc": "npc", "area": "area"},
+    },
+    {
+        "quest_type": "collect_items",
+        "priority": 30,
+        "pattern_regex": (
+            r"\b(?:collect|gather|harvest|amass|bring\s+back)\s+"
+            r"(?P<count>\d+)\s+(?P<item>[A-Za-z0-9' -]{2,50}?)"
+            r"(?:\s+from\s+(?:the\s+)?(?P<mob>[A-Za-z0-9' -]{2,45}?))?"
+            r"(?:\s+(?:within|inside|in|at)\s+(?:the\s+)?(?P<area>[A-Z][A-Za-z0-9' -]{2,45}?))?"
+            r"(?=\s+(?:for\s+\d+|to\s+earn|to\s+receive)\b|[.!?\n]|$)"
+        ),
+        "entity_groups": {"count": "count", "item": "item", "mob": "mob", "area": "area"},
+    },
+    {
+        "quest_type": "fetch_item",
+        "priority": 40,
+        "pattern_regex": (
+            r"\b(?:fetch|retrieve|recover|obtain|reclaim|find)\s+"
+            r"(?:the\s+|a\s+|an\s+)?(?!and\s+(?:slay|kill|defeat)\b)"
+            r"(?P<item>[A-Za-z0-9' -]{2,50}?)"
+            r"(?:\s+from\s+(?:the\s+)?(?P<mob>[A-Za-z0-9' -]{2,45}?))?"
+            r"(?:\s+(?:within|inside|in|at)\s+(?:the\s+)?(?P<area>[A-Z][A-Za-z0-9' -]{2,45}?))?"
+            r"(?=\s+(?:for\s+\d+|to\s+earn|to\s+receive|and\s+return)\b|[.!?\n]|$)"
+        ),
+        "entity_groups": {"item": "item", "mob": "mob", "area": "area"},
+    },
+    {
+        "quest_type": "kill_n_mobs",
+        "priority": 50,
+        "pattern_regex": (
+            r"\b(?:slay|kill|defeat|hunt|eliminate|destroy)\s+"
+            r"(?P<count>\d+)\s+(?P<mob>[A-Za-z0-9' -]{2,50}?)"
+            r"(?:,|\s+(?:within|inside|in|at)\s+(?:the\s+)?(?P<area>[A-Z][A-Za-z0-9' -]{2,45}?))?"
+            r"(?=\s+(?:for\s+\d+|to\s+earn|to\s+receive)\b|[.!?\n]|$)"
+        ),
+        "entity_groups": {"count": "count", "mob": "mob", "area": "area"},
+    },
+    {
+        "quest_type": "kill_mob",
+        "priority": 60,
+        "pattern_regex": (
+            r"\b(?:slay|kill|defeat|assassinate|vanquish)\s+"
+            r"(?:the\s+)?(?P<mob>[A-Za-z0-9' -]{2,50}?)"
+            r"(?:,\s*the\s+[^.!]+?)?"
+            r"(?:\s+(?:within|inside|in|at)\s+(?:the\s+)?(?P<area>[A-Z][A-Za-z0-9' -]{2,45}?))?"
+            r"(?=\s+(?:for\s+\d+|to\s+earn|to\s+receive)\b|[.!?\n]|$)"
+        ),
+        "entity_groups": {"mob": "mob", "area": "area"},
+    },
+    {
+        "quest_type": "visit_location",
+        "priority": 70,
+        "pattern_regex": (
+            r"\b(?:visit|seek|reach|enter|travel\s+to|explore)\s+"
+            r"(?:the\s+)?(?P<room>[A-Za-z0-9' -]{2,50}?)"
+            r"(?:\s+(?:within|inside|in|of)\s+(?:the\s+)?(?P<area>[A-Z][A-Za-z0-9' -]{2,45}?))?"
+            r"(?=\s+(?:for\s+\d+|to\s+earn|to\s+receive)\b|[.!?\n]|$)"
+        ),
+        "entity_groups": {"room": "room", "area": "area"},
+    },
+]
+
 HELP_PLACEHOLDER_MAP: dict[str, str] = {
     "count": "count",
     "num": "count",
@@ -510,6 +597,188 @@ def _find_entity_slots_in_text(
     chosen.sort(key=lambda x: x[0])
     return chosen
 
+
+def learn_quest_patterns_from_help(db: BotDatabase) -> dict[str, Any]:
+    """Read quest-related help_topics rows, extract rules/rewards/examples, and seed quest_patterns."""
+    topics = db.get_quest_help_topics()
+    commands: list[str] = []
+    abandon_rules: list[str] = []
+    time_limit_rules: list[str] = []
+    reward_types: list[str] = []
+    example_wordings: list[dict[str, Any]] = []
+    time_limit_minutes: Optional[int] = None
+    supports_abandon = False
+    supports_refuse = False
+    abandon_command: Optional[str] = None
+    patterns_added = 0
+
+    cmd_candidates = (
+        "quest abandon",
+        "quest refuse",
+        "quest complete",
+        "quest request",
+        "quest list",
+        "quest info",
+        "quest status",
+        "quest accept",
+        "quest time",
+        "quest points",
+        "quests",
+        "quest",
+        "abandon",
+        "refuse",
+        "complete",
+        "turnin",
+        "give",
+        "deliver",
+        "say",
+        "speak",
+        "ask",
+        "pull",
+        "push",
+        "turn",
+    )
+    reward_candidates = (
+        "quest points",
+        "experience",
+        "practices",
+        "practice",
+        "equipment",
+        "clan points",
+        "coins",
+        "gold",
+        "silver",
+        "items",
+        "gear",
+        "fame",
+        "exp",
+        "xp",
+        "qp",
+    )
+
+    for topic in topics:
+        kw = str(topic["primary_keyword"])
+        body = strip_ansi(str(topic.get("body_plain") or ""))
+        if not body:
+            continue
+        low = body.lower()
+
+        for cmd in cmd_candidates:
+            if re.search(rf"\b{re.escape(cmd)}\b", low) and cmd not in commands:
+                commands.append(cmd)
+        if re.search(r"\bquest\s+abandon\b", low):
+            supports_abandon = True
+            abandon_command = abandon_command or "quest abandon"
+        elif re.search(r"\babandon\b", low):
+            supports_abandon = True
+            abandon_command = abandon_command or "abandon"
+        if re.search(r"\bquest\s+refuse\b", low):
+            supports_refuse = True
+            abandon_command = abandon_command or "quest refuse"
+        elif re.search(r"\brefuse\b", low):
+            supports_refuse = True
+            abandon_command = abandon_command or "refuse"
+
+        for rtok in reward_candidates:
+            if re.search(rf"\b{re.escape(rtok)}\b", low) and rtok not in reward_types:
+                reward_types.append(rtok)
+
+        for raw_line in body.splitlines():
+            line = raw_line.strip()
+            if not line:
+                continue
+            line_low = line.lower()
+
+            if any(tok in line_low for tok in ("abandon", "refuse", "cancel", "penalty", "wait")):
+                if line not in abandon_rules:
+                    abandon_rules.append(line)
+
+            if any(tok in line_low for tok in ("time limit", "timeout", "expire", "minutes", "mins", "hours", "timer")):
+                if line not in time_limit_rules:
+                    time_limit_rules.append(line)
+                m_min = re.search(r"(\d+)\s*(?:minutes?|mins?)\b", line_low)
+                if m_min and time_limit_minutes is None:
+                    time_limit_minutes = int(m_min.group(1))
+                else:
+                    m_hr = re.search(r"(\d+)\s*(?:hours?|hrs?)\b", line_low)
+                    if m_hr and time_limit_minutes is None:
+                        time_limit_minutes = int(m_hr.group(1)) * 60
+
+            # Skip pure syntax/see-also lines when mining example quest wordings
+            if re.match(r"^(?:syntax|usage|see\s+also|related)\s*:", line_low):
+                continue
+
+            candidates_on_line: list[str] = []
+            m_ex = re.match(
+                r"^(?:example|examples|sample|wording|format|assignment|clerk)\s*:\s*(.+)$",
+                line,
+                re.IGNORECASE,
+            )
+            if m_ex:
+                ex_inner = m_ex.group(1).strip()
+                if len(ex_inner) >= 2 and (
+                    (ex_inner[0] == '"' and ex_inner[-1] == '"')
+                    or (ex_inner[0] == "'" and ex_inner[-1] == "'")
+                ):
+                    ex_inner = ex_inner[1:-1].strip()
+                if ex_inner:
+                    candidates_on_line.append(ex_inner)
+
+            for qm in re.finditer(r"['\"]([^'\"]{10,180})['\"]", line):
+                q_inner = qm.group(1).strip()
+                if HELP_PLACEHOLDER_TOKEN_RE.search(q_inner) or QUEST_ACTION_VERB_RE.search(q_inner):
+                    if q_inner not in candidates_on_line:
+                        candidates_on_line.append(q_inner)
+
+            if not candidates_on_line and HELP_PLACEHOLDER_TOKEN_RE.search(line):
+                candidates_on_line.append(line)
+            elif not candidates_on_line and re.match(r"^(?:[-*]|\d+[.)])\s+", line) and QUEST_ACTION_VERB_RE.search(line):
+                candidates_on_line.append(re.sub(r"^(?:[-*]|\d+[.)])\s+", "", line).strip())
+
+            for cand in candidates_on_line:
+                built = _extract_help_template_pattern(cand)
+                if built is None:
+                    cleaned_cand = _strip_leading_quest_wrappers(cand)
+                    if QUEST_ACTION_VERB_RE.search(cleaned_cand):
+                        slots = _find_entity_slots_in_text(db, cleaned_cand, allow_syntactic_fallback=True)
+                        built = _build_pattern_from_slots(cleaned_cand, slots)
+                if built is not None:
+                    qtype, regex_str, ent_groups = built
+                    pid = db.upsert_quest_pattern(
+                        quest_type=qtype,
+                        pattern_regex=regex_str,
+                        entity_groups=ent_groups,
+                        source_help_keyword=kw,
+                        status="active",
+                        priority=25,
+                    )
+                    patterns_added += 1
+                    example_wordings.append(
+                        {
+                            "source_help_keyword": kw,
+                            "example": cand,
+                            "quest_type": qtype,
+                            "pattern_id": pid,
+                            "pattern_regex": regex_str,
+                        }
+                    )
+
+    summary = {
+        "topics_read": len(topics),
+        "source_keywords": [t["primary_keyword"] for t in topics],
+        "commands": commands,
+        "supports_abandon": supports_abandon,
+        "supports_refuse": supports_refuse,
+        "abandon_command": abandon_command,
+        "abandon_refuse_rules": abandon_rules,
+        "time_limit_minutes": time_limit_minutes,
+        "time_limit_rules": time_limit_rules,
+        "reward_types": reward_types,
+        "patterns_added": patterns_added,
+        "example_wordings": example_wordings,
+    }
+    db.set_kv("quest_help_extracted_rules", summary)
+    return summary
 
 @dataclass
 class ParsedQuest:
