@@ -11,6 +11,12 @@ import hashlib
 import json
 import sqlite3
 from pathlib import Path
+import sys
+
+# Make package imports work when this script is invoked by path from CI.
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 
 from dod_bot_pkg.brain import BotBrain
 from dod_bot_pkg.config import BotConfig
