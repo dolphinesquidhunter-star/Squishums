@@ -2,9 +2,9 @@
 
 Issue: [#2 — Integrate gameplay evidence into Botbrain with measurable coverage and replay verification](https://github.com/dolphinesquidhunter-star/Squishums/issues/2)
 
-**Assessment timestamp (UTC, canonical):** 2026-12-30T02:04:44Z.
-**Supplementary local timestamp:** 2026-12-29T21:04:44-05:00 [America/Detroit].
-**Timestamp basis:** time service returned `2026-12-29T20:04:44-06:00`; converted to UTC before rendering the declared `America/Detroit` zone. No historical timestamp has been backdated.
+**Assessment timestamp (UTC, canonical):** 2026-12-30T02:11:11Z.
+**Supplementary local timestamp:** 2026-12-29T21:11:11-05:00 [America/Detroit].
+**Timestamp basis:** time service returned `2026-12-29T20:11:11-06:00`; converted to canonical UTC, then rendered in the declared `America/Detroit` zone. No historical timestamp has been backdated.
 **Applicable standard:** [ACCEPTANCE_EVIDENCE_STANDARD.md](./ACCEPTANCE_EVIDENCE_STANDARD.md).
 **Workstream gate:** **BLOCKED**. The six original Issue #2 criteria and fifteen additional AUDIT, INGESTION and RUNTIME INTEGRATION criteria are individually listed below (21 total). All are BLOCKED; none is PASS.
 
@@ -47,7 +47,7 @@ Issue: [#2 — Integrate gameplay evidence into Botbrain with measurable coverag
 - **Evidence required:** Pinned inventory JSON; per-source hashes and counts; full external/untracked search records; exclusions; command/stdout/stderr/exit codes; repeated-run comparison; SHA-256 manifest.
 - **Exact source files / records / assets:** `scripts/build_evidence_inventory.py`; `tests/test_evidence_inventory.py`; Git index/tree and listed gameplay/help/Cartobot/map files; Issue/PR discussion units; `EVIDENCE_DISPOSITIONS.jsonl`.
 - **Current observed result:** PR #7 body reports 243 files, 71,583 tracked units, 5 external discussion units, 71,588 total units and zero parse failures. That is a historical authored summary, not current raw output.
-- **Assessment timestamp/version:** UTC `2026-12-30T02:04:44Z`; supplementary local `2026-12-29T21:04:44-05:00 [America/Detroit]`; reviewed from branch head `80e3533eae06ab9dbc6f2aaaf776c57a495df004`.
+- **Assessment timestamp/version:** UTC `2026-12-30T02:11:11Z`; supplementary local `2026-12-29T21:11:11-05:00 [America/Detroit]`; assessed from the user-designated starting commit `80e3533eae06ab9dbc6f2aaaf776c57a495df004` and the preserved PR #9 branch history; final branch head is reported separately.
 
 - **Evidence references (candidate/background evidence, not sufficient to pass):**
   - Generator: `scripts/build_evidence_inventory.py` at PR #7 head `499a8541a737eabca4a0f4ecaf866b67de74bd4`, blob `bfb36f9c7504c4a0b7f119f3917220e032a4cd84`.
@@ -81,7 +81,7 @@ Issue: [#2 — Integrate gameplay evidence into Botbrain with measurable coverag
 - **Evidence required:** Complete range/hash-bound disposition ledger; claim-level provenance and confidence; destination PK and consumer map; reproducible SQL/runtime traces; output/exit-code packet.
 - **Exact source files / records / assets:** `EVIDENCE_DISPOSITIONS.jsonl`; `KNOWLEDGE_INTEGRATION_LEDGER.md`; inventory generator; `dod_bot_pkg/` consumer modules; destination DB provenance tables.
 - **Current observed result:** PR #7 body reports 0/71,588 semantically dispositioned and functional integration unmeasured. This is a historical PR-authored summary, not a populated claim-by-claim packet.
-- **Assessment timestamp/version:** UTC `2026-12-30T02:04:44Z`; supplementary local `2026-12-29T21:04:44-05:00 [America/Detroit]`; reviewed from branch head `80e3533eae06ab9dbc6f2aaaf776c57a495df004`.
+- **Assessment timestamp/version:** UTC `2026-12-30T02:11:11Z`; supplementary local `2026-12-29T21:11:11-05:00 [America/Detroit]`; assessed from the user-designated starting commit `80e3533eae06ab9dbc6f2aaaf776c57a495df004` and the preserved PR #9 branch history; final branch head is reported separately.
 
 - **Evidence references:** `project_knowledge/EVIDENCE_DISPOSITIONS.md`; expected machine ledger `project_knowledge/EVIDENCE_DISPOSITIONS.jsonl`; `project_knowledge/KNOWLEDGE_INTEGRATION_LEDGER.md`; inventory generator `scripts/build_evidence_inventory.py`; PR #7 [run 52455414788](https://github.com/dolphinesquidhunter-star/Squishums/actions/runs/52455414788). Required packet target: `project_knowledge/evidence/ISSUE2-AC-002/` (not yet present).
 - **Exact sources/tables/records involved:** every source unit from AC-001; every row in `EVIDENCE_DISPOSITIONS.jsonl`; implementation consumers in `dod_bot_pkg/`; database provenance records in the actual destination schema, once an enriched destination exists. No complete claim-level destination record set is currently evidenced.
@@ -129,7 +129,7 @@ Issue: [#2 — Integrate gameplay evidence into Botbrain with measurable coverag
 - **Actual unedited output / exit code:** No criterion-specific stdout/stderr files or exit-code record are attached. Existing CI links are candidate summaries only; they do not expose a complete qualifying scenario trace.
 - **Missing evidence:** Historical input hash/range; staging DB hash/schema; SQL results; real offline Botbrain decision trace; production CommandGate evaluation; outbound capture/suppression and zero-network-write proof; expected/observed assertions; actionable mismatch regression; deterministic repeat-run comparison; raw output, exit codes and evidence manifest.
 - **Live verification separation:** A live game response is **not required** for AC-003. AC-003 is specifically an offline replay criterion. Live MUD connection, server response and live character state are separate live-verification evidence and cannot be inferred from offline replay. No live action is authorized or performed by this workstream.
-- **Assessment timestamp/version:** UTC `2026-12-30T02:04:44Z`; supplementary local `2026-12-29T21:04:44-05:00 [America/Detroit]`. Code candidates are PR #7 `499a8541a737eabca4a0f4ecaf866b67de74bd4` and PR #8 `75ba973d7a07372813c2a518bb747915b0c2cef3`; source DB candidate SHA-256 `07ce7c30e940f35a3e21f72ca13df5bc44af034047af88476583fbc03fe43712` is not evidence of a runtime query.
+- **Assessment timestamp/version:** UTC `2026-12-30T02:11:11Z`; supplementary local `2026-12-29T21:11:11-05:00 [America/Detroit]`. Code candidates are PR #7 `499a8541a737eabca4a0f4ecaf866b67de74bd4` and PR #8 `75ba973d7a07372813c2a518bb747915b0c2cef3`; source DB candidate SHA-256 `07ce7c30e940f35a3e21f72ca13df5bc44af034047af88476583fbc03fe43712` is not evidence of a runtime query.
 - **Reviewer explanation:** Synthetic fixtures and generic CI summaries do not prove that historical source affected a real offline Botbrain decision or that production CommandGate safely evaluated and intercepted the resulting action. The required trace is absent, so AC-003 remains BLOCKED. Live response is intentionally excluded from this offline criterion.
 
 ### ISSUE2-AC-004 — Supported DB/help updates, deduplication, rollback, provenance
@@ -143,7 +143,7 @@ Issue: [#2 — Integrate gameplay evidence into Botbrain with measurable coverag
 - **Evidence required:** Source/destination DB hashes; source-to-record manifest; SQL outputs; reject/duplicate report; provenance queries; deterministic checksums; repeat-run idempotency; rollback/restore proof and exit codes.
 - **Exact source files / records / assets:** Private `dod_master.db` at commit `e42f1c7631a68d5b62ea99683a9ded018a27c316`; PR #8 `db.py` and `repository_knowledge.py`; source assets; staged destination DB.
 - **Current observed result:** The source DB transfer and integrity check were previously recorded, but no enriched destination manifest, per-domain raw SQL, idempotency comparison or ingestion rollback packet is attached.
-- **Assessment timestamp/version:** UTC `2026-12-30T02:04:44Z`; supplementary local `2026-12-29T21:04:44-05:00 [America/Detroit]`; reviewed from branch head `80e3533eae06ab9dbc6f2aaaf776c57a495df004`.
+- **Assessment timestamp/version:** UTC `2026-12-30T02:11:11Z`; supplementary local `2026-12-29T21:11:11-05:00 [America/Detroit]`; assessed from the user-designated starting commit `80e3533eae06ab9dbc6f2aaaf776c57a495df004` and the preserved PR #9 branch history; final branch head is reported separately.
 
 - **Evidence references:**
   - Source database: private repository [`Squishums-private-data` database commit `e42f1c7631a68d5b62ea99683a9ded018a27c316`](https://github.com/dolphinesquidhunter-star/Squishums-private-data/commit/e42f1c7631a68d5b62ea99683a9ded018a27c316), path `dod_master.db`, 138,002,432 bytes, SHA-256 `07ce7c30e940f35a3e21f72ca13df5bc44af034047af88476583fbc03fe43712`.
@@ -187,7 +187,7 @@ Issue: [#2 — Integrate gameplay evidence into Botbrain with measurable coverag
 - **Evidence required:** Full current-head CI/local logs; exact workflow/run SHA; individual stdout/stderr/exit codes; coverage generator output; unresolved-gap register; live status evidence or explicit NOT VERIFIED.
 - **Exact source files / records / assets:** `.github/workflows/issue-2-evidence-checks.yml`; current test files; inventory/disposition generator and ledger; PR run metadata/logs; live evidence store if any.
 - **Current observed result:** Candidate PR #8 CI summary covers targeted tests at a prior head; PR #7 historical CI is on an older commit. Complete current-head raw test/progress packets are not attached.
-- **Assessment timestamp/version:** UTC `2026-12-30T02:04:44Z`; supplementary local `2026-12-29T21:04:44-05:00 [America/Detroit]`; reviewed from branch head `80e3533eae06ab9dbc6f2aaaf776c57a495df004`.
+- **Assessment timestamp/version:** UTC `2026-12-30T02:11:11Z`; supplementary local `2026-12-29T21:11:11-05:00 [America/Detroit]`; assessed from the user-designated starting commit `80e3533eae06ab9dbc6f2aaaf776c57a495df004` and the preserved PR #9 branch history; final branch head is reported separately.
 
 - **Evidence references:** [PR #7](https://github.com/dolphinesquidhunter-star/Squishums/pull/7); [PR #8](https://github.com/dolphinesquidhunter-star/Squishums/pull/8); candidate run [52627922145](https://github.com/dolphinesquidhunter-star/Squishums/actions/runs/52627922145); project status `project_knowledge/VERIFICATION_STATUS.md`; candidate criterion packet `project_knowledge/evidence/ISSUE2-AC-005/` (not yet present).
 - **Exact sources involved:** exact tested code commit for each run, `.github/workflows/issue-2-evidence-checks.yml`, actual workflow step logs, `scripts/build_evidence_inventory.py`, `project_knowledge/EVIDENCE_DISPOSITIONS.jsonl`, and live-verification trace store (none linked here).
@@ -217,7 +217,7 @@ Issue: [#2 — Integrate gameplay evidence into Botbrain with measurable coverag
 - **Evidence required:** Complete inventory/disposition range ledger; full metrics output; per-useful-unit provenance/consumer traces; regression results; independent live numerator/denominator and live traces for any live claim.
 - **Exact source files / records / assets:** Issue #2 progress formula; inventory and disposition scripts/data; all source manifests and consumers; runtime evidence packets; separately controlled live-verification records.
 - **Current observed result:** Latest PR #7 description reports 0/71,588 source-accounted and functional integration/live verification unmeasured. No current independent 100% evidence exists.
-- **Assessment timestamp/version:** UTC `2026-12-30T02:04:44Z`; supplementary local `2026-12-29T21:04:44-05:00 [America/Detroit]`; reviewed from branch head `80e3533eae06ab9dbc6f2aaaf776c57a495df004`.
+- **Assessment timestamp/version:** UTC `2026-12-30T02:11:11Z`; supplementary local `2026-12-29T21:11:11-05:00 [America/Detroit]`; assessed from the user-designated starting commit `80e3533eae06ab9dbc6f2aaaf776c57a495df004` and the preserved PR #9 branch history; final branch head is reported separately.
 
 - **Evidence references:** Issue #2 acceptance/progress definition; PR #7 description; `scripts/build_evidence_inventory.py`; `project_knowledge/EVIDENCE_DISPOSITIONS.md`; PR #7 candidate CI run `52455414788`; required packet `project_knowledge/evidence/ISSUE2-AC-006/` (not yet present).
 - **Exact sources involved:** full in-scope source set; complete JSONL disposition ledger; each useful source unit's provenance and exercised consumer evidence; current code/database commits; live runtime trace repository, if a live claim is made.
@@ -243,7 +243,7 @@ The following criteria are additive. They do not replace, combine, renumber or m
 - **Current observed result:** PR #7 historically reported 243 files, 71,583 tracked units, 5 external discussion units, 71,588 total units and zero parse failures. Its description also reported 0/71,588 semantically dispositioned. These are historical authored summaries, not attached raw output for the current assessment or proof of complete external-source scope.
 - **Actual unedited output / exit code:** No criterion-specific unedited stdout/stderr and exit-code artifact is attached. Historical summaries or code excerpts are candidate context only, not a reproduced result.
 - **Missing evidence:** Current pinned inventory output and hash; raw stdout/stderr/exit codes; exact repository and external search scopes/results; full ignored/untracked/database/user-correction manifest; deterministic rerun comparison; reviewable evidence packet.
-- **Assessment timestamp/version:** UTC `2026-12-30T02:04:44Z`; supplementary local time `2026-12-29T21:04:44-05:00 [America/Detroit]`. This is a documentation assessment of the evidence available at the inspected PR #9 branch head `80e3533eae06ab9dbc6f2aaaf776c57a495df004`; no new functional result is implied by this record.
+- **Assessment timestamp/version:** UTC `2026-12-30T02:11:11Z`; supplementary local time `2026-12-29T21:11:11-05:00 [America/Detroit]`. This is a documentation assessment of evidence on the PR #9 workstream continued from starting commit `80e3533eae06ab9dbc6f2aaaf776c57a495df004`; no new functional result is implied by this record.
 - **Reviewer explanation:** Historical counts are candidate references only. The inventory script and old workflow artifacts do not by themselves show that current scope is complete, especially for Drive/library, ignored local data and user corrections. No qualifying current evidence packet exists.
 
 ### AUDIT-AC-002 — Full source database schema and integrity audit
@@ -257,7 +257,7 @@ The following criteria are additive. They do not replace, combine, renumber or m
 - **Current observed result:** The previous register recorded a 138,002,432-byte source DB, SHA-256 above, `PRAGMA integrity_check = ok`, 143 sqlite_master entries (142 table entries plus sqlite_sequence) and zero views. Those values are reported candidate results; the criterion-specific complete SQL output, SQLite version, foreign-key check, all schema details and per-table raw output are not attached here.
 - **Actual unedited output / exit code:** No criterion-specific unedited stdout/stderr and exit-code artifact is attached. Historical summaries or code excerpts are candidate context only, not a reproduced result.
 - **Missing evidence:** Access-controlled DB evidence packet with exact hashes, SQLite version, raw outputs and exit codes, full schema/index/trigger/FK export, per-domain SQL counts/results, exact missing-table reports and independent reproduction.
-- **Assessment timestamp/version:** UTC `2026-12-30T02:04:44Z`; supplementary local time `2026-12-29T21:04:44-05:00 [America/Detroit]`. This is a documentation assessment of the evidence available at the inspected PR #9 branch head `80e3533eae06ab9dbc6f2aaaf776c57a495df004`; no new functional result is implied by this record.
+- **Assessment timestamp/version:** UTC `2026-12-30T02:11:11Z`; supplementary local time `2026-12-29T21:11:11-05:00 [America/Detroit]`. This is a documentation assessment of evidence on the PR #9 workstream continued from starting commit `80e3533eae06ab9dbc6f2aaaf776c57a495df004`; no new functional result is implied by this record.
 - **Reviewer explanation:** A transfer hash and integrity_check do not constitute a complete schema or semantic database audit. The original DB is an older source snapshot and must not be treated as an enriched destination. Status remains BLOCKED.
 
 ### AUDIT-AC-003 — Exact knowledge-domain and class/skill coverage
@@ -271,7 +271,7 @@ The following criteria are additive. They do not replace, combine, renumber or m
 - **Current observed result:** The prior register records the source DB snapshot as 43 areas, 2,511 rooms, 1,110 mobs and 638 items, with zero cartobot_passages, shops and shop_items and 25 mob_drops. PR #8 readiness notes expect 46 areas, 2,587 rooms, 1,243 mobs and 737 items plus specified map assets. Prior review also identified that code checks a total archive-record minimum and 13 distinct class strings but not exact roster/per-class coverage. These are candidate findings, not qualifying raw SQL/test output for this criterion.
 - **Actual unedited output / exit code:** No criterion-specific unedited stdout/stderr and exit-code artifact is attached. Historical summaries or code excerpts are candidate context only, not a reproduced result.
 - **Missing evidence:** Authoritative expected-count manifest; exact current DB SQL output; complete class roster and all skill-level comparisons; per-dataset source/destination reconciliation; passing negative assertions and raw outputs; refreshed destination DB hash.
-- **Assessment timestamp/version:** UTC `2026-12-30T02:04:44Z`; supplementary local time `2026-12-29T21:04:44-05:00 [America/Detroit]`. This is a documentation assessment of the evidence available at the inspected PR #9 branch head `80e3533eae06ab9dbc6f2aaaf776c57a495df004`; no new functional result is implied by this record.
+- **Assessment timestamp/version:** UTC `2026-12-30T02:11:11Z`; supplementary local time `2026-12-29T21:11:11-05:00 [America/Detroit]`. This is a documentation assessment of evidence on the PR #9 workstream continued from starting commit `80e3533eae06ab9dbc6f2aaaf776c57a495df004`; no new functional result is implied by this record.
 - **Reviewer explanation:** Aggregate totals and distinct class count can mask missing members or partial skill ranges. The recorded source DB is known to be behind the accepted site-capture counts. A code-level readiness threshold is not evidence that the real DB passes complete domain coverage.
 
 ### AUDIT-AC-004 — Claim-level provenance and runtime/help consumer mapping
@@ -285,7 +285,7 @@ The following criteria are additive. They do not replace, combine, renumber or m
 - **Current observed result:** PR #7's description reports 0/71,588 units semantically dispositioned and functional integration unmeasured. The schema/generator supports range/hash validation but this is not evidence of populated claim-by-claim dispositions or exercised consumers.
 - **Actual unedited output / exit code:** No criterion-specific unedited stdout/stderr and exit-code artifact is attached. Historical summaries or code excerpts are candidate context only, not a reproduced result.
 - **Missing evidence:** Populated, current, hash-bound disposition ledger; claim confidence/evidence class; destination PK mapping; consumer mapping; query traces; exact disposition metrics and raw output.
-- **Assessment timestamp/version:** UTC `2026-12-30T02:04:44Z`; supplementary local time `2026-12-29T21:04:44-05:00 [America/Detroit]`. This is a documentation assessment of the evidence available at the inspected PR #9 branch head `80e3533eae06ab9dbc6f2aaaf776c57a495df004`; no new functional result is implied by this record.
+- **Assessment timestamp/version:** UTC `2026-12-30T02:11:11Z`; supplementary local time `2026-12-29T21:11:11-05:00 [America/Detroit]`. This is a documentation assessment of evidence on the PR #9 workstream continued from starting commit `80e3533eae06ab9dbc6f2aaaf776c57a495df004`; no new functional result is implied by this record.
 - **Reviewer explanation:** The 0/71,588 historical reported status directly shows that the claim-level accounting/integration denominator was not populated at that time. A ledger schema is not an evidence ledger. BLOCKED.
 
 ### AUDIT-AC-005 — Individual map and screenshot asset coverage
@@ -299,7 +299,7 @@ The following criteria are additive. They do not replace, combine, renumber or m
 - **Current observed result:** The prior register and PR descriptions report aggregate totals of 46 DOT maps, 46 SVG maps and 124 PNG screenshots. No individual asset manifest, per-file hashes/dimensions, byte-retrieval evidence or area/room association export is attached to this criterion.
 - **Actual unedited output / exit code:** No criterion-specific unedited stdout/stderr and exit-code artifact is attached. Historical summaries or code excerpts are candidate context only, not a reproduced result.
 - **Missing evidence:** Every-file manifest; per-asset hashes and metadata; retrieved-byte verification; DB record/area/room associations; missing/orphan/duplicate reports; raw output and exit codes.
-- **Assessment timestamp/version:** UTC `2026-12-30T02:04:44Z`; supplementary local time `2026-12-29T21:04:44-05:00 [America/Detroit]`. This is a documentation assessment of the evidence available at the inspected PR #9 branch head `80e3533eae06ab9dbc6f2aaaf776c57a495df004`; no new functional result is implied by this record.
+- **Assessment timestamp/version:** UTC `2026-12-30T02:11:11Z`; supplementary local time `2026-12-29T21:11:11-05:00 [America/Detroit]`. This is a documentation assessment of evidence on the PR #9 workstream continued from starting commit `80e3533eae06ab9dbc6f2aaaf776c57a495df004`; no new functional result is implied by this record.
 - **Reviewer explanation:** Aggregate file counts can include unreadable, duplicated or incorrectly associated maps. Screenshots cannot be accepted as covering locations without individual path/hash/location evidence.
 
 ### INGESTION-AC-001 — Source-to-record ingestion traceability and rejection accounting
@@ -313,7 +313,7 @@ The following criteria are additive. They do not replace, combine, renumber or m
 - **Current observed result:** The original DB was transferred and hash/integrity checked. PR #8 contains ingestion implementation candidates and test source, but no enriched destination DB hash or complete source-to-record manifest is attached. Transfer success is not ingestion evidence.
 - **Actual unedited output / exit code:** No criterion-specific unedited stdout/stderr and exit-code artifact is attached. Historical summaries or code excerpts are candidate context only, not a reproduced result.
 - **Missing evidence:** Staged destination DB/hash; per-source/per-record mappings; transformation versions; reject/duplicate/conflict manifest; full count reconciliation; provenance SQL and raw output; original source before/after hash.
-- **Assessment timestamp/version:** UTC `2026-12-30T02:04:44Z`; supplementary local time `2026-12-29T21:04:44-05:00 [America/Detroit]`. This is a documentation assessment of the evidence available at the inspected PR #9 branch head `80e3533eae06ab9dbc6f2aaaf776c57a495df004`; no new functional result is implied by this record.
+- **Assessment timestamp/version:** UTC `2026-12-30T02:11:11Z`; supplementary local time `2026-12-29T21:11:11-05:00 [America/Detroit]`. This is a documentation assessment of evidence on the PR #9 workstream continued from starting commit `80e3533eae06ab9dbc6f2aaaf776c57a495df004`; no new functional result is implied by this record.
 - **Reviewer explanation:** Without record-level mapping, omitted/rejected information and provenance cannot be independently explained. Successful file transfer and populated-table summaries are not evidence that ingestion is correct.
 
 ### INGESTION-AC-002 — Binary map/screenshot storage and location indexing
@@ -327,7 +327,7 @@ The following criteria are additive. They do not replace, combine, renumber or m
 - **Current observed result:** PR #8 describes binary map-asset tables and contains importer/test code, and merged snapshot summaries report aggregate asset counts. No actual destination export, per-asset hash comparison or verified location-index query result is attached.
 - **Actual unedited output / exit code:** No criterion-specific unedited stdout/stderr and exit-code artifact is attached. Historical summaries or code excerpts are candidate context only, not a reproduced result.
 - **Missing evidence:** Actual populated destination asset records; every source→asset PK→location mapping; byte export/retrieval; hashes and dimensions; association and orphan assertions; complete raw output.
-- **Assessment timestamp/version:** UTC `2026-12-30T02:04:44Z`; supplementary local time `2026-12-29T21:04:44-05:00 [America/Detroit]`. This is a documentation assessment of the evidence available at the inspected PR #9 branch head `80e3533eae06ab9dbc6f2aaaf776c57a495df004`; no new functional result is implied by this record.
+- **Assessment timestamp/version:** UTC `2026-12-30T02:11:11Z`; supplementary local time `2026-12-29T21:11:11-05:00 [America/Detroit]`. This is a documentation assessment of evidence on the PR #9 workstream continued from starting commit `80e3533eae06ab9dbc6f2aaaf776c57a495df004`; no new functional result is implied by this record.
 - **Reviewer explanation:** Schema and test code do not prove the assets were ingested, retained intact, retrievable, or indexed to the correct world locations.
 
 ### INGESTION-AC-003 — Deterministic repeat-run idempotency
@@ -341,7 +341,7 @@ The following criteria are additive. They do not replace, combine, renumber or m
 - **Current observed result:** PR #8 includes tests described as covering idempotence, but no unedited execution output, before/after DB hashes, row-checksum comparison or real staging repeat-run manifest is attached. No pass is inferred from test names or CI summaries.
 - **Actual unedited output / exit code:** No criterion-specific unedited stdout/stderr and exit-code artifact is attached. Historical summaries or code excerpts are candidate context only, not a reproduced result.
 - **Missing evidence:** Hash-pinned staging baseline/inputs; actual two-run logs and manifests; per-table counts/checksums; duplicate/insert assertions; raw test output and exit codes; independent repeat-run reproduction.
-- **Assessment timestamp/version:** UTC `2026-12-30T02:04:44Z`; supplementary local time `2026-12-29T21:04:44-05:00 [America/Detroit]`. This is a documentation assessment of the evidence available at the inspected PR #9 branch head `80e3533eae06ab9dbc6f2aaaf776c57a495df004`; no new functional result is implied by this record.
+- **Assessment timestamp/version:** UTC `2026-12-30T02:11:11Z`; supplementary local time `2026-12-29T21:11:11-05:00 [America/Detroit]`. This is a documentation assessment of evidence on the PR #9 workstream continued from starting commit `80e3533eae06ab9dbc6f2aaaf776c57a495df004`; no new functional result is implied by this record.
 - **Reviewer explanation:** Idempotency requires comparing resulting data, not merely finding an importer test or a success status. No repeat-run evidence packet currently supports this criterion.
 
 ### INGESTION-AC-004 — Database update rollback and recovery
@@ -355,7 +355,7 @@ The following criteria are additive. They do not replace, combine, renumber or m
 - **Current observed result:** PR #10 describes a Drive database-import endpoint rollback fix and associated route test; it is not the same as an exercised rollback of PR #8's knowledge ingestion pipeline. No ingestion-specific restore trace or exact byte comparison is attached.
 - **Actual unedited output / exit code:** No criterion-specific unedited stdout/stderr and exit-code artifact is attached. Historical summaries or code excerpts are candidate context only, not a reproduced result.
 - **Missing evidence:** Ingestion-specific backups; failure-point logs; prior/after DB and sidecar hashes; restore command/exit codes; exact byte equality and post-restore integrity/reopen results.
-- **Assessment timestamp/version:** UTC `2026-12-30T02:04:44Z`; supplementary local time `2026-12-29T21:04:44-05:00 [America/Detroit]`. This is a documentation assessment of the evidence available at the inspected PR #9 branch head `80e3533eae06ab9dbc6f2aaaf776c57a495df004`; no new functional result is implied by this record.
+- **Assessment timestamp/version:** UTC `2026-12-30T02:11:11Z`; supplementary local time `2026-12-29T21:11:11-05:00 [America/Detroit]`. This is a documentation assessment of evidence on the PR #9 workstream continued from starting commit `80e3533eae06ab9dbc6f2aaaf776c57a495df004`; no new functional result is implied by this record.
 - **Reviewer explanation:** A separate HTTP import-route rollback test cannot establish that the knowledge importer restores its own destination database. The relevant path and failure points remain unverified.
 
 ### RUNTIME-AC-001 — Runtime retrieval from the operational knowledge database
@@ -369,7 +369,7 @@ The following criteria are additive. They do not replace, combine, renumber or m
 - **Current observed result:** PR #8 adds knowledge repository and access modules and candidate tests. Prior independent review found `knowledge_access.py` lacked core runtime call sites and expected FTS tables in canonical schema at PR #8 head. No full runtime query/returned-record trace using the operational DB is attached.
 - **Actual unedited output / exit code:** No criterion-specific unedited stdout/stderr and exit-code artifact is attached. Historical summaries or code excerpts are candidate context only, not a reproduced result.
 - **Missing evidence:** Current code call-site trace; exact operational DB hash; SQL/query log and returned rows; read-only verification; planner/consumer context trace; fail-closed negative output and exit code.
-- **Assessment timestamp/version:** UTC `2026-12-30T02:04:44Z`; supplementary local time `2026-12-29T21:04:44-05:00 [America/Detroit]`. This is a documentation assessment of the evidence available at the inspected PR #9 branch head `80e3533eae06ab9dbc6f2aaaf776c57a495df004`; no new functional result is implied by this record.
+- **Assessment timestamp/version:** UTC `2026-12-30T02:11:11Z`; supplementary local time `2026-12-29T21:11:11-05:00 [America/Detroit]`. This is a documentation assessment of evidence on the PR #9 workstream continued from starting commit `80e3533eae06ab9dbc6f2aaaf776c57a495df004`; no new functional result is implied by this record.
 - **Reviewer explanation:** Code presence or a database row count does not show the running Botbrain can retrieve and use a fact. A separate review finding suggests part of the new access layer may not be connected to the core runtime.
 
 ### RUNTIME-AC-002 — Retrieved knowledge demonstrably informs planner decisions
@@ -383,7 +383,7 @@ The following criteria are additive. They do not replace, combine, renumber or m
 - **Current observed result:** PR #8 describes archive telemetry and mob priors being added to hunting/planner/boss decision context and has offline integration test source. No complete query→context→decision A/B trace using the delivered DB with raw output is attached.
 - **Actual unedited output / exit code:** No criterion-specific unedited stdout/stderr and exit-code artifact is attached. Historical summaries or code excerpts are candidate context only, not a reproduced result.
 - **Missing evidence:** DB rows and provenance; query log; actual context; A/B planner decision traces; conflict/historical precedence assertions; independent reproducible output and exit codes.
-- **Assessment timestamp/version:** UTC `2026-12-30T02:04:44Z`; supplementary local time `2026-12-29T21:04:44-05:00 [America/Detroit]`. This is a documentation assessment of the evidence available at the inspected PR #9 branch head `80e3533eae06ab9dbc6f2aaaf776c57a495df004`; no new functional result is implied by this record.
+- **Assessment timestamp/version:** UTC `2026-12-30T02:11:11Z`; supplementary local time `2026-12-29T21:11:11-05:00 [America/Detroit]`. This is a documentation assessment of evidence on the PR #9 workstream continued from starting commit `80e3533eae06ab9dbc6f2aaaf776c57a495df004`; no new functional result is implied by this record.
 - **Reviewer explanation:** A test name or statement that data is exposed to planner context does not prove a real retrieved fact affects a runtime decision. The causal A/B trace is absent.
 
 ### RUNTIME-AC-003 — CommandGate evaluates and safely intercepts resulting actions
@@ -397,7 +397,7 @@ The following criteria are additive. They do not replace, combine, renumber or m
 - **Current observed result:** Prior tests include simulated transport/isolation checks and assert zero issued commands for synthetic directional replay. No complete evidence-derived proposal→production CommandGate evaluation→recorded/suppressed action trace has been attached.
 - **Actual unedited output / exit code:** No criterion-specific unedited stdout/stderr and exit-code artifact is attached. Historical summaries or code excerpts are candidate context only, not a reproduced result.
 - **Missing evidence:** Actual proposed actions; production CommandGate trace; policy rationale; outbound sink logs; zero network-write assertions; historical input hash; raw results and exit codes.
-- **Assessment timestamp/version:** UTC `2026-12-30T02:04:44Z`; supplementary local time `2026-12-29T21:04:44-05:00 [America/Detroit]`. This is a documentation assessment of the evidence available at the inspected PR #9 branch head `80e3533eae06ab9dbc6f2aaaf776c57a495df004`; no new functional result is implied by this record.
+- **Assessment timestamp/version:** UTC `2026-12-30T02:11:11Z`; supplementary local time `2026-12-29T21:11:11-05:00 [America/Detroit]`. This is a documentation assessment of evidence on the PR #9 workstream continued from starting commit `80e3533eae06ab9dbc6f2aaaf776c57a495df004`; no new functional result is implied by this record.
 - **Reviewer explanation:** A fake transport or generic zero-command assertion does not prove the production CommandGate evaluated the evidence-derived action. Offline interception is required here; live game response is separate and not a substitute.
 
 ### RUNTIME-AC-004 — Character/account state and knowledge isolation
@@ -411,7 +411,7 @@ The following criteria are additive. They do not replace, combine, renumber or m
 - **Current observed result:** Existing test descriptions cover some restart persistence and character state but no criterion-specific multi-character isolation manifest, cross-character negative output or exact schema-key analysis is attached.
 - **Actual unedited output / exit code:** No criterion-specific unedited stdout/stderr and exit-code artifact is attached. Historical summaries or code excerpts are candidate context only, not a reproduced result.
 - **Missing evidence:** Ownership schema and foreign-key proof; two-character source fixture and DB hash; per-character SQL outputs; cross-access rejection assertions; restart results and unedited exit-code packet.
-- **Assessment timestamp/version:** UTC `2026-12-30T02:04:44Z`; supplementary local time `2026-12-29T21:04:44-05:00 [America/Detroit]`. This is a documentation assessment of the evidence available at the inspected PR #9 branch head `80e3533eae06ab9dbc6f2aaaf776c57a495df004`; no new functional result is implied by this record.
+- **Assessment timestamp/version:** UTC `2026-12-30T02:11:11Z`; supplementary local time `2026-12-29T21:11:11-05:00 [America/Detroit]`. This is a documentation assessment of evidence on the PR #9 workstream continued from starting commit `80e3533eae06ab9dbc6f2aaaf776c57a495df004`; no new functional result is implied by this record.
 - **Reviewer explanation:** Persistence across restart is not the same as isolation between characters. Without adversarial cross-character tests and schema evidence, accidental state leakage cannot be ruled out.
 
 ### RUNTIME-AC-005 — Inventory, identify, restriction and equipment reconciliation
@@ -425,7 +425,7 @@ The following criteria are additive. They do not replace, combine, renumber or m
 - **Current observed result:** PR #8 descriptions say Cartobot item leads are marked `needs_review` and existing restrictions block their direct use; tests are described as preventing verified gear downgrade. No complete evidence-derived inventory/identify→DB→eligibility→equipment decision trace and raw assertion output is attached.
 - **Actual unedited output / exit code:** No criterion-specific unedited stdout/stderr and exit-code artifact is attached. Historical summaries or code excerpts are candidate context only, not a reproduced result.
 - **Missing evidence:** Actual source observation and hash; character-scoped inventory records; SQL/provenance results; identify/consider trace; exact restrictions/eligibility decision; positive/negative tests and raw output.
-- **Assessment timestamp/version:** UTC `2026-12-30T02:04:44Z`; supplementary local time `2026-12-29T21:04:44-05:00 [America/Detroit]`. This is a documentation assessment of the evidence available at the inspected PR #9 branch head `80e3533eae06ab9dbc6f2aaaf776c57a495df004`; no new functional result is implied by this record.
+- **Assessment timestamp/version:** UTC `2026-12-30T02:11:11Z`; supplementary local time `2026-12-29T21:11:11-05:00 [America/Detroit]`. This is a documentation assessment of evidence on the PR #9 workstream continued from starting commit `80e3533eae06ab9dbc6f2aaaf776c57a495df004`; no new functional result is implied by this record.
 - **Reviewer explanation:** A catalogue entry or test summary cannot show the character's real inventory was reconciled safely. This criterion requires a trace through current identity/level/restriction checks, not historical item metadata alone.
 
 ### RUNTIME-AC-006 — Evidence-driven character progression and remort verification
@@ -439,7 +439,7 @@ The following criteria are additive. They do not replace, combine, renumber or m
 - **Current observed result:** The previous independent review identified `test_09_offline_progression_lv1_to_100_and_dualclass_remort` as manually writing levels 1, 10, 25, 50, 75, 80, 90 and 100, seeding seven Warrior skills and using a fake transport. That is a checkpoint-planning fixture, not continuous earned progression. No qualifying progression trace or raw test output is attached.
 - **Actual unedited output / exit code:** No criterion-specific unedited stdout/stderr and exit-code artifact is attached. Historical summaries or code excerpts are candidate context only, not a reproduced result.
 - **Missing evidence:** Continuous XP/event-driven trace; no-manual-level-seed assertion; before/after state rows and provenance; earned milestone output; skill/class/remort rules and assertions; actual decision/gate trace; raw logs/exit codes; separate live evidence if a live claim is made.
-- **Assessment timestamp/version:** UTC `2026-12-30T02:04:44Z`; supplementary local time `2026-12-29T21:04:44-05:00 [America/Detroit]`. This is a documentation assessment of the evidence available at the inspected PR #9 branch head `80e3533eae06ab9dbc6f2aaaf776c57a495df004`; no new functional result is implied by this record.
+- **Assessment timestamp/version:** UTC `2026-12-30T02:11:11Z`; supplementary local time `2026-12-29T21:11:11-05:00 [America/Detroit]`. This is a documentation assessment of evidence on the PR #9 workstream continued from starting commit `80e3533eae06ab9dbc6f2aaaf776c57a495df004`; no new functional result is implied by this record.
 - **Reviewer explanation:** A fixture that writes the target levels tests planning at those checkpoints but cannot demonstrate that Squishums earns XP, advances levels, validates skills or remorts correctly. No continuous evidence-driven progression evidence is currently supplied.
 
 
