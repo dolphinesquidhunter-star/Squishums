@@ -125,6 +125,18 @@ class TestNestorBooksAndCommands(unittest.TestCase):
         supplies2 = SuppliesManager(self.db, gate2, equipment=EquipmentManager(self.db, gate2))
         self.assertIsNone(asyncio.run(supplies2._refresh_live_inventory_for_purchase()))
 
+    def test_purchase_wallet_refresh_replaces_stale_balance_and_fails_closed(self) -> None:
+        self.db.update_character_vitals(gold=99, total_copper=9900)
+        self.db.set_kv("currency_breakdown", {"gold": 99, "total_copper": 9900})
+        gate = CommandGate(self.db, lambda cmd: asyncio.sleep(0, result=["Gold: 0"] if cmd == "score" else []), clock=self.clock)
+        supplies = SuppliesManager(self.db, gate)
+        wallet = asyncio.run(supplies._refresh_live_wallet_for_purchase())
+        self.assertEqual(wallet, 0)
+        self.assertFalse(supplies.can_afford(1, "copper"))
+        gate2 = CommandGate(self.db, lambda cmd: asyncio.sleep(0, result=["You are in a room."]), clock=self.clock)
+        supplies2 = SuppliesManager(self.db, gate2)
+        self.assertIsNone(asyncio.run(supplies2._refresh_live_wallet_for_purchase()))
+
     def test_score_currency_formats_replace_stale_balances_and_breakdown(self) -> None:
         supplies = SuppliesManager(self.db, CommandGate(self.db, lambda cmd: asyncio.sleep(0, result=[]), clock=self.clock))
         self.db.set_kv("currency_breakdown", {"gold": 99, "total_copper": 9900})
