@@ -11,23 +11,24 @@ The ChatGPT Library contains `issue2-repository-knowledge-index.zip`:
 
 Verified contents include 817 help topics, 1,394 class skill/SLIST rows across 13 classes, 835 knowledge claims, 2,426 preserved unparsed help segments, 5,992 Cartobot repository records, 185 map/screenshot assets, 50,975 knowledge FTS rows, 47,014 repository FTS rows and 8,644 domain-search documents.
 
-## Cartobot source provenance — unresolved mismatch
+## Cartobot source provenance — reconciled to authoritative source (3)
 
-The current authoritative Library source `cartobot-src (3).zip` has SHA-256 `23fa681d32e48fb683243a11c573c7abf35ce71676510c53c0703381f0c93fee` (228,548 bytes; six files). Comparing each archive member with the current branch inventory shows **four of six files already match byte-for-byte**:
-- `cartobot/render_map.py`: 8,491 bytes, SHA-256 `bad42f0f92d3476ef33d5c2182e782e1d8383f2b78d3f8b9126d142315793fd9`.
-- `cartobot/html_pages.py`: 12,065 bytes, SHA-256 `bcde2be9fbbad3fd2bff895310a62db742f69250dcd7cfc1856526ff37e2b4a8`.
-- `cartobot/quotes.py`: 7,204 bytes, SHA-256 `bb15fe951ab1d5b253a435991f254e80d9fc08c16ee373b2d1a20278c1987b76`.
-- `cartobot/html.sh`: 63 bytes, SHA-256 `4aad128a0fc98b4eb921e56814e611430976d3de2cbb2f7352d396ad176d72dc`.
+The authoritative Library archive `cartobot-src (3).zip` has SHA-256 `23fa681d32e48fb683243a11c573c7abf35ce71676510c53c0703381f0c93fee` (228,548 bytes; six files). The PR #14 branch now contains all six files at the exact source-(3) byte content. Commit `4a9c2ee270656afd4a24fc4d0b6af71db13119ca` replaced only `cartobot/dodbot.py` and `cartobot/README.md`; the other four already-matching files were left unchanged.
 
-Only two files need replacement from source (3):
-- `cartobot/dodbot.py`: source (3) 457,969 bytes, SHA-256 `55c33865c5026f8f42b7eb7bce53c82b1318ce0746c2399e4795c69e64567a05`; current branch 502,243 bytes, SHA-256 `5cee6256790f1c6bca523c2c66a3fa8f6d7999e9092e7cb74213af8ec54bd087`.
-- `cartobot/README.md`: source (3) 215,357 bytes, SHA-256 `539d838954eaa1e5c8c2599902b4f2bea503889d72bfc8c060a313fd7203c9ca`; current branch 258,801 bytes, SHA-256 `c82fd780567fa3d056631dca55cb07fcf6a6fc3dc1d04baa360c43b0f33f57b4`.
+| File | Bytes | Authoritative source-(3) SHA-256 |
+|---|---:|---|
+| `cartobot/dodbot.py` | 457,969 | `55c33865c5026f8f42b7eb7bce53c82b1318ce0746c2399e4795c69e64567a05` |
+| `cartobot/README.md` | 215,357 | `539d838954eaa1e5c8c2599902b4f2bea503889d72bfc8c060a313fd7203c9ca` |
+| `cartobot/render_map.py` | 8,491 | `bad42f0f92d3476ef33d5c2182e782e1d8383f2b78d3f8b9126d142315793fd9` |
+| `cartobot/html_pages.py` | 12,065 | `bcde2be9fbbad3fd2bff895310a62db742f69250dcd7cfc1856526ff37e2b4a8` |
+| `cartobot/quotes.py` | 7,204 | `bb15fe951ab1d5b253a435991f254e80d9fc08c16ee373b2d1a20278c1987b76` |
+| `cartobot/html.sh` | 63 | `4aad128a0fc98b4eb921e56814e611430976d3de2cbb2f7352d396ad176d72dc` |
 
-Therefore the sidecar's Cartobot source-code index is not yet proven to represent source (3). The precise reconciliation is to replace only `dodbot.py` and `README.md` with the two source (3) members, leave the other four files unchanged, then rebuild and verify the read-only repository index. Do not silently treat source (1) as the current primary.
+A regression test, `tests/test_cartobot_source3_provenance.py`, pins all six byte sizes and SHA-256 values so a future source-(1) reversion fails CI. The branch source files are now reconciled; **the previously generated 928 MB read-only sidecar still needs a fresh source-index build** before it can be claimed to index these two updated source files. Do not restore runtime importers or mutate the operational DB to perform that rebuild.
 
-Primary retrieval is now fail-closed for the known stale material while preserving it: `search_repository_sources()` excludes both `cartobot-src (1).zip` archive paths and the generated `cartobot_source_bundle_1__4dd07eea.txt` from normal retrieval, and excludes direct `cartobot/dodbot.py`/`README.md` records while their indexed hashes match source (1). An explicit `include_superseded_cartobot=True` audit query can still retrieve those records and marks them `superseded`. Once the two direct files are replaced with source (3) and the index is rebuilt, their new hashes become eligible for primary retrieval; the historical archive remains preserved but non-primary. A method-level AST comparison found 254 definitions in source (3) versus 277 in source (1); the 23 definitions present only in source (1) include `round_kind`, `thirst_now`, `thirst_room`, `potion_room`, `stomach_scan`, `round_live`, `in_hand`, `kept_out`, `round_short`, `round_ready`, `round_full`, `round_count`, `round_held`, `round_heal`, `round_recite`, `round_scale`, `round_under_way`, `round_due`, `round_pending`, `guard_in`, `warm_up`, `repair_trip` and `round_go`. Do not treat these old-only methods as requirements from the authoritative source (3).
+The method-level AST comparison remains useful historical context: source (3) has 254 definitions versus 277 in source (1); the 23 source-(1)-only methods are not requirements from authoritative source (3). The historical archive and generated source-(1) bundle remain preserved and retrievable only through explicitly superseded historical queries.
 
-Separately, the Cartobot **world-data** capture is provenance-verified: snapshot `cartobot-repository:4d87bbf6bca98689629e`, importer version `cartobot_repository_archive_v2`, 195 source files and 22,017 source units under `knowledge/cartobot/site-capture/2026-12-28/`. All 195 source-file SHA-256 values match exactly between `cartobot_repository_sources` and the current branch's repository file inventory. This site-capture dataset is distinct from the Cartobot source-code bundle (3), and its areas/rooms/exits/mobs/items remain valid preserved world data.
+Separately, the Cartobot **world-data** capture is provenance-verified: snapshot `cartobot-repository:4d87bbf6bca98689629e`, importer version `cartobot_repository_archive_v2`, 195 source files and 22,017 source units under `knowledge/cartobot/site-capture/2026-12-28/`. All 195 source-file SHA-256 values match exactly between `cartobot_repository_sources` and the branch repository file inventory. This site-capture dataset is distinct from the Cartobot source-code archive (3), and its areas/rooms/exits/mobs/items remain valid preserved world data.
 
 ## SLIST source provenance and MinPos boundary
 
