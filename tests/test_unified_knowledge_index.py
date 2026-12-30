@@ -113,6 +113,54 @@ class TestRepositoryIndex(unittest.TestCase):
               "SELECT tracked_files FROM botbrain_repository_index_state").fetchone()[0],9)
             db.close()
 
+    def test_additional_git_ref_indexes_branch_only_gameplay_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            subprocess.run(["git","init","-q"],cwd=root,check=True)
+            subprocess.run(["git","config","user.email","refs@example.invalid"],cwd=root,check=True)
+            subprocess.run(["git","config","user.name","Git Ref Test"],cwd=root,check=True)
+            (root/"README.md").write_text("Main branch readme.\n",encoding="utf-8")
+            subprocess.run(["git","add","-A"],cwd=root,check=True)
+            subprocess.run(["git","commit","-qm","main"],cwd=root,check=True)
+            subprocess.run(["git","branch","archivebranch"],cwd=root,check=True)
+            subprocess.run(["git","checkout","-q","archivebranch"],cwd=root,check=True)
+            (root/"knowledge").mkdir()
+            unique=b'{"mob":"ankheg","danger":"high","deaths":3}\n'
+            (root/"knowledge"/"branch-only.jsonl").write_bytes(unique)
+            subprocess.run(["git","add","-A"],cwd=root,check=True)
+            subprocess.run(["git","commit","-qm","capture only on archive branch"],cwd=root,check=True)
+            archive_commit=subprocess.run(
+                ["git","rev-parse","HEAD"],cwd=root,check=True,text=True,capture_output=True
+            ).stdout.strip()
+            subprocess.run(["git","checkout","-q","master"],cwd=root,check=True)
+
+            db=sqlite3.connect(":memory:")
+            indexer.build_database_index(db,force=True)
+            active=indexer.ingest_repository(db,root)
+            refs=indexer.ingest_repository_refs(db,root,refs=["archivebranch"])
+            self.assertEqual(active["tracked_files"],1)
+            self.assertEqual(refs["refs"],1)
+            self.assertEqual(refs["tracked_files"],2)
+            self.assertEqual(db.execute(
+              "SELECT git_commit FROM botbrain_repository_ref_state WHERE ref_name='archivebranch'"
+            ).fetchone()[0],archive_commit)
+            row=db.execute(
+              "SELECT category,content_sha256,git_blob_sha FROM botbrain_repository_files "
+              "WHERE source_path='@gitref/archivebranch/knowledge/branch-only.jsonl'"
+            ).fetchone()
+            self.assertEqual(row[0],"captured_gameplay_knowledge")
+            self.assertEqual(row[1],indexer.digest(unique))
+            stored=db.execute(
+              "SELECT content FROM botbrain_repository_blobs WHERE content_sha256=?",(row[1],)
+            ).fetchone()[0]
+            self.assertEqual(stored,unique)
+            hits=db.execute(
+              "SELECT source_path FROM botbrain_repository_fts "
+              "WHERE botbrain_repository_fts MATCH 'ankheg'"
+            ).fetchall()
+            self.assertTrue(any(x[0]=="@gitref/archivebranch/knowledge/branch-only.jsonl" for x in hits))
+            db.close()
+
     def test_secret_paths_and_safe_templates(self):
         self.assertEqual(indexer.classify(".env")[1],"excluded")
         self.assertEqual(indexer.classify(".env.production")[1],"excluded")
