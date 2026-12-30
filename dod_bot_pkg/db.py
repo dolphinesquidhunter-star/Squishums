@@ -4434,7 +4434,7 @@ class BotDatabase:
         from leaking into another character's decisions.
         """
         state = self.get_character_state()
-        name = re.sub(r"\\s+", " ", str(state.get("char_name") or "").strip())
+        name = re.sub(r"\s+", " ", str(state.get("char_name") or "").strip())
         if not name:
             return None
         return {"character_key": f"char:{name.casefold()}", "character_name": name}
