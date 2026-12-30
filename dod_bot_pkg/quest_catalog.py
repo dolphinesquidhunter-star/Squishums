@@ -1516,5 +1516,3 @@ class RiddleSolver:
             "reason": "riddle_unsolved_needs_review",
             "attempts": attempts,
         }
-
-
