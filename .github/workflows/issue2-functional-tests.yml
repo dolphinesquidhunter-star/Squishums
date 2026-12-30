@@ -13,10 +13,6 @@ on:
       - dod_bot_pkg/db_verify.py
       - tests/test_db_verify.py
       - tests/test_phase3b_player_seed.py
-      - dod_bot_pkg/skills.py
-      - dod_bot_pkg/db_verify.py
-      - tests/test_db_verify.py
-      - tests/test_phase3b_player_seed.py
       - docs/ISSUE2_FULL_KNOWLEDGE_INGESTION.md
       - dod_bot_pkg/config.py
       - dod_bot_pkg/db.py
@@ -42,6 +38,12 @@ on:
       - main
       - chatgpt/issue2-functional-work-2026-12-30
     paths:
+      - dod_bot_pkg/knowledge.py
+      - dod_bot_pkg/cartobot_web.py
+      - dod_bot_pkg/skills.py
+      - dod_bot_pkg/db_verify.py
+      - tests/test_db_verify.py
+      - tests/test_phase3b_player_seed.py
       - dod_bot_pkg/brain.py
       - dod_bot_pkg/config.py
       - dod_bot_pkg/db.py
