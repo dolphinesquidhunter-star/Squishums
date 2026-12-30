@@ -6,8 +6,11 @@ on:
       - chatgpt/issue2-functional-work-2026-12-30
     paths:
       - dod_bot_pkg/brain.py
+      - dod_bot_pkg/config.py
+      - dod_bot_pkg/equipment.py
       - dod_bot_pkg/planner.py
       - dod_bot_pkg/persistent_knowledge.py
+      - tests/test_config.py
       - tests/test_persistent_knowledge.py
       - tests/test_brain.py
       - tests/test_equipment.py
@@ -18,8 +21,11 @@ on:
       - main
     paths:
       - dod_bot_pkg/brain.py
+      - dod_bot_pkg/config.py
+      - dod_bot_pkg/equipment.py
       - dod_bot_pkg/planner.py
       - dod_bot_pkg/persistent_knowledge.py
+      - tests/test_config.py
       - tests/test_persistent_knowledge.py
       - tests/test_brain.py
       - tests/test_equipment.py
