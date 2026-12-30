@@ -2252,3 +2252,10 @@ This section records subsequent implementation work without changing the origina
 - Added `test_bootstrap_recall_menu_is_not_mistaken_for_set_confirmation`: the server repeats a selection menu after option 1; the step must fail and must not persist `recall_choice`.
 - Commits: `cd5e2142` (runtime), `246d6f81` (test). Bootstrap test file is already in the active functional workflow path filter.
 - This intentionally leaves a recall step pending/failed when server wording is unfamiliar. Capture genuine live success wording and add a fixture before broadening the accepted phrases.
+
+
+### Full-suite transport regression follow-up — 2026-12-30
+- The complete suite on `b3722d5a` ran 603 tests in 403.6 seconds and reported one remaining failure: `test_07_gates_type_cmd_portals_ships_and_fares`, where the ad-hoc ferry command had no predeclared destination room/area. The stricter destination check correctly rejected dock text without a room transition, but also rejected a valid ad-hoc trip after a fresh room transition plus a dock cue.
+- Restored the intended safe compatibility rule: if a transport has a planned destination, require an exact room/area match; if it is ad-hoc and has no planned destination, require BOTH a fresh room change AND the dock cue. Dock text alone and room change alone remain insufficient.
+- Fix commit: `03cae26b`. Existing `test_07_gates_type_cmd_portals_ships_and_fares` covers the positive ad-hoc ferry path; exact-head CI is pending.
+- This run is useful evidence: the prior seven failures had been reduced to one in the 603-test full suite. Do not infer that the current branch is green until the exact current head completes the full suite and final validators.
