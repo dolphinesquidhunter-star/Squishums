@@ -584,10 +584,45 @@ All statuses remain **BLOCKED**; none is PASS.
 - Extend gear lifecycle handling and progression tests before reconsidering RUNTIME-AC-005/006.
 - Execute a restore exercise on a disposable copy before treating rollback as verified.
 
+### Superseding database/repository population measurement — 2026-12-30
+
+This measurement supersedes the earlier 0-row/0%-accounted database-index statements in the older progress entries. It is a new, separately generated merged database artifact; it does **not** turn the 21 acceptance statuses into PASS.
+
+**Inputs and isolation**
+
+- Original supplied operational DB SHA-256: `9d063b45b4ca32783ef53cadc5ad1b9f8e359256a3526615d75b87d26c8b5f43`.
+- Earlier read-only indexed copy SHA-256: `852bed0fd7d3697dd26a3b7af23e560a5500663a8c8ae8c6ec2de5eef063d012`.
+- Repository/all-branch index artifact source run: [52682088579](https://github.com/dolphinesquidhunter-star/Squishums/actions/runs/52682088579), exact checkout commit `027f7e5508e32ca5d58c94960ce2091e3f73604f`. The later functional branch commit adds runtime exit/dashboard retrieval and regression coverage; a subsequent all-branch run is being executed against that newer head.
+- The merged DB was created as a separate output using SQLite backup. The earlier indexed input and original supplied DB remain unchanged. No live MUD request or action was performed.
+
+**Actual merged DB coverage**
+
+- Database source index: **156 tables; 212,118/212,118 rows text-indexed; 0 unaccounted/empty rows**.
+- Embedded database BLOBs: **370 values stored and 370 hash/size-verified**.
+- Repository index: **5,762 source/file/archive-member manifests; 711 unique exact-byte blobs; 36,141 text/binary-descriptor chunks and FTS rows**.
+- Git coverage: **15 refs, 14 distinct commit IDs**, including the active functional branch, `origin/main`, the Cartobot restore/site-capture branches, Knowledge/Audit, Issue #2 branches and other discovered public refs. Every ref has a complete tracked-file manifest; shared commit tips still have separate ref-path manifests.
+- Cartobot archive: **195 source files; 22,017 source units; 5,992 immutable source records** across areas, rooms, mobs, items, death rooms, unexplored-exit rooms and dashboard data.
+- Current Cartobot snapshot materializations: 46 areas; 2,587 rooms; 888 current snapshot mob rows added to the retained earlier 1,110 rows; 737 current snapshot item rows added to the retained earlier 638 rows; 2 passages; and 6,524 snapshot-scoped exit observations preserved separately so older operational exit IDs/values are not overwritten.
+- Binary visual assets: **185/185** exact-byte assets preserved — 15 DOT maps, 46 SVG maps, 124 screenshots. Each has a SHA-256, byte size, type and source path.
+- Current historical dashboard source remains explicitly dated **2026-12-28** and marked historical/not-current: 33,123 player kills, 76 player deaths, 2,587 rooms mapped, 1,687,213 total room visits, 1,336 map-marked death rooms, 1,309 danger-flag rooms, 144 unexplored exits, 41 mob deaths, 127 mob flees and 20,098 mob wins. Player deaths and mob deaths are separate counters. Character skill names/learned percentages remain expressly excluded.
+- Search smoke tests returned matches for `ankheg`, `hobgoblin`, `fireball`, `death`, `quest`, `map` and `shargugh`; domain FTS contains 4,258 documents.
+- Verification: `PRAGMA integrity_check=ok`; **0 foreign-key violations**; 0 repository blob hash failures; 0 map asset hash failures; complete database-row, embedded-BLOB, active-branch and all-ref manifest accounting.
+
+**Runtime exposure now added**
+
+- `KnowledgeRepository.get_room_telemetry()` returns the captured room name, area, exits, visits, flags, source URL, snapshot ID and death/unexplored markers as historical evidence.
+- `get_exit_observations()` retrieves separate per-exit snapshot rows, with a fallback to exact room-record exit strings for older imports. They remain historical/unverified and cannot authorize movement.
+- `get_status()` exposes the dated Cartobot dashboard as a historical snapshot, not current player/account state.
+- TaskPlanner includes current-room exit observations and enriched room telemetry in its knowledge context. Current live state, verified local exits, consider/safety checks and CommandGate retain authority.
+
+**Acceptance remains BLOCKED**
+
+The prior raw-row accounting gap is now measured at 100% for this supplied DB snapshot. This is not the same as 100% semantic claim disposition or 100% integration into every consumer. The remaining gates still require a full claim-by-claim source-to-consumer disposition, replay of a hash-pinned historical source through the production BotBrain path with outbound actions intercepted, proof of per-character/account isolation, equipment lifecycle and progression acceptance, rollback exercise, and separate live verification. The previously inaccessible private repository/Drive sources remain unknown/not enumerated, not empty. All 21 original/additive criterion statuses therefore remain BLOCKED pending their own required evidence packets.
+
 ## Global gate decision
 
 **OVERALL ACCEPTANCE GATE: BLOCKED.**
 
-All six original Issue #2 criteria and fifteen additional workstream criteria (five AUDIT, four INGESTION, six RUNTIME INTEGRATION) are individually recorded: 21 criteria total. Every criterion is BLOCKED. None is PASS. AC-002 and AC-006 have direct reported evidence of 0% source disposition/unmeasured functional integration. The remaining criteria are blocked because their criterion-specific raw artifacts and full verification chains have not been assembled or independently reproduced. The additional workstream criteria now have partial functional implementations and synthetic test evidence on a separate feature branch, as detailed in the functional progress record above. Existing commits, populated tables, green workflow summaries, and synthetic unit tests are not substitutes for each criterion's full required evidence.
+All six original Issue #2 criteria and fifteen additional workstream criteria (five AUDIT, four INGESTION, six RUNTIME INTEGRATION) are individually recorded: 21 criteria total. Every criterion is BLOCKED. None is PASS. Earlier snapshots reported zero source disposition/unmeasured integration; the superseding 2026-12-30 measurement now accounts for all 212,118 source rows in the supplied merged DB, but claim-level disposition and end-to-end functional integration remain BLOCKED. The remaining criteria are blocked because their criterion-specific raw artifacts and full verification chains have not been assembled or independently reproduced. The additional workstream criteria now have partial functional implementations and synthetic test evidence on a separate feature branch, as detailed in the functional progress record above. Existing commits, populated tables, green workflow summaries, and synthetic unit tests are not substitutes for each criterion's full required evidence.
 
 No source/database updates or live gameplay actions are authorized by this ledger. AC-003 is strictly an offline replay criterion: a live server response is not required to pass it. Live verification is separate and must never be inferred from offline evidence. The source database remains the immutable transfer input. An isolated enriched destination now exists with independent hashes, manifests and repeat-run results; DB-update criteria remain blocked pending complete source accounting, location reconciliation, restore exercise and criterion-specific verification.
