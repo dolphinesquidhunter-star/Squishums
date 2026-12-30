@@ -1,0 +1,55 @@
+name: Issue 2 functional offline integration checks
+
+on:
+  push:
+    branches:
+      - chatgpt/issue2-functional-work-2026-12-30
+    paths:
+      - dod_bot_pkg/brain.py
+      - dod_bot_pkg/planner.py
+      - dod_bot_pkg/persistent_knowledge.py
+      - tests/test_persistent_knowledge.py
+      - tests/test_brain.py
+      - tests/test_equipment.py
+      - tests/test_command_gate.py
+      - .github/workflows/issue2-functional-tests.yml
+  pull_request:
+    branches:
+      - main
+    paths:
+      - dod_bot_pkg/brain.py
+      - dod_bot_pkg/planner.py
+      - dod_bot_pkg/persistent_knowledge.py
+      - tests/test_persistent_knowledge.py
+      - tests/test_brain.py
+      - tests/test_equipment.py
+      - tests/test_command_gate.py
+      - .github/workflows/issue2-functional-tests.yml
+
+permissions:
+  contents: read
+
+jobs:
+  offline-integration:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out exact revision
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run persistent-knowledge and planner integration tests
+        run: python -m unittest discover -s tests -p 'test_persistent_knowledge.py' -v
+      - name: Run existing equipment reconciliation regression tests
+        run: python -m unittest discover -s tests -p 'test_equipment.py' -v
+      - name: Run existing CommandGate regression tests
+        run: python -m unittest discover -s tests -p 'test_command_gate.py' -v
+      - name: Run existing BotBrain regression tests
+        run: python -m unittest discover -s tests -p 'test_brain.py' -v
+      - name: Compile modified runtime modules
+        run: python -m py_compile dod_bot_pkg/brain.py dod_bot_pkg/planner.py dod_bot_pkg/persistent_knowledge.py
+      - name: Check diff whitespace
+        run: git diff --check origin/main...HEAD
