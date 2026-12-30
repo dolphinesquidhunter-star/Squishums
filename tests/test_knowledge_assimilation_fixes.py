@@ -133,6 +133,11 @@ class KnowledgeAssimilationFixesTests(unittest.TestCase):
             cb_ledger = brain.db.get_kv("cartobot_bundle_import_ledger") or {}
             self.assertTrue(cb_ledger.get("cartobot_3_present"))
             self.assertEqual(cb_ledger.get("cartobot_3_status"), "present")
+            self.assertEqual(cb_ledger.get("bundle_name"), "cartobot-src (3).zip")
+            self.assertEqual(
+                cb_ledger.get("bundle_hash"),
+                "23fa681d32e48fb683243a11c573c7abf35ce71676510c53c0703381f0c93fee",
+            )
             self.assertTrue(bool(cb_ledger.get("effective_source_hash")))
 
             # Idempotent second call
@@ -627,6 +632,7 @@ class KnowledgeAssimilationFixesTests(unittest.TestCase):
         try:
             res = cb_imp.import_cartobot_bundle(brain.knowledge, observed_at_utc=self.wall())
             self.assertTrue(res["cartobot_3_present"])
+            self.assertEqual(res["bundle_hash"], "23fa681d32e48fb683243a11c573c7abf35ce71676510c53c0703381f0c93fee")
             self.assertEqual(res["importer_version"], cb_imp.CARTOBOT_IMPORTER_VERSION)
             claims = cb_imp.query_imported_cartobot_knowledge(brain.knowledge, limit=500)
             keys = {((c.get("metadata") or {}).get("import_key")) for c in claims}
