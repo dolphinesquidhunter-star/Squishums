@@ -6154,7 +6154,6 @@ class BotDatabase:
             "snapshot",
             status="observed",
             source=source,
-            evidence_excerpt=f"Parsed inventory snapshot ({len(normalized)} item rows; complete={bool(complete)}).",
             details={
                 "items_sha256": digest,
                 "item_count": len(normalized),
