@@ -1670,8 +1670,8 @@ class SurvivalPlanner:
         1. Carried inventory food (matched against food_items)
         2. Safe floor food (room lines excluding NPC presence/speech lines)
         3. Ask Avatar of Hilorex when present & >=1c
-        4. Nearby/local affordable shop food (capped at FOOD_SPEND=12 cp per stop, via buy_exact)
-        5. cast 'create food'
+        4. Cast 'create food' only when class, level, practice, MinPos/style and mana permit
+        5. Nearby/local affordable shop food (capped at FOOD_SPEND=12 cp per stop, via buy_exact)
         6. Cook a dropped body part
         7. Safe remote resupply route
         """
@@ -1825,74 +1825,7 @@ class SurvivalPlanner:
                             item_used=target_name,
                         )
 
-        # 4. Local or 1-step nearby affordable shop food (<= FOOD_SPEND=12 cp per stop)
-        st = self.db.get_character_state()
-        cur_rk = st.get("room_key")
-        eff_mapper = mapper or self.mapper
-        local_offers = self._local_affordable_food_offers(cur_rk)
-        for offer in local_offers:
-            kw = offer["keyword"]
-            buy_cd = f"survival:local_food:{kw}"
-            if self.gate.is_on_cooldown(buy_cd):
-                continue
-            moved_step = False
-            if offer["dist"] > 0 and offer["step_dir"]:
-                if eff_mapper is not None and hasattr(eff_mapper, "step_move"):
-                    ok_m, _ = await eff_mapper.step_move(offer["step_dir"], expected_to_key=offer["room_key"])
-                else:
-                    try:
-                        mres = await self.gate.send(offer["step_dir"], cooldown_key=f"survival:shop_step:{offer['step_dir']}")
-                        ok_m = mres.outcome == "ok" and self._move_lines_confirmed(mres.lines)
-                        if ok_m:
-                            rm_to = self.db.get_room(offer["room_key"])
-                            if rm_to:
-                                self.db.update_character_vitals(
-                                    room_key=offer["room_key"],
-                                    room_vnum=rm_to.get("vnum"),
-                                    room_title=rm_to.get("title"),
-                                    room_area=rm_to.get("area"),
-                                )
-                    except FailedActionError:
-                        ok_m = False
-                if not ok_m:
-                    continue
-                commands_tried.append(offer["step_dir"])
-                moved_step = True
-
-            try:
-                bres, bcmd_used, _ = await execute_buy_exact(
-                    self.gate,
-                    offer["item_name"],
-                    kw,
-                    cooldown_key=buy_cd,
-                )
-            except FailedActionError:
-                bres, bcmd_used = None, f"buy {kw}"
-            commands_tried.append(bcmd_used)
-            if bres and bres.outcome == "ok":
-                joined_b = "\n".join(strip_ansi(l) for l in (bres.lines or []))
-                if not SHOP_BUY_REFUSE_RE.search(joined_b):
-                    self._debit_resupply_purchase(offer["price"], offer["currency"])
-                    ecmd = f"eat {kw}"
-                    commands_tried.append(ecmd)
-                    try:
-                        eres = await self.gate.send(ecmd, cooldown_key=f"eat:{kw}")
-                        if eres.outcome == "ok" and self._eat_confirmed(eres.lines):
-                            e_joined = "\n".join(strip_ansi(l) for l in (eres.lines or [])).lower()
-                            if not any(h in e_joined for h in EAT_FULLNESS_HINTS):
-                                self.learn_food_if_eaten(offer["item_name"], kw, source="local_shop")
-                            return SurvivalResult(
-                                satisfied=True,
-                                source_used="local_shop",
-                                commands_tried=commands_tried,
-                                item_used=offer["item_name"],
-                            )
-                    except FailedActionError:
-                        pass
-            if moved_step and cur_rk:
-                break
-
-        # 5. cast 'create food' if character has practised skill and sufficient mana
+        # 4. Cast 'create food' only when class, level, practice, MinPos/style and mana permit
         st = self.db.get_character_state()
         char_class = st.get("class_name")
         char_lvl = int(st.get("level") or 1)
@@ -2059,6 +1992,73 @@ class SurvivalPlanner:
                                 commands_tried=commands_tried,
                                 item_used=food["name"],
                             )
+
+        # 5. Local or 1-step nearby affordable shop food (<= FOOD_SPEND=12 cp per stop)
+        st = self.db.get_character_state()
+        cur_rk = st.get("room_key")
+        eff_mapper = mapper or self.mapper
+        local_offers = self._local_affordable_food_offers(cur_rk)
+        for offer in local_offers:
+            kw = offer["keyword"]
+            buy_cd = f"survival:local_food:{kw}"
+            if self.gate.is_on_cooldown(buy_cd):
+                continue
+            moved_step = False
+            if offer["dist"] > 0 and offer["step_dir"]:
+                if eff_mapper is not None and hasattr(eff_mapper, "step_move"):
+                    ok_m, _ = await eff_mapper.step_move(offer["step_dir"], expected_to_key=offer["room_key"])
+                else:
+                    try:
+                        mres = await self.gate.send(offer["step_dir"], cooldown_key=f"survival:shop_step:{offer['step_dir']}")
+                        ok_m = mres.outcome == "ok" and self._move_lines_confirmed(mres.lines)
+                        if ok_m:
+                            rm_to = self.db.get_room(offer["room_key"])
+                            if rm_to:
+                                self.db.update_character_vitals(
+                                    room_key=offer["room_key"],
+                                    room_vnum=rm_to.get("vnum"),
+                                    room_title=rm_to.get("title"),
+                                    room_area=rm_to.get("area"),
+                                )
+                    except FailedActionError:
+                        ok_m = False
+                if not ok_m:
+                    continue
+                commands_tried.append(offer["step_dir"])
+                moved_step = True
+
+            try:
+                bres, bcmd_used, _ = await execute_buy_exact(
+                    self.gate,
+                    offer["item_name"],
+                    kw,
+                    cooldown_key=buy_cd,
+                )
+            except FailedActionError:
+                bres, bcmd_used = None, f"buy {kw}"
+            commands_tried.append(bcmd_used)
+            if bres and bres.outcome == "ok":
+                joined_b = "\n".join(strip_ansi(l) for l in (bres.lines or []))
+                if not SHOP_BUY_REFUSE_RE.search(joined_b):
+                    self._debit_resupply_purchase(offer["price"], offer["currency"])
+                    ecmd = f"eat {kw}"
+                    commands_tried.append(ecmd)
+                    try:
+                        eres = await self.gate.send(ecmd, cooldown_key=f"eat:{kw}")
+                        if eres.outcome == "ok" and self._eat_confirmed(eres.lines):
+                            e_joined = "\n".join(strip_ansi(l) for l in (eres.lines or [])).lower()
+                            if not any(h in e_joined for h in EAT_FULLNESS_HINTS):
+                                self.learn_food_if_eaten(offer["item_name"], kw, source="local_shop")
+                            return SurvivalResult(
+                                satisfied=True,
+                                source_used="local_shop",
+                                commands_tried=commands_tried,
+                                item_used=offer["item_name"],
+                            )
+                    except FailedActionError:
+                        pass
+            if moved_step and cur_rk:
+                break
 
         # 6. Cook a dropped body part
         body_parts: list[tuple[str, str]] = []
