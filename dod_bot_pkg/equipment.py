@@ -1317,13 +1317,16 @@ class EquipmentManager:
             ("equip", re.compile(r"^you (?:wear|wield|hold) (?:the |an? )?(?P<item>.+?)[.!]?$", re.I)),
             ("unequip", re.compile(r"^you (?:remove|stop using|unwield|unhold) (?:the |an? )?(?P<item>.+?)[.!]?$", re.I)),
             ("recover", re.compile(r"^you (?:recover|retrieve|get) (?:your |the )?(?P<item>.+?)(?: from (?:your )?corpse)?[.!]?$", re.I)),
-            ("destroy", re.compile(r"^(?:your )?(?P<item>.+?) (?:is|was|has been) (?:destroyed|shattered|broken|crumbled|reduced to dust)[.!]?$", re.I)),
+            ("destroy", re.compile(r"^(?:your )?(?P<item>.+?) (?:is|was|has been) (?:destroyed|shattered|broken|crumbled|reduced to dust)|^(?:your )?(?P<item_direct>.+?) (?:shatters into pieces|shatters|breaks into pieces|breaks|crumbles to dust|is reduced to dust)[.!]?$", re.I)),
         )
         for kind, pattern in patterns:
             match = pattern.match(clean)
             if match:
                 event_type = kind
-                item_name = str(match.group("item") or "").strip(" .!,:;")
+                item_name = str(match.groupdict().get("item") or match.groupdict().get("item_direct") or "").strip(" .!,:;")
+                if kind == "recover" and item_name.casefold() in {"corpse", "your corpse"}:
+                    item_name = None
+                    details["recovery_scope"] = "corpse_recovered_item_contents_not_yet_reconciled"
                 break
 
         if event_type is None and (
