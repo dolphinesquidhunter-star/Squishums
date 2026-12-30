@@ -190,6 +190,25 @@ class TestSurvivalPlanner(unittest.TestCase):
         self.assertFalse(result.satisfied)
         self.assertNotIn("cast 'create spring'", sent)
 
+    def test_create_spring_is_never_cast_while_sleeping(self) -> None:
+        self.db.update_character_vitals(level=5, position="sleeping", in_combat=0)
+        self.db.upsert_skill("Cleric", "Spell", 5, "create spring", 90, min_pos="sleeping")
+        self.db.upsert_character_skill(
+            char_name="TestBot", class_name="Cleric", skill_type="Spell",
+            skill_name="create spring", unlocked_level=5, current_pct=90,
+            adept_pct=90, category="survival",
+        )
+        sent: list[str] = []
+
+        async def transport(cmd: str) -> list[str]:
+            sent.append(cmd)
+            return ["You are asleep."]
+
+        planner = SurvivalPlanner(self.db, CommandGate(self.db, transport, clock=self.clock), clock=self.clock)
+        result = asyncio.run(planner.satisfy_thirst(room_lines=[], inventory_lines=["Nothing."]))
+        self.assertFalse(result.satisfied)
+        self.assertNotIn("cast 'create spring'", sent)
+
     def test_create_spring_is_not_cast_in_combat_when_slist_minpos_is_missing(self) -> None:
         self.db.update_character_vitals(level=5, position="fighting", in_combat=1)
         self.db.upsert_skill("Cleric", "Spell", 5, "create spring", 90)
