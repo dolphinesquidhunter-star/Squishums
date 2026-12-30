@@ -2161,3 +2161,22 @@ Commit 31060ca0c7a501a8a410d2d7f959ecaeb8903bc6. Progress 200/200 (100%); zero r
 199 tsconfig.json: ES2022, bundler resolution, isolated modules, React JSX, root alias, noEmit, dist excluded. No confirmed defect; skipLibCheck limits dependency declaration checking.
 200 vite.config.ts: React/Tailwind, root alias, build-time recursive src/assets copy to dist/src/assets, DISABLE_HMR controls HMR and watching. Potential issues: non-atomic copy, silent missing source directory, no validation of referenced assets; build and runtime asset verification needed. No confirmed blocking defect.
 Audit scope: static inspection only; no production changes or tests executed in this batch. Full repository file pass complete; this does not establish live bot correctness or successful build/test execution.
+
+
+---
+
+## 2026-12-30 Follow-up: Critical Safety Remediation (PR #16)
+This section records subsequent implementation work without changing the original audit findings or treating unverified items as closed.
+
+### Implemented on the isolated branch
+- **Skill execution posture:** BotDatabase.is_position_compatible now rejects asleep positions even if the SLIST MinPos says sleeping; unknown current positions and unknown MinPos values fail closed; combat requires an explicit fighting-eligible MinPos; missing required fighting style is not treated as compatible. Regression coverage includes sleeping, unknown posture, missing MinPos, combat/resting MinPos and unknown style. The startup/reconnect integration fixture now supplies explicit awake posture rather than relying on an unknown default.
+- **Route and transport verification:** route hints require a known current room and a recorded, verified, unblocked exit before issuing movement; destination arrival is reported only after destination evidence confirms it. Transport dock text alone is not arrival; a fresh room transition and planned destination match are required. A subsequent additional check rejects a recorded but unverified exit.
+- **Starter bootstrap weapon proof:** inventory deltas are now accepted as weapons only when detect_weapon_type positively identifies a supported weapon type; unknown items are not fallback weapons. A successful-looking wield response no longer substitutes for a fresh equipment snapshot confirming the acquired weapon in the wield slot. Added regression coverage for unknown inventory deltas.
+- **Ankheg farming readiness and movement:** unknown resource maximum and missing/missing-key target room now block readiness. The farming cycle requires a mapper and exact entry/target room keys; it verifies arrival in the Ankheg room and return to the original approach room. The unverified direct-CommandGate movement fallback is removed. Added regressions for unknown resource/room state and refusal to farm without verified mapper movement.
+
+### Exact revision and evidence boundary
+- Work is confined to chatgpt/critical-safety-repairs-20261230, draft PR #16, based on chatgpt/cartobot-index-runtime-bridge-pr11-20261230; main, production databases, character profiles and live MUD state were not modified.
+- Relevant implementation/test commits include 17ec4609 (position fail-closed), d6f1e3a3 (unverified route exits), 02251263 and bb8a07c8 (posture regression fixtures), 0e593254 / f502c9f0 (bootstrap proof), 7122fa8d / 555347a6 (Ankheg readiness), 06e9a312 / ddfd0be3 (mapper-confirmed farming movement), and b0eeef22 (CI path filters).
+- The exact-head CI run observed at bb8a07c8 had passed the targeted subsystem groups and was running the complete Python suite at last inspection. It predates the later bootstrap, Ankheg and workflow-path commits. Therefore it does not verify the latest branch head. No green exact-head CI result is claimed here.
+- These changes do not close all S1 findings. Bootstrap route/chest and recall semantics, remaining boss-combat result/heal/escape proof, survival false-success paths, area-readiness unknown-state behavior, and full live progression/remort remain open for independent verification and remediation.
+- No live-game evidence, level-100 checkpoint, or remort completion is claimed. Continue with exact-head CI and caller-level review before considering this draft mergeable.
