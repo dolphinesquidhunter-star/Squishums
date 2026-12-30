@@ -2408,6 +2408,9 @@ class WorldIntelligenceEngine:
             "class_crawl_status": ("class_name", "status", "refusal_message"),
             "npc_instructions": ("npc", "text", "phrase", "context"),
             "race_class_allowed": ("race_name", "class_name", "source_help_topic"),
+            "scroll_requirements": ("item_name", "character_name", "result", "raw_text"),
+            "help_claims": ("topic", "entity_type", "entity_name", "category", "predicate", "claim_text", "source_snippet"),
+            "deities": ("name",),
             "trainer_locations": ("trainer_name", "area", "room_vnum", "trainer_type"),
             "trainers": ("name", "area", "room_vnum", "class_name"),
         }
