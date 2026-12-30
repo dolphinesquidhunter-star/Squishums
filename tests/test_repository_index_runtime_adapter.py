@@ -87,6 +87,27 @@ class TestRepositoryIndexRuntimeAdapter(unittest.TestCase):
         self.assertEqual(context["cartobot_discrepancies"][0]["vnum"], 21000)
         self.assertEqual(context["cartobot_exit_candidates"][0]["payload"]["from_vnum"], 21000)
 
+    def test_empty_legacy_tables_do_not_mask_populated_repository_index(self):
+        self.conn.executescript("""
+        CREATE TABLE issue2_cartobot_records(
+            record_id INTEGER PRIMARY KEY,dataset TEXT,source_table TEXT,
+            source_record_key TEXT,record_sha256 TEXT,area_name TEXT,
+            room_vnum INTEGER,entity_name TEXT,payload_json TEXT
+        );
+        CREATE TABLE issue2_cartobot_assets(
+            asset_id TEXT PRIMARY KEY,source_id INTEGER,source_path TEXT,
+            source_sha256 TEXT,byte_size INTEGER,media_type TEXT,asset_format TEXT,
+            width INTEGER,height INTEGER,metadata_json TEXT,content BLOB
+        );
+        """)
+        self.assertEqual(self.store.get_area("Arravale")["payload"]["area"], "Arravale")
+        self.assertEqual(self.store.get_room(21000)["payload"]["name"], "Crossroads")
+        assets = self.store.get_map_assets(area="arravale")
+        self.assertEqual(assets[0]["asset_id"], "maps/arravale.svg")
+        self.assertTrue(self.store.get_asset("maps/arravale.svg")["retrieval_verified"])
+        route = self.store.find_route(21000, 21001)
+        self.assertEqual(route["directions"], ["south"])
+
     def test_route_remains_advisory_and_not_command_authorized(self):
         route = self.store.find_route(21000, 21001)
         self.assertEqual(route["directions"], ["south"])

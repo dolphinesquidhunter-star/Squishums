@@ -28,6 +28,17 @@ def install(PersistentKnowledgeStore: type) -> None:
     original_search_quests = PersistentKnowledgeStore.search_quests
     original_decision_context = PersistentKnowledgeStore.decision_context
 
+    def has_rows(self: Any, table: str, where: str = "", params: tuple[Any, ...] = ()) -> bool:
+        if not self._table_exists(table):
+            return False
+        try:
+            return self.conn.execute(
+                f'SELECT 1 FROM "{table}"' + (f" WHERE {where}" if where else "") + " LIMIT 1",
+                params,
+            ).fetchone() is not None
+        except Exception:
+            return False
+
     tables = {
         "cartobot_areas": ("cartobot_areas", "area", ("area", "slug", "status_text")),
         "cartobot_rooms": ("cartobot_rooms", "vnum", ("name", "area", "flags")),
@@ -39,10 +50,13 @@ def install(PersistentKnowledgeStore: type) -> None:
     def direct_records(self: Any, dataset: str, *, query: str | None = None,
                        area: str | None = None, room_vnum: int | None = None,
                        limit: int = 20) -> list[dict[str, Any]]:
-        if self._table_exists("issue2_cartobot_records"):
+        # Prefer populated normalized tables; an empty legacy table must not shadow them.
+        spec = tables.get(dataset)
+        if self._table_exists("issue2_cartobot_records") and (
+            spec is None or not self._table_exists(spec[0]) or not has_rows(self, spec[0])
+        ):
             return original_records(self, dataset, query=query, area=area,
                                     room_vnum=room_vnum, limit=limit)
-        spec = tables.get(dataset)
         if not spec:
             return []
         table, key_col, search_cols = spec
@@ -89,11 +103,9 @@ def install(PersistentKnowledgeStore: type) -> None:
 
     def map_assets(self: Any, *, area: str | None = None,
                    room_vnum: int | None = None, limit: int = 100) -> list[dict[str, Any]]:
-        if self._table_exists("issue2_cartobot_assets"):
-            return original_map_assets(self, area=area, room_vnum=room_vnum, limit=limit)
         table = "cartobot_repository_map_assets"
-        if not self._table_exists(table):
-            return []
+        if not has_rows(self, table):
+            return original_map_assets(self, area=area, room_vnum=room_vnum, limit=limit)
         clauses: list[str] = []
         args: list[Any] = []
         if area:
@@ -124,17 +136,15 @@ def install(PersistentKnowledgeStore: type) -> None:
         return result
 
     def get_asset(self: Any, asset_id: str) -> dict[str, Any] | None:
-        if self._table_exists("issue2_cartobot_assets"):
-            return original_get_asset(self, asset_id)
         table = "cartobot_repository_map_assets"
         if not self._table_exists(table):
-            return None
+            return original_get_asset(self, asset_id)
         row = self.conn.execute(
             "SELECT * FROM cartobot_repository_map_assets WHERE asset_path=?",
             (str(asset_id),),
         ).fetchone()
         if row is None:
-            return None
+            return original_get_asset(self, asset_id)
         item = dict(row)
         blob = bytes(item.get("content") or b"")
         actual = hashlib.sha256(blob).hexdigest()
@@ -330,9 +340,7 @@ def install(PersistentKnowledgeStore: type) -> None:
         return result
 
     def find_route(self: Any, from_vnum: int, to_vnum: int, *, max_nodes: int = 10000) -> dict[str, Any]:
-        if self._table_exists("issue2_cartobot_records"):
-            return original_find_route(self, from_vnum, to_vnum, max_nodes=max_nodes)
-        if not self._table_exists("cartobot_exits"):
+        if not has_rows(self, "cartobot_exits"):
             return original_find_route(self, from_vnum, to_vnum, max_nodes=max_nodes)
         start, target = int(from_vnum), int(to_vnum)
         if start == target:
