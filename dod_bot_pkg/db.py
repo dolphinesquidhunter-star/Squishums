@@ -11894,20 +11894,24 @@ class BotDatabase:
         source_type: Optional[str] = None,
         room_key: Optional[str] = None,
     ) -> None:
-        clauses = ["LOWER(source_name) = LOWER(?)", "LOWER(item_name) = LOWER(?)"]
-        params: list[Any] = [room_key, utc_now_iso(), source_name.strip(), item_name.strip()]
-        if source_type:
-            clauses.append("LOWER(source_type) = LOWER(?)")
-            params.append(source_type.strip())
+        """Record a gear source as verified only after an observed live drop."""
+        source = str(source_name or "").strip()
+        item = str(item_name or "").strip()
+        if not source or not item:
+            return
+        kind = str(source_type or "mob_drop").strip() or "mob_drop"
+        now = utc_now_iso()
         self.conn.execute(
-            f"""
-            UPDATE gear_sources
-            SET verified = 1,
-                room_key = COALESCE(?, room_key),
-                updated_at = ?
-            WHERE {' AND '.join(clauses)}
+            """
+            INSERT INTO gear_sources (
+                source_type, source_name, room_key, item_name, verified, updated_at
+            ) VALUES (?, ?, ?, ?, 1, ?)
+            ON CONFLICT(source_type, source_name, item_name) DO UPDATE SET
+                verified = 1,
+                room_key = COALESCE(excluded.room_key, gear_sources.room_key),
+                updated_at = excluded.updated_at
             """,
-            tuple(params),
+            (kind, source, room_key, item, now),
         )
         self.conn.commit()
 
