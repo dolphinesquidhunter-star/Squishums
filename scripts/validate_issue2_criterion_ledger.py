@@ -79,7 +79,7 @@ def main() -> int:
     assert "A live game response is **not required** for AC-003." in ac3, "AC-003 offline/live separation missing"
     assert "real offline Botbrain decision path" in ac3 and "CommandGate" in ac3, "AC-003 decision/gate trace missing"
     assert "Live verification is separate" in ledger[ledger.index("## Global gate decision"):] or "Live MUD connection" in ledger[ledger.index("## Global gate decision"):], "global live/offline distinction missing"
-    assert re.search(r"Assessment timestamp \(UTC, canonical\): 2026-\d\d-\d\dT\d\d:\d\d:\d\dZ", ledger), "canonical UTC timestamp missing"
+    assert re.search(r"\*\*Assessment timestamp \(UTC, canonical\):\*\* 2026-\d\d-\d\dT\d\d:\d\d:\d\dZ", ledger), "canonical UTC timestamp missing"
     assert "Supplementary local timestamp:" in ledger and "America/Detroit" in ledger, "supplementary local timezone missing"
     assert "a live game response is not required" in standard.lower(), "standard incorrectly requires live response for offline replay"
     assert "production CommandGate" in standard and "live-game behavior claims" in standard.lower(), "standard missing separate gate/live rules"
