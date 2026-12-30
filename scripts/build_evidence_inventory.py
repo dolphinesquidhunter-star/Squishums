@@ -249,6 +249,7 @@ def build_inventory(root: Path) -> dict[str, Any]:
         for rel in tracked_paths
     ]
     untracked_paths = [p for p in _git("ls-files", "--others", "--exclude-standard", "-z").split("\0") if p]
+    ignored_paths = [p for p in _git("ls-files", "--others", "--ignored", "--exclude-standard", "-z").split("\0") if p]
     paths = sorted(p for p in tracked_paths if is_evidence_path(p))
     entries: list[dict[str, Any]] = []
     for rel in paths:
@@ -317,6 +318,7 @@ def build_inventory(root: Path) -> dict[str, Any]:
         "files": entries,
         "repository_files": repository_files,
         "untracked_files": sorted(untracked_paths),
+        "ignored_files": sorted(ignored_paths),
         "external_sources": external_sources,
         "unavailable_or_untracked_sources": [
             {
@@ -346,6 +348,7 @@ def build_inventory(root: Path) -> dict[str, Any]:
             "repository_total_bytes": sum(int(item["size_bytes"]) for item in repository_files),
             "repository_text_line_count": sum(int(item["line_count"] or 0) for item in repository_files),
             "untracked_file_count": len(untracked_paths),
+            "ignored_file_count": len(ignored_paths),
             "tracked_file_unit_count": tracked_units,
             "external_discussion_unit_count": external_units,
             "unit_count": total_units,
@@ -354,7 +357,7 @@ def build_inventory(root: Path) -> dict[str, Any]:
                 p for p in git_files if p.lower().endswith((".db", ".sqlite", ".sqlite3"))
             ),
             "expected_but_not_tracked": [
-                {"path": p, "tracked": p in git_files} for p in EXPECTED_BUT_NOT_TRACKED
+                {"path": p, "tracked": p in git_files, "exists_in_checkout": (root / p).exists(), "ignored": p in ignored_paths} for p in EXPECTED_BUT_NOT_TRACKED
             ],
         },
     }
