@@ -8014,7 +8014,15 @@ class BotDatabase:
         combat_positions = {"fighting", "berserk", "aggressive", "defensive", "evasive"}
         is_combat_position = cur in combat_positions
         if not req:
-            return not in_combat and not is_combat_position
+            # With no MinPos, permit only a known awake, non-combat posture at
+            # least as capable as resting. Unknown/sleeping states are not proof.
+            cur_rank = cls._POSITION_RANKS.get(cur)
+            return (
+                not in_combat
+                and not is_combat_position
+                and cur_rank is not None
+                and cur_rank >= cls._POSITION_RANKS["resting"]
+            )
         req_rank = cls._POSITION_RANKS.get(req)
         if req_rank is None:
             return False
