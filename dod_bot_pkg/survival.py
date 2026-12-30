@@ -1596,6 +1596,44 @@ class SurvivalPlanner:
             return False
         return True
 
+    async def _verify_live_shop_offer(
+        self,
+        room_key: Optional[str],
+        item_name: str,
+    ) -> Optional[dict[str, Any]]:
+        """Refresh the current room's live seller list; cached rows never authorize a buy."""
+        if not room_key or not item_name:
+            return None
+        state = self.db.get_character_state()
+        if str(state.get("room_key") or "") != str(room_key):
+            return None
+        try:
+            result = await self.gate.send("list", cooldown_key=f"survival:live_shop_list:{room_key}")
+        except FailedActionError:
+            return None
+        if result.outcome != "ok" or not result.lines:
+            return None
+        from dod_bot_pkg.catalogue import parse_shop_list_output
+
+        def clean_name(value: str) -> str:
+            value = strip_ansi(value).strip()
+            value = re.sub(r"^\\(\\s*unlimited\\s*\\)\\s*", "", value, flags=re.IGNORECASE)
+            return re.sub(r"^(?:a|an|the|some)\\s+", "", value, flags=re.IGNORECASE).strip().casefold()
+
+        wanted = clean_name(item_name)
+        rows, _ = parse_shop_list_output(result.lines)
+        for row in rows:
+            if clean_name(str(row.get("item_name") or "")) != wanted:
+                continue
+            try:
+                price = int(row.get("price"))
+            except (TypeError, ValueError):
+                continue
+            currency = str(row.get("currency") or "gold").strip().lower()
+            if price > 0 and currency in {"copper", "silver", "gold", "platinum"}:
+                return {"item_name": str(row.get("item_name") or item_name), "price": price, "currency": currency}
+        return None
+
     def _local_affordable_food_offers(self, room_key: Optional[str]) -> list[dict[str, Any]]:
         """Find affordable food offers (<= FOOD_SPEND=12 cp) in current room or safe 1-step adjacent shop."""
         if not room_key:
@@ -2028,6 +2066,20 @@ class SurvivalPlanner:
                 commands_tried.append(offer["step_dir"])
                 moved_step = True
 
+            live_offer = await self._verify_live_shop_offer(
+                offer["room_key"], offer["item_name"]
+            )
+            if not live_offer:
+                continue
+            live_price_cp = normalize_currency_to_copper(live_offer["price"], live_offer["currency"])
+            current_state = self.db.get_character_state()
+            current_copper = max(
+                int(current_state.get("total_copper") or 0),
+                int(current_state.get("gold") or 0) * 100,
+            )
+            if live_price_cp > FOOD_SPEND or current_copper < live_price_cp:
+                continue
+
             try:
                 bres, bcmd_used, _ = await execute_buy_exact(
                     self.gate,
@@ -2042,7 +2094,7 @@ class SurvivalPlanner:
                 joined_b = "\n".join(strip_ansi(l) for l in (bres.lines or []))
                 if SHOP_BUY_REFUSE_RE.search(joined_b) or not SHOP_BUY_CONFIRM_RE.search(joined_b):
                     continue
-                self._debit_resupply_purchase(offer["price"], offer["currency"])
+                self._debit_resupply_purchase(live_offer["price"], live_offer["currency"])
                 ecmd = f"eat {kw}"
                 commands_tried.append(ecmd)
                 try:
@@ -2874,6 +2926,18 @@ class SurvivalPlanner:
                     if filled:
                         out_meta["filled_container"] = filled
                 else:
+                    live_offer = await self._verify_live_shop_offer(
+                        dest["room_key"], str(dest.get("item_name") or "")
+                    )
+                    if not live_offer:
+                        failed[need] = "live_shop_offer_unverified"
+                        continue
+                    live_price_cp = normalize_currency_to_copper(live_offer["price"], live_offer["currency"])
+                    current_state = self.db.get_character_state()
+                    current_copper = max(int(current_state.get("total_copper") or 0), int(current_state.get("gold") or 0) * 100)
+                    if current_copper < live_price_cp:
+                        failed[need] = "live_shop_offer_unaffordable"
+                        continue
                     kw = dest["keyword"]
                     bcmd = f"buy {kw}"
                     commands_tried.append(bcmd)
@@ -2889,7 +2953,7 @@ class SurvivalPlanner:
                     if SHOP_BUY_REFUSE_RE.search(buy_text) or not SHOP_BUY_CONFIRM_RE.search(buy_text):
                         failed[need] = "purchase_unconfirmed"
                         continue
-                    self._debit_resupply_purchase(dest.get("price"), str(dest.get("currency") or "gold"))
+                    self._debit_resupply_purchase(live_offer["price"], live_offer["currency"])
                     dcmd = f"drink {kw}"
                     commands_tried.append(dcmd)
                     try:
@@ -2918,6 +2982,18 @@ class SurvivalPlanner:
                     else:
                         failed[need] = h_res.reason or "hilorex_failed"
                 else:
+                    live_offer = await self._verify_live_shop_offer(
+                        dest["room_key"], str(dest.get("item_name") or "")
+                    )
+                    if not live_offer:
+                        failed[need] = "live_shop_offer_unverified"
+                        continue
+                    live_price_cp = normalize_currency_to_copper(live_offer["price"], live_offer["currency"])
+                    current_state = self.db.get_character_state()
+                    current_copper = max(int(current_state.get("total_copper") or 0), int(current_state.get("gold") or 0) * 100)
+                    if current_copper < live_price_cp:
+                        failed[need] = "live_shop_offer_unaffordable"
+                        continue
                     kw = dest["keyword"]
                     try:
                         bres, bcmd, _ = await execute_buy_exact(
@@ -2938,7 +3014,7 @@ class SurvivalPlanner:
                     if SHOP_BUY_REFUSE_RE.search(buy_text) or not SHOP_BUY_CONFIRM_RE.search(buy_text):
                         failed[need] = "purchase_unconfirmed"
                         continue
-                    self._debit_resupply_purchase(dest.get("price"), str(dest.get("currency") or "gold"))
+                    self._debit_resupply_purchase(live_offer["price"], live_offer["currency"])
                     ecmd = f"eat {kw}"
                     commands_tried.append(ecmd)
                     try:
