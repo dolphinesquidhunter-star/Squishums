@@ -343,6 +343,7 @@ class TestSkillsManager(unittest.TestCase):
         self.assertFalse(BotDatabase.is_position_compatible("sleeping", "resting", in_combat=False))
         self.assertFalse(BotDatabase.is_position_compatible(None, "resting", in_combat=False))
         self.assertFalse(BotDatabase.is_position_compatible("fighting", None, in_combat=True))
+        self.assertFalse(BotDatabase.is_position_compatible("fighting", None, in_combat=False))
         self.assertFalse(BotDatabase.is_position_compatible("resting", "unknown-position", in_combat=False))
         self.assertFalse(BotDatabase.is_style_compatible(None, "aggressive"))
 
