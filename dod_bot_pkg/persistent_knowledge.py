@@ -50,6 +50,26 @@ class PersistentKnowledgeStore:
         self.full_text_index_available = self._table_exists("botbrain_knowledge_fts")
         self.repository_index_available = self._table_exists("botbrain_repository_fts")
 
+    def get_kv(self, key: str, default: Any = None) -> Any:
+        """Read a JSON value from bot_kv without mutating the operational DB or sidecar."""
+        if self.db is not None and hasattr(self.db, "get_kv"):
+            return self.db.get_kv(key, default)
+        if not self._table_exists("bot_kv"):
+            return default
+        try:
+            row = self.conn.execute(
+                "SELECT value FROM bot_kv WHERE key=? LIMIT 1", (str(key),)
+            ).fetchone()
+        except sqlite3.Error:
+            return default
+        if row is None:
+            return default
+        raw = row[0]
+        try:
+            return json.loads(raw) if isinstance(raw, (str, bytes, bytearray)) else raw
+        except (TypeError, ValueError, json.JSONDecodeError):
+            return raw
+
     def close(self) -> None:
         """Close only a file-backed read-only sidecar, not a shared BotDatabase."""
         if self._owns_connection:
