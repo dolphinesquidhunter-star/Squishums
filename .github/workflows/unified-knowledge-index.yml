@@ -1,0 +1,39 @@
+name: Unified gameplay knowledge index validation
+
+on:
+  push:
+    branches:
+      - chatgpt/issue2-functional-work-2026-12-30
+    paths:
+      - scripts/build_unified_knowledge_index.py
+      - tests/test_unified_knowledge_index.py
+      - .github/workflows/unified-knowledge-index.yml
+  pull_request:
+    branches:
+      - main
+    paths:
+      - scripts/build_unified_knowledge_index.py
+      - tests/test_unified_knowledge_index.py
+      - .github/workflows/unified-knowledge-index.yml
+
+permissions:
+  contents: read
+
+jobs:
+  validate-indexer:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out exact revision
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Exercise complete database and repository indexer
+        run: python -m unittest discover -s tests -p 'test_unified_knowledge_index.py' -v
+      - name: Compile indexer and tests
+        run: python -m py_compile scripts/build_unified_knowledge_index.py tests/test_unified_knowledge_index.py
+      - name: Check patch whitespace
+        run: git diff --check origin/main...HEAD
