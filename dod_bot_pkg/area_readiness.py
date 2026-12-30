@@ -928,7 +928,10 @@ class AreaReadinessManager:
         low_mv = False
         low_heals = False
 
-        if hp_cur is None or (not hp_max_known and has_any_samples):
+        # A current HP value is not enough to establish a safe two-pull
+        # reserve when maximum HP is unknown. Fail closed regardless of whether
+        # combat telemetry exists; the orchestrator will request a full-HP prompt.
+        if hp_cur is None or not hp_max_known:
             low_hp = True
             reasons.append("hp_unknown")
         elif hp_cur <= max_dmg and (not hp_max_known or hp_cur < int(hp_max or 0)):
