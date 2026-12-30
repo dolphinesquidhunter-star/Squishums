@@ -764,6 +764,12 @@ class KnowledgeRepository:
             status["database_index"] = {
                 "tables": int(row[0]), "source_rows": int(row[1]),
                 "indexed_rows": int(row[2]), "empty_or_nontext_rows": int(row[3]),
+                "binary_asset_values": (
+                    int(self.conn.execute(
+                        "SELECT COUNT(*) FROM botbrain_knowledge_binary_assets"
+                    ).fetchone()[0])
+                    if self._table_exists("botbrain_knowledge_binary_assets") else 0
+                ),
                 "accounted_rows": int(row[2]) + int(row[3]),
                 "complete": int(row[1]) == int(row[2]) + int(row[3]),
             }
