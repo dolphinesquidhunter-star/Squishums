@@ -57,17 +57,19 @@ A database claim must include:
 For every asset individually record exact path, SHA-256, byte size, format, dimensions/resolution, successful retrieval result, source/provenance, and associated area/room/location key(s). Provide executable checks that retrieve/open each referenced asset and validate its bytes. Report missing, orphaned, duplicate, and ambiguous associations. Aggregate counts do not replace the per-asset manifest. A collage or a dashboard screenshot is not evidence that each expected asset exists and is associated with the correct location.
 
 ### 3.4 Runtime, planning, CommandGate, and game-response claims
-A runtime claim requires one traceable scenario ID and a time-correlated trace containing:
-1. input/source event and provenance;
-2. exact SQL/query issued against the operational database and returned record IDs/values;
-3. knowledge/context supplied to the brain or planner;
+For **offline runtime/replay criteria**, require one traceable scenario ID and a time-correlated trace containing:
+1. hash-pinned source input and provenance;
+2. exact SQL/query against the pinned operational/staging database and returned record IDs/values;
+3. knowledge/context supplied to the real offline Botbrain/planner;
 4. resulting planner decision and rationale;
-5. CommandGate evaluation and allow/deny result;
-6. exact outbound action or explicit suppression, with timestamp;
-7. independently observed response from the game/server and verified resulting state;
+5. the production CommandGate evaluation and allow/deny result;
+6. exact outbound action captured or explicitly suppressed at the outbound boundary, with timestamp, plus proof that no live network/game command was sent;
+7. expected-versus-observed offline result/state and assertions;
 8. learning/write-back, if claimed, with destination records and provenance.
 
-Offline replay and simulated-world runs must be labelled and cannot be represented as live-game responses. A mock CommandGate, fake transport, manually seeded record, or synthetic server response cannot substantiate live behavior. Live evidence must be obtained in the intended runtime under the required authorization and safeguards; if no live session was performed, report LIVE as BLOCKED/NOT VERIFIED.
+**A live game response is not required for an offline replay criterion.** Offline replay must use the real Botbrain decision path and production CommandGate, but may route outbound actions to a deny-by-default recording/suppression sink. Synthetic fixtures and simulated worlds must be labelled and cannot be represented as replay of historical gameplay.
+
+For **live-game behavior claims**, additionally require an independently observed server/game response and verified resulting character/world state, time-correlated with the outbound command and prior decision trace. Live evidence must be obtained in the intended runtime under required authorization and safeguards; if no live session was performed, report LIVE as BLOCKED/NOT VERIFIED. A mock CommandGate, fake transport, manually seeded record, or synthetic server response cannot substantiate live behavior.
 
 ### 3.5 Negative claims and absence searches
 For every claim that a file, source, record, artifact, command, or integration does not exist, record exact search scope: repository, branch/commit, directories, filename/pattern/SQL query, case-sensitivity, API pages/date range, excluded/private locations, and tool/error output. Include the complete search result and exit code. A negative search in one branch or one Drive folder cannot prove global absence.
