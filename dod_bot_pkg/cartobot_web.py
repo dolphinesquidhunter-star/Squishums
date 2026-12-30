@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 from typing import Any, Optional
 from dod_bot_pkg.db import BotDatabase
+from dod_bot_pkg.parser import strip_ansi
 
 _TOWN_BLACKMOOR_RE = re.compile(r"\btown\s+of\s+blackmoor\b", re.IGNORECASE)
 
