@@ -32,13 +32,13 @@ REQUIRED_FIELDS = (
 )
 
 def _field_value(section: str, label: str) -> str:
-    match = re.search(rf"^- {re.escape(label)}\\s*(.*)$", section, re.M)
+    match = re.search(rf"^- {re.escape(label)}\s*(.*)$", section, re.M)
     return match.group(1).strip() if match else ""
 
 
 def validate_criterion_status(section: str, criterion_id: str, root: Path) -> str:
     """Accept PASS only when the criterion points to an extant, complete evidence packet."""
-    matches = re.findall(r"^\\*\\*Status:\\*\\* \\*\\*(BLOCKED|PASS)\\*\\*\\.$", section, re.M)
+    matches = re.findall(r"^\*\*Status:\*\* \*\*(BLOCKED|PASS)\*\*\.$", section, re.M)
     assert len(matches) == 1, f"{criterion_id} must have exactly one BLOCKED or PASS status"
     status = matches[0]
     if status == "BLOCKED":
@@ -57,11 +57,11 @@ def validate_criterion_status(section: str, criterion_id: str, root: Path) -> st
         ("**Assessment timestamp/version:**", _field_value(section, "**Assessment timestamp/version:**")),
         ("**Reviewer explanation:**", _field_value(section, "**Reviewer explanation:**")),
     )
-    unresolved = re.compile(r"\\b(?:not yet|not attached|not available|not verified|pending|TBD|unknown|historical only|candidate only|no current|not sufficient)\\b", re.I)
+    unresolved = re.compile(r"\b(?:not yet|not attached|not available|not verified|pending|TBD|unknown|historical only|candidate only|no current|not sufficient)\b", re.I)
     for label, value in required_values:
         assert value and not unresolved.search(value), f"{criterion_id} PASS has incomplete evidence field {label}"
     missing = _field_value(section, "**Missing evidence:**")
-    assert re.fullmatch(r"(?:None|None\\.|No missing evidence\\.?)(?:\\s*`[^`]+`)?", missing, re.I), f"{criterion_id} PASS must state that no required evidence is missing"
+    assert re.fullmatch(r"(?:None|None\.|No missing evidence\.?)(?:\s*`[^`]+`)?", missing, re.I), f"{criterion_id} PASS must state that no required evidence is missing"
     return status
 
 
