@@ -822,7 +822,10 @@ class PersistentKnowledgeStore:
                     "repository_text_chunks": int(row[4]),
                     "repository_archive_entries": int(row[5]),
                     "repository_commit": row[6], "repository_indexed_at_utc": row[7],
-                    "repository_unaccounted_files": 0,
+                    # The index-state manifest does not independently reconcile its
+                    # tracked-file total against the file inventory. Never report zero
+                    # unaccounted files until that comparison has actually run.
+                    "repository_accounting_status": "manifest_only_not_reconciled",
                 })
         return report
 

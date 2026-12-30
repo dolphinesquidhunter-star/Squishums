@@ -90,6 +90,23 @@ class TestPersistentKnowledgeStore(unittest.TestCase):
         self.assertTrue(asset["retrieval_verified"])
         self.assertEqual(asset["content"], b"<svg>sample</svg>")
 
+    def test_repository_index_status_does_not_claim_unreconciled_files_are_accounted(self):
+        self.conn.execute("""
+            CREATE TABLE botbrain_repository_index_state(
+                singleton INTEGER PRIMARY KEY, tracked_files INTEGER,
+                indexed_text_files INTEGER, indexed_binary_files INTEGER,
+                excluded_files INTEGER, text_chunks INTEGER, archive_entries INTEGER,
+                git_commit TEXT, indexed_at_utc TEXT
+            )
+        """)
+        self.conn.execute(
+            "INSERT INTO botbrain_repository_index_state VALUES(1,444,200,10,5,2500,30,'oldcommit','2026-12-30T00:00:00Z')"
+        )
+        status = self.store.knowledge_index_status()
+        self.assertEqual(status["repository_tracked_files"], 444)
+        self.assertIsNone(status["repository_unaccounted_files"])
+        self.assertEqual(status["repository_accounting_status"], "manifest_only_not_reconciled")
+
     def test_read_only_sidecar_connection_does_not_mutate_database(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "archive.db"
