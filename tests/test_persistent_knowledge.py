@@ -35,8 +35,8 @@ class TestPersistentKnowledgeStore(unittest.TestCase):
         INSERT INTO mob_drops VALUES('an orc thief','an orc ring','4','2026-12-29');
         CREATE TABLE help_topics(primary_keyword TEXT,min_level TEXT,aliases_json TEXT,keywords_raw TEXT,body_plain TEXT,captured_at TEXT);
         INSERT INTO help_topics VALUES('FIREBALL','10','[]','fireball','Costs 20 mana','2026-12-29');
-        CREATE TABLE skills(class TEXT,type TEXT,level TEXT,name TEXT,adept_pct TEXT,updated_at TEXT);
-        INSERT INTO skills VALUES('Mage','Spell','10','fireball','95','2026-12-29');
+        CREATE TABLE skills(class TEXT,type TEXT,level TEXT,name TEXT,adept_pct TEXT,min_pos TEXT,required_style TEXT,updated_at TEXT);
+        INSERT INTO skills VALUES('Mage','Spell','10','fireball','95','standing','fighting','2026-12-29');
         CREATE TABLE quest_catalog(id TEXT,title TEXT,keyword TEXT,story_text TEXT);
         INSERT INTO quest_catalog VALUES('1','Goblin Quest','GOBLIN','Find the goblin cave');
         CREATE TABLE quest_givers(room_key TEXT,mob_name TEXT,area TEXT,trigger_text TEXT);
@@ -107,6 +107,8 @@ class TestPersistentKnowledgeStore(unittest.TestCase):
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["name"], "fireball")
         self.assertTrue(rows[0]["catalogue_only"])
+        self.assertEqual(rows[0]["min_pos"], "standing")
+        self.assertEqual(rows[0]["required_style"], "fighting")
         self.assertFalse(rows[0]["executable"])
         self.assertEqual(rows[0]["verification_status"], "historical_not_live_verified")
 
@@ -149,6 +151,8 @@ class TestPersistentKnowledgeStore(unittest.TestCase):
         self.assertEqual(len(live_rows), 1)
         self.assertFalse(live_rows[0]["catalogue_only"])
         self.assertFalse(live_rows[0]["usable"])
+        self.assertEqual(live_rows[0]["min_pos"], "standing")
+        self.assertEqual(live_rows[0]["required_style"], "fighting")
         self.assertTrue(live_rows[0]["needs_training"])
 
     def test_extended_decision_context_retrieves_classes_spells_prices_shops_drops_quests_trainers(self):
