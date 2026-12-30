@@ -512,6 +512,28 @@ class SuppliesManager:
     # ------------------------------------------------------------------
     # 1. Seeded Unverified Facts & Order Membership Flag
     # ------------------------------------------------------------------
+    def get_reference_supply_catalog(self, role: Optional[str] = None) -> list[dict[str, Any]]:
+        """Read immutable supply references; they remain advisory until live verification is stored."""
+        wanted = str(role or "").strip().lower()
+        references: list[dict[str, Any]] = []
+        for reference in SEEDED_SUPPLIES:
+            if wanted and str(reference.get("role") or "").strip().lower() != wanted:
+                continue
+            item = dict(reference)
+            item["evidence_class"] = "player_supplied_unverified_reference"
+            item["verification_status"] = "not_live_verified"
+            item["executable"] = False
+            live = self.db.conn.execute(
+                "SELECT * FROM consumables WHERE LOWER(item_key)=LOWER(?) LIMIT 1",
+                (str(item.get("item_key") or ""),),
+            ).fetchone()
+            if live is not None:
+                item.update(dict(live))
+                item["executable"] = bool(item.get("identified")) and not bool(item.get("needs_verification"))
+                item["verification_status"] = "live_verified" if item["executable"] else "pending_verification"
+            references.append(item)
+        return references
+
     def effective_funds(self) -> tuple[int, int]:
         """Return (effective_gold, effective_copper) factoring Score Total Copper (%g)."""
         st = self.db.get_character_state()
@@ -568,8 +590,9 @@ class SuppliesManager:
         row = self.db.conn.execute(
             "SELECT order_only, item_level FROM consumables WHERE item_key = 'scarlet_embrace'"
         ).fetchone()
-        if row and row["item_level"] is not None and lvl < int(row["item_level"]):
-            return False, f"level_{lvl}_below_{row['item_level']}"
+        item_level = row["item_level"] if row and row["item_level"] is not None else 10
+        if lvl < int(item_level):
+            return False, f"level_{lvl}_below_{item_level}"
         return True, "ok"
 
     def set_order_membership(self, is_member: bool, order_name: Optional[str] = None) -> None:
@@ -624,6 +647,7 @@ class SuppliesManager:
                 "ready": False,
                 "reason": "unverified_shop_listing:Nestor_in_Knat_not_catalogued",
                 "meta": BOOK_OF_THE_LANDS_META,
+                "verification_status": "not_live_verified",
             }
 
         nestor_room = shop_row["room_key"]
