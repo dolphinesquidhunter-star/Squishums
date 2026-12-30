@@ -224,32 +224,6 @@ class TestQuestLearningPart3(unittest.TestCase):
         surv = SurvivalPlanner(self.db, gate, clock=self.clock)
         qm = QuestManager(self.db, gate, surv, quest_report_path=str(report_file))
 
-        # Provide the live-captured help evidence that the crawler is expected to learn from.
-        self.db.upsert_help_topic(
-            primary_keyword="QUESTS",
-            min_level=0,
-            aliases=["QUEST", "QUESTS"],
-            keywords_raw="QUESTS",
-            body_plain="\\n".join([
-                "QUESTS",
-                "Syntax: quests | quest info | quest abandon | quest refuse",
-                "Town clerks assign random quests to adventurers.",
-                "Rewards: Completing quests grants xp, quest points (qp), gold, and equipment.",
-                'Example: "Petition: Purge <count> <mob> terrorizing <area>."',
-            ]),
-        )
-        self.db.upsert_help_topic(
-            primary_keyword="CLERKS",
-            min_level=1,
-            aliases=["CLERK", "CLERKS"],
-            keywords_raw="CLERKS",
-            body_plain="\\n".join([
-                "CLERKS",
-                "Clerks wait in town halls and assign tasks when you repeat their greeting.",
-                'Example: "Commission: Recover the <item> stolen by <mob> in <area>."',
-            ]),
-        )
-
         # Record an unmatched quest sample & an unsolvable needs_review quest
         qm.record_and_learn_from_sample(
             "Strange edict: appease the Silent Spire.",
