@@ -4,6 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from dod_bot_pkg.db import BotDatabase
+from dod_bot_pkg.catalogue import CatalogueManager
 from dod_bot_pkg.ladder import AreaLadderManager
 from dod_bot_pkg.quests import DEFAULT_QUEST_PATTERNS, QuestManager
 from dod_bot_pkg.supplies import SEEDED_SUPPLIES, SuppliesManager
@@ -35,6 +36,20 @@ class TestStaticReferenceCatalogs(unittest.TestCase):
         self.assertTrue(any(r["item_key"] == "scarlet_embrace" for r in rows))
         self.assertTrue(all(not r["executable"] for r in rows))
         self.assertEqual(self.db.conn.execute("SELECT COUNT(*) FROM consumables").fetchone()[0], 0)
+
+
+    def test_hobgoblin_gear_sources_remain_advisory_without_database_seeding(self) -> None:
+        manager = CatalogueManager(self.db, object(), object())
+        rows = manager.get_reference_gear_sources()
+        self.assertEqual(len(rows), 6)
+        self.assertTrue(any(r["source_name"] == "Gorstal" and r["item_name"] == "a black key" for r in rows))
+        self.assertTrue(all(not r["executable"] for r in rows))
+        self.assertTrue(all(r["verification_status"] == "not_live_verified" for r in rows))
+        self.assertEqual(self.db.get_gear_sources(), [])
+        self.assertEqual(
+            manager.get_reference_gear_sources("iron helmet")[0]["item_name"],
+            "an iron helmet",
+        )
 
     def test_default_quest_patterns_are_runtime_fallback_without_db_rows(self) -> None:
         manager = QuestManager(self.db, object(), object())
