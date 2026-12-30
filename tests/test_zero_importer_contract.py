@@ -79,6 +79,10 @@ class ZeroImporterContractTests(unittest.TestCase):
         self.assertIn("self.world_intel.index_all_help_topics(incremental=True)", crawler)
         self.assertIn("self.world_intel.ingest_structured_tables()", crawler)
         self.assertIn("self.quest_catalog.write_quest_report(self.quest_report_path)", crawler)
+        self.assertGreaterEqual(
+            crawler.count("self.world_intel.index_all_help_topics(incremental=True)"), 2
+        )
+        self.assertGreaterEqual(crawler.count("self.quest_catalog.scan_help_topics()"), 2)
 
     def test_startup_has_no_knowledge_capture_or_class_slist_preload(self) -> None:
         brain = (PACKAGE / "brain.py").read_text(encoding="utf-8")
