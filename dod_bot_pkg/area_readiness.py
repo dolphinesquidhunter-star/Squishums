@@ -216,8 +216,22 @@ class AreaReadinessManager:
                 res_cur = state.get("resource_cur")
                 if res_cur is not None and int(res_cur) >= 5:
                     return True
-        for r in self.db.get_consumables(identified_only=True):
-            if int(r.get("count") or 0) <= 0:
+        state = self.db.get_character_state()
+        level = int(state.get("level") or 1)
+        order_member = bool(state.get("order_member"))
+        if self.supplies is not None and hasattr(self.supplies, "_eligible_consumables"):
+            recall_rows = self.supplies._eligible_consumables(
+                roles=("recall",), in_combat=True, allow_unverified=False
+            )
+        else:
+            recall_rows = self.db.get_consumables(identified_only=True)
+        for r in recall_rows:
+            if (
+                int(r.get("count") or 0) <= 0
+                or bool(r.get("needs_verification"))
+                or (bool(r.get("order_only")) and not order_member)
+                or (r.get("item_level") is not None and int(r["item_level"]) > level)
+            ):
                 continue
             role = str(r.get("role") or "").lower()
             kind = str(r.get("kind") or "").lower()
