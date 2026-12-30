@@ -382,6 +382,14 @@ class CombatEngine:
                 )
             except Exception:
                 unified = {}
+        repo_mob_prior: Optional[dict[str, Any]] = None
+        try:
+            from dod_bot_pkg.knowledge_access import get_repository_mob_prior
+
+            repo_mob_prior = get_repository_mob_prior(self.db, mob_name)
+        except Exception:
+            repo_mob_prior = None
+
         if self.world_intel is None:
             return {
                 "mob_name": mob_name,
@@ -395,8 +403,10 @@ class CombatEngine:
                 "avoid_mob": bool(unified.get("avoid_mob")),
                 "uncertainty_flags": list(unified.get("uncertainty_flags") or []),
                 "provenance_tier": unified.get("provenance_tier", "unverified"),
+                "repository_mob_prior": repo_mob_prior,
             }
         res = dict(self.world_intel.get_combat_action_guidance(mob_name, candidate_actions))
+        res["repository_mob_prior"] = repo_mob_prior
         for imm_item in unified.get("immune_actions") or []:
             imm_low = str(imm_item).strip().lower()
             if imm_low:
