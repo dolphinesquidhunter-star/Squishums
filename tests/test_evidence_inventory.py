@@ -63,7 +63,7 @@ class EvidenceInventoryTests(unittest.TestCase):
         self.assertEqual(resolve_egg_path(), expected)
         self.assertTrue(expected.is_file())
 
-    def test_jsonl_counts_nonblank_records_and_reports_malformed_records(self) -> None
+    def test_jsonl_counts_nonblank_records_and_reports_malformed_records(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             path = Path(td) / "sample.jsonl"
             raw = b'{"ok": 1}\n\nnot-json\n{"ok": 2}\n'
