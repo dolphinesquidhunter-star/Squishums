@@ -24,12 +24,17 @@ class TestUnparsedSegmentDispositions(unittest.TestCase):
             self.assertEqual(result["total"],4)
             self.assertEqual(result["dispositioned"],4)
             self.assertEqual(result["status"],"PASS")
-            rows=db.conn.execute("SELECT disposition,runtime_consumer,review_status FROM knowledge_segment_dispositions ORDER BY segment_id").fetchall()
+            rows=db.conn.execute("SELECT disposition,runtime_consumer,review_status,source_captured_at FROM knowledge_segment_dispositions ORDER BY segment_id").fetchall()
             self.assertEqual(len(rows),4)
             self.assertTrue(all(row[1] for row in rows))
             self.assertEqual(rows[0][0],"mechanic_reference_pending_structured_extraction")
             self.assertEqual(rows[1][0],"ambiguous_reference")
             self.assertEqual(rows[3][0],"source_unavailable")
+            timestamps=[row[3] for row in rows]
+            second=disposition_unparsed_segments(db)
+            self.assertEqual(second["dispositioned"],4)
+            self.assertEqual(db.conn.execute("SELECT COUNT(*) FROM knowledge_segment_dispositions").fetchone()[0],4)
+            self.assertEqual(timestamps,[row[0] for row in db.conn.execute("SELECT source_captured_at FROM knowledge_segment_dispositions ORDER BY segment_id")])
         finally:
             db.close()
 
