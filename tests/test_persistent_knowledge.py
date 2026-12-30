@@ -542,6 +542,21 @@ class TestPlannerPersistentArchiveIntegration(unittest.TestCase):
                     brain.knowledge_repo.get_historical_dashboard(),
                     {"areas": 46, "rooms": 2587},
                 )
+                readiness = brain.inspect_persistent_knowledge()
+                self.assertTrue(any(
+                    item.startswith("cartobot_areas:")
+                    for item in readiness["repository_missing"]
+                ))
+                self.assertFalse(any(
+                    item.startswith(("cartobot_areas:", "cartobot_rooms:", "cartobot_exits:",
+                                     "cartobot_mobs:", "cartobot_items:", "map_svg:", "map_dot:",
+                                     "screenshot:", "cartobot_repository_records:"))
+                    for item in readiness["missing"]
+                ))
+                self.assertTrue(any(
+                    item.startswith("repository_cartobot_areas:")
+                    for item in readiness["missing"]
+                ))
                 self.assertEqual(
                     brain.persistent_knowledge.get_area("Arravale")["payload"]["area"],
                     "Arravale",
