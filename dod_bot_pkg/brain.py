@@ -288,15 +288,15 @@ class BotBrain:
         verify_db_integrity: bool = False,
     ) -> None:
         self.config = config or BotConfig()
-        self.persistent_knowledge_path = resolve_persistent_knowledge_path(self.config)
-        if self.persistent_knowledge_path is not None:
-            operational_path = Path(self.config.db_path).expanduser().resolve()
-            archive_path = self.persistent_knowledge_path.expanduser().resolve()
-            if operational_path == archive_path:
-                raise ValueError(
-                    "Persistent knowledge must use a separate sidecar database; "
-                    "it cannot point at the operational Botbrain database."
-                )
+        configured_knowledge_path = resolve_persistent_knowledge_path(self.config)
+        # By default, the operational DB is also the persistent knowledge corpus.
+        # For file-backed DBs, the store opens an independent read-only connection
+        # to the same SQLite file; BotDatabase retains its normal write connection.
+        # In-memory databases cannot have a second file-backed read-only connection.
+        operational_db_path = str(self.config.db_path or "dod_master.db").strip()
+        self.persistent_knowledge_path = configured_knowledge_path
+        if self.persistent_knowledge_path is None and operational_db_path != ":memory:":
+            self.persistent_knowledge_path = Path(operational_db_path).expanduser().resolve()
         self._clock = clock or time.monotonic
         self._wall_clock = wall_clock
         self._simulation_isolated: bool = bool(simulation_isolated)
@@ -412,7 +412,7 @@ class BotBrain:
         self.persistent_knowledge = (
             PersistentKnowledgeStore(self.persistent_knowledge_path)
             if self.persistent_knowledge_path is not None
-            else PersistentKnowledgeStore(self.db)
+            else PersistentKnowledgeStore(self.db)  # in-memory DB only
         )
         self.knowledge_seed_summary = seed_player_knowledge(self.knowledge)
         self.world_intel = WorldIntelligenceEngine(self.db, wall_clock=self._wall_clock)
