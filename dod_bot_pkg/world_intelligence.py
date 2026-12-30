@@ -2248,8 +2248,8 @@ class WorldIntelligenceEngine:
             "mob_drops", "shops", "shop_items", "items", "skills", "help_topics",
             "quest_catalog", "quests", "quest_patterns", "quest_givers",
             "class_refill_methods", "class_crawl_status", "npc_instructions",
-            "race_class_allowed", "trainer_locations", "trainers",
-            "rooms", "room_exits",
+            "race_class_allowed", "scroll_requirements", "help_claims", "deities",
+            "trainer_locations", "trainers", "rooms", "room_exits",
         }
         if table not in allowed_tables:
             raise ValueError(f"Unsupported contextual knowledge table: {table}")
