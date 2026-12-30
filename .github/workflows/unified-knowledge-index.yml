@@ -12,6 +12,7 @@ on:
       - dod_bot_pkg/slist_importer.py
       - scripts/ingest_complete_gameplay_knowledge.py
       - tests/test_full_gameplay_catalogue_ingestion.py
+      - tests/test_repository_ingestion_verification.py
       - dod_bot_pkg/brain.py
       - dod_bot_pkg/planner.py
       - dod_bot_pkg/db.py
@@ -67,6 +68,8 @@ jobs:
           python-version: "3.12"
       - name: Test full database and Git repository indexer
         run: python -m unittest discover -s tests -p 'test_unified_knowledge_index.py' -v
+      - name: Test HEAD alias completeness verification
+        run: python -m unittest discover -s tests -p 'test_repository_ingestion_verification.py' -v
       - name: Test complete captured gameplay help and class skill ingestion
         run: python -m unittest discover -s tests -p 'test_full_gameplay_catalogue_ingestion.py' -v
       - name: Test Cartobot capture import, map assets, domain search and idempotence
@@ -82,6 +85,7 @@ jobs:
             dod_bot_pkg/egg_importer.py \
             dod_bot_pkg/slist_importer.py \
             tests/test_full_gameplay_catalogue_ingestion.py \
+            tests/test_repository_ingestion_verification.py \
             dod_bot_pkg/brain.py \
             dod_bot_pkg/planner.py \
             dod_bot_pkg/db.py \
@@ -101,6 +105,7 @@ jobs:
           db = BotDatabase(path)
           db.close()
           PY
+          set -o pipefail
           python scripts/ingest_complete_gameplay_knowledge.py \
             --database /tmp/squishums-repository-ingestion-ci.db \
             --repo-root "$GITHUB_WORKSPACE" \
