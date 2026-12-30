@@ -68,6 +68,8 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_persistent_knowledge.py' -v
       - name: Verify authoritative Cartobot (3) source selection and assimilation
         run: python -m unittest discover -s tests -p 'test_knowledge_assimilation_fixes.py' -v
+      - name: Test complete SLIST class coverage and partial-import rejection
+        run: python -m unittest discover -s tests -p 'test_skills.py' -v
       - name: Compile all modified ingestion and runtime modules
         run: |
           python -m py_compile \
@@ -83,7 +85,9 @@ jobs:
             tests/test_repository_knowledge.py \
             tests/test_persistent_knowledge.py \
             tests/test_knowledge_assimilation_fixes.py \
-            dod_bot_pkg/cartobot_importer.py
+            dod_bot_pkg/cartobot_importer.py \
+            dod_bot_pkg/skills.py \
+            tests/test_skills.py
       - name: Run the complete offline repository-to-database ingestion pipeline
         run: |
           python - <<'PY'
