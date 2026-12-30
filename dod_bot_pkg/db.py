@@ -8007,21 +8007,29 @@ class BotDatabase:
         in_combat: bool = False,
     ) -> bool:
         req = str(min_pos or "").strip().lower()
+        cur = str(current_position or "").strip().lower()
+        combat_positions = {"fighting", "berserk", "aggressive", "defensive", "evasive"}
+        is_combat_position = cur in combat_positions
+        # Missing MinPos is not permission to act from an unknown, sleeping,
+        # or combat posture. Require a known awake non-combat position.
         if not req:
-            return True
+            cur_rank = cls._POSITION_RANKS.get(cur)
+            return (
+                not in_combat
+                and not is_combat_position
+                and cur_rank is not None
+                and cur_rank >= cls._POSITION_RANKS["resting"]
+            )
         req_rank = cls._POSITION_RANKS.get(req)
         if req_rank is None:
             return False
-        cur = str(current_position or "").strip().lower()
         cur_rank = cls._POSITION_RANKS.get(cur)
         if cur_rank is None:
             return False
-        if in_combat:
-            # Do not let fighting satisfy a resting/sitting MinPos. Only an
-            # explicit SLIST requirement at fighting or higher is combat-safe.
-            if req_rank < cls._POSITION_RANKS["fighting"]:
-                return False
-            cur_rank = min(cur_rank, cls._POSITION_RANKS["fighting"])
+        if in_combat or is_combat_position:
+            # Fighting posture is not a substitute for a resting/sitting
+            # MinPos. Only an explicit combat-eligible MinPos may pass.
+            return req_rank == cls._POSITION_RANKS["fighting"] and cur_rank == cls._POSITION_RANKS["fighting"]
         return cur_rank >= req_rank
 
     @classmethod
