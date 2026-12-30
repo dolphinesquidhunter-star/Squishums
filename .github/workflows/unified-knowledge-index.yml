@@ -88,6 +88,8 @@ jobs:
             scripts/ingest_complete_gameplay_knowledge.py \
             dod_bot_pkg/egg_importer.py \
             dod_bot_pkg/slist_importer.py \
+            dod_bot_pkg/repository_index_adapter.py \
+            dod_bot_pkg/unparsed_segment_dispositions.py \
             tests/test_full_gameplay_catalogue_ingestion.py \
             tests/test_repository_ingestion_verification.py \
             dod_bot_pkg/unparsed_segment_dispositions.py \
