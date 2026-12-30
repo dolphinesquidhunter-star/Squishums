@@ -3373,7 +3373,7 @@ class WorldMapper:
             return {"boarded": False, "reason": "no_transport_in_room"}
 
         now_utc = self._now_utc()
-        board_cmd = str(chosen.get("board_command") or f"board {chosen.get('transport_type') or 'ship'}").strip()
+        board_cmd = str(chosen.get("board_command") or chosen.get("command") or f"board {chosen.get('transport_type') or 'ship'}").strip()
         last_used = chosen.get("last_used_ts")
         if last_used is None:
             trip_kv = self.db.get_kv("last_transport_trip") or {}
