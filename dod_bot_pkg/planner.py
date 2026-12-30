@@ -168,6 +168,23 @@ class TaskPlanner:
             except Exception:
                 persistent_context = {}
 
+        historical_vendor_context: dict[str, Any] = {}
+        store = getattr(self, "persistent_knowledge", None)
+        if store is not None and cur_area and hasattr(store, "search_shops"):
+            try:
+                vendor_result = dict(store.search_shops(cur_area, limit=8) or {})
+                if vendor_result.get("populated"):
+                    historical_vendor_context = {
+                        **vendor_result,
+                        "command_authorization": "not_authorized_by_historical_vendor_stock",
+                        "policy": (
+                            "advisory location and stock hints only; verify the live room, "
+                            "shopkeeper, current inventory, price, and purchase result before acting"
+                        ),
+                    }
+            except Exception:
+                historical_vendor_context = {}
+
         repository_context: dict[str, list[dict[str, Any]]] = {}
         repository_room_telemetry: dict[int, dict[str, Any]] = {}
         repository_exit_observations: list[dict[str, Any]] = []
@@ -261,6 +278,7 @@ class TaskPlanner:
             "guided_ability_count": len((guided or {}).get("abilities") or []),
             "guided_quest_count": len((guided or {}).get("quests") or []),
             "persistent_knowledge_context": persistent_context,
+            "historical_vendor_context": historical_vendor_context,
             "repository_context": repository_context,
             "repository_room_telemetry": repository_room_telemetry,
             "repository_exit_observations": repository_exit_observations,
