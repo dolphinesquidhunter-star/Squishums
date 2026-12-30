@@ -9,6 +9,14 @@ on:
       - dod_bot_pkg/brain.py
       - dod_bot_pkg/knowledge.py
       - dod_bot_pkg/cartobot_web.py
+      - dod_bot_pkg/skills.py
+      - dod_bot_pkg/db_verify.py
+      - tests/test_db_verify.py
+      - tests/test_phase3b_player_seed.py
+      - dod_bot_pkg/skills.py
+      - dod_bot_pkg/db_verify.py
+      - tests/test_db_verify.py
+      - tests/test_phase3b_player_seed.py
       - docs/ISSUE2_FULL_KNOWLEDGE_INGESTION.md
       - dod_bot_pkg/config.py
       - dod_bot_pkg/db.py
@@ -68,6 +76,10 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Run read-only database verifier tests
+        run: python -m unittest discover -s tests -p 'test_db_verify.py' -v
+      - name: Run explicit player-claim persistence tests
+        run: python -m unittest discover -s tests -p 'test_phase3b_player_seed.py' -v
       - name: Run persistent-knowledge and planner integration tests
         run: python -m unittest discover -s tests -p 'test_persistent_knowledge.py' -v
       - name: Run repository-index Cartobot runtime adapter tests
@@ -85,7 +97,7 @@ jobs:
       - name: Run Cartobot capability and assimilation regressions
         run: python -m unittest discover -s tests -p 'test_cartobot_assimilation.py' -v
       - name: Compile modified runtime modules
-        run: python -m py_compile dod_bot_pkg/config.py dod_bot_pkg/db.py dod_bot_pkg/brain.py dod_bot_pkg/planner.py dod_bot_pkg/persistent_knowledge.py dod_bot_pkg/repository_index_adapter.py dod_bot_pkg/__init__.py dod_bot_pkg/equipment.py tests/test_persistent_knowledge.py tests/test_repository_index_runtime_adapter.py tests/test_equipment.py
+        run: python -m py_compile dod_bot_pkg/config.py dod_bot_pkg/db.py dod_bot_pkg/brain.py dod_bot_pkg/planner.py dod_bot_pkg/persistent_knowledge.py dod_bot_pkg/repository_index_adapter.py dod_bot_pkg/__init__.py dod_bot_pkg/equipment.py dod_bot_pkg/skills.py dod_bot_pkg/cartobot_web.py dod_bot_pkg/db_verify.py tests/test_db_verify.py tests/test_phase3b_player_seed.py tests/test_persistent_knowledge.py tests/test_repository_index_runtime_adapter.py tests/test_equipment.py
       - name: Validate the 21-group evidence ledger
         run: python scripts/validate_issue2_criterion_ledger.py --root "$GITHUB_WORKSPACE"
       - name: Compile the ledger validator
