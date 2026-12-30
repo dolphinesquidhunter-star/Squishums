@@ -6,24 +6,42 @@ on:
       - chatgpt/issue2-functional-work-2026-12-30
     paths:
       - scripts/build_unified_knowledge_index.py
+      - scripts/ingest_repository_knowledge.py
+      - dod_bot_pkg/brain.py
+      - dod_bot_pkg/planner.py
+      - dod_bot_pkg/db.py
+      - dod_bot_pkg/knowledge_access.py
+      - dod_bot_pkg/repository_knowledge.py
+      - dod_bot_pkg/persistent_knowledge.py
       - tests/test_unified_knowledge_index.py
+      - tests/test_repository_knowledge.py
+      - tests/test_persistent_knowledge.py
       - .github/workflows/unified-knowledge-index.yml
   pull_request:
     branches:
       - main
     paths:
       - scripts/build_unified_knowledge_index.py
+      - scripts/ingest_repository_knowledge.py
+      - dod_bot_pkg/brain.py
+      - dod_bot_pkg/planner.py
+      - dod_bot_pkg/db.py
+      - dod_bot_pkg/knowledge_access.py
+      - dod_bot_pkg/repository_knowledge.py
+      - dod_bot_pkg/persistent_knowledge.py
       - tests/test_unified_knowledge_index.py
+      - tests/test_repository_knowledge.py
+      - tests/test_persistent_knowledge.py
       - .github/workflows/unified-knowledge-index.yml
 
 permissions:
   contents: read
 
 jobs:
-  validate-indexer:
+  validate-indexer-and-runtime:
     runs-on: ubuntu-latest
     steps:
-      - name: Check out exact revision
+      - name: Check out exact revision and all branch history
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
@@ -31,9 +49,40 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Exercise complete database and repository indexer
+      - name: Test full database and Git repository indexer
         run: python -m unittest discover -s tests -p 'test_unified_knowledge_index.py' -v
-      - name: Compile indexer and tests
-        run: python -m py_compile scripts/build_unified_knowledge_index.py tests/test_unified_knowledge_index.py
+      - name: Test Cartobot capture import, map assets, domain search and idempotence
+        run: python -m unittest discover -s tests -p 'test_repository_knowledge.py' -v
+      - name: Test BotBrain read-only knowledge and planner integration
+        run: python -m unittest discover -s tests -p 'test_persistent_knowledge.py' -v
+      - name: Compile all modified ingestion and runtime modules
+        run: |
+          python -m py_compile \
+            scripts/build_unified_knowledge_index.py \
+            scripts/ingest_repository_knowledge.py \
+            dod_bot_pkg/brain.py \
+            dod_bot_pkg/planner.py \
+            dod_bot_pkg/db.py \
+            dod_bot_pkg/knowledge_access.py \
+            dod_bot_pkg/repository_knowledge.py \
+            dod_bot_pkg/persistent_knowledge.py \
+            tests/test_unified_knowledge_index.py \
+            tests/test_repository_knowledge.py \
+            tests/test_persistent_knowledge.py
+      - name: Run the complete offline repository-to-database ingestion pipeline
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          from dod_bot_pkg.db import BotDatabase
+
+          path = Path("/tmp/squishums-repository-ingestion-ci.db")
+          db = BotDatabase(path)
+          db.close()
+          PY
+          python scripts/ingest_repository_knowledge.py \
+            --database /tmp/squishums-repository-ingestion-ci.db \
+            --repo-root "$GITHUB_WORKSPACE" \
+            --remove-backup-on-success \
+            | tee /tmp/squishums-repository-ingestion-ci.json
       - name: Check patch whitespace
         run: git diff --check origin/main...HEAD
