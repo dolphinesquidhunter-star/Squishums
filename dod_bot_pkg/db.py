@@ -8011,15 +8011,17 @@ class BotDatabase:
         # Unknown position metadata must never authorize a position-restricted
         # action. In combat, only an explicitly combat-eligible MinPos may pass;
         # resting/sitting thresholds do not become combat permissions.
+        combat_positions = {"fighting", "berserk", "aggressive", "defensive", "evasive"}
+        is_combat_position = cur in combat_positions
         if not req:
-            return not in_combat
+            return not in_combat and not is_combat_position
         req_rank = cls._POSITION_RANKS.get(req)
         if req_rank is None:
             return False
         cur_rank = cls._POSITION_RANKS.get(cur)
         if cur_rank is None:
             return False
-        if in_combat:
+        if in_combat or is_combat_position:
             return req_rank == 7 and cur_rank == 7
         return cur_rank >= req_rank
 
