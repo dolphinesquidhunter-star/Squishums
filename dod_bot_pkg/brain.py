@@ -312,7 +312,6 @@ class BotBrain:
             verify_integrity=verify_db_integrity,
             initialize_schema=not require_existing_db,
         )
-        self.knowledge_repo = KnowledgeRepository(self.db)
         self.parser = StreamParser()
 
         self.writer: Optional[asyncio.StreamWriter] = None
@@ -418,6 +417,8 @@ class BotBrain:
             if self.persistent_knowledge_path is not None
             else PersistentKnowledgeStore(self.db)  # in-memory DB only
         )
+        # Repository queries share the same read-only knowledge source as the planner.
+        self.knowledge_repo = KnowledgeRepository(self.persistent_knowledge)
         # Knowledge is queried from the pre-populated database. Runtime startup must
         # never seed, import, rebuild, or synchronize repository/source archives.
         self.world_intel = WorldIntelligenceEngine(self.db, wall_clock=self._wall_clock)
