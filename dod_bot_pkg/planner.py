@@ -57,6 +57,7 @@ class TaskPlanner:
         knowledge: Optional[Any] = None,
         world_intel: Optional[Any] = None,
         persistent_knowledge: Optional[Any] = None,
+        knowledge_repo: Optional[Any] = None,
         enforce_catalogue_phase: bool = False,
         quest_priority_min_level: int = QUEST_PRIORITY_MIN_LEVEL,
     ) -> None:
@@ -82,6 +83,7 @@ class TaskPlanner:
         self.knowledge = knowledge
         self.world_intel = world_intel
         self.persistent_knowledge = persistent_knowledge
+        self.knowledge_repo = knowledge_repo
         self.enforce_catalogue_phase = bool(enforce_catalogue_phase)
         self.quest_priority_min_level = int(quest_priority_min_level)
 
@@ -166,6 +168,33 @@ class TaskPlanner:
             except Exception:
                 persistent_context = {}
 
+        repository_context: dict[str, list[dict[str, Any]]] = {}
+        repository_room_telemetry: dict[int, dict[str, Any]] = {}
+        repository_mob_prior: Optional[dict[str, Any]] = None
+        if getattr(self, "knowledge_repo", None) is not None:
+            try:
+                repository_context = self.knowledge_repo.decision_context(
+                    area=cur_area or None,
+                    target_mob=hunt_target or None,
+                    class_name=cls_name or None,
+                    race=str(player_state.get("race") or "") or None,
+                    level=int(player_state.get("level")) if player_state.get("level") is not None else None,
+                    item_name=str(player_state.get("target_item") or player_state.get("item_name") or "") or None,
+                    quest_name=str(player_state.get("active_quest_name") or player_state.get("quest_name") or "") or None,
+                )
+                if room_vnum is not None:
+                    repository_room_telemetry = self.knowledge_repo.get_room_telemetry(
+                        vnums={int(room_vnum)}
+                    )
+                if hunt_target:
+                    repository_mob_prior = self.knowledge_repo.get_mob_prior(hunt_target)
+            except Exception:
+                # Missing or stale optional repository indexes must never interrupt
+                # live-state planning or relax CommandGate policy.
+                repository_context = {}
+                repository_room_telemetry = {}
+                repository_mob_prior = None
+
         uncertainties: list[str] = []
         hazards: list[str] = []
         for label, g in (("area", area_g), ("hunt_target", hunt_g), ("class", cls_g)):
@@ -207,6 +236,9 @@ class TaskPlanner:
             "guided_ability_count": len((guided or {}).get("abilities") or []),
             "guided_quest_count": len((guided or {}).get("quests") or []),
             "persistent_knowledge_context": persistent_context,
+            "repository_context": repository_context,
+            "repository_room_telemetry": repository_room_telemetry,
+            "repository_mob_prior": repository_mob_prior,
         }
 
     def _rank_in_room_mobs(
