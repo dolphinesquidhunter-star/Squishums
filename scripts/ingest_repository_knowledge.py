@@ -28,6 +28,11 @@ from dod_bot_pkg.repository_knowledge import (
     import_cartobot_repository_archive,
     rebuild_search_index,
 )
+from scripts.build_unified_knowledge_index import (
+    build_database_index,
+    ingest_repository,
+    ingest_repository_refs,
+)
 
 def sha256_file(path: Path) -> str:
     h = hashlib.sha256()
@@ -86,8 +91,18 @@ def run(database: Path, repo_root: Path, *, keep_backup: bool = True) -> dict[st
     db = None
     try:
         db = BotDatabase(database, require_existing=True, verify_integrity=True)
+        # First build domain-specific records/documents used by runtime decisions.
         archive = import_cartobot_repository_archive(db, root_dir=repo_root)
         search = rebuild_search_index(db)
+
+        # Then cover every table/row in the operational database, every tracked file,
+        # archive member and every distinct local/remote Git branch/ref. All variants
+        # retain immutable commit/blob/content hashes and exact source provenance.
+        database_index = build_database_index(db.conn, force=True)
+        repository_index = ingest_repository(db.conn, repo_root)
+        repository_refs_index = ingest_repository_refs(
+            db.conn, repo_root, include_all_branches=True
+        )
         db.conn.commit()
         db.conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         db.close()
@@ -102,6 +117,9 @@ def run(database: Path, repo_root: Path, *, keep_backup: bool = True) -> dict[st
             "backup_sha256": before_hash,
             "archive_ingestion": archive,
             "domain_search_index": search,
+            "database_full_text_index": database_index,
+            "repository_file_index": repository_index,
+            "repository_branch_index": repository_refs_index,
             "verification": verification,
             "evidence_class": "offline_repository_ingestion_no_live_game_actions",
         }
