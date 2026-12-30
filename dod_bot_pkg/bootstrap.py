@@ -1109,7 +1109,10 @@ class BootstrapManager:
         except FailedActionError:
             pass
 
-        wielded = bool(eq_verified or (wielded_msg_ok and not eq_output_seen))
+        # A success-looking wield reply is not authoritative equipment state.
+        # Bootstrap only completes after a fresh equipment snapshot confirms
+        # the exact acquired weapon in the wield slot.
+        wielded = bool(eq_verified)
 
         # Inspect weapon for type before checking `help` for skill
         try:
@@ -1189,41 +1192,12 @@ class BootstrapManager:
 
     @staticmethod
     def _select_weapon_from_delta(delta: Counter[str]) -> Optional[str]:
-        """Select a newly acquired weapon from inventory delta, ignoring non-weapon items."""
-        non_weapon_tokens = (
-            "bread",
-            "ration",
-            "pie",
-            "apple",
-            "pear",
-            "fig",
-            "herring",
-            "steak",
-            "waterskin",
-            "flask",
-            "canteen",
-            "bottle",
-            "torch",
-            "lantern",
-            "scroll",
-            "potion",
-            "bag",
-            "sack",
-            "pack",
-            "backpack",
-            "coins",
-            "copper",
-            "gold",
-            "silver",
-            "key",
-        )
+        """Select only inventory additions positively identified as weapon types."""
         candidates = list(dict.fromkeys(delta.elements()))
+        # Unknown inventory deltas are not weapons. A false positive can cause
+        # bootstrap to wield armor, supplies, quest objects, or other equipment.
         for cand in candidates:
             if detect_weapon_type(cand) is not None:
-                return cand
-        for cand in candidates:
-            low = cand.lower()
-            if not any(re.search(rf"\b{re.escape(tok)}\b", low) for tok in non_weapon_tokens):
                 return cand
         return None
 
