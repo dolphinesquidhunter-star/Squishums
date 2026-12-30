@@ -39,6 +39,62 @@ from dod_bot_pkg.supplies import normalize_currency_to_copper
 
 logger = logging.getLogger("dod_ladder")
 
+SEEDED_AREA_LADDER: tuple[dict[str, Any], ...] = (
+    {
+        "area": "Hobgoblin Keep",
+        "min_level": 1,
+        "max_level": 12,
+        "hub": "Knat",
+        "source": "user_seed",
+        "verified": False,
+        "route_hint": None,
+        "notes": "Starter Keep; a level 25 character graduated it long ago.",
+        "est_xp_per_hour": 1200.0,
+    },
+    {
+        "area": "Knat",
+        "min_level": 1,
+        "max_level": 15,
+        "hub": "Knat",
+        "source": "user_seed",
+        "verified": False,
+        "route_hint": None,
+        "notes": "First town outside Keep; shops, guards, Nestor, bank, clerk, trainer.",
+        "est_xp_per_hour": 0.0,
+    },
+    {
+        "area": "Tropical Forest",
+        "min_level": 8,
+        "max_level": 16,
+        "hub": "Knat",
+        "source": "user_seed",
+        "verified": False,
+        "route_hint": "ne, u, w, w, w, sw, w, n, n, ne",
+        "notes": "Hint from recall point 1: ne, u, w, w, w, sw, w, n, n, ne (green text on entry, confirm by room text).",
+        "est_xp_per_hour": 2400.0,
+    },
+    {
+        "area": "Towers Pendant",
+        "min_level": 12,
+        "max_level": 22,
+        "hub": "Knat",
+        "source": "user_seed",
+        "verified": False,
+        "route_hint": None,
+        "notes": "Estimated around level 12+.",
+        "est_xp_per_hour": 3600.0,
+    },
+)
+
+SEEDED_ROAMING_AGGRO: tuple[dict[str, str], ...] = (
+    {
+        "mob_pattern": "lemmings",
+        "mob_name": "a hoard of lemmings",
+        "source": "user_seed",
+        "notes": "Aggressive roaming mob; wanders across rooms like Ankheg; do not engage or random-flee.",
+    },
+)
+
 GUARD_MOB_RE = re.compile(
     r"\b(?:knat\s+guard|cityguard|town\s+guard|guard|watchman|constable|militia|captain\s+of\s+the\s+watch)\b",
     re.IGNORECASE,
