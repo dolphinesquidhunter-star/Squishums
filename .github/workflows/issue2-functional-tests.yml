@@ -6,7 +6,11 @@ on:
       - feature/issue2-functional-knowledge-2026-12-30
     paths:
       - dod_bot_pkg/**
+      - scripts/**
       - tests/**
+      - knowledge/cartobot/site-capture/2026-12-28/**
+      - cartobot-src (1).zip
+      - cartobot/cartobot-src (1).zip
       - .github/workflows/issue2-functional-tests.yml
   pull_request:
     branches:
@@ -27,6 +31,8 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+        with:
+          fetch-depth: 0
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
@@ -41,5 +47,52 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_world_intelligence.py' -v
       - name: CommandGate interception and safety tests (synthetic offline)
         run: python -m unittest discover -s tests -p 'test_command_gate.py' -v
+      - name: Import actual Cartobot capture and root bundle into a fresh isolated DB
+        shell: bash
+        run: |
+          set +e
+          mkdir -p artifacts/root-candidate
+          python scripts/ingest_issue2_cartobot_capture.py \
+            --destination artifacts/root-candidate/destination.db \
+            --capture-root knowledge/cartobot/site-capture/2026-12-28 \
+            --bundle-zip "cartobot-src (1).zip" \
+            --output-dir artifacts/root-candidate \
+            --source-commit "$GITHUB_SHA"
+          rc=$?
+          printf '%s\\n' "$rc" > artifacts/root-candidate/import.exit_code
+          echo "ROOT_BUNDLE_IMPORT_EXIT=$rc"
+          exit 0
+      - name: Import actual Cartobot capture and nested bundle into a separate fresh isolated DB
+        shell: bash
+        run: |
+          set +e
+          mkdir -p artifacts/nested-candidate
+          python scripts/ingest_issue2_cartobot_capture.py \
+            --destination artifacts/nested-candidate/destination.db \
+            --capture-root knowledge/cartobot/site-capture/2026-12-28 \
+            --bundle-zip "cartobot/cartobot-src (1).zip" \
+            --output-dir artifacts/nested-candidate \
+            --source-commit "$GITHUB_SHA"
+          rc=$?
+          printf '%s\\n' "$rc" > artifacts/nested-candidate/import.exit_code
+          echo "NESTED_BUNDLE_IMPORT_EXIT=$rc"
+          exit 0
+      - name: Audit generated isolated candidates
+        shell: bash
+        run: |
+          for candidate in root-candidate nested-candidate; do
+            db="artifacts/$candidate/destination.db"
+            if [ -f "$db" ]; then
+              python scripts/audit_issue2_database.py --database "$db" --output "artifacts/$candidate/database-audit.json" || true
+            fi
+          done
+      - name: Upload isolated DBs, source-to-record manifests, rejections and backups
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: issue2-cartobot-ingestion-candidates
+          path: artifacts/
+          if-no-files-found: warn
+          retention-days: 14
       - name: Check diff whitespace
         run: git diff --check HEAD^...HEAD
