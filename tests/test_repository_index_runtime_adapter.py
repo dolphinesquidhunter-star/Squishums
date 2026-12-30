@@ -21,8 +21,14 @@ class TestRepositoryIndexRuntimeAdapter(unittest.TestCase):
         INSERT INTO cartobot_mobs VALUES('mob-1','A kobold guard stands here.','kobold',8,2,0,1,'','[]','snapshot-1','now');
         CREATE TABLE cartobot_items(item_key TEXT PRIMARY KEY,item_name TEXT,how_obtained TEXT,mob_source TEXT,area_name TEXT,room_vnum INTEGER,room_title TEXT,price_text TEXT,price_copper INTEGER,loot_count INTEGER,identified_text TEXT,structured_stats_json TEXT,snapshot_id TEXT,updated_at TEXT);
         INSERT INTO cartobot_items VALUES('item-1','a healing potion','shop','Knat','Arravale',21000,'Crossroads','10 copper',10,0,NULL,'{}','snapshot-1','now');
+        INSERT INTO cartobot_items VALUES('item-2','a bag of seeds','sold',NULL,'Town of Knat',80061,'The Dart Board','1 sp 3 cp',NULL,NULL,NULL,'{}','snapshot-1','now');
+        INSERT INTO cartobot_items VALUES('item-3','ankheg chitin','dropped by an ankheg','an ankheg','Arravale',21000,'Crossroads','2 looted',NULL,NULL,NULL,'{}','snapshot-1','now');
         CREATE TABLE cartobot_exits(id INTEGER PRIMARY KEY,from_vnum INTEGER,direction TEXT,to_vnum INTEGER,is_locked INTEGER,is_incomplete INTEGER,raw_token TEXT,conflict_status TEXT,local_verified INTEGER,last_verified_ts TEXT);
         INSERT INTO cartobot_exits VALUES(1,21000,'south',21001,0,0,'south->21001','unverified',0,NULL);
+        CREATE TABLE cartobot_passages(passage_key TEXT PRIMARY KEY,destination TEXT,price_text TEXT,npc_name TEXT,from_vnum INTEGER,taken_flag INTEGER,snapshot_id TEXT,updated_at TEXT);
+        INSERT INTO cartobot_passages VALUES('passage-1','Blackmoor','1 electrum','drarec',2207,1,'snapshot-1','now');
+        CREATE TABLE cartobot_discrepancies(discrepancy_id TEXT PRIMARY KEY,category TEXT,vnum INTEGER,room_key TEXT,direction TEXT,local_value TEXT,cartobot_value TEXT,resolution_status TEXT,evidence_raw TEXT,detected_at_utc TEXT,resolved_at_utc TEXT);
+        INSERT INTO cartobot_discrepancies VALUES('missing_local_exit:21000:south','missing_local_exit',21000,NULL,'south',NULL,'#21001','open',NULL,'now',NULL);
         CREATE TABLE cartobot_repository_map_assets(asset_path TEXT PRIMARY KEY,asset_type TEXT,area_slug TEXT,source_url TEXT,panel TEXT,heading TEXT,content_sha256 TEXT,byte_size INTEGER,content BLOB,snapshot_id TEXT,imported_at_utc TEXT);
         """)
         blob = b'<svg><title>Arravale</title></svg>'
@@ -41,6 +47,33 @@ class TestRepositoryIndexRuntimeAdapter(unittest.TestCase):
         self.assertEqual(self.store.get_room(21000)["payload"]["name"], "Crossroads")
         self.assertEqual(self.store.search_mobs("kobold")[0]["payload"]["kill_level"], 8)
         self.assertEqual(self.store.search_items("potion")[0]["payload"]["price_copper"], 10)
+
+    def test_vendor_stock_and_prices_fall_back_to_cartobot_items(self):
+        shops = self.store.search_shops("Knat")
+        self.assertTrue(shops["populated"])
+        self.assertEqual(shops["shops"][0]["room_vnum"], 80061)
+        self.assertIsNone(shops["shops"][0]["shopkeeper"])
+        self.assertFalse(shops["shops"][0]["shopkeeper_identified"])
+        self.assertEqual(shops["shop_items"][0]["price_text"], "1 sp 3 cp")
+        prices = self.store.search_prices("seeds")
+        self.assertEqual(prices[0]["price_text"], "1 sp 3 cp")
+        self.assertEqual(prices[0]["evidence_class"], "historical_cartobot_vendor_price")
+
+    def test_drop_passage_and_discrepancy_retrieval(self):
+        drops = self.store.search_drops("ankheg")
+        self.assertEqual(drops[0]["item_name"], "ankheg chitin")
+        self.assertEqual(drops[0]["drop_count"], 2)
+        passages = self.store.search_passages("Blackmoor")
+        self.assertEqual(passages[0]["npc_name"], "drarec")
+        self.assertEqual(passages[0]["command_authorization"], "requires_live_room_and_npc_reconciliation")
+        discrepancies = self.store.search_discrepancies(room_vnum=21000)
+        self.assertEqual(discrepancies[0]["category"], "missing_local_exit")
+        self.assertEqual(discrepancies[0]["command_authorization"], "not_authorized")
+
+    def test_decision_context_exposes_local_map_discrepancies(self):
+        context = self.store.decision_context(area="Arravale", room_vnum=21000)
+        self.assertEqual(context["cartobot_discrepancies"][0]["vnum"], 21000)
+        self.assertEqual(context["cartobot_exit_candidates"][0]["payload"]["from_vnum"], 21000)
 
     def test_route_remains_advisory_and_not_command_authorized(self):
         route = self.store.find_route(21000, 21001)
