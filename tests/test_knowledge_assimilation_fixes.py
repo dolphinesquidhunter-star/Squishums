@@ -93,6 +93,31 @@ class KnowledgeAssimilationFixesTests(unittest.TestCase):
         finally:
             brain.db.close()
 
+    def test_02_readiness_rejects_empty_database_without_importing_knowledge(self) -> None:
+        cfg = BotConfig(db_path=self.db_path)
+        brain = BotBrain(
+            config=cfg,
+            clock=self.mono,
+            wall_clock=self.wall,
+            require_populated_knowledge=True,
+        )
+        try:
+            before = {
+                table: brain.db.conn.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0]
+                for table in ("skills", "help_topics", "cartobot_rooms")
+            }
+            readiness = brain.inspect_persistent_knowledge()
+            after = {
+                table: brain.db.conn.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0]
+                for table in ("skills", "help_topics", "cartobot_rooms")
+            }
+            self.assertFalse(readiness["ready"])
+            self.assertEqual(readiness["status"], "empty")
+            self.assertTrue(any(item.startswith("skills:") for item in readiness["missing"]))
+            self.assertEqual(after, before)
+        finally:
+            brain.db.close()
+
     def test_03_permanent_light_protected_against_burnable_torch(self) -> None:
         cfg = BotConfig(db_path=self.db_path)
         brain = BotBrain(config=cfg, clock=self.mono, wall_clock=self.wall)
