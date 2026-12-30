@@ -1751,11 +1751,48 @@ class BotBrain:
             missing.append("skills_missing_classes:" + ",".join(missing_skill_classes))
         if missing_slist_classes:
             missing.append("slist_incomplete_classes:" + ",".join(missing_slist_classes))
+        repository_counts: dict[str, int] = {}
+        repository_conn = self.persistent_knowledge.conn
+        for key, table in (
+            ("cartobot_repository_records", "cartobot_repository_records"),
+            ("cartobot_repository_map_assets", "cartobot_repository_map_assets"),
+            ("search_documents", "squishums_search_documents"),
+            ("query_templates", "squishums_query_templates"),
+        ):
+            try:
+                row = repository_conn.execute(
+                    "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=?",
+                    (table,),
+                ).fetchone()
+                if row and int(row[0]):
+                    value = repository_conn.execute(
+                        f"SELECT COUNT(*) FROM \"{table}\""
+                    ).fetchone()
+                    repository_counts[key] = int(value[0]) if value else 0
+                else:
+                    repository_counts[key] = 0
+            except Exception:
+                repository_counts[key] = 0
+        repository_thresholds = {
+            "cartobot_repository_records": 5900,
+            "cartobot_repository_map_assets": 185,
+            "search_documents": 1000,
+            "query_templates": 5,
+        }
+        repository_missing = [
+            f"{key}:{repository_counts.get(key, 0)}<{minimum}"
+            for key, minimum in repository_thresholds.items()
+            if repository_counts.get(key, 0) < minimum
+        ]
         return {
             "status": "ready" if not missing else ("empty" if not any(counts.values()) else "partial"),
             "ready": not missing,
             "missing": missing,
             "counts": counts,
+            "repository_counts": repository_counts,
+            "repository_thresholds": repository_thresholds,
+            "repository_missing": repository_missing,
+            "repository_coverage_ready": not repository_missing,
             "skills_class_coverage": skills_class_coverage,
             "missing_skill_classes": missing_skill_classes,
             "missing_slist_classes": missing_slist_classes,

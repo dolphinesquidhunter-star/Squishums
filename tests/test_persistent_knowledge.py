@@ -533,6 +533,11 @@ class TestPlannerPersistentArchiveIntegration(unittest.TestCase):
                 self.assertIs(brain.planner.persistent_knowledge, brain.persistent_knowledge)
                 self.assertIs(brain.skills.persistent_knowledge, brain.persistent_knowledge)
                 self.assertIs(brain.knowledge_repo.conn, brain.persistent_knowledge.conn)
+                self.assertIs(brain.bosses.persistent_knowledge, brain.persistent_knowledge)
+                self.assertIs(brain.combat.persistent_knowledge, brain.persistent_knowledge)
+                self.assertIs(brain.hunting.persistent_knowledge, brain.persistent_knowledge)
+                self.assertIs(brain.equipment.persistent_knowledge, brain.persistent_knowledge)
+                self.assertIs(brain.mapper.persistent_knowledge, brain.persistent_knowledge)
                 self.assertEqual(
                     brain.knowledge_repo.get_historical_dashboard(),
                     {"areas": 46, "rooms": 2587},
