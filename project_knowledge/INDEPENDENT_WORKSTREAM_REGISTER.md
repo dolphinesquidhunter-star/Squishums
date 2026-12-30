@@ -148,6 +148,35 @@ No PR was merged, no default-branch code was changed, and no production/Drive da
 
 The user-defined evidence standard is now codified in `project_knowledge/ACCEPTANCE_EVIDENCE_STANDARD.md`. The Issue #2 acceptance criteria are individually identified in `project_knowledge/ISSUE_2_CRITERION_EVIDENCE_LEDGER.md`. All six are BLOCKED at this assessment; none is marked PASS/COMPLETE/VERIFIED/CLOSED. The overall Issue #2 acceptance gate is BLOCKED.
 
-Every criterion now requires its own immutable evidence packet: exact source/commit/database hashes; source/record/asset identity; executable commands or SQL; unedited stdout/stderr and exit codes; expected-versus-observed results; timestamp; and a reviewer-verifiable explanation. Database ingestion additionally requires source-to-record mapping, rejects, per-domain SQL counts, provenance, deterministic comparisons, repeat-run/idempotence and rollback checks. Map assets require per-file hashes, retrieval, metadata and location association. Runtime claims require DB query/return → planner decision → CommandGate action → independently observed game response. Simulated/mock/offline results remain explicitly separate from live-game proof.
+Every criterion now requires its own immutable evidence packet: exact source/commit/database hashes; source/record/asset identity; executable commands or SQL; unedited stdout/stderr and exit codes; expected-versus-observed results; timestamp; and a reviewer-verifiable explanation. Database ingestion additionally requires source-to-record mapping, rejects, per-domain SQL counts, provenance, deterministic comparisons, repeat-run/idempotence and rollback checks. Map assets require per-file hashes, retrieval, metadata and location association. Offline runtime/replay claims require DB query/return → planner decision → production CommandGate evaluation → outbound action capture/suppression and an asserted offline result. Live-game claims additionally require an independently observed server response. AC-003 is an offline replay criterion and does not require a live game response. Simulated/mock/offline results remain explicitly separate from live-game proof.
 
 **No overall acceptance gate can pass while any criterion remains FAIL or BLOCKED.** Historical workflow summaries and test/code presence have been treated as candidate references only, not as acceptance proof.
+
+
+## Corrected three-workstream criterion ledger — assessment 2026-12-30
+
+**Assessment timestamp (UTC, canonical):** 2026-12-30T02:04:44Z.  
+**Supplementary local time:** 2026-12-29T21:04:44-05:00 [America/Detroit].  
+**Timestamp source:** the time service returned 2026-12-29T20:04:44-06:00; this was converted to UTC, then rendered in the declared America/Detroit zone. UTC is canonical.
+
+The criterion ledger has been expanded without replacing or renumbering the six original Issue #2 acceptance requirements. It now contains 21 separate criteria:
+- Original Issue #2: ISSUE2-AC-001 through ISSUE2-AC-006 (6).
+- AUDIT: AUDIT-AC-001 through AUDIT-AC-005 (5).
+- INGESTION: INGESTION-AC-001 through INGESTION-AC-004 (4).
+- RUNTIME INTEGRATION: RUNTIME-AC-001 through RUNTIME-AC-006 (6).
+
+**All 21 are BLOCKED. None is PASS. The overall acceptance gate remains BLOCKED.** The extra criteria are additional acceptance obligations, not evidence of completion.
+
+### AC-003 correction
+
+AC-003 requires a hash-pinned historical input to traverse the real offline Botbrain decision path, with database retrieval, planner decision/rationale, production CommandGate evaluation, safe outbound capture/suppression, expected-versus-observed offline result, regression evidence and repeatability. **A live game response is not required for AC-003.** Live server responses and live character state are separately gated evidence and cannot be inferred from offline replay.
+
+### Evidence-record schema
+
+Every original and new criterion now specifies expected outcome, evidence required, evidence-artifact path/durable reference, exact source paths/records/assets, reproduction procedure, current observed result, actual unedited output/exit-code availability, missing evidence, timestamp/version and reviewer explanation. Not-yet-created evidence packet paths are explicitly marked missing. Historical summaries, code/test presence, mock/synthetic fixtures, populated-table counts and database transfer/integrity checks remain candidate context only and do not satisfy functional criteria.
+
+### Reproducible documentation validator
+
+New validator: `scripts/validate_issue2_criterion_ledger.py`. CI workflow: `.github/workflows/criterion-ledger-validation.yml`. The validator checks all 21 expected unique IDs, every required criterion field, BLOCKED statuses, preservation of the six original acceptance sentences, the AC-003 offline/live boundary, canonical UTC timestamp, and local relative-link resolution. It expressly reports that documentation validation does not functionally verify database ingestion, runtime, progression or live gameplay.
+
+The new criteria remain BLOCKED until each exact criterion-specific packet is independently reproduced and reviewed. This update documents requirements and gaps; it does not claim the criteria have been met.
