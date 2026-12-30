@@ -80,7 +80,7 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_repository_knowledge.py' -v
       - name: Test BotBrain read-only knowledge and planner integration
         run: python -m unittest discover -s tests -p 'test_persistent_knowledge.py' -v
-      - name: Compile all modified ingestion and runtime modules
+      - name: Compile modified runtime and repository-index modules
         run: |
           python -m py_compile \
             scripts/build_unified_knowledge_index.py \
@@ -89,8 +89,7 @@ jobs:
             dod_bot_pkg/egg_importer.py \
             dod_bot_pkg/slist_importer.py \
             dod_bot_pkg/repository_index_adapter.py \
-            dod_bot_pkg/unparsed_segment_dispositions.py \
-            tests/test_full_gameplay_catalogue_ingestion.py \
+                        tests/test_full_gameplay_catalogue_ingestion.py \
             tests/test_repository_ingestion_verification.py \
             dod_bot_pkg/unparsed_segment_dispositions.py \
             tests/test_unparsed_segment_dispositions.py \
