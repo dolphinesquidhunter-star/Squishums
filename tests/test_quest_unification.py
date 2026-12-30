@@ -466,6 +466,7 @@ class TestQuestUnification(unittest.TestCase):
         self.assertEqual(len(r_unsolved["attempts"]), 3)
 
         # Runtime record loading remains available; file/CLI importers are intentionally removed.
+        cat_mgr = QuestCatalogManager(self.db)
         riddle_res = cat_mgr.load_riddles_from_records(
             [
                 {"text": "What burns without wood?", "answer": "star", "source": "Sky Temple"},
