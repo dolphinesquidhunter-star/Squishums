@@ -9,8 +9,8 @@ on:
       - scripts/**
       - tests/**
       - knowledge/cartobot/site-capture/2026-12-28/**
-      - cartobot-src (1).zip
-      - cartobot/cartobot-src (1).zip
+      - "cartobot-src (1).zip"
+      - "cartobot/cartobot-src (1).zip"
       - .github/workflows/issue2-functional-tests.yml
   pull_request:
     branches:
@@ -61,7 +61,7 @@ jobs:
             --output-dir artifacts/root-candidate \
             --source-commit "$GITHUB_SHA"
           rc=$?
-          printf '%s\\n' "$rc" > artifacts/root-candidate/import.exit_code
+          printf '%s\n' "$rc" > artifacts/root-candidate/import.exit_code
           echo "ROOT_BUNDLE_IMPORT_EXIT=$rc"
           exit 0
       - name: Import actual Cartobot capture and nested bundle into a separate fresh isolated DB
@@ -76,7 +76,7 @@ jobs:
             --output-dir artifacts/nested-candidate \
             --source-commit "$GITHUB_SHA"
           rc=$?
-          printf '%s\\n' "$rc" > artifacts/nested-candidate/import.exit_code
+          printf '%s\n' "$rc" > artifacts/nested-candidate/import.exit_code
           echo "NESTED_BUNDLE_IMPORT_EXIT=$rc"
           exit 0
       - name: Audit generated isolated candidates
