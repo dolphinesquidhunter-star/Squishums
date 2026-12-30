@@ -27,6 +27,10 @@ SOURCE_DIRS = (
 TEXT_SUFFIXES = {".txt", ".md", ".py", ".dot", ".svg", ".sh", ".yml", ".yaml"}
 STRUCTURED_SUFFIXES = {".json", ".jsonl"}
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
+# Snapshot count verified with the GitHub issue-comments endpoint on 2026-12-30.
+# Keep this explicit and refresh it whenever the external-source inventory is rerun.
+ISSUE_2_COMMENT_COUNT_SNAPSHOT = 18
+
 EXPECTED_BUT_NOT_TRACKED = (
     "cartobot-src (3).zip",
     "dod_local_credentials.json",
@@ -272,9 +276,9 @@ def build_inventory(root: Path) -> dict[str, Any]:
             "source_id": "github_issue_2",
             "url": "https://github.com/dolphinesquidhunter-star/Squishums/issues/2",
             "unit_kind": "discussion_item",
-            "unit_count": 16,
+            "unit_count": 1 + ISSUE_2_COMMENT_COUNT_SNAPSHOT,
             "disposition": "UNPROCESSED",
-            "note": "Issue body plus all 15 comments verified through the GitHub issue-comments endpoint at inventory review time.",
+            "note": f"Issue body plus {ISSUE_2_COMMENT_COUNT_SNAPSHOT} comments verified through the GitHub issue-comments endpoint on 2026-12-30.",
         },
         *[
             {
