@@ -1065,9 +1065,10 @@ class BossEngine:
         if hp_max is not None and 0 <= hp_cur <= hp_max:
             hp_pct = max(0.0, float(hp_cur) / float(hp_max))
         else:
-            # Unknown or inconsistent HP telemetry is danger, never evidence
-            # that the character is at full health.
-            hp_pct = 0.0
+            # Unknown maximum HP cannot establish a percentage. Avoid both
+            # false reassurance and a panic-flee caused solely by missing max
+            # telemetry; absolute HP vs observed burst still gates survival.
+            hp_pct = 1.0 if hp_cur > 0 else 0.0
         cur_room = st.get("room_key")
 
         # Determine if random flee is forbidden in current/adjacent danger context
