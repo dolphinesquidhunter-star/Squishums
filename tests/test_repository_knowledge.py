@@ -137,6 +137,12 @@ class TestRepositoryKnowledgeIntegration(unittest.TestCase):
         self.assertEqual(telemetry[101]["verification_status"], "historical_unverified_not_live_room_state")
         self.assertEqual(telemetry[101]["provenance"], "cartobot_repository_snapshot")
 
+        fallback_exits = repo.get_exit_observations(from_vnum=101, direction="north")
+        self.assertEqual(len(fallback_exits), 1)
+        self.assertEqual(fallback_exits[0]["to_vnum"], 102)
+        self.assertEqual(fallback_exits[0]["raw_token"], "north 102")
+        self.assertFalse(fallback_exits[0]["is_live_verified"])
+
         self.db.conn.execute("""
             CREATE TABLE cartobot_repository_exit_observations(
               snapshot_id TEXT,source_exit_id INTEGER,from_vnum INTEGER,direction TEXT,
