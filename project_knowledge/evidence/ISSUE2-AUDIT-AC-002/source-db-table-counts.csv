@@ -46,8 +46,8 @@ deities,18,3,0
 diagnosis_verification_log,0,11,2
 discovered_portals,0,11,0
 discovered_transports,0,13,0
-discovery_facts,0,13,0
-discovery_facts,0,13,0
+discovery_facts,0,22,0
+equipped_gear,16,6,0
 experiment_protocols,3,15,0
 experiment_trials,7,21,0
 farm_stats,0,14,0
@@ -114,10 +114,13 @@ research_strategy_stats,0,19,0
 riddle_bank,0,9,0
 roaming_aggro,3,9,0
 room_exits,69,34,1
+room_special_triggers,0,10,0
 rooms,30,30,0
 runs,147,34,0
 scroll_requirements,0,7,0
 secret_discoveries,31,7,0
+skill_performance,5,12,0
+skills,1371,6,0
 socials_headers,690,2,0
 starter_guide,0,4,0
 starter_weapons,0,8,0
