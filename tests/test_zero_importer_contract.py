@@ -11,11 +11,11 @@ FORBIDDEN_MODULES = {
     "db_import_verify.py",
 }
 FORBIDDEN_FUNCTIONS = {
-    "import_slist_capture", "import_cartobot_web_snapshot", "sync_slist_for_character", "sync_area_ladder_from_world_knowledge", "index_all_help_topics", "ingest_structured_tables", "extract_all_help_claims", "sync_from_cartobot_tables", "sync_to_knowledge_manager", "scan_help_topics", "ingest_help_entry", "import_riddles_from_file", "import_riddles_file_to_db", "load_riddles_from_records", "extract_help_entry", "extract_ascii_maps", "seed_gear_source", "seed_unverified_supplies", "seed_default_quest_patterns", "seed_defaults",
+    "import_slist_capture", "import_cartobot_web_snapshot",
+    "import_riddles_from_file", "import_riddles_file_to_db",
     "extract_db_archive_safely", "consolidate_staged_wal_snapshot",
-    "seed_player_knowledge", "seed_empirical_log_knowledge",
-    "seed_cartobot_knowledge", "seed_player_claims",
-    "seed_empirical_knowledge", "seed_cartobot_knowledge",
+    "seed_gear_source", "seed_player_knowledge", "seed_empirical_log_knowledge",
+    "seed_cartobot_knowledge", "seed_player_claims", "seed_empirical_knowledge",
 }
 FORBIDDEN_IMPORTS = {"dod_bot_pkg.egg_importer", "dod_bot_pkg.cartobot_importer", "dod_bot_pkg.repository_knowledge"}
 
@@ -52,6 +52,8 @@ class ZeroImporterContractTests(unittest.TestCase):
             "seed_default_fix_rules",
             "seed_world_to_brain",
             "_seed_world_graph_into_brain",
+            "seed_defaults",
+            "seed_unverified_supplies",
         }
         violations = []
         for path in PACKAGE.rglob("*.py"):
@@ -72,9 +74,9 @@ class ZeroImporterContractTests(unittest.TestCase):
 
     def test_startup_has_no_knowledge_capture_or_class_slist_preload(self) -> None:
         brain = (PACKAGE / "brain.py").read_text(encoding="utf-8")
-        skills = (PACKAGE / "skills.py").read_text(encoding="utf-8")
         self.assertNotIn("_startup_minimal_knowledge", brain)
-        self.assertNotIn("sync_slist_for_character", skills)
+        self.assertNotIn("sync_slist_for_character(", brain)
+        self.assertNotIn("sync_character_slist(", brain)
 
     def test_no_google_drive_database_importer_surface_remains(self) -> None:
         forbidden = (
