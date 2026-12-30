@@ -1319,6 +1319,55 @@ CREATE TABLE IF NOT EXISTS equipped_gear (
     updated_at TEXT NOT NULL
 );
 
+-- Character-scoped operational snapshots supersede the legacy global snapshot tables.
+-- Legacy tables remain readable only when no active character identity is known.
+CREATE TABLE IF NOT EXISTS character_inventory_snapshots (
+    character_key TEXT PRIMARY KEY,
+    character_name TEXT NOT NULL,
+    items_json TEXT NOT NULL,
+    items_sha256 TEXT NOT NULL,
+    carrying_count INTEGER,
+    carrying_max INTEGER,
+    weight_cur INTEGER,
+    weight_max INTEGER,
+    source TEXT NOT NULL DEFAULT 'runtime',
+    complete INTEGER NOT NULL DEFAULT 1,
+    observed_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS character_equipped_gear (
+    character_key TEXT NOT NULL,
+    character_name TEXT NOT NULL,
+    slot TEXT NOT NULL,
+    item_key TEXT,
+    item_name TEXT NOT NULL,
+    keyword TEXT NOT NULL,
+    score REAL NOT NULL DEFAULT 0.0,
+    observed_at TEXT NOT NULL,
+    source TEXT NOT NULL DEFAULT 'runtime',
+    PRIMARY KEY(character_key, slot)
+);
+CREATE INDEX IF NOT EXISTS idx_character_equipped_name
+    ON character_equipped_gear(character_key, item_name);
+
+CREATE TABLE IF NOT EXISTS character_inventory_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    character_key TEXT,
+    character_name TEXT,
+    event_type TEXT NOT NULL,
+    status TEXT NOT NULL,
+    item_name TEXT,
+    item_key TEXT,
+    room_key TEXT,
+    mob_name TEXT,
+    source TEXT NOT NULL DEFAULT 'runtime',
+    evidence_excerpt TEXT,
+    details_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_character_inventory_events
+    ON character_inventory_events(character_key, created_at);
+
 CREATE TABLE IF NOT EXISTS gear_want_list (
     item_name TEXT PRIMARY KEY,
     item_key TEXT,
@@ -4377,6 +4426,19 @@ class BotDatabase:
         row = self.conn.execute("SELECT * FROM character_state WHERE id = 1").fetchone()
         return dict(row) if row else {}
 
+    def get_active_character_identity(self) -> Optional[dict[str, str]]:
+        """Return a stable storage key for the currently selected character.
+
+        Character-specific records never fall back to the legacy global tables when
+        a character name is known; this prevents one character's carried/worn state
+        from leaking into another character's decisions.
+        """
+        state = self.get_character_state()
+        name = re.sub(r"\\s+", " ", str(state.get("char_name") or "").strip())
+        if not name:
+            return None
+        return {"character_key": f"char:{name.casefold()}", "character_name": name}
+
     _SCOPED_KV_EXACT: tuple[str, ...] = (
         "bootstrap_done",
         "bootstrap_started",
@@ -6033,7 +6095,17 @@ class BotDatabase:
         self.conn.commit()
         self.invalidate_edges_cache()
 
-    def set_inventory_snapshot(self, items: list[Any]) -> None:
+    def set_inventory_snapshot(
+        self,
+        items: list[Any],
+        *,
+        carrying_count: Optional[int] = None,
+        carrying_max: Optional[int] = None,
+        weight_cur: Optional[int] = None,
+        weight_max: Optional[int] = None,
+        source: str = "runtime",
+        complete: bool = True,
+    ) -> None:
         normalized: list[dict[str, str]] = []
         for it in items:
             if isinstance(it, dict):
@@ -6044,10 +6116,72 @@ class BotDatabase:
                 kw = ""
             if name:
                 normalized.append({"name": name, "keyword": kw})
-        self.set_kv("inventory_items", normalized)
+        identity = self.get_active_character_identity()
+        now = utc_now_iso()
+        canonical = json.dumps(normalized, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+        if identity:
+            self.conn.execute(
+                """
+                INSERT INTO character_inventory_snapshots (
+                    character_key, character_name, items_json, items_sha256,
+                    carrying_count, carrying_max, weight_cur, weight_max,
+                    source, complete, observed_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(character_key) DO UPDATE SET
+                    character_name = excluded.character_name,
+                    items_json = excluded.items_json,
+                    items_sha256 = excluded.items_sha256,
+                    carrying_count = excluded.carrying_count,
+                    carrying_max = excluded.carrying_max,
+                    weight_cur = excluded.weight_cur,
+                    weight_max = excluded.weight_max,
+                    source = excluded.source,
+                    complete = excluded.complete,
+                    observed_at = excluded.observed_at
+                """,
+                (
+                    identity["character_key"], identity["character_name"], canonical, digest,
+                    carrying_count, carrying_max, weight_cur, weight_max,
+                    str(source or "runtime"), 1 if complete else 0, now,
+                ),
+            )
+            self.conn.commit()
+        else:
+            # Compatibility path for tests/migrations that have not selected a character.
+            self.set_kv("inventory_items", normalized)
+        self.record_inventory_event(
+            "snapshot",
+            status="observed",
+            source=source,
+            evidence_excerpt=f"Parsed inventory snapshot ({len(normalized)} item rows; complete={bool(complete)}).",
+            details={
+                "items_sha256": digest,
+                "item_count": len(normalized),
+                "carrying_count": carrying_count,
+                "carrying_max": carrying_max,
+                "weight_cur": weight_cur,
+                "weight_max": weight_max,
+                "complete": bool(complete),
+            },
+        )
 
     def get_inventory_snapshot(self) -> list[dict[str, str]]:
-        raw = self.get_kv("inventory_items", [])
+        identity = self.get_active_character_identity()
+        if identity:
+            row = self.conn.execute(
+                "SELECT items_json FROM character_inventory_snapshots WHERE character_key = ?",
+                (identity["character_key"],),
+            ).fetchone()
+            if row is None:
+                # Do not fall back to legacy unscoped inventory belonging to an unknown character.
+                return []
+            try:
+                raw = json.loads(str(row["items_json"] or "[]"))
+            except (TypeError, ValueError):
+                return []
+        else:
+            raw = self.get_kv("inventory_items", [])
         if not isinstance(raw, list):
             return []
         out: list[dict[str, str]] = []
@@ -6056,6 +6190,111 @@ class BotDatabase:
                 out.append({"name": str(it["name"]), "keyword": str(it.get("keyword") or "")})
             elif isinstance(it, str) and it.strip():
                 out.append({"name": it.strip(), "keyword": ""})
+        return out
+
+    def get_inventory_snapshot_metadata(self) -> Optional[dict[str, Any]]:
+        identity = self.get_active_character_identity()
+        if not identity:
+            return None
+        row = self.conn.execute(
+            "SELECT * FROM character_inventory_snapshots WHERE character_key = ?",
+            (identity["character_key"],),
+        ).fetchone()
+        return dict(row) if row else None
+
+    def record_inventory_event(
+        self,
+        event_type: str,
+        *,
+        status: str,
+        item_name: Optional[str] = None,
+        item_key: Optional[str] = None,
+        room_key: Optional[str] = None,
+        mob_name: Optional[str] = None,
+        source: str = "runtime",
+        evidence_excerpt: Optional[str] = None,
+        details: Optional[dict[str, Any]] = None,
+    ) -> int:
+        """Append an evidence-bearing inventory/equipment lifecycle event.
+
+        'confirmed' is rejected unless a concrete response excerpt accompanies it.
+        This log records evidence; it never changes inventory/equipment by itself.
+        """
+        event_types = {
+            "snapshot", "equipment_snapshot", "purchase", "sale", "loot",
+            "consume", "equip", "unequip", "drop", "death", "destroy",
+            "disarm", "mob_pickup", "recover", "repair",
+        }
+        statuses = {"confirmed", "observed", "attempted", "unconfirmed", "rejected", "unknown"}
+        kind = str(event_type or "").strip().lower()
+        state = str(status or "").strip().lower()
+        if kind not in event_types:
+            raise ValueError(f"Unsupported inventory event type: {kind}")
+        if state not in statuses:
+            raise ValueError(f"Unsupported inventory event status: {state}")
+        evidence = str(evidence_excerpt or "").strip() or None
+        if state == "confirmed" and not evidence:
+            raise ValueError("Confirmed inventory events require positive evidence text")
+        identity = self.get_active_character_identity()
+        cur = self.conn.execute(
+            """
+            INSERT INTO character_inventory_events (
+                character_key, character_name, event_type, status, item_name,
+                item_key, room_key, mob_name, source, evidence_excerpt,
+                details_json, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                identity["character_key"] if identity else None,
+                identity["character_name"] if identity else None,
+                kind, state,
+                str(item_name).strip() if item_name else None,
+                str(item_key).strip() if item_key else None,
+                str(room_key).strip() if room_key else None,
+                str(mob_name).strip() if mob_name else None,
+                str(source or "runtime"),
+                evidence[:1000] if evidence else None,
+                json.dumps(details or {}, ensure_ascii=False, sort_keys=True),
+                utc_now_iso(),
+            ),
+        )
+        self.conn.commit()
+        return int(cur.lastrowid)
+
+    def get_inventory_events(
+        self,
+        *,
+        event_type: Optional[str] = None,
+        status: Optional[str] = None,
+        limit: int = 100,
+    ) -> list[dict[str, Any]]:
+        identity = self.get_active_character_identity()
+        clauses: list[str] = []
+        params: list[Any] = []
+        if identity:
+            clauses.append("character_key = ?")
+            params.append(identity["character_key"])
+        else:
+            clauses.append("character_key IS NULL")
+        if event_type:
+            clauses.append("event_type = ?")
+            params.append(str(event_type).strip().lower())
+        if status:
+            clauses.append("status = ?")
+            params.append(str(status).strip().lower())
+        params.append(max(1, int(limit)))
+        rows = self.conn.execute(
+            f"SELECT * FROM character_inventory_events WHERE {' AND '.join(clauses)} ORDER BY id DESC LIMIT ?",
+            tuple(params),
+        ).fetchall()
+        out = []
+        for row in rows:
+            item = dict(row)
+            try:
+                item["details"] = json.loads(item.pop("details_json") or "{}")
+            except (TypeError, ValueError):
+                item["details"] = {}
+            out.append(item)
         return out
 
     def get_exit_evaluation_context(self) -> dict[str, Any]:
@@ -6076,8 +6315,8 @@ class BotDatabase:
             _add_item(it.get("name"), it.get("keyword"))
         for r in self.conn.execute("SELECT item_name, keyword, reason FROM item_keep").fetchall():
             _add_item(r["item_name"], r["keyword"], force_key=True)
-        for r in self.conn.execute("SELECT item_name, keyword FROM equipped_gear").fetchall():
-            _add_item(r["item_name"], r["keyword"])
+        for r in self.get_equipped_gear():
+            _add_item(r.get("item_name"), r.get("keyword"))
         for r in self.conn.execute(
             "SELECT item_name, keyword, role, kind FROM consumables WHERE count > 0"
         ).fetchall():
@@ -9686,24 +9925,62 @@ class BotDatabase:
         item_name: str,
         keyword: str,
         score: float,
+        source: str = "runtime",
     ) -> None:
-        self.conn.execute(
-            """
-            INSERT INTO equipped_gear (slot, item_key, item_name, keyword, score, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?)
-            ON CONFLICT(slot) DO UPDATE SET
-                item_key = excluded.item_key,
-                item_name = excluded.item_name,
-                keyword = excluded.keyword,
-                score = excluded.score,
-                updated_at = excluded.updated_at
-            """,
-            (slot.strip().lower(), item_key, item_name, keyword, float(score), utc_now_iso()),
-        )
+        identity = self.get_active_character_identity()
+        now = utc_now_iso()
+        if identity:
+            self.conn.execute(
+                """
+                INSERT INTO character_equipped_gear (
+                    character_key, character_name, slot, item_key, item_name,
+                    keyword, score, observed_at, source
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(character_key, slot) DO UPDATE SET
+                    character_name = excluded.character_name,
+                    item_key = excluded.item_key,
+                    item_name = excluded.item_name,
+                    keyword = excluded.keyword,
+                    score = excluded.score,
+                    observed_at = excluded.observed_at,
+                    source = excluded.source
+                """,
+                (
+                    identity["character_key"], identity["character_name"],
+                    slot.strip().lower(), item_key, item_name, keyword,
+                    float(score), now, str(source or "runtime"),
+                ),
+            )
+        else:
+            self.conn.execute(
+                """
+                INSERT INTO equipped_gear (slot, item_key, item_name, keyword, score, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT(slot) DO UPDATE SET
+                    item_key = excluded.item_key,
+                    item_name = excluded.item_name,
+                    keyword = excluded.keyword,
+                    score = excluded.score,
+                    updated_at = excluded.updated_at
+                """,
+                (slot.strip().lower(), item_key, item_name, keyword, float(score), now),
+            )
         self.conn.commit()
 
     def get_equipped_gear(self, slot: Optional[str] = None) -> list[dict[str, Any]]:
-        if slot is not None:
+        identity = self.get_active_character_identity()
+        if identity:
+            if slot is not None:
+                rows = self.conn.execute(
+                    "SELECT * FROM character_equipped_gear WHERE character_key = ? AND LOWER(slot) = LOWER(?)",
+                    (identity["character_key"], slot),
+                ).fetchall()
+            else:
+                rows = self.conn.execute(
+                    "SELECT * FROM character_equipped_gear WHERE character_key = ? ORDER BY slot ASC",
+                    (identity["character_key"],),
+                ).fetchall()
+        elif slot is not None:
             rows = self.conn.execute(
                 "SELECT * FROM equipped_gear WHERE LOWER(slot) = LOWER(?)",
                 (slot,),
@@ -9715,11 +9992,72 @@ class BotDatabase:
         return [dict(r) for r in rows]
 
     def remove_equipped_gear(self, slot: str) -> None:
-        self.conn.execute(
-            "DELETE FROM equipped_gear WHERE LOWER(slot) = LOWER(?)",
-            (slot.strip(),),
-        )
+        identity = self.get_active_character_identity()
+        if identity:
+            self.conn.execute(
+                "DELETE FROM character_equipped_gear WHERE character_key = ? AND LOWER(slot) = LOWER(?)",
+                (identity["character_key"], slot.strip()),
+            )
+        else:
+            self.conn.execute(
+                "DELETE FROM equipped_gear WHERE LOWER(slot) = LOWER(?)",
+                (slot.strip(),),
+            )
         self.conn.commit()
+
+    def replace_equipped_gear_snapshot(
+        self,
+        worn: dict[str, str],
+        *,
+        complete: bool,
+        source: str = "equipment",
+        evidence_excerpt: Optional[str] = None,
+    ) -> bool:
+        """Replace the active character's worn set only from a complete equipment listing."""
+        if not complete:
+            return False
+        identity = self.get_active_character_identity()
+        if not identity:
+            return False
+        now = utc_now_iso()
+        prior = {
+            str(row["slot"]): dict(row)
+            for row in self.get_equipped_gear()
+        }
+        normalized = {str(slot).strip().lower(): str(name).strip() for slot, name in worn.items() if str(slot).strip() and str(name).strip()}
+        with self.conn:
+            self.conn.execute(
+                "DELETE FROM character_equipped_gear WHERE character_key = ?",
+                (identity["character_key"],),
+            )
+            for slot, name in normalized.items():
+                old = prior.get(slot)
+                same = old and str(old.get("item_name") or "").casefold() == name.casefold()
+                self.conn.execute(
+                    """
+                    INSERT INTO character_equipped_gear (
+                        character_key, character_name, slot, item_key, item_name,
+                        keyword, score, observed_at, source
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        identity["character_key"], identity["character_name"], slot,
+                        old.get("item_key") if same else None,
+                        name,
+                        str(old.get("keyword") if same else "") or name.lower(),
+                        float(old.get("score") if same else 0.0),
+                        now,
+                        str(source or "equipment"),
+                    ),
+                )
+        self.record_inventory_event(
+            "equipment_snapshot",
+            status="observed",
+            source=source,
+            evidence_excerpt=evidence_excerpt or f"Complete equipment snapshot parsed ({len(normalized)} worn slots).",
+            details={"slots": normalized, "slot_count": len(normalized)},
+        )
+        return True
 
     def replace_gear_want_list(self, entries: list[dict[str, Any]]) -> None:
         self.conn.execute("DELETE FROM gear_want_list")
