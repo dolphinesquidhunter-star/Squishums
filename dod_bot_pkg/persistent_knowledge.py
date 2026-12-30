@@ -797,11 +797,33 @@ class PersistentKnowledgeStore:
     def search_repository_sources(
         self, query: str, *, limit: int = 20, include_engineering: bool = False
     ) -> list[dict[str, Any]]:
-        """Search repository files and archive members, retaining exact path and line ranges."""
-        return self.search_all_knowledge(
-            query, limit=limit, include_repository=True,
-            include_engineering=include_engineering,
-        )
+        """Search only repository source files and archive members with exact line provenance."""
+        tokens = list(dict.fromkeys(re.findall(r"[a-z0-9_]{2,}", str(query or "").lower())))[:12]
+        if not tokens or not self._table_exists("botbrain_repository_fts"):
+            return []
+        cap = max(1, min(int(limit), 100))
+        match_expr = " OR ".join('"' + token.replace('"', '""') + '"*' for token in tokens)
+        clauses = ["botbrain_repository_fts MATCH ?"]
+        args: list[Any] = [match_expr]
+        if not include_engineering:
+            clauses.append("category NOT IN ('engineering_source','engineering_test','configuration_or_identity')")
+        try:
+            rows = self.conn.execute(
+                "SELECT source_path,category,archive_entry,line_start,line_end,content "
+                "FROM botbrain_repository_fts WHERE " + " AND ".join(clauses) +
+                " ORDER BY bm25(botbrain_repository_fts) LIMIT ?",
+                (*args, cap),
+            ).fetchall()
+        except sqlite3.Error:
+            return []
+        return [{
+            "source_path": row["source_path"], "category": row["category"],
+            "archive_entry": row["archive_entry"],
+            "line_start": row["line_start"], "line_end": row["line_end"],
+            "content": str(row["content"] or "")[:2400],
+            "source_kind": "repository_source",
+            "verification_status": "reference_only_requires_domain_validation",
+        } for row in rows]
 
     def decision_context(
         self, *, area: Optional[str] = None, room_vnum: Optional[int] = None,
