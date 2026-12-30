@@ -477,6 +477,9 @@ class TestCartobotAssimilation(unittest.TestCase):
         async def inventory_snapshot() -> list[dict[str, str]]:
             return []
         sup._refresh_live_inventory_for_purchase = inventory_snapshot  # isolate shop-closed cooldown behavior
+        async def wallet_snapshot() -> int:
+            return 10000
+        sup._refresh_live_wallet_for_purchase = wallet_snapshot  # isolate cooldown behavior from wallet parser
         asyncio.run(sup.restock_supplies())
         self.assertTrue(gate.is_on_cooldown(f"supplies:shop_shut:{r_shop}".lower()))
 
