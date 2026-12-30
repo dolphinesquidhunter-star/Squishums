@@ -1657,8 +1657,6 @@ class BotBrain:
         "shops": 1,
         "shop_items": 1,
         "npc_instructions": 1,
-        "squishums_search_documents": 1000,
-        "squishums_query_templates": 5,
     }
 
     def inspect_persistent_knowledge(self) -> dict[str, Any]:
