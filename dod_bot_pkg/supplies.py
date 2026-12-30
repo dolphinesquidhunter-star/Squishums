@@ -592,6 +592,21 @@ class SuppliesManager:
         _, eff_copper = self.effective_funds()
         return eff_copper >= need_copper
 
+    async def _refresh_live_wallet_for_purchase(self) -> Optional[int]:
+        """Refresh authoritative score currency; None means the wallet was not observed."""
+        try:
+            result = await self.gate.send(
+                "score", cooldown_key="supplies:purchase_wallet_verify", respect_cooldown=False
+            )
+        except FailedActionError:
+            return None
+        if result.outcome != "ok" or not result.lines:
+            return None
+        updates = self.parse_score_stats(result.lines)
+        if "total_copper" not in updates:
+            return None
+        return int(updates["total_copper"])
+
     async def _refresh_live_inventory_for_purchase(self) -> Optional[list[dict[str, str]]]:
         """Return a freshly parsed inventory only when the live response has an inventory header."""
         parser = getattr(self.equipment, "parse_inventory_output", None)
@@ -2352,7 +2367,8 @@ class SuppliesManager:
                         continue
                     live_price = int(live_offer["price"])
                     cur_unit = str(live_offer["currency"])
-                    if not self.can_afford(live_price, cur_unit):
+                    live_wallet = await self._refresh_live_wallet_for_purchase()
+                    if live_wallet is None or not self.can_afford(live_price, cur_unit):
                         continue
                     kw = c["keyword"]
                     try:
