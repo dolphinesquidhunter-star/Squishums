@@ -394,5 +394,44 @@ class TestGorstalYigosAndAnkhegHazard(unittest.TestCase):
         self.assertEqual(sent, [])
 
 
+    def test_ankheg_farm_stops_when_healing_is_not_verified_by_combat_callback(self) -> None:
+        self.db.update_character_vitals(
+            level=18, hp_cur=80, hp_max=80,
+            resource_type="mana", resource_cur=150, resource_max=150,
+            room_key=self.r_approach, room_vnum=1733,
+        )
+        gate = CommandGate(self.db, lambda _cmd: asyncio.sleep(0, result=["Ok."]))
+        surv = SurvivalPlanner(self.db, gate)
+        bosses = BossEngine(self.db, gate, surv)
+        bosses.decide_survival_action = lambda **_kwargs: {"action": "heal"}  # type: ignore[method-assign]
+
+        class ConfirmingMapper:
+            async def step_move(_self, direction: str) -> tuple[bool, str]:
+                if direction == "east":
+                    self.db.update_character_vitals(room_key=self.r_ankheg, room_vnum=1735)
+                    return True, "entered"
+                if direction == "west":
+                    self.db.update_character_vitals(room_key=self.r_approach, room_vnum=1733)
+                    return True, "exited"
+                return False, "unknown_direction"
+
+        result = asyncio.run(
+            bosses.run_ankheg_farm_cycle(
+                combat_fn=lambda: {"outcome": "victory", "xp": 100},
+                enter_cmd="east",
+                exit_cmd="west",
+                mapper=ConfirmingMapper(),
+                min_heals=0,
+                max_kills=1,
+                accept_corpse_risk=True,
+                target_room_key=self.r_ankheg,
+            )
+        )
+        self.assertTrue(result["ran"])
+        self.assertEqual(result["kills"], 0)
+        self.assertEqual(result["outcome"], "survival_action_unverified")
+        self.assertEqual(result["stop_reason"], "heal_not_verified_by_combat_callback")
+
+
 if __name__ == "__main__":
     unittest.main()
