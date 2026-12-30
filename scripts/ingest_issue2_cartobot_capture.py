@@ -30,6 +30,7 @@ from dod_bot_pkg.knowledge_assets import (
     import_map_assets,
     restore_database_backup,
 )
+from dod_bot_pkg.parser import is_non_mob_entity
 
 
 def sha256_bytes(data: bytes) -> str:
@@ -281,13 +282,25 @@ def build_snapshot(capture_root: Path) -> tuple[dict[str, Any], dict[str, Any], 
                 "destination_key": {"from_vnum": vnum, "direction": edge["direction"]},
             })
 
+    source_dispositions: list[dict[str, Any]] = []
     mobs_path = paths["mobs"].as_posix()
     mobs: list[dict[str, Any]] = []
     mob_source_map: list[dict[str, Any]] = []
     for row in raw["mobs"]:
         mob_line = str(row.get("mob") or "").strip()
         if not mob_line:
-            rejects.append({"source_path": mobs_path, "source_line": row.get("_source_line"), "reason": "mob line missing"})
+            rejects.append({"source_path": mobs_path, "source_line": row.get("_source_line"), "reason": "mob line missing", "raw_line_sha256": row.get("_source_line_sha256")})
+            continue
+        if is_non_mob_entity(mob_line):
+            source_dispositions.append({
+                "source_path": mobs_path,
+                "source_line": row.get("_source_line"),
+                "source_line_sha256": row.get("_source_line_sha256"),
+                "natural_key": mob_line,
+                "disposition": "excluded_non_mob_entity",
+                "reason": "Existing Cartobot parser classified this source line as a player, AFK entity, fixture, board, corpse or other non-huntable entity.",
+                "destination_record": None,
+            })
             continue
         signature = "|".join(str(row.get(k) or "") for k in ("mob", "keyword", "kill_level", "wins", "flees", "deaths"))
         mob_key = "cartobot-mob:" + sha256_bytes(signature.encode("utf-8"))[:32]
@@ -313,10 +326,11 @@ def build_snapshot(capture_root: Path) -> tuple[dict[str, Any], dict[str, Any], 
     items_path = paths["items"].as_posix()
     items: list[dict[str, Any]] = []
     item_source_map: list[dict[str, Any]] = []
+    item_natural_keys: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {}
     for row in raw["items"]:
         item_name = str(row.get("item") or "").strip()
         if not item_name:
-            rejects.append({"source_path": items_path, "source_line": row.get("_source_line"), "reason": "item name missing"})
+            rejects.append({"source_path": items_path, "source_line": row.get("_source_line"), "reason": "item name missing", "raw_line_sha256": row.get("_source_line_sha256")})
             continue
         where = str(row.get("where") or "")
         place = re.search(r"#(\d+)\s+([^,]+?),\s*([^#]+)", where)
@@ -328,7 +342,7 @@ def build_snapshot(capture_root: Path) -> tuple[dict[str, Any], dict[str, Any], 
         price_value = row.get("price_or_count")
         price_text = str(price_value) if price_value is not None else None
         price_copper = int(price_value) if isinstance(price_value, int) else None
-        items.append({
+        item_record = {
             "item_key": item_key,
             "item_name": item_name,
             "how_obtained": row.get("how"),
@@ -339,7 +353,29 @@ def build_snapshot(capture_root: Path) -> tuple[dict[str, Any], dict[str, Any], 
             "price_copper": price_copper,
             "identified_text": str(row.get("identified") or ""),
             "structured_stats": {},
-        })
+        }
+        prior = item_natural_keys.get(item_key)
+        if prior:
+            prior_row, prior_record = prior
+            prior_cmp = {k: v for k, v in prior_row.items() if not k.startswith("_source_")}
+            row_cmp = {k: v for k, v in row.items() if not k.startswith("_source_")}
+            source_dispositions.append({
+                "source_path": items_path,
+                "source_line": row.get("_source_line"),
+                "source_line_sha256": row.get("_source_line_sha256"),
+                "natural_key": item_key,
+                "disposition": "exact_duplicate_item" if prior_cmp == row_cmp else "conflicting_duplicate_item",
+                "reason": (
+                    "Identical duplicate source row; first occurrence retained."
+                    if prior_cmp == row_cmp
+                    else "Different source values share the same item natural key; first occurrence retained to prevent silent overwrite."
+                ),
+                "retained_source_line": prior_row.get("_source_line"),
+                "destination_record": {"item_key": item_key},
+            })
+            continue
+        item_natural_keys[item_key] = (row, item_record)
+        items.append(item_record)
         item_source_map.append({
             "source_path": items_path,
             "source_line": row.get("_source_line"),
@@ -439,9 +475,16 @@ def build_snapshot(capture_root: Path) -> tuple[dict[str, Any], dict[str, Any], 
     ]
     source_manifest["source_to_record"] = source_mapping
     source_manifest["record_counts"] = {k: len(v) for k, v in data.items()}
+    source_manifest["source_dispositions"] = source_dispositions
+    source_manifest["source_disposition_counts"] = {
+        key: sum(1 for item in source_dispositions if item["disposition"] == key)
+        for key in sorted({item["disposition"] for item in source_dispositions})
+    }
     return data, {
-        "files": {k: v for k, v in source_manifest.items() if k not in {"source_to_record", "record_counts"}},
+        "files": {k: v for k, v in source_manifest.items() if k not in {"source_to_record", "record_counts", "source_dispositions", "source_disposition_counts"}},
         "source_to_record": source_mapping,
+        "source_dispositions": source_dispositions,
+        "source_disposition_counts": source_manifest["source_disposition_counts"],
         "record_counts": {k: len(v) for k, v in data.items()},
         "death_room_markers": len(death_vnums),
         "unexplored_exit_room_markers": len(unexplored_vnums),
