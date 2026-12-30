@@ -839,6 +839,69 @@ class QuestCatalogManager:
         self.db = db
         self.report_path = Path(report_path)
 
+    def _compute_entity_links(
+        self, story_text: str, title: str = ""
+    ) -> tuple[list[str], list[dict[str, Any]], list[str], bool, Optional[str]]:
+        haystack = f"{story_text}\n{title}".strip().lower()
+        story_only_lower = (story_text or "").strip().lower()
+        # Prompt specifies matching names in story_text against areas, rooms, mobs
+        match_target = story_only_lower if story_only_lower else haystack
+
+        linked_areas: list[str] = []
+        area_rows = self.db.conn.execute("SELECT name FROM areas ORDER BY name ASC").fetchall()
+        for r in area_rows:
+            aname = str(r["name"])
+            if _match_entity_in_story(aname, match_target) and aname not in linked_areas:
+                linked_areas.append(aname)
+
+        linked_rooms: list[dict[str, Any]] = []
+        seen_room_keys: set[str] = set()
+        room_rows = self.db.conn.execute(
+            "SELECT room_key, vnum, title, area FROM rooms ORDER BY vnum ASC"
+        ).fetchall()
+        for r in room_rows:
+            rtitle = str(r["title"])
+            if _match_entity_in_story(rtitle, match_target) and r["room_key"] not in seen_room_keys:
+                seen_room_keys.add(r["room_key"])
+                linked_rooms.append(
+                    {
+                        "room_key": r["room_key"],
+                        "vnum": int(r["vnum"]),
+                        "title": rtitle,
+                        "area": r["area"],
+                    }
+                )
+
+        linked_mobs: list[str] = []
+        mob_rows = self.db.conn.execute("SELECT name FROM mobs ORDER BY name ASC").fetchall()
+        for r in mob_rows:
+            mname = str(r["name"])
+            if _match_entity_in_story(mname, match_target) and mname not in linked_mobs:
+                linked_mobs.append(mname)
+
+        unlinked = (not linked_areas) and (not linked_rooms) and (not linked_mobs)
+        review_reason = "unlinked_no_area_room_mob_match" if unlinked else None
+        return linked_areas, linked_rooms, linked_mobs, unlinked, review_reason
+
+    def link_all_catalog_quests(self) -> int:
+        rows = self.db.get_quest_catalog()
+        needs_review_count = 0
+        for q in rows:
+            linked_areas, linked_rooms, linked_mobs, needs_review, reason = (
+                self._compute_entity_links(q.get("story_text") or "", q.get("title") or "")
+            )
+            self.db.update_quest_catalog_links(
+                q["keyword"],
+                linked_areas=linked_areas,
+                linked_rooms=linked_rooms,
+                linked_mobs=linked_mobs,
+                needs_review=needs_review,
+                review_reason=reason,
+            )
+            if needs_review:
+                needs_review_count += 1
+        return needs_review_count
+
     def _rating_rank(self, word: Optional[str]) -> Optional[int]:
         if not word:
             return None
