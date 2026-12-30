@@ -2874,7 +2874,7 @@ def import_slist_capture(
         }
 
     lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
-    cmd_re = re.compile(r"^\\s*slist\\s+([A-Za-z]+)\\s*$", re.IGNORECASE)
+    cmd_re = re.compile(r"^\s*slist\s+([A-Za-z]+)\s*$", re.IGNORECASE)
     starts: list[tuple[str, int]] = []
     for i, ln in enumerate(lines):
         m = cmd_re.match(strip_ansi(ln))
