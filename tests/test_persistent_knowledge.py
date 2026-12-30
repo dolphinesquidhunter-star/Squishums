@@ -550,7 +550,8 @@ class TestPlannerPersistentArchiveIntegration(unittest.TestCase):
                 self.assertFalse(any(
                     item.startswith(("cartobot_areas:", "cartobot_rooms:", "cartobot_exits:",
                                      "cartobot_mobs:", "cartobot_items:", "map_svg:", "map_dot:",
-                                     "screenshot:", "cartobot_repository_records:"))
+                                     "screenshot:", "cartobot_repository_records:",
+                                     "squishums_search_documents:", "squishums_query_templates:"))
                     for item in readiness["missing"]
                 ))
                 self.assertTrue(any(
