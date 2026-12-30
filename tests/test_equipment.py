@@ -138,6 +138,33 @@ class TestEquipmentManager(unittest.TestCase):
         self.assertEqual(gear, {"shield": "a wooden shield", "wield": "a silver sword"})
         self.assertEqual(self.db.get_character_snapshots("TestHero"), [])
 
+    def test_inventory_parser_persists_authoritative_snapshot_deltas(self) -> None:
+        self.db.update_character_vitals(char_name="InventoryHero")
+        gate = CommandGate(self.db, lambda c: asyncio.sleep(0, result=[]), clock=self.clock)
+        eq = EquipmentManager(self.db, gate)
+
+        first = [
+            "You are carrying(1/20) items, Weight: 1 (max 200)",
+            "a silver sword",
+        ]
+        eq.parse_inventory_output(first)
+        snapshots = self.db.get_character_snapshots("InventoryHero", snapshot_kind="inventory")
+        self.assertEqual(len(snapshots), 1)
+        self.assertEqual(json.loads(snapshots[0]["items_json"])[0]["name"], "a silver sword")
+
+        second = [
+            "You are carrying(0/20) items, Weight: 0 (max 200)",
+            "Nothing.",
+        ]
+        eq.parse_inventory_output(second)
+        self.assertEqual(self.db.get_inventory_snapshot(), [])
+        snapshots = self.db.get_character_snapshots("InventoryHero", snapshot_kind="inventory")
+        self.assertEqual(len(snapshots), 2)
+        events = self.db.get_character_inventory_events("InventoryHero", snapshot_kind="inventory")
+        self.assertEqual(events[0]["event_kind"], "inventory_snapshot_delta")
+        self.assertEqual(events[0]["details"]["removed"][0]["name"], "a silver sword")
+        self.assertFalse(events[0]["details"].get("purchase", False))
+
     def test_scores_two_items_picks_better_and_states_why(self) -> None:
         gate = CommandGate(self.db, lambda c: asyncio.sleep(0, result=[]), clock=self.clock)
         surv = SurvivalPlanner(self.db, gate, clock=self.clock)
