@@ -557,12 +557,12 @@ class TestCleanMobNamesNoDoubleKillAndHaltSignals(unittest.TestCase):
             self.assertFalse(any(c.startswith("hlist") or c.startswith("slist") for c in sent_cmds), sent_cmds)
             self.assertFalse(brain.db.has_command_capture("help Cleric"))
             self.assertFalse(brain.db.has_command_capture("areas"))
-            self.assertIsNone(brain.crawler)
+            self.assertIsNotNone(brain.crawler)
 
-            # Autonomous orchestration runs without a background knowledge crawler/importer.
+            # The live crawler is available but startup/orchestration does not auto-run it.
             brain.orchestrator.start("#botstart")
             asyncio.run(brain.orchestrator.step_once())
-            self.assertIsNone(brain.crawler)
+            self.assertIsNotNone(brain.crawler)
         finally:
             brain.db.close()
 
