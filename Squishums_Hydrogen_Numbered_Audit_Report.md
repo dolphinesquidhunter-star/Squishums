@@ -2244,3 +2244,11 @@ This section records subsequent implementation work without changing the origina
 - Added `test_area_readiness_does_not_count_unverified_recall_scroll`, using a Warrior with no recall spell and an identified-but-unverified recall scroll; capability must remain false.
 - Commits: `3db655dc` (runtime), `bcc363b0` (test). The test file is in the active workflow path filter.
 - Remaining caveat: when SuppliesManager is absent, a verified recall scroll with no stored per-character recitation requirement may still be counted. A fully fail-closed fallback should verify scroll recitability rather than infer it from identification alone; this remains open until the exact schema/compatibility contract is tested.
+
+
+### Bootstrap recall-point false-success correction — 2026-12-30
+- `BootstrapManager._step_set_recall` previously treated broad text containing `hilorex`, `recall`, or `set` as proof that the recall destination was configured. A server response that merely repeated a selection menu could therefore persist `recall_choice` and mark the bootstrap step done.
+- Tightened both direct and menu-selection branches to require explicit set confirmation wording (`recall point set`, `set to`, or `recall point is now`). Menu prompts such as `Choose recall point` or `Select recall point` no longer satisfy the success check.
+- Added `test_bootstrap_recall_menu_is_not_mistaken_for_set_confirmation`: the server repeats a selection menu after option 1; the step must fail and must not persist `recall_choice`.
+- Commits: `cd5e2142` (runtime), `246d6f81` (test). Bootstrap test file is already in the active functional workflow path filter.
+- This intentionally leaves a recall step pending/failed when server wording is unfamiliar. Capture genuine live success wording and add a fixture before broadening the accepted phrases.
