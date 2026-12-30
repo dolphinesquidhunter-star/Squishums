@@ -3442,14 +3442,18 @@ class WorldMapper:
 
         new_key = await self.sync_current_room()
         dest_room = self.db.get_room(new_key) if new_key else None
-        completed = bool(docked or (new_key and new_key != cur_key))
+        # A dock message is only a cue, not proof that this character reached
+        # another room. Require a fresh room identity change before recording a
+        # verified destination or reporting the trip as complete.
+        room_changed = bool(new_key and new_key != cur_key)
+        completed = room_changed
         if completed:
             self.db.upsert_discovered_transport(
                 room_key=cur_key,
                 transport_type=str(chosen.get("transport_type") or "ship"),
                 transport_name=chosen.get("transport_name"),
                 board_command=board_cmd,
-                dest_room_key=new_key if new_key != cur_key else None,
+                dest_room_key=new_key,
                 dest_area=(dest_room or {}).get("area"),
                 fare_copper=fare_copper,
                 dock_cue="We have docked" if docked else None,
@@ -3464,6 +3468,10 @@ class WorldMapper:
             "boarded": True,
             "waiting_seen": waiting,
             "docked": completed,
+            "verified": completed,
+            "reason": None if completed else (
+                "dock_cue_without_room_change" if docked else "destination_not_verified"
+            ),
             "from_room_key": cur_key,
             "room_key": new_key,
             "dest_area": (dest_room or {}).get("area"),
