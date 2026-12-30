@@ -188,6 +188,14 @@ The new criteria remain BLOCKED until each exact criterion-specific packet is in
 **Supplementary local time:** 2026-12-29T21:12:29-05:00 [America/Detroit].
 **Timestamp evidence:** time service returned `2026-12-29T20:12:29-06:00`; conversion gives `2026-12-30T02:12:29Z`, and the declared America/Detroit winter offset gives `2026-12-29T21:12:29-05:00`.
 
+### Immutable criterion-document references
+
+The following documents are pinned to immutable commit `96ca052334ed7f3a19130f437379fd0430f8539b` (their content is unchanged by subsequent register-only updates):
+- [Acceptance Evidence Standard](https://github.com/dolphinesquidhunter-star/Squishums/blob/96ca052334ed7f3a19130f437379fd0430f8539b/project_knowledge/ACCEPTANCE_EVIDENCE_STANDARD.md)
+- [Issue #2 Criterion-to-Evidence Ledger](https://github.com/dolphinesquidhunter-star/Squishums/blob/96ca052334ed7f3a19130f437379fd0430f8539b/project_knowledge/ISSUE_2_CRITERION_EVIDENCE_LEDGER.md)
+- [Criterion ledger validator](https://github.com/dolphinesquidhunter-star/Squishums/blob/96ca052334ed7f3a19130f437379fd0430f8539b/scripts/validate_issue2_criterion_ledger.py)
+- [Criterion-ledger validation workflow](https://github.com/dolphinesquidhunter-star/Squishums/blob/96ca052334ed7f3a19130f437379fd0430f8539b/.github/workflows/criterion-ledger-validation.yml)
+
 ### Corrected AC-003 boundary
 
 AC-003 is an offline replay criterion. It requires hash-pinned historical input to traverse the real offline Botbrain decision path; database retrieval, planner context/decision/rationale, production CommandGate evaluation, outbound capture/suppression and zero network/game writes; expected-versus-observed offline result; trace-backed regression; and repeatability. **A live game response is not required for AC-003.** Live server response and character-state verification remain separate evidence for any live gameplay claim.
