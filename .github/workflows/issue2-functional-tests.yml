@@ -7,6 +7,9 @@ on:
       - chatgpt/cartobot-index-runtime-bridge-pr11-20261230
     paths:
       - dod_bot_pkg/brain.py
+      - dod_bot_pkg/knowledge.py
+      - dod_bot_pkg/cartobot_web.py
+      - docs/ISSUE2_FULL_KNOWLEDGE_INGESTION.md
       - dod_bot_pkg/config.py
       - dod_bot_pkg/db.py
       - dod_bot_pkg/equipment.py
