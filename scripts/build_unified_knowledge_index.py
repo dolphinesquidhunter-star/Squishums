@@ -442,30 +442,9 @@ def ingest_repository_refs(conn, repo_root, *, refs=None, include_all_branches=F
             commit = git(root, "rev-parse", name + "^{commit}")
         except (subprocess.CalledProcessError, UnicodeDecodeError):
             continue
-        if commit in seen_commits:
-            # Identical branch tips share the already-indexed content, but every ref
-            # still receives an explicit immutable alias record in the coverage ledger.
-            prior = conn.execute(
-                "SELECT tracked_files,indexed_text_files,indexed_binary_files,excluded_files,"
-                "text_chunks,archive_entries FROM botbrain_repository_ref_state "
-                "WHERE git_commit=? ORDER BY ref_name LIMIT 1",
-                (commit,),
-            ).fetchone()
-            if prior:
-                conn.execute(
-                    "INSERT OR REPLACE INTO botbrain_repository_ref_state VALUES(?,?,?,?,?,?,?,?,?)",
-                    (name, commit, int(prior[0]), int(prior[1]), int(prior[2]),
-                     int(prior[3]), int(prior[4]), int(prior[5]), timestamp),
-                )
-                conn.commit()
-                totals["refs"] += 1
-                totals["tracked_files"] += int(prior[0])
-                totals["indexed_text_files"] += int(prior[1])
-                totals["indexed_binary_files"] += int(prior[2])
-                totals["excluded_files"] += int(prior[3])
-                totals["text_chunks"] += int(prior[4])
-                totals["archive_text_entries"] += int(prior[5])
-            continue
+        # Index each named ref under its own @gitref/<ref>/ prefix even when
+        # multiple refs share a commit. Content blobs remain deduplicated by SHA,
+        # but branch-specific manifests and retrieval provenance stay complete.
         seen_commits.add(commit)
         raw_tree = subprocess.run(
             ["git", "ls-tree", "-r", "-z", "--full-tree", commit],
