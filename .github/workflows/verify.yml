@@ -1,0 +1,45 @@
+name: Verify Squishums
+on:
+  push:
+    branches:
+      - dawn-of-demise-world-knowledge
+  pull_request:
+    branches:
+      - dawn-of-demise-world-knowledge
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: verify-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  python-tests:
+    name: Python regression suite
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compile Python sources
+        run: python -m compileall -q dod_bot_pkg scripts tests
+      - name: Run Python regression tests
+        run: python -m unittest discover -s tests -p "test_*.py" -v
+  typescript:
+    name: TypeScript tests, typecheck, and production build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - name: Install locked dependencies
+        run: bun install --frozen-lockfile
+      - name: Run server tests
+        run: bun test tests/serverOps.test.ts
+      - name: Typecheck
+        run: bun run lint
+      - name: Production build
+        run: bun run build
