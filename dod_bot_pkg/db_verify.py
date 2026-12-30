@@ -114,6 +114,8 @@ def verify_staged_database_readonly(db_path: str | Path) -> dict[str, Any]:
         }
 
     # A structurally valid but empty shell is not an operational gameplay database.
+    conn = sqlite3.connect(f"{uri_base}?mode=ro", uri=True, timeout=2.0)
+    conn.execute("PRAGMA query_only = ON;")
     row_counts: dict[str, int] = {}
     for table_name in sorted(REQUIRED_POPULATED_TABLES):
         row_counts[table_name] = int(conn.execute(f'SELECT COUNT(*) FROM "{table_name}"').fetchone()[0])
