@@ -1963,6 +1963,16 @@ class BotBrain:
     # ------------------------------------------------------------------
     def process_parsed_event(self, evt: ParsedEvent) -> None:
         state = self.db.get_character_state()
+        if evt.kind not in ("prompt_standard", "prompt_combat", "room_look", "help_text"):
+            try:
+                self.equipment.observe_inventory_lifecycle_line(
+                    evt.plain,
+                    room_key=state.get("room_key"),
+                    source=f"parsed_event:{evt.kind}",
+                )
+            except Exception:
+                # Evidence logging must never interrupt inbound parsing or planning.
+                logger.debug("Inventory lifecycle evidence observer failed", exc_info=True)
         room_vnum = state.get("room_vnum")
         room_key = state.get("room_key")
         in_combat = bool(state.get("in_combat"))
