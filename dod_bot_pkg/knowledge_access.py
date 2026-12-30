@@ -1,0 +1,659 @@
+"""Unified read-only runtime access to the pre-populated Squishums knowledge database.
+
+All persistent knowledge (areas, VNUM-primary rooms, exits, mobs, items with preserved
+seller/acquisition categories, class skills, help entries, quests, world intelligence,
+repository map assets, and FTS5 search documents) resides inside the already-open local
+SQLite database (`dod_master.db`).
+
+Runtime consumers query this module without triggering file importers, remote Cartobot
+fetches, or schema mutations. Historical Cartobot snapshots and archive telemetry remain
+strictly advisory and clearly tagged with provenance (`cartobot_repository_snapshot` /
+`cartobot_historical_archive`); live empirical observations always take precedence.
+"""
+from __future__ import annotations
+
+import json
+import re
+import sqlite3
+from typing import Any, Optional
+
+_TOKEN_RE = re.compile(r"[A-Za-z0-9_'-]{2,}")
+
+VALID_SELLER_CATEGORIES: frozenset[str] = frozenset(
+    {
+        "npc_shop",
+        "player_sold",
+        "gangien_sold",
+        "floor_found",
+        "mob_dropped",
+        "quest_reward",
+        "unknown",
+    }
+)
+
+_FORBIDDEN_SQL_KEYWORDS_RE = re.compile(
+    r"\b(?:INSERT|UPDATE|DELETE|REPLACE|UPSERT|DROP|ALTER|CREATE|ATTACH|DETACH|"
+    r"PRAGMA|VACUUM|REINDEX|ANALYZE|BEGIN|COMMIT|ROLLBACK|SAVEPOINT|RELEASE|"
+    r"EXPLAIN|TRIGGER|TEMP|TEMPORARY)\b",
+    re.IGNORECASE,
+)
+
+
+def classify_seller_category(
+    how_obtained: Optional[str],
+    *,
+    source: Optional[str] = None,
+    seller_name: Optional[str] = None,
+) -> str:
+    """Classify item seller/acquisition provenance without collapsing categories.
+
+    Distinct categories preserved:
+      - npc_shop
+      - player_sold
+      - gangien_sold
+      - floor_found
+      - mob_dropped
+      - quest_reward
+      - unknown
+    """
+    how_low = str(how_obtained or "").strip().lower()
+    src_low = str(source or "").strip().lower()
+    seller_low = str(seller_name or "").strip().lower()
+
+    if how_low in VALID_SELLER_CATEGORIES:
+        return how_low
+    if "gangien" in how_low or "gangien" in seller_low or src_low == "gangien_sold":
+        if "sold" in how_low or "sell" in how_low or src_low == "gangien_sold":
+            return "gangien_sold"
+    if (
+        how_low == "player_sold"
+        or "sold by player" in how_low
+        or "player-sold" in how_low
+        or "player sold" in how_low
+        or "auction" in how_low
+        or src_low == "player_sold"
+    ):
+        return "player_sold"
+    if "quest" in how_low or "reward" in how_low or src_low == "quest_reward":
+        return "quest_reward"
+    if how_low.startswith("dropped by") or "mob_dropped" in how_low or "loot" in how_low:
+        return "mob_dropped"
+    if "lying about" in how_low or "floor" in how_low or "ground" in how_low:
+        return "floor_found"
+    if (
+        how_low == "sold"
+        or how_low.startswith("sold by ")
+        or "npc_shop" in how_low
+        or "shop" in how_low
+        or src_low.startswith("shop:")
+    ):
+        return "npc_shop"
+    return "unknown"
+
+
+def _strip_sql_literals_and_identifiers(sql: str) -> tuple[bool, str]:
+    """Scan SQL outside string literals/identifiers, rejecting comments, semicolons, or unclosed quotes."""
+    if not isinstance(sql, str) or "\x00" in sql:
+        return False, ""
+    text = sql.strip()
+    if not text:
+        return False, ""
+
+    out: list[str] = []
+    i = 0
+    n = len(text)
+    while i < n:
+        ch = text[i]
+        nxt = text[i + 1] if i + 1 < n else ""
+        if ch == "'":
+            i += 1
+            closed = False
+            while i < n:
+                if text[i] == "'":
+                    if i + 1 < n and text[i + 1] == "'":
+                        i += 2
+                        continue
+                    closed = True
+                    i += 1
+                    break
+                i += 1
+            if not closed:
+                return False, ""
+            out.append(" '' ")
+            continue
+        if ch == '"':
+            i += 1
+            closed = False
+            while i < n:
+                if text[i] == '"':
+                    if i + 1 < n and text[i + 1] == '"':
+                        i += 2
+                        continue
+                    closed = True
+                    i += 1
+                    break
+                i += 1
+            if not closed:
+                return False, ""
+            out.append(" ident ")
+            continue
+        if ch == "[":
+            # Reject bracketed non-standard quoting with comments/semicolons risk unless cleanly scanned
+            end = text.find("]", i + 1)
+            if end == -1:
+                return False, ""
+            out.append(" ident ")
+            i = end + 1
+            continue
+        if ch == "`":
+            end = text.find("`", i + 1)
+            if end == -1:
+                return False, ""
+            out.append(" ident ")
+            i = end + 1
+            continue
+        if ch == "-" and nxt == "-":
+            return False, ""
+        if ch == "/" and nxt == "*":
+            return False, ""
+        if ch == "*" and nxt == "/":
+            return False, ""
+        if ch == ";":
+            return False, ""
+        out.append(ch)
+        i += 1
+
+    return True, " ".join("".join(out).split())
+
+
+def is_safe_readonly_select_sql(sql: str) -> bool:
+    """Return True strictly for a single read-only SELECT (or read-only WITH ... SELECT) statement."""
+    ok, stripped = _strip_sql_literals_and_identifiers(sql)
+    if not ok or not stripped:
+        return False
+    if not re.match(r"^(?:SELECT|WITH)\b", stripped, re.IGNORECASE):
+        return False
+    if re.match(r"^WITH\b", stripped, re.IGNORECASE) and not re.search(r"\bSELECT\b", stripped, re.IGNORECASE):
+        return False
+    if _FORBIDDEN_SQL_KEYWORDS_RE.search(stripped):
+        return False
+    return True
+
+
+def _int_or_none(value: Any) -> Optional[int]:
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        return int(str(value).strip())
+    except (TypeError, ValueError):
+        return None
+
+
+class KnowledgeRepository:
+    """Unified, provenance-aware read-only interface over the persistent local database."""
+
+    def __init__(self, db: Any) -> None:
+        self.db = db
+        self.conn: sqlite3.Connection = db.conn
+
+    @property
+    def available(self) -> bool:
+        return self._has_search_schema()
+
+    def _table_exists(self, table_name: str) -> bool:
+        try:
+            row = self.conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+                (str(table_name),),
+            ).fetchone()
+            return row is not None
+        except sqlite3.Error:
+            return False
+
+    def _has_search_schema(self) -> bool:
+        return self._table_exists("squishums_search_documents") and self._table_exists(
+            "squishums_search_fts"
+        )
+
+    @staticmethod
+    def _match_expression(query: str) -> str:
+        terms = _TOKEN_RE.findall(str(query or "").strip().lower())
+        terms = list(dict.fromkeys(terms))[:12]
+        return " AND ".join(f'"{term.replace(chr(34), chr(34) * 2)}"*' for term in terms)
+
+    @staticmethod
+    def _safe_json(value: Any) -> dict[str, Any]:
+        try:
+            loaded = json.loads(value or "{}")
+            return loaded if isinstance(loaded, dict) else {}
+        except (TypeError, ValueError):
+            return {}
+
+    def search(
+        self,
+        query: str,
+        *,
+        domain: Optional[str] = None,
+        class_name: Optional[str] = None,
+        race: Optional[str] = None,
+        level: Optional[int] = None,
+        source_table: Optional[str] = None,
+        limit: int = 8,
+    ) -> list[dict[str, Any]]:
+        """Rank matching records via FTS5 (with LIKE fallback) retaining provenance & applicability."""
+        if not self._table_exists("squishums_search_documents"):
+            return []
+        cap = max(1, min(int(limit), 30))
+        expression = self._match_expression(query)
+        if not expression:
+            return []
+
+        clauses = []
+        args: list[Any] = []
+        use_fts = self._has_search_schema()
+        if use_fts:
+            clauses.append("squishums_search_fts MATCH ?")
+            args.append(expression)
+        else:
+            tokens = _TOKEN_RE.findall(str(query or "").strip().lower())[:6]
+            for tok in tokens:
+                clauses.append("(LOWER(d.title) LIKE ? OR LOWER(d.body) LIKE ?)")
+                like = f"%{tok}%"
+                args.extend([like, like])
+
+        if domain:
+            clauses.append("d.domain = ?")
+            args.append(str(domain))
+        if source_table:
+            clauses.append("d.source_table = ?")
+            args.append(str(source_table))
+        if class_name:
+            clauses.append("(d.applicable_class IS NULL OR LOWER(d.applicable_class)=LOWER(?))")
+            args.append(str(class_name))
+        if race:
+            clauses.append("(d.applicable_race IS NULL OR LOWER(d.applicable_race)=LOWER(?))")
+            args.append(str(race))
+        if level is not None:
+            clauses.append("(d.min_level IS NULL OR d.min_level <= ?)")
+            clauses.append("(d.max_level IS NULL OR d.max_level >= ?)")
+            args.extend([int(level), int(level)])
+
+        if use_fts:
+            sql = (
+                "SELECT d.doc_key,d.domain,d.source_table,d.source_record_id,d.title,d.body,"
+                "d.provenance,d.confidence,d.verification_status,d.applicable_class,"
+                "d.applicable_race,d.min_level,d.max_level,d.captured_at,d.metadata_json,"
+                "bm25(squishums_search_fts) AS rank "
+                "FROM squishums_search_fts "
+                "JOIN squishums_search_documents d ON d.rowid=squishums_search_fts.rowid "
+                "WHERE " + " AND ".join(clauses) +
+                " ORDER BY rank ASC, d.doc_key ASC LIMIT ?"
+            )
+        else:
+            sql = (
+                "SELECT d.doc_key,d.domain,d.source_table,d.source_record_id,d.title,d.body,"
+                "d.provenance,d.confidence,d.verification_status,d.applicable_class,"
+                "d.applicable_race,d.min_level,d.max_level,d.captured_at,d.metadata_json,"
+                "0.0 AS rank "
+                "FROM squishums_search_documents d "
+                "WHERE " + " AND ".join(clauses) +
+                " ORDER BY d.confidence DESC, d.doc_key ASC LIMIT ?"
+            )
+        args.append(cap)
+        try:
+            rows = self.conn.execute(sql, tuple(args)).fetchall()
+        except sqlite3.Error:
+            return []
+        return [
+            {
+                **dict(row),
+                "metadata": self._safe_json(row["metadata_json"]),
+                "body": str(row["body"] or "")[:2400],
+            }
+            for row in rows
+        ]
+
+    def decision_context(
+        self,
+        *,
+        area: Optional[str] = None,
+        target_mob: Optional[str] = None,
+        class_name: Optional[str] = None,
+        race: Optional[str] = None,
+        level: Optional[int] = None,
+        item_name: Optional[str] = None,
+        quest_name: Optional[str] = None,
+    ) -> dict[str, list[dict[str, Any]]]:
+        """Return compact, provenance-labelled evidence buckets relevant to one decision cycle."""
+        context: dict[str, list[dict[str, Any]]] = {
+            "area": [],
+            "target_mob": [],
+            "class": [],
+            "item": [],
+            "quest": [],
+        }
+        if area:
+            context["area"] = self.search(
+                area,
+                domain="world_topology",
+                class_name=class_name,
+                race=race,
+                level=level,
+                limit=3,
+            ) + self.search(area, domain="map_knowledge", limit=2)
+        if target_mob:
+            context["target_mob"] = (
+                self.search(
+                    target_mob,
+                    domain="historical_mobs",
+                    class_name=class_name,
+                    race=race,
+                    level=level,
+                    limit=4,
+                )
+                + self.search(target_mob, domain="combat_evidence", limit=2)
+                + self.search(target_mob, domain="world_claims", limit=2)
+            )
+        if class_name:
+            context["class"] = self.search(
+                class_name,
+                domain="class_skills",
+                class_name=class_name,
+                race=race,
+                level=level,
+                limit=5,
+            ) + self.search(class_name, domain="help", limit=2)
+        if item_name:
+            context["item"] = self.search(
+                item_name,
+                domain="items",
+                class_name=class_name,
+                race=race,
+                level=level,
+                limit=4,
+            )
+        if quest_name:
+            context["quest"] = self.search(
+                quest_name,
+                domain="quests",
+                class_name=class_name,
+                race=race,
+                level=level,
+                limit=4,
+            )
+        for key in context:
+            context[key] = context[key][:8]
+        return context
+
+    def run_template(
+        self, query_key: str, parameters: Optional[dict[str, Any]] = None
+    ) -> list[dict[str, Any]]:
+        """Execute one builder-authored SELECT template with strict read-only lexical + SQLite-authorizer guards."""
+        if not self._table_exists("squishums_query_templates"):
+            return []
+        row = self.conn.execute(
+            "SELECT sql_text FROM squishums_query_templates WHERE query_key=?",
+            (str(query_key),),
+        ).fetchone()
+        if row is None:
+            return []
+        sql = str(row["sql_text"] or "").strip()
+        if not is_safe_readonly_select_sql(sql):
+            return []
+
+        def _readonly_authorizer(
+            action: int,
+            arg1: Optional[str],
+            _arg2: Optional[str],
+            _dbname: Optional[str],
+            _source: Optional[str],
+        ) -> int:
+            if action in (sqlite3.SQLITE_SELECT, sqlite3.SQLITE_READ, sqlite3.SQLITE_FUNCTION):
+                return sqlite3.SQLITE_OK
+            if action == sqlite3.SQLITE_PRAGMA and str(arg1 or "").lower() == "data_version":
+                return sqlite3.SQLITE_OK
+            return sqlite3.SQLITE_DENY
+
+        try:
+            self.conn.set_authorizer(_readonly_authorizer)
+            rows = self.conn.execute(sql, parameters or {}).fetchall()
+            return [dict(r) for r in rows]
+        except (sqlite3.Error, TypeError, ValueError):
+            return []
+        finally:
+            try:
+                self.conn.set_authorizer(None)
+            except sqlite3.Error:
+                pass
+
+    def get_records(
+        self,
+        dataset: str,
+        *,
+        record_key: Optional[str] = None,
+        limit: int = 5000,
+    ) -> list[dict[str, Any]]:
+        if not self._table_exists("cartobot_repository_records"):
+            return []
+        sql = (
+            "SELECT dataset, record_key, source_path, source_url, record_json, snapshot_id "
+            "FROM cartobot_repository_records WHERE dataset=?"
+        )
+        args: list[Any] = [str(dataset)]
+        if record_key is not None:
+            sql += " AND record_key=?"
+            args.append(str(record_key))
+        sql += " ORDER BY record_key LIMIT ?"
+        args.append(max(1, min(int(limit), 20000)))
+        result = []
+        for row in self.conn.execute(sql, args).fetchall():
+            result.append(
+                {
+                    "dataset": row["dataset"],
+                    "record_key": row["record_key"],
+                    "source_path": row["source_path"],
+                    "source_url": row["source_url"],
+                    "snapshot_id": row["snapshot_id"],
+                    "record": self._safe_json(row["record_json"]),
+                }
+            )
+        return result
+
+    def list_map_assets(
+        self,
+        *,
+        area_slug: Optional[str] = None,
+        asset_type: Optional[str] = None,
+        include_content: bool = False,
+        limit: int = 1000,
+    ) -> list[dict[str, Any]]:
+        if not self._table_exists("cartobot_repository_map_assets"):
+            return []
+        sql = (
+            "SELECT asset_path, asset_type, area_slug, source_url, panel, heading, "
+            "content_sha256, byte_size, snapshot_id"
+            + (", content" if include_content else "")
+            + " FROM cartobot_repository_map_assets WHERE 1=1"
+        )
+        args: list[Any] = []
+        if area_slug:
+            sql += " AND area_slug=?"
+            args.append(area_slug)
+        if asset_type:
+            sql += " AND asset_type=?"
+            args.append(asset_type)
+        sql += " ORDER BY asset_path LIMIT ?"
+        args.append(max(1, min(int(limit), 5000)))
+        return [
+            {**dict(row), **({"content": bytes(row["content"])} if include_content else {})}
+            for row in self.conn.execute(sql, args).fetchall()
+        ]
+
+    def get_historical_dashboard(self) -> Optional[dict[str, Any]]:
+        payload = self.db.get_kv("cartobot_repository_dashboard")
+        return payload if isinstance(payload, dict) else None
+
+    def get_room_telemetry(
+        self, *, vnums: Optional[set[int]] = None
+    ) -> dict[int, dict[str, Any]]:
+        """Return dated Cartobot room observations keyed by VNUM without rewriting local rooms."""
+        if not self._table_exists("cartobot_repository_records"):
+            return {}
+        wanted = {int(v) for v in vnums} if vnums is not None else None
+        rows = self.conn.execute(
+            "SELECT dataset, record_json FROM cartobot_repository_records "
+            "WHERE dataset IN ('rooms', 'death_rooms', 'unexplored_exit_rooms')"
+        ).fetchall()
+        result: dict[int, dict[str, Any]] = {}
+        for row in rows:
+            payload = self._safe_json(row["record_json"])
+            vnum = _int_or_none(payload.get("vnum"))
+            if vnum is None or (wanted is not None and vnum not in wanted):
+                continue
+            entry = result.setdefault(
+                vnum,
+                {
+                    "vnum": vnum,
+                    "archive_death_room": False,
+                    "archive_unexplored_exit_room": False,
+                    "archive_visit_count": None,
+                    "archive_source_flags": "",
+                    "provenance": "cartobot_repository_snapshot",
+                    "snapshot_date": "2026-12-28",
+                },
+            )
+            dataset = str(row["dataset"])
+            if dataset == "death_rooms":
+                entry["archive_death_room"] = True
+            elif dataset == "unexplored_exit_rooms":
+                entry["archive_unexplored_exit_room"] = True
+            elif dataset == "rooms":
+                visits = _int_or_none(payload.get("visits"))
+                entry["archive_visit_count"] = max(0, visits or 0)
+                entry["archive_source_flags"] = str(payload.get("flags") or "")
+        return result
+
+    def get_mob_prior(self, mob_name: str) -> Optional[dict[str, Any]]:
+        """Return an unambiguous exact-line or exact-keyword historical mob prior."""
+        raw = re.sub(r"^\s*(?:a|an|the)\s+", "", str(mob_name or ""), flags=re.IGNORECASE).strip()
+        wanted = re.sub(r"[^a-z0-9]+", " ", raw.lower()).strip()
+        if not wanted or not self._table_exists("cartobot_mobs"):
+            return None
+        rows = self.conn.execute(
+            "SELECT mob_line, keyword, kill_level, wins, flees, deaths, notes, snapshot_id "
+            "FROM cartobot_mobs"
+        ).fetchall()
+        exact_line_matches: list[dict[str, Any]] = []
+        keyword_matches: list[dict[str, Any]] = []
+        for row in rows:
+            keyword = re.sub(r"[^a-z0-9]+", " ", str(row["keyword"] or "").lower()).strip()
+            line = str(row["mob_line"] or "")
+            line_name = re.sub(r"^\s*(?:a|an|the)\s+", "", line, flags=re.IGNORECASE)
+            line_name = re.sub(r"\s+(?:is|are)\s+here\.?\s*$", "", line_name, flags=re.IGNORECASE)
+            normalized_line = re.sub(r"[^a-z0-9]+", " ", line_name.lower()).strip()
+            record = dict(row)
+            if normalized_line == wanted:
+                exact_line_matches.append(record)
+            elif keyword and keyword == wanted:
+                keyword_matches.append(record)
+        matches = (
+            exact_line_matches
+            if len(exact_line_matches) == 1
+            else (keyword_matches if not exact_line_matches and len(keyword_matches) == 1 else [])
+        )
+        if len(matches) != 1:
+            return None
+        return {
+            **matches[0],
+            "provenance": "cartobot_historical_archive",
+            "is_live_verified": False,
+        }
+
+    def get_item_sources(
+        self,
+        item_name: str,
+        *,
+        seller_category: Optional[str] = None,
+        limit: int = 50,
+    ) -> list[dict[str, Any]]:
+        """Query archived item acquisition sources preserving distinct seller categories."""
+        if not self._table_exists("cartobot_items"):
+            return []
+        clauses = ["LOWER(item_name) LIKE LOWER(?)"]
+        args: list[Any] = [f"%{str(item_name or '').strip()}%"]
+        if seller_category:
+            clauses.append("seller_category = ?")
+            args.append(str(seller_category))
+        args.append(max(1, min(int(limit), 500)))
+        rows = self.conn.execute(
+            "SELECT item_key, item_name, how_obtained, seller_category, mob_source, "
+            "area_name, room_vnum, room_title, price_text, price_copper, loot_count, "
+            "identified_text, snapshot_id FROM cartobot_items WHERE "
+            + " AND ".join(clauses)
+            + " ORDER BY item_name ASC LIMIT ?",
+            tuple(args),
+        ).fetchall()
+        return [{**dict(r), "provenance": "cartobot_historical_archive", "equip_eligible": False} for r in rows]
+
+    def get_status(self) -> dict[str, Any]:
+        ledger = self.db.get_kv("cartobot_repository_archive_ledger")
+        if not isinstance(ledger, dict):
+            return {"status": "not_imported", "source_files": 0, "source_units": 0, "map_assets": 0}
+        assets = (
+            self.conn.execute(
+                "SELECT asset_type, COUNT(*) AS n, COALESCE(SUM(byte_size), 0) AS bytes "
+                "FROM cartobot_repository_map_assets GROUP BY asset_type"
+            ).fetchall()
+            if self._table_exists("cartobot_repository_map_assets")
+            else []
+        )
+        return {
+            "status": "ready",
+            **ledger,
+            "map_assets_by_type": {str(row["asset_type"]): int(row["n"]) for row in assets},
+            "map_asset_bytes": sum(int(row["bytes"] or 0) for row in assets),
+        }
+
+
+# Single-source module helpers delegating directly to KnowledgeRepository
+def get_repository_knowledge_status(db: Any) -> dict[str, Any]:
+    return KnowledgeRepository(db).get_status()
+
+
+def get_repository_records(
+    db: Any,
+    dataset: str,
+    *,
+    record_key: Optional[str] = None,
+    limit: int = 5000,
+) -> list[dict[str, Any]]:
+    return KnowledgeRepository(db).get_records(dataset, record_key=record_key, limit=limit)
+
+
+def list_repository_map_assets(
+    db: Any,
+    *,
+    area_slug: Optional[str] = None,
+    asset_type: Optional[str] = None,
+    include_content: bool = False,
+    limit: int = 1000,
+) -> list[dict[str, Any]]:
+    return KnowledgeRepository(db).list_map_assets(
+        area_slug=area_slug, asset_type=asset_type, include_content=include_content, limit=limit
+    )
+
+
+def get_historical_dashboard_snapshot(db: Any) -> Optional[dict[str, Any]]:
+    return KnowledgeRepository(db).get_historical_dashboard()
+
+
+def get_repository_room_telemetry(
+    db: Any,
+    *,
+    vnums: Optional[set[int]] = None,
+) -> dict[int, dict[str, Any]]:
+    return KnowledgeRepository(db).get_room_telemetry(vnums=vnums)
+
+
+def get_repository_mob_prior(db: Any, mob_name: str) -> Optional[dict[str, Any]]:
+    return KnowledgeRepository(db).get_mob_prior(mob_name)
