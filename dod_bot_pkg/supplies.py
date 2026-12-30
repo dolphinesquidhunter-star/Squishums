@@ -1005,12 +1005,13 @@ class SuppliesManager:
             copper = int(m_cop.group(1).replace(",", ""))
             updates["total_copper"] = copper
             updates["gold"] = copper // 100
-            if m_gold and not (m_plat or m_elec or m_silv or m_ccoin):
-                updates["gold"] = int(m_gold.group(1).replace(",", ""))
+            self.db.set_kv("currency_breakdown", None)
         elif m_plat or m_elec or m_gold or m_silv or m_ccoin:
             if m_gold and not (m_plat or m_elec or m_silv or m_ccoin):
                 g_val = int(m_gold.group(1).replace(",", ""))
                 updates["gold"] = g_val
+                updates["total_copper"] = g_val * 100
+                self.db.set_kv("currency_breakdown", None)
             else:
                 p_val = int(m_plat.group(1).replace(",", "")) if m_plat else 0
                 e_val = int(m_elec.group(1).replace(",", "")) if m_elec else 0
