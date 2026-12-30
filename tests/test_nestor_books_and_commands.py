@@ -212,7 +212,7 @@ class TestNestorBooksAndCommands(unittest.TestCase):
 
         gate = CommandGate(self.db, transport, clock=self.clock)
         surv = SurvivalPlanner(self.db, gate, clock=self.clock)
-        sup = SuppliesManager(self.db, gate)
+        sup = SuppliesManager(self.db, gate, auto_seed=True)
 
         # 1. Seeded unverified -> never usable before live verification!
         seeded = {r["item_key"]: r for r in self.db.get_all_consumables(include_empty=True)}
