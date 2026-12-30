@@ -33,6 +33,8 @@ class TestPersistentKnowledgeStore(unittest.TestCase):
         INSERT INTO quest_catalog VALUES('1','Goblin Quest','GOBLIN','Find the goblin cave');
         CREATE TABLE quest_givers(room_key TEXT,mob_name TEXT,area TEXT,trigger_text TEXT);
         CREATE TABLE npc_instructions(id TEXT,npc TEXT,text TEXT,phrase TEXT,context TEXT,used TEXT,outcome TEXT);
+        CREATE TABLE shops(shop_key TEXT,shopkeeper TEXT,room_key TEXT,room_vnum INTEGER,area TEXT);
+        CREATE TABLE shop_items(id INTEGER,shop_key TEXT,item_name TEXT,price TEXT,currency TEXT);
         INSERT INTO issue2_cartobot_records VALUES
           (1,'cartobot_areas','cartobot_areas','area:arravale','a','Arravale',NULL,'Arravale',json_object('area','Arravale','slug','arravale')),
           (2,'cartobot_rooms','cartobot_rooms','room:100','b','Arravale',100,'Old Road',json_object('vnum',100,'area','Arravale','name','Old Road')),
