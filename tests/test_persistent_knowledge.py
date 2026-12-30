@@ -430,6 +430,25 @@ class TestPlannerPersistentArchiveIntegration(unittest.TestCase):
             self.assertTrue((root / "operational.db").exists())
             self.assertTrue(sidecar_path.exists())
 
+    def test_repository_historical_mob_prior_is_advisory_tiebreak_only(self):
+        planner = TaskPlanner.__new__(TaskPlanner)
+        class FakeStore:
+            def mob_guidance(self, mob_name, *, character_level=None):
+                return {"matched":True,"advisory_caution":False,"mob_name":mob_name,
+                        "policy":"secondary_planner_tiebreak_only_never_autonomous_exclusion"}
+        class FakeRepository:
+            def get_mob_prior(self, mob_name):
+                return {"mob_name":mob_name,"kill_level":12,"wins":1,"flees":0,"deaths":4,
+                        "provenance":"cartobot_historical_archive","verification_status":"unverified"}
+        planner.persistent_knowledge = FakeStore()
+        planner.knowledge_repo = FakeRepository()
+        result = planner._persistent_archive_mob_guidance("an orc thief", {"level": 4})
+        self.assertTrue(result["advisory_caution"])
+        self.assertTrue(result["repository_historical_prior"]["advisory_caution"])
+        self.assertTrue(result["repository_historical_prior"]["under_kill_level_estimate"])
+        self.assertEqual(result["repository_historical_prior"]["policy"],
+                         "historical_tie_break_only_never_live_safety_authority")
+
     def test_planner_uses_archive_guidance_as_secondary_tiebreak_only(self):
         planner = TaskPlanner.__new__(TaskPlanner)
         class FakeStore:
