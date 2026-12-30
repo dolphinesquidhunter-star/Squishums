@@ -174,11 +174,23 @@ class AreaReadinessManager:
         return best_casts, best_spell
 
     def _identified_heal_potion_uses(self) -> int:
-        rows = self.db.get_consumables(identified_only=True)
+        state = self.db.get_character_state()
+        level = int(state.get("level") or 1)
+        order_member = bool(state.get("order_member"))
+        if self.supplies is not None and hasattr(self.supplies, "_eligible_consumables"):
+            rows = self.supplies._eligible_consumables(
+                roles=("heal", "healing", "cure"), in_combat=True, allow_unverified=False
+            )
+        else:
+            rows = self.db.get_consumables(identified_only=True)
         total_uses = 0
         for r in rows:
             cnt = int(r.get("count") or 0)
-            if cnt <= 0:
+            if cnt <= 0 or bool(r.get("needs_verification")):
+                continue
+            if bool(r.get("order_only")) and not order_member:
+                continue
+            if r.get("item_level") is not None and int(r["item_level"]) > level:
                 continue
             role = str(r.get("role") or "").lower()
             kind = str(r.get("kind") or "").lower()
