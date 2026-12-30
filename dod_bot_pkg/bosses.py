@@ -2128,21 +2128,6 @@ class BossEngine:
                 stop_reason = "invalid_combat_result"
                 break
 
-            # Enforce survival heal if combat callback didn't heal yet and HP dropped
-            surv = self.decide_survival_action(mob_name="Ankheg", allow_flee=False)
-            if surv["action"] == "heal" and surv.get("heal_option"):
-                try:
-                    hres = await self.gate.send(
-                        surv["heal_option"]["command"],
-                        cooldown_key="farm:ankheg:heal",
-                    )
-                    if hres.outcome == "ok":
-                        heals_used += 1
-                        if surv["heal_option"].get("item_key"):
-                            self.db.decrement_consumable(surv["heal_option"]["item_key"], 1)
-                except FailedActionError:
-                    pass
-
             f_out = str(fight_res.get("outcome") or "").strip().lower()
             total_xp += int(fight_res.get("xp") or 0)
             total_hp_lost += int(fight_res.get("hp_lost") or 0)
@@ -2159,6 +2144,15 @@ class BossEngine:
             if f_out != "victory":
                 outcome = f_out
                 stop_reason = f"fight_{f_out}"
+                break
+
+            # Never send a raw heal command or decrement a consumable based only
+            # on CommandGate transport acceptance. The combat callback must
+            # perform and verify its own healing, then return updated state.
+            surv = self.decide_survival_action(mob_name="Ankheg", allow_flee=False)
+            if surv["action"] == "heal":
+                outcome = "survival_action_unverified"
+                stop_reason = "heal_not_verified_by_combat_callback"
                 break
 
             kills += 1
