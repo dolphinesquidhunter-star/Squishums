@@ -133,14 +133,17 @@ class TestNestorBooksAndCommands(unittest.TestCase):
         state = self.db.get_character_state()
         self.assertEqual(state.get("gold"), 7)
         self.assertEqual(state.get("total_copper"), 700)
-        self.assertIsNone(self.db.get_kv("currency_breakdown"))
+        self.assertEqual(self.db.get_kv("currency_breakdown")["source"], "gold_only")
 
         self.db.set_kv("currency_breakdown", {"gold": 99, "total_copper": 9900})
         supplies.parse_score_stats(["Total Copper: 43"])
         state = self.db.get_character_state()
         self.assertEqual(state.get("gold"), 0)
         self.assertEqual(state.get("total_copper"), 43)
-        self.assertIsNone(self.db.get_kv("currency_breakdown"))
+        self.assertEqual(self.db.get_kv("currency_breakdown"), {"source": "total_copper", "total_copper": 43})
+
+        supplies.parse_score_stats(["Gold: 0"])
+        self.assertFalse(supplies._has_hilorex_copper_or_unobserved())
 
         supplies.parse_score_stats(["Platinum: 1", "Gold: 2", "Silver: 3", "Copper: 4"])
         state = self.db.get_character_state()
