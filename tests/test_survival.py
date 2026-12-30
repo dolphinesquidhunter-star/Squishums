@@ -197,6 +197,63 @@ class TestSurvivalPlanner(unittest.TestCase):
         self.assertNotIn("drink waterskin", sent)
         self.assertEqual(int(self.db.get_character_state().get("total_copper") or 0), 50)
 
+    def test_remote_heal_shop_requires_live_listing_and_purchase_confirmation(self) -> None:
+        self.db.update_character_vitals(total_copper=50, gold=0)
+        sent: list[str] = []
+
+        async def transport(cmd: str) -> list[str]:
+            sent.append(cmd)
+            if cmd == "list":
+                return ["5 copper a healing scroll"]
+            if cmd == "buy scroll":
+                return ["Ok."]
+            return []
+
+        gate = CommandGate(self.db, transport, clock=self.clock)
+        planner = SurvivalPlanner(self.db, gate, clock=self.clock)
+        planner.find_nearest_resupply_destination = lambda need, **kwargs: {
+            "need": "heal", "kind": "shop",
+            "room_key": self.db.get_character_state().get("room_key"),
+            "keyword": "scroll", "item_name": "a healing scroll",
+            "price": 1, "currency": "copper",
+        }
+        async def arrive(*args, **kwargs):
+            return True, False
+        planner._travel_to_room_safe = arrive
+
+        result = asyncio.run(planner.resupply_remote_needs(["heal"], return_to_origin=False))
+        self.assertEqual(result["failed"]["heal"], "purchase_unconfirmed")
+        self.assertEqual(int(self.db.get_character_state().get("total_copper") or 0), 50)
+
+    def test_remote_light_shop_requires_live_listing_and_purchase_confirmation(self) -> None:
+        self.db.update_character_vitals(total_copper=50, gold=0)
+        sent: list[str] = []
+
+        async def transport(cmd: str) -> list[str]:
+            sent.append(cmd)
+            if cmd == "list":
+                return ["5 copper a lantern"]
+            if cmd == "buy lantern":
+                return ["Ok."]
+            return []
+
+        gate = CommandGate(self.db, transport, clock=self.clock)
+        planner = SurvivalPlanner(self.db, gate, clock=self.clock)
+        planner.find_nearest_resupply_destination = lambda need, **kwargs: {
+            "need": "light", "kind": "shop",
+            "room_key": self.db.get_character_state().get("room_key"),
+            "keyword": "lantern", "item_name": "a lantern",
+            "price": 1, "currency": "copper",
+        }
+        async def arrive(*args, **kwargs):
+            return True, False
+        planner._travel_to_room_safe = arrive
+
+        result = asyncio.run(planner.resupply_remote_needs(["light"], return_to_origin=False))
+        self.assertEqual(result["failed"]["light"], "purchase_unconfirmed")
+        self.assertNotIn("hold lantern", sent)
+        self.assertEqual(int(self.db.get_character_state().get("total_copper") or 0), 50)
+
     def test_live_shop_offer_uses_current_list_price_and_requires_current_room(self) -> None:
         room_key = self.db.get_character_state().get("room_key")
         sent: list[str] = []
