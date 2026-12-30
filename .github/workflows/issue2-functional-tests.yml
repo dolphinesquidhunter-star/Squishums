@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - chatgpt/issue2-functional-work-2026-12-30
+      - chatgpt/cartobot-index-runtime-bridge-pr11-20261230
     paths:
       - dod_bot_pkg/brain.py
       - dod_bot_pkg/config.py
@@ -11,6 +12,9 @@ on:
       - dod_bot_pkg/equipment.py
       - dod_bot_pkg/planner.py
       - dod_bot_pkg/persistent_knowledge.py
+      - dod_bot_pkg/repository_index_adapter.py
+      - dod_bot_pkg/__init__.py
+      - tests/test_repository_index_runtime_adapter.py
       - tests/test_config.py
       - tests/test_persistent_knowledge.py
       - tests/test_brain.py
@@ -23,6 +27,7 @@ on:
   pull_request:
     branches:
       - main
+      - chatgpt/issue2-functional-work-2026-12-30
     paths:
       - dod_bot_pkg/brain.py
       - dod_bot_pkg/config.py
