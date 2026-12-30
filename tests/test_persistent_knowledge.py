@@ -36,7 +36,7 @@ class TestPersistentKnowledgeStore(unittest.TestCase):
         CREATE TABLE help_topics(primary_keyword TEXT,min_level TEXT,aliases_json TEXT,keywords_raw TEXT,body_plain TEXT,captured_at TEXT);
         INSERT INTO help_topics VALUES('FIREBALL','10','[]','fireball','Costs 20 mana','2026-12-29');
         CREATE TABLE skills(class TEXT,type TEXT,level TEXT,name TEXT,adept_pct TEXT,min_pos TEXT,required_style TEXT,updated_at TEXT);
-        INSERT INTO skills VALUES('Mage','Spell','10','fireball','95','standing','fighting','2026-12-29');
+        INSERT INTO skills VALUES('Mage','Spell','10','fireball','95',NULL,NULL,'2026-12-29');
         CREATE TABLE slist_skill_source_evidence(
             source_path TEXT,source_sha256 TEXT,class_name TEXT,skill_type TEXT,
             skill_level INTEGER,skill_name TEXT,adept_pct INTEGER,source_line_start INTEGER,
@@ -118,8 +118,8 @@ class TestPersistentKnowledgeStore(unittest.TestCase):
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["name"], "fireball")
         self.assertTrue(rows[0]["catalogue_only"])
-        self.assertEqual(rows[0]["min_pos"], "standing")
-        self.assertEqual(rows[0]["required_style"], "fighting")
+        self.assertIsNone(rows[0]["min_pos"])
+        self.assertIsNone(rows[0]["required_style"])
         self.assertFalse(rows[0]["executable"])
         self.assertEqual(rows[0]["verification_status"], "historical_not_live_verified")
         self.assertEqual(rows[0]["source_path"], "2026-12-20#23-05-18.txt")
@@ -163,8 +163,8 @@ class TestPersistentKnowledgeStore(unittest.TestCase):
 
         db.character_rows = [{
             "skill_name": "fireball", "skill_type": "Spell", "unlocked_level": 10,
-            "current_pct": 0, "adept_pct": 95, "min_pos": None,
-            "required_style": None, "trainer_capped": False, "trainer_cap_pct": None,
+            "current_pct": 0, "adept_pct": 95, "min_pos": "standing",
+            "required_style": "fighting", "trainer_capped": False, "trainer_cap_pct": None,
             "practice_verified": True, "practice_failed_reason": None,
             "deferred_until_utc": None,
         }]
