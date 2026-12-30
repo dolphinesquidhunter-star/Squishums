@@ -120,6 +120,34 @@ class TestBootstrapAndDataGates(unittest.TestCase):
         self.assertIn("Gurg for a weapon", guides[0]["raw_text"])
         self.assertTrue(bool(self.db.get_kv("hilorex_say_no_done")))
 
+    def test_bootstrap_recall_menu_is_not_mistaken_for_set_confirmation(self) -> None:
+        self.db.upsert_help_topic(
+            primary_keyword="RECALL", min_level=0, aliases=["RECALL"],
+            keywords_raw="RECALL",
+            body_raw_ansi="Syntax: recall set (1 -- Hilorex, 2 -- Blackmoor Square)",
+            body_plain="Syntax: recall set (1 -- Hilorex, 2 -- Blackmoor Square)",
+        )
+        sent: list[str] = []
+
+        async def fake_transport(cmd: str) -> list[str]:
+            sent.append(cmd)
+            if cmd == "recall set":
+                return ["Choose recall point: 1 -- Hilorex, 2 -- Blackmoor Square"]
+            if cmd == "1":
+                return ["Select recall point: 1 -- Hilorex, 2 -- Blackmoor Square"]
+            return []
+
+        gate = CommandGate(self.db, fake_transport, clock=self._clock)
+        bootstrap = BootstrapManager(
+            self.db, gate, mapper=None, equipment=None, skills=None, survival=None,
+            clock=self._clock, sleep_fn=lambda _delay: asyncio.sleep(0),
+            report_path=self.report_path,
+        )
+        result = asyncio.run(bootstrap._step_set_recall())
+        self.assertEqual(result["status"], "failed")
+        self.assertEqual(sent, ["recall set", "1"])
+        self.assertIsNone(self.db.get_kv("recall_choice"))
+
     def test_route_verification_fails_step_on_room_mismatch_and_suppresses_stuck(self) -> None:
         r_magic = self.db.upsert_room(1729, "Magical Room", "Academy of Hilorex", description="Mana flows fast.", visited=True)
         r_wrong = self.db.upsert_room(9999, "Dusty Closet", "Nowhere", description="Empty broom closet.", visited=True)
