@@ -3222,6 +3222,33 @@ CREATE TABLE IF NOT EXISTS cartobot_discrepancies (
 );
 CREATE INDEX IF NOT EXISTS idx_cartobot_discrep_vnum ON cartobot_discrepancies(vnum, resolution_status);
 
+-- Domain-aware full-text search documents. These are built offline and queried at runtime.
+CREATE TABLE IF NOT EXISTS squishums_search_documents (
+    doc_key TEXT PRIMARY KEY,
+    domain TEXT NOT NULL,
+    source_table TEXT NOT NULL,
+    source_record_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    body TEXT NOT NULL,
+    provenance TEXT NOT NULL,
+    confidence REAL NOT NULL DEFAULT 0.5,
+    verification_status TEXT NOT NULL DEFAULT 'unverified',
+    applicable_class TEXT,
+    applicable_race TEXT,
+    min_level INTEGER,
+    max_level INTEGER,
+    captured_at TEXT,
+    metadata_json TEXT NOT NULL DEFAULT '{}'
+);
+CREATE INDEX IF NOT EXISTS idx_search_docs_domain
+    ON squishums_search_documents(domain, source_table);
+CREATE TABLE IF NOT EXISTS squishums_query_templates (
+    query_key TEXT PRIMARY KEY,
+    description TEXT NOT NULL,
+    sql_text TEXT NOT NULL,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
 -- Character-scoped authoritative snapshots. Deltas deliberately do not infer cause.
 CREATE TABLE IF NOT EXISTS character_inventory_snapshots (
     snapshot_id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -3584,6 +3611,7 @@ class BotDatabase:
         self._migrate_mob_spawns_columns()
         self._migrate_knowledge_tables()
         self._migrate_discovery_tables()
+        self._ensure_search_fts()
         self._ensure_singleton_state()
         self._seed_food_items()
         self._seed_process_lessons()
@@ -3591,6 +3619,26 @@ class BotDatabase:
             self._migrate_legacy_combat_to_encounters()
         self.cleanup_polluted_records()
         self.conn.commit()
+
+    def _ensure_search_fts(self) -> None:
+        """Ensure the content-linked FTS index exists; rows are rebuilt by offline tooling."""
+        try:
+            self.conn.execute(
+                """
+                CREATE VIRTUAL TABLE IF NOT EXISTS squishums_search_fts USING fts5(
+                    title,
+                    body,
+                    domain,
+                    provenance,
+                    content='squishums_search_documents',
+                    content_rowid='rowid'
+                )
+                """
+            )
+        except sqlite3.Error:
+            # SQLite builds without FTS5 still retain searchable domain documents
+            # and use KnowledgeRepository's LIKE fallback.
+            pass
 
     def record_damage_verb_observation(
         self,
