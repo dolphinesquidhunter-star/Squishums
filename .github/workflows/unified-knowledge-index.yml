@@ -56,5 +56,9 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_persistent_knowledge.py' -v
       - name: Test BotBrain does not ingest or mutate knowledge at startup
         run: python -m unittest discover -s tests -p 'test_knowledge_assimilation_fixes.py' -v
+      - name: Enforce importer-free runtime startup
+        run: |
+          test ! -e scripts/ingest_repository_knowledge.py
+          ! grep -En 'ingest_repository_knowledge|import_cartobot_repository_archive|rebuild_search_index|seed_player_knowledge|seed_empirical_knowledge|seed_cartobot_knowledge|assimilate_repository_knowledge|CartobotSyncManager' dod_bot_pkg/brain.py
       - name: Check patch whitespace
         run: git diff --check
