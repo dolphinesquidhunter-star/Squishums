@@ -146,6 +146,33 @@ def build_snapshot(capture_root: Path) -> tuple[dict[str, Any], dict[str, Any], 
         rejects.extend(bad)
         raw[name] = rows
 
+    for name in ("README.md", "INITIAL_CAPTURE.md"):
+        doc = capture_root / name
+        if doc.is_file():
+            raw_doc = doc.read_bytes()
+            source_manifest[name] = {
+                "source_path": doc.as_posix(),
+                "sha256": sha256_bytes(raw_doc),
+                "byte_size": len(raw_doc),
+                "status": "inventoried_documentation_only",
+            }
+        else:
+            source_manifest[name] = {"source_path": doc.as_posix(), "status": "MISSING"}
+
+    screenshot_manifest_path = capture_root / "maps" / "screenshots" / "manifest.json"
+    if screenshot_manifest_path.is_file():
+        raw_sm = screenshot_manifest_path.read_bytes()
+        source_manifest["maps/screenshots/manifest.json"] = {
+            "source_path": screenshot_manifest_path.as_posix(),
+            "sha256": sha256_bytes(raw_sm),
+            "byte_size": len(raw_sm),
+            "status": "parsed_by_asset_importer",
+        }
+    else:
+        source_manifest["maps/screenshots/manifest.json"] = {
+            "source_path": screenshot_manifest_path.as_posix(), "status": "MISSING"
+        }
+
     dashboard_path = capture_root / "dashboard-statistics.json"
     dashboard: dict[str, Any] = {}
     if dashboard_path.is_file():
@@ -468,6 +495,11 @@ def ingest(destination: Path, capture_root: Path, bundle_zip: Path, output_dir: 
         asset_result_2 = import_map_assets(db, capture_root, source_commit=source_commit)
         after_repeat = counts(db)
         stable = before_repeat == after_repeat
+        if bundle_result_2["claims_created"] != 0:
+            stable = False
+        if asset_result_2["counts"].get("inserted", 0) != 0 or asset_result_2["counts"].get("new_version", 0) != 0:
+            stable = False
+        db.conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         integrity = str(db.conn.execute("PRAGMA integrity_check").fetchone()[0])
         foreign_key_violations = [dict(x) for x in db.conn.execute("PRAGMA foreign_key_check")]
         assets = db.list_knowledge_assets(limit=50000)
@@ -485,7 +517,16 @@ def ingest(destination: Path, capture_root: Path, bundle_zip: Path, output_dir: 
             for row in assets
         ]
         report = {
-            "status": "ok" if integrity.lower() == "ok" and not foreign_key_violations and stable and not rejects else "blocked",
+            "status": (
+                "ok"
+                if integrity.lower() == "ok"
+                and not foreign_key_violations
+                and stable
+                and not rejects
+                and not asset_result_1["rejected"]
+                and not asset_result_2["rejected"]
+                else "blocked"
+            ),
             "source": {
                 "capture_root": capture_root.as_posix(),
                 "capture_source_commit": source_commit,
@@ -506,6 +547,12 @@ def ingest(destination: Path, capture_root: Path, bundle_zip: Path, output_dir: 
                 "counts": after_repeat,
                 "counts_stable": stable,
                 "bundle_claims_created": bundle_result_2["claims_created"],
+                "bundle_claims_unchanged": bundle_result_2["claims_unchanged"],
+                "expected_no_new_records": (
+                    bundle_result_2["claims_created"] == 0
+                    and asset_result_2["counts"].get("inserted", 0) == 0
+                    and asset_result_2["counts"].get("new_version", 0) == 0
+                ),
                 "bundle_claims_unchanged": bundle_result_2["claims_unchanged"],
                 "snapshot_status": capture_result_2["status"],
                 "asset_counts": asset_result_2["counts"],
