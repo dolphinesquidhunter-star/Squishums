@@ -11,6 +11,14 @@ The ChatGPT Library contains `issue2-repository-knowledge-index.zip`:
 
 Verified contents include 817 help topics, 1,394 class skill/SLIST rows across 13 classes, 835 knowledge claims, 2,426 preserved unparsed help segments, 5,992 Cartobot repository records, 185 map/screenshot assets, 50,975 knowledge FTS rows, 47,014 repository FTS rows and 8,644 domain-search documents.
 
+## Cartobot source provenance — unresolved mismatch
+
+The current authoritative Library source `cartobot-src (3).zip` has SHA-256 `23fa681d32e48fb683243a11c573c7abf35ce71676510c53c0703381f0c93fee`. Its `cartobot/dodbot.py` is 457,969 bytes with SHA-256 `55c33865c5026f8f42b7eb7bce53c82b1318ce0746c2399e4795c69e64567a05`.
+
+The current repository-index sidecar does **not** index that archive. Its repository file records include the older `cartobot-src (1).zip` and `cartobot/dodbot.py` at 502,243 bytes with SHA-256 `5cee6256790f1c6bca523c2c66a3fa8f6d7999e9092e7cb74213af8ec54bd087`. The embedded old-source file differs materially from source (3); the old README also differs. `render_map.py`, `html_pages.py`, `quotes.py` and `html.sh` match byte-for-byte, but that does not establish equivalence of the full source bundle.
+
+Therefore the sidecar's Cartobot source-code search index is not yet proven to represent the user's authoritative source (3). Do not silently treat source (1) or the sidecar's Cartobot source records as the current primary. The source (3) archive must be reconciled into the repository and its read-only index/data package before claiming Cartobot provenance is complete. The map/room/mob records in the sidecar are a separate captured dataset and must be provenance-checked independently.
+
 ## Important: sidecar, not operational database
 
 This artifact is useful as a read-only historical/reference knowledge sidecar. It is **not** a replacement for the populated operational `dod_master.db`. The strict operational verifier rejects it because live gameplay tables are incomplete or empty, including areas, rooms, mobs, quests, quest catalog, quest givers, shops, shop items and class-crawl completion. Do not point `DOD_DB_PATH` at this file.
