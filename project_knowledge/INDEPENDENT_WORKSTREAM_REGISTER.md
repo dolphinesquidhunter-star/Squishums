@@ -142,3 +142,12 @@ PR #10 Actions run [52650419017](https://github.com/dolphinesquidhunter-star/Squ
 6. **Issue #2 completion:** source dispositions remain 0/71,588 in the latest PR #7 inventory; functional integration and live verification remain incomplete. The synthetic progression fixture is not live or continuous progression proof.
 
 No PR was merged, no default-branch code was changed, and no production/Drive database was modified.
+
+
+## Mandatory criterion-level evidence gate — 2026-12-29
+
+The user-defined evidence standard is now codified in `project_knowledge/ACCEPTANCE_EVIDENCE_STANDARD.md`. The Issue #2 acceptance criteria are individually identified in `project_knowledge/ISSUE_2_CRITERION_EVIDENCE_LEDGER.md`. All six are BLOCKED at this assessment; none is marked PASS/COMPLETE/VERIFIED/CLOSED. The overall Issue #2 acceptance gate is BLOCKED.
+
+Every criterion now requires its own immutable evidence packet: exact source/commit/database hashes; source/record/asset identity; executable commands or SQL; unedited stdout/stderr and exit codes; expected-versus-observed results; timestamp; and a reviewer-verifiable explanation. Database ingestion additionally requires source-to-record mapping, rejects, per-domain SQL counts, provenance, deterministic comparisons, repeat-run/idempotence and rollback checks. Map assets require per-file hashes, retrieval, metadata and location association. Runtime claims require DB query/return → planner decision → CommandGate action → independently observed game response. Simulated/mock/offline results remain explicitly separate from live-game proof.
+
+**No overall acceptance gate can pass while any criterion remains FAIL or BLOCKED.** Historical workflow summaries and test/code presence have been treated as candidate references only, not as acceptance proof.
