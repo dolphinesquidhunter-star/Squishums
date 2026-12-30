@@ -16,6 +16,9 @@ on:
       - tests/test_unified_knowledge_index.py
       - tests/test_repository_knowledge.py
       - tests/test_persistent_knowledge.py
+      - project_knowledge/ISSUE_2_CRITERION_EVIDENCE_LEDGER.md
+      - project_knowledge/evidence/issue2/2026-12-30/ACTUAL_FUNCTIONAL_DATABASE_INDEX.json
+      - docs/ISSUE2_FULL_KNOWLEDGE_INGESTION.md
       - .github/workflows/unified-knowledge-index.yml
   pull_request:
     branches:
@@ -32,6 +35,9 @@ on:
       - tests/test_unified_knowledge_index.py
       - tests/test_repository_knowledge.py
       - tests/test_persistent_knowledge.py
+      - project_knowledge/ISSUE_2_CRITERION_EVIDENCE_LEDGER.md
+      - project_knowledge/evidence/issue2/2026-12-30/ACTUAL_FUNCTIONAL_DATABASE_INDEX.json
+      - docs/ISSUE2_FULL_KNOWLEDGE_INGESTION.md
       - .github/workflows/unified-knowledge-index.yml
 
 permissions:
