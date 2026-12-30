@@ -34,6 +34,18 @@ def audit(path: Path) -> dict[str, Any]:
                 "SELECT type, COUNT(*) AS n FROM sqlite_master GROUP BY type ORDER BY type"
             )
         }
+        schema_objects = [
+            {
+                "type": str(row["type"]),
+                "name": str(row["name"]),
+                "table_name": str(row["tbl_name"]),
+                "sql": row["sql"],
+                "sql_sha256": hashlib.sha256(str(row["sql"] or "").encode("utf-8")).hexdigest(),
+            }
+            for row in con.execute(
+                "SELECT type,name,tbl_name,sql FROM sqlite_master ORDER BY type,name"
+            )
+        ]
         tables = [
             str(row["name"])
             for row in con.execute(
@@ -79,6 +91,8 @@ def audit(path: Path) -> dict[str, Any]:
             "foreign_key_violation_count": len(fk_violations),
             "foreign_key_violations": fk_violations,
             "sqlite_master_object_counts": object_counts,
+            "sqlite_master_object_count": len(schema_objects),
+            "schema_objects": schema_objects,
             "user_table_count": len(tables),
             "table_reports": table_reports,
             "focus_table_counts_or_missing": empty_focus,
