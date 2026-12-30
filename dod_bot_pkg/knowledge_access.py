@@ -596,23 +596,85 @@ class KnowledgeRepository:
         return [{**dict(r), "provenance": "cartobot_historical_archive", "equip_eligible": False} for r in rows]
 
     def get_status(self) -> dict[str, Any]:
+        """Return actual imported/indexed coverage, not just schema-presence readiness."""
         ledger = self.db.get_kv("cartobot_repository_archive_ledger")
-        if not isinstance(ledger, dict):
-            return {"status": "not_imported", "source_files": 0, "source_units": 0, "map_assets": 0}
+        archive = ledger if isinstance(ledger, dict) else {}
         assets = (
             self.conn.execute(
-                "SELECT asset_type, COUNT(*) AS n, COALESCE(SUM(byte_size), 0) AS bytes "
+                "SELECT asset_type, COUNT(*) AS n, COALESCE(SUM(byte_size), 0) AS bytes, "
+                "COUNT(DISTINCT content_sha256) AS unique_hashes "
                 "FROM cartobot_repository_map_assets GROUP BY asset_type"
             ).fetchall()
             if self._table_exists("cartobot_repository_map_assets")
             else []
         )
-        return {
-            "status": "ready",
-            **ledger,
+        status: dict[str, Any] = {
+            "status": "ready" if archive else "not_imported",
+            "archive_imported": bool(archive),
+            "source_files": int(archive.get("source_files") or 0),
+            "source_units": int(archive.get("source_units") or 0),
+            "map_assets": int(archive.get("map_assets") or 0),
             "map_assets_by_type": {str(row["asset_type"]): int(row["n"]) for row in assets},
             "map_asset_bytes": sum(int(row["bytes"] or 0) for row in assets),
+            "map_asset_unique_hashes": sum(int(row["unique_hashes"] or 0) for row in assets),
+            "domain_search_documents": (
+                int(self.conn.execute("SELECT COUNT(*) FROM squishums_search_documents").fetchone()[0])
+                if self._table_exists("squishums_search_documents") else 0
+            ),
+            "domain_search_fts_rows": (
+                int(self.conn.execute("SELECT COUNT(*) FROM squishums_search_fts").fetchone()[0])
+                if self._table_exists("squishums_search_fts") else 0
+            ),
         }
+        if self._table_exists("botbrain_knowledge_index_manifest"):
+            row = self.conn.execute(
+                "SELECT COUNT(*),COALESCE(SUM(source_rows),0),"
+                "COALESCE(SUM(indexed_rows),0),COALESCE(SUM(empty_or_nontext_rows),0) "
+                "FROM botbrain_knowledge_index_manifest"
+            ).fetchone()
+            status["database_index"] = {
+                "tables": int(row[0]), "source_rows": int(row[1]),
+                "indexed_rows": int(row[2]), "empty_or_nontext_rows": int(row[3]),
+                "accounted_rows": int(row[2]) + int(row[3]),
+                "complete": int(row[1]) == int(row[2]) + int(row[3]),
+            }
+        else:
+            status["database_index"] = {
+                "tables": 0, "source_rows": 0, "indexed_rows": 0,
+                "empty_or_nontext_rows": 0, "accounted_rows": 0, "complete": False,
+            }
+        if self._table_exists("botbrain_repository_index_state"):
+            row = self.conn.execute(
+                "SELECT git_commit,tracked_files,indexed_text_files,indexed_binary_files,"
+                "excluded_files,text_chunks,archive_entries,indexed_at_utc "
+                "FROM botbrain_repository_index_state WHERE singleton=1"
+            ).fetchone()
+            if row:
+                status["repository_index"] = {
+                    "git_commit": row[0], "tracked_files": int(row[1]),
+                    "indexed_text_files": int(row[2]), "indexed_binary_files": int(row[3]),
+                    "excluded_files": int(row[4]), "text_chunks": int(row[5]),
+                    "archive_entries": int(row[6]), "indexed_at_utc": row[7],
+                    "complete": int(row[1]) == (
+                        int(row[2]) + int(row[3]) + int(row[4])
+                    ),
+                }
+        if self._table_exists("botbrain_repository_ref_state"):
+            refs = self.conn.execute(
+                "SELECT ref_name,git_commit,tracked_files,indexed_text_files,"
+                "indexed_binary_files,excluded_files,text_chunks,archive_entries "
+                "FROM botbrain_repository_ref_state ORDER BY ref_name"
+            ).fetchall()
+            status["repository_refs"] = [{
+                "ref_name": row[0], "git_commit": row[1], "tracked_files": int(row[2]),
+                "indexed_text_files": int(row[3]), "indexed_binary_files": int(row[4]),
+                "excluded_files": int(row[5]), "text_chunks": int(row[6]),
+                "archive_entries": int(row[7]),
+                "complete": int(row[2]) == int(row[3]) + int(row[4]) + int(row[5]),
+            } for row in refs]
+        else:
+            status["repository_refs"] = []
+        return {**status, **archive}
 
 
 # Single-source module helpers delegating directly to KnowledgeRepository
