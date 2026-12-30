@@ -310,6 +310,7 @@ class BotBrain:
             wall_clock=self._wall_clock,
             require_existing=require_existing_db,
             verify_integrity=verify_db_integrity,
+            initialize_schema=not require_existing_db,
         )
         self.knowledge_repo = KnowledgeRepository(self.db)
         self.parser = StreamParser()
