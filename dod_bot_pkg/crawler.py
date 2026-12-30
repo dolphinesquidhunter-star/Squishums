@@ -625,6 +625,13 @@ class MasterCrawler:
 
             done = not self.has_pending_background_crawl()
             if done and not self.is_stopped():
+                from dod_bot_pkg.quests import learn_quest_patterns_from_help
+
+                learn_quest_patterns_from_help(self.db)
+                self.quest_catalog.scan_help_topics()
+                self.knowledge.extract_from_all_help_topics()
+                self.world_intel.index_all_help_topics(incremental=True)
+                self.world_intel.ingest_structured_tables()
                 if self.quest_report_path is not None:
                     self.quest_catalog.write_quest_report(self.quest_report_path)
                 self.db.set_crawl_coverage(
@@ -644,6 +651,13 @@ class MasterCrawler:
             if res.get("advanced", 0) == 0:
                 break
         if not did_finalize and not self.is_stopped():
+            from dod_bot_pkg.quests import learn_quest_patterns_from_help
+
+            learn_quest_patterns_from_help(self.db)
+            self.quest_catalog.scan_help_topics()
+            self.knowledge.extract_from_all_help_topics()
+            self.world_intel.index_all_help_topics(incremental=True)
+            self.world_intel.ingest_structured_tables()
             if self.quest_report_path is not None:
                 self.quest_catalog.write_quest_report(self.quest_report_path)
         report = self.db.get_table_counts_report()
