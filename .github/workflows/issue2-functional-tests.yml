@@ -9,6 +9,8 @@ on:
     paths:
       - .github/workflows/issue2-functional-tests.yml
       - dod_bot_pkg/bootstrap.py
+      - dod_bot_pkg/combat.py
+      - dod_bot_pkg/area_readiness.py
       - dod_bot_pkg/bosses.py
       - tests/test_bootstrap_and_data_gates.py
       - tests/test_ankheg_hazard.py
