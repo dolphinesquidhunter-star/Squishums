@@ -8008,6 +8008,9 @@ class BotDatabase:
     ) -> bool:
         req = str(min_pos or "").strip().lower()
         cur = str(current_position or "").strip().lower()
+        # The game does not permit casting while asleep, regardless of SLIST MinPos.
+        if cur in {"sleep", "sleeping"}:
+            return False
         combat_positions = {"fighting", "berserk", "aggressive", "defensive", "evasive"}
         is_combat_position = cur in combat_positions
         # Missing MinPos is not permission to act from an unknown, sleeping,
