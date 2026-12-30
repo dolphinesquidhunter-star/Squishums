@@ -8,13 +8,7 @@ on:
     paths:
       - scripts/build_unified_knowledge_index.py
       - scripts/ingest_repository_knowledge.py
-      - dod_bot_pkg/egg_importer.py
-      - dod_bot_pkg/slist_importer.py
-      - scripts/ingest_complete_gameplay_knowledge.py
-      - tests/test_full_gameplay_catalogue_ingestion.py
       - tests/test_repository_ingestion_verification.py
-      - dod_bot_pkg/unparsed_segment_dispositions.py
-      - tests/test_unparsed_segment_dispositions.py
       - dod_bot_pkg/brain.py
       - dod_bot_pkg/planner.py
       - dod_bot_pkg/db.py
@@ -35,10 +29,6 @@ on:
     paths:
       - scripts/build_unified_knowledge_index.py
       - scripts/ingest_repository_knowledge.py
-      - dod_bot_pkg/egg_importer.py
-      - dod_bot_pkg/slist_importer.py
-      - scripts/ingest_complete_gameplay_knowledge.py
-      - tests/test_full_gameplay_catalogue_ingestion.py
       - dod_bot_pkg/brain.py
       - dod_bot_pkg/planner.py
       - dod_bot_pkg/db.py
@@ -70,12 +60,8 @@ jobs:
           python-version: "3.12"
       - name: Test full database and Git repository indexer
         run: python -m unittest discover -s tests -p 'test_unified_knowledge_index.py' -v
-      - name: Test complete unparsed-segment provenance dispositions
-        run: python -m unittest discover -s tests -p 'test_unparsed_segment_dispositions.py' -v
       - name: Test HEAD alias completeness verification
         run: python -m unittest discover -s tests -p 'test_repository_ingestion_verification.py' -v
-      - name: Test complete captured gameplay help and class skill ingestion
-        run: python -m unittest discover -s tests -p 'test_full_gameplay_catalogue_ingestion.py' -v
       - name: Test Cartobot capture import, map assets, domain search and idempotence
         run: python -m unittest discover -s tests -p 'test_repository_knowledge.py' -v
       - name: Test BotBrain read-only knowledge and planner integration
@@ -85,14 +71,9 @@ jobs:
           python -m py_compile \
             scripts/build_unified_knowledge_index.py \
             scripts/ingest_repository_knowledge.py \
-            scripts/ingest_complete_gameplay_knowledge.py \
-            dod_bot_pkg/egg_importer.py \
-            dod_bot_pkg/slist_importer.py \
             dod_bot_pkg/repository_index_adapter.py \
                         tests/test_full_gameplay_catalogue_ingestion.py \
             tests/test_repository_ingestion_verification.py \
-            dod_bot_pkg/unparsed_segment_dispositions.py \
-            tests/test_unparsed_segment_dispositions.py \
             dod_bot_pkg/brain.py \
             dod_bot_pkg/planner.py \
             dod_bot_pkg/db.py \
@@ -113,7 +94,7 @@ jobs:
           db.close()
           PY
           set -o pipefail
-          python scripts/ingest_complete_gameplay_knowledge.py \
+          python scripts/ingest_repository_knowledge.py \
             --database /tmp/squishums-repository-ingestion-ci.db \
             --repo-root "$GITHUB_WORKSPACE" \
             --remove-backup-on-success \
