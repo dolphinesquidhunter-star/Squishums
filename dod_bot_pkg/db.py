@@ -8011,16 +8011,17 @@ class BotDatabase:
             return True
         req_rank = cls._POSITION_RANKS.get(req)
         if req_rank is None:
-            return True
+            return False
         cur = str(current_position or "").strip().lower()
+        cur_rank = cls._POSITION_RANKS.get(cur)
+        if cur_rank is None:
+            return False
         if in_combat:
-            cur_rank = cls._POSITION_RANKS.get(cur, 7)
-            if cur_rank > 7:
-                cur_rank = 7
-        elif not cur:
-            return True
-        else:
-            cur_rank = cls._POSITION_RANKS.get(cur, 8)
+            # Do not let fighting satisfy a resting/sitting MinPos. Only an
+            # explicit SLIST requirement at fighting or higher is combat-safe.
+            if req_rank < cls._POSITION_RANKS["fighting"]:
+                return False
+            cur_rank = min(cur_rank, cls._POSITION_RANKS["fighting"])
         return cur_rank >= req_rank
 
     @classmethod
@@ -8031,8 +8032,10 @@ class BotDatabase:
     ) -> bool:
         req = str(required_style or "").strip().lower()
         cur = str(current_style or "").strip().lower()
-        if not req or not cur:
+        if not req:
             return True
+        if not cur:
+            return False
         req_ord = cls._STYLE_CALM_ORDER.get(req)
         cur_ord = cls._STYLE_CALM_ORDER.get(cur)
         if req_ord is None or cur_ord is None:
