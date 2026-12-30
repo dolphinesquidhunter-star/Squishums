@@ -248,6 +248,20 @@ class TestAreaReadinessGatesAndFrontiers(unittest.TestCase):
         self.assertTrue(rep_ok.ready)
         self.assertEqual(rep_ok.recommended_action, "proceed")
 
+    def test_area_readiness_does_not_count_unverified_healing_items(self) -> None:
+        self._setup_equipped_lv12_cleric()
+        self.db.upsert_consumable(
+            item_key="verified-heal", item_name="verified healing potion",
+            keyword="verified", item_type="potion", role="heal",
+            count=2, identified=True, needs_verification=False,
+        )
+        self.db.upsert_consumable(
+            item_key="unverified-heal", item_name="unverified healing potion",
+            keyword="unverified", item_type="potion", role="heal",
+            count=8, identified=True, needs_verification=True,
+        )
+        self.assertEqual(self.mgr._identified_heal_potion_uses(), 2)
+
     def test_evaluate_resources_to_continue_leveling_two_pull_math(self) -> None:
         self._setup_equipped_lv12_cleric()
         for _ in range(4):
