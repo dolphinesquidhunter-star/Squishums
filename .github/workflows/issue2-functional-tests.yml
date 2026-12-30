@@ -17,6 +17,10 @@ on:
       - tests/test_evidence_inventory.py
       - tests/test_phase3b_player_seed.py
       - docs/ISSUE2_FULL_KNOWLEDGE_INGESTION.md
+      - project_knowledge/EVIDENCE_DISPOSITIONS.jsonl
+      - project_knowledge/EVIDENCE_DISPOSITIONS.md
+      - project_knowledge/GAME_MECHANICS.md
+      - project_knowledge/KNOWLEDGE_INTEGRATION_LEDGER.md
       - dod_bot_pkg/config.py
       - dod_bot_pkg/db.py
       - dod_bot_pkg/equipment.py
@@ -114,7 +118,7 @@ jobs:
       - name: Run Cartobot capability and assimilation regressions
         run: python -m unittest discover -s tests -p 'test_cartobot_assimilation.py' -v
       - name: Compile modified runtime modules
-        run: python -m py_compile dod_bot_pkg/config.py dod_bot_pkg/db.py dod_bot_pkg/brain.py dod_bot_pkg/planner.py dod_bot_pkg/persistent_knowledge.py dod_bot_pkg/repository_index_adapter.py dod_bot_pkg/__init__.py dod_bot_pkg/equipment.py dod_bot_pkg/skills.py dod_bot_pkg/cartobot_web.py dod_bot_pkg/db_verify.py tests/test_db_verify.py tests/test_phase3b_player_seed.py scripts/build_evidence_inventory.py tests/test_evidence_inventory.py tests/test_persistent_knowledge.py tests/test_repository_index_runtime_adapter.py tests/test_equipment.py
+        run: python -m py_compile dod_bot_pkg/config.py dod_bot_pkg/db.py dod_bot_pkg/brain.py dod_bot_pkg/planner.py dod_bot_pkg/persistent_knowledge.py dod_bot_pkg/repository_index_adapter.py dod_bot_pkg/__init__.py dod_bot_pkg/equipment.py dod_bot_pkg/skills.py dod_bot_pkg/cartobot_web.py dod_bot_pkg/db_verify.py dod_bot_pkg/sim_world_dod.py tests/test_db_verify.py tests/test_phase3b_player_seed.py scripts/build_evidence_inventory.py tests/test_evidence_inventory.py tests/test_zero_importer_contract.py tests/test_persistent_knowledge.py tests/test_repository_index_runtime_adapter.py tests/test_equipment.py
       - name: Validate the 21-group evidence ledger
         run: python scripts/validate_issue2_criterion_ledger.py --root "$GITHUB_WORKSPACE"
       - name: Compile the ledger validator
