@@ -2024,13 +2024,91 @@ class KnowledgeManager:
             include_evidence=False,
             limit=max(1, int(limit)),
         )
+        claims.extend(self.get_embedded_reference_claims())
         if not origin:
-            return claims
+            return claims[:max(1, int(limit))]
         want = origin.strip().lower()
         return [
             c for c in claims
             if str((c.get("metadata") or {}).get("knowledge_origin") or "").strip().lower() == want
-        ]
+        ][:max(1, int(limit))]
+
+    def get_embedded_reference_claims(self, subject: Optional[str] = None) -> list[dict[str, Any]]:
+        """Return immutable player/log/Cartobot reference facts without writing them into SQLite."""
+        rows: list[dict[str, Any]] = []
+        wanted = normalize_subject(subject) if subject else None
+
+        def append(spec: dict[str, Any], *, origin: str, source_type: str,
+                   source_table: str, confidence: float, evidence_class: str,
+                   source_topic: str) -> None:
+            name = str(spec.get("subject") or "").strip()
+            if wanted and normalize_subject(name) != wanted:
+                return
+            conditions, scalar = normalize_conditions(spec.get("conditions"))
+            ambiguous = bool(spec.get("is_ambiguous"))
+            rows.append({
+                "id": None,
+                "claim_key": f"embedded:{origin}:{spec.get('seed_key', '')}",
+                "conflict_slot_key": f"embedded:{normalize_subject(name)}:{spec.get('predicate', '')}",
+                "assertion_sig": "",
+                "domain": str(spec.get("domain") or "").strip().lower(),
+                "subject": name,
+                "norm_subject": normalize_subject(name),
+                "predicate": str(spec.get("predicate") or "").strip().lower(),
+                "claim_summary": str(spec.get("source_text") or "").strip(),
+                "source_type": source_type,
+                "source_table": source_table,
+                "source_topic": source_topic,
+                "source_entity": name,
+                "source_text": str(spec.get("source_text") or "").strip(),
+                "source_text_hash": sha256_text(str(spec.get("source_text") or "")),
+                "source_doc_hash": None,
+                "parser_version": "embedded_reference_catalog_v1",
+                **scalar,
+                "conditions": conditions,
+                "prerequisites": dict(spec.get("prerequisites") or {}),
+                "costs": dict(spec.get("costs") or {}),
+                "effects": dict(spec.get("effects") or {}),
+                "restrictions": dict(spec.get("restrictions") or {}),
+                "verification_status": "ambiguous" if ambiguous else "unverified",
+                "confidence": float(confidence),
+                "is_ambiguous": ambiguous,
+                "ambiguity_reason": spec.get("ambiguity_reason"),
+                "corroboration_count": 0,
+                "refutation_count": 0,
+                "has_conflict": False,
+                "conflicts_with": [],
+                "active": True,
+                "metadata": {
+                    "seed_key": spec.get("seed_key"),
+                    "knowledge_origin": origin,
+                    "evidence_class": evidence_class,
+                    "verified_locally": False if origin.startswith("cartobot") else None,
+                    "historical_evidence": spec.get("evidence"),
+                },
+                "evidence": [],
+                "embedded_reference": True,
+            })
+
+        for spec in PHASE3B_PLAYER_CLAIM_SEEDS:
+            append(spec, origin="player_supplied", source_type="player",
+                   source_table="embedded_player_reference", confidence=0.30,
+                   evidence_class="player_supplied_unverified", source_topic="player knowledge brief")
+        for spec in EMPIRICAL_2026_12_05_SEEDS:
+            append(spec, origin="historical_empirical_log", source_type="empirical",
+                   source_table="embedded_historical_log_reference", confidence=0.45,
+                   evidence_class="historical_log_not_live_verified",
+                   source_topic="2026-12-05#19-35-30.txt")
+        for spec in CARTOBOT_KNOWLEDGE_SEEDS:
+            origin = str(spec.get("knowledge_origin") or "unverified").strip().lower()
+            append(spec, origin=origin, source_type="help" if origin == "documented" else "player",
+                   source_table="embedded_cartobot_reference", confidence={
+                       "cartobot_tested": 0.45, "documented": 0.40,
+                       "inferred": 0.25, "unverified": 0.20,
+                   }.get(origin, 0.20),
+                   evidence_class="historical_cartobot_not_live_verified",
+                   source_topic=f"cartobot:{origin}")
+        return rows
 
     # ------------------------------------------------------------------
     # Empirical & Experimental Feedback, Contradictions & Live Guidance
@@ -2661,6 +2739,11 @@ class KnowledgeManager:
             include_inactive=False,
             include_evidence=False,
             limit=200,
+        )
+        raw_claims.extend(
+            claim for claim in self.get_embedded_reference_claims(norm_subj)
+            if (domain is None or claim.get("domain") == str(domain).strip().lower())
+            and (predicate is None or claim.get("predicate") == str(predicate).strip().lower())
         )
         claims: list[dict[str, Any]] = []
         cls_low = class_name.strip().lower() if class_name else None
