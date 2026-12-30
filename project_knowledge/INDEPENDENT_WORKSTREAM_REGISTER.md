@@ -184,8 +184,8 @@ The new criteria remain BLOCKED until each exact criterion-specific packet is in
 
 ## Independent final verification record — 2026-12-30
 
-**Assessment timestamp (UTC, canonical):** 2026-12-30T02:11:11Z.  
-**Supplementary local time:** 2026-12-29T21:11:11-05:00 [America/Detroit].  
+**Assessment timestamp (UTC, canonical):** 2026-12-30T02:11:11Z.
+**Supplementary local time:** 2026-12-29T21:11:11-05:00 [America/Detroit].
 **Timestamp evidence:** time service returned `2026-12-29T20:11:11-06:00`; conversion gives `2026-12-30T02:11:11Z`, and the declared America/Detroit winter offset gives `2026-12-29T21:11:11-05:00`.
 
 ### Corrected AC-003 boundary
