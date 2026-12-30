@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 from dod_bot_pkg.db import BotDatabase
 from dod_bot_pkg.catalogue import CatalogueManager
+from dod_bot_pkg.equipment import EquipmentManager
 from dod_bot_pkg.ladder import AreaLadderManager
 from dod_bot_pkg.quests import DEFAULT_QUEST_PATTERNS, QuestManager
 from dod_bot_pkg.supplies import SEEDED_SUPPLIES, SuppliesManager
@@ -50,6 +51,14 @@ class TestStaticReferenceCatalogs(unittest.TestCase):
             manager.get_reference_gear_sources("iron helmet")[0]["item_name"],
             "an iron helmet",
         )
+
+
+    def test_equipment_guidance_can_retrieve_historical_gear_sources_without_executing_them(self) -> None:
+        manager = EquipmentManager(self.db, object())
+        rows = manager.get_repository_item_sources("iron helmet")
+        self.assertTrue(any(r["item_name"] == "an iron helmet" for r in rows))
+        self.assertTrue(all(r.get("executable") is False for r in rows))
+        self.assertEqual(self.db.get_gear_sources(), [])
 
     def test_default_quest_patterns_are_runtime_fallback_without_db_rows(self) -> None:
         manager = QuestManager(self.db, object(), object())
