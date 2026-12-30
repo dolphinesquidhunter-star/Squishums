@@ -203,7 +203,7 @@ class PersistentKnowledgeStore:
     def get_class_skills(
         self, class_name: str, *, max_level: Optional[int] = None
     ) -> list[dict[str, Any]]:
-        """Return historical class SLIST catalogue rows as non-executable reference evidence."""
+        """Return historical class SLIST rows with their source-line evidence, never as executable commands."""
         if not self._table_exists("skills"):
             return []
         columns = self._columns("skills")
@@ -211,21 +211,62 @@ class PersistentKnowledgeStore:
         if not required.issubset(columns):
             return []
         optional = [name for name in ("min_pos", "required_style") if name in columns]
-        selected = ['"class"', '"type"', '"level"', '"name"', '"adept_pct"']
-        selected.extend(f'"{name}"' for name in optional)
-        sql = "SELECT " + ", ".join(selected) + ' FROM "skills" WHERE LOWER("class")=LOWER(?)'
+        selected = [
+            's."class" AS "class"',
+            's."type" AS "type"',
+            's."level" AS "level"',
+            's."name" AS "name"',
+            's."adept_pct" AS "adept_pct"',
+        ]
+        selected.extend(f's."{name}" AS "{name}"' for name in optional)
+        evidence_columns = (
+            self._columns("slist_skill_source_evidence")
+            if self._table_exists("slist_skill_source_evidence")
+            else set()
+        )
+        evidence_fields = {
+            "source_path": "source_path",
+            "source_sha256": "source_sha256",
+            "source_line_start": "source_line_start",
+            "source_line_end": "source_line_end",
+            "source_raw_text": "raw_text",
+            "evidence_class": "evidence_class",
+            "captured_at": "captured_at",
+        }
+        evidence_join = (
+            'LOWER(ev."class_name")=LOWER(s."class") '
+            'AND LOWER(ev."skill_type")=LOWER(s."type") '
+            'AND CAST(ev."skill_level" AS INTEGER)=CAST(s."level" AS INTEGER) '
+            'AND LOWER(ev."skill_name")=LOWER(s."name")'
+        )
+        if {"class_name", "skill_type", "skill_level", "skill_name"}.issubset(evidence_columns):
+            for alias, column in evidence_fields.items():
+                if column not in evidence_columns:
+                    continue
+                selected.append(
+                    f'(SELECT ev."{column}" FROM "slist_skill_source_evidence" AS ev '
+                    f'WHERE {evidence_join} '
+                    f'ORDER BY COALESCE(ev."captured_at",\'\') DESC, ev."source_line_start" LIMIT 1) '
+                    f'AS "{alias}"'
+                )
+        sql = (
+            "SELECT " + ", ".join(selected)
+            + ' FROM "skills" AS s WHERE LOWER(s."class")=LOWER(?)'
+        )
         args: list[Any] = [str(class_name or "").strip()]
         if max_level is not None:
-            sql += ' AND CAST("level" AS INTEGER)<=?'
+            sql += ' AND CAST(s."level" AS INTEGER)<=?'
             args.append(int(max_level))
-        sql += ' ORDER BY CAST("level" AS INTEGER), LOWER("name") LIMIT 3000'
+        sql += ' ORDER BY CAST(s."level" AS INTEGER), LOWER(s."name") LIMIT 3000'
         try:
-            rows = self.conn.execute(sql, tuple(args)).fetchall()
+            cursor = self.conn.execute(sql, tuple(args))
+            rows = cursor.fetchall()
+            result_columns = [description[0] for description in cursor.description or ()]
         except sqlite3.Error:
             return []
         result: list[dict[str, Any]] = []
         for row in rows:
-            item = dict(row)
+            item = dict(row) if hasattr(row, "keys") else dict(zip(result_columns, row))
             item["class"] = str(item.get("class") or class_name)
             item["type"] = str(item.get("type") or "Skill")
             item["level"] = int(item.get("level") or 1)
@@ -233,7 +274,11 @@ class PersistentKnowledgeStore:
             item["adept_pct"] = int(item.get("adept_pct") or 95)
             item["min_pos"] = item.get("min_pos")
             item["required_style"] = item.get("required_style")
-            item["source_provenance"] = "historical_slist_capture"
+            item["source_provenance"] = (
+                str(item.get("evidence_class") or "historical_slist_capture")
+                if item.get("source_path")
+                else "historical_sidecar_class_skill_catalogue"
+            )
             item["verification_status"] = "historical_not_live_verified"
             item["catalogue_only"] = True
             item["executable"] = False
