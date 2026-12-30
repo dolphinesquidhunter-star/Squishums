@@ -39,7 +39,7 @@ class TestSkillsManager(unittest.TestCase):
         start = next(i for i, line in enumerate(lines) if re.match(r"^\s*slist\s+angel\s*$", line.strip(), re.I))
         end = next(
             i for i in range(start + 1, len(lines))
-            if re.match(r"^\s*slist\s+[A-Za-z]+\s*$", line.strip(), re.I)
+            if re.match(r"^\s*slist\s+[A-Za-z]+\s*$", lines[i].strip(), re.I)
         )
         partial_path = Path(self.tmp.name) / "partial-slist.txt"
         partial_path.write_text("".join(lines[:start] + lines[end:]), encoding="utf-8")
