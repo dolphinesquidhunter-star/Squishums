@@ -2387,7 +2387,7 @@ class SuppliesManager:
                                     "Shop buy confirmation lacked a verified inventory increase for %s; "
                                     "leaving purchase accounting unchanged", item_name_for_delta
                                 )
-                            continue
+                                continue
                             self._debit_currency(live_price, cur_unit)
                             self.db.upsert_consumable(
                                 item_key=c["item_key"],
