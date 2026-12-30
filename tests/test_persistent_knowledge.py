@@ -109,7 +109,8 @@ class TestPersistentKnowledgeStore(unittest.TestCase):
         self.assertTrue(ctx["spells"])
         self.assertIn("Mage", ctx["class_catalogue"]["classes"])
         self.assertEqual(ctx["drops"][0]["item_name"], "an orc ring")
-        self.assertTrue(ctx["quests"])
+        self.assertEqual(ctx["quests"], [])  # No Arravale-linked quest is present in this fixture.
+        self.assertEqual(self.store.search_quests("goblin")[0]["title"], "Goblin Quest")
         self.assertEqual(ctx["shops"]["source_table_counts"], {"shops": 0, "shop_items": 0})
         self.assertEqual(ctx["prices"], [])
         self.assertIn("npc_instructions_rows", ctx["trainers"]["coverage"])
@@ -223,7 +224,7 @@ class TestPlannerPersistentArchiveIntegration(unittest.TestCase):
             ranked = planner._rank_in_room_mobs(["a cave rat"], {"level": 4, "room_key": "100"})
             selected = ranked[0][3]
             result = asyncio.run(gate.send(f"consider {selected}", respect_cooldown=False))
-            self.assertTrue(result.success)
+            self.assertEqual(result.outcome, "ok")
             self.assertEqual(sent, [f"consider {selected}"])
         finally:
             db.close()
