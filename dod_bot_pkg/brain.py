@@ -1650,15 +1650,6 @@ class BotBrain:
         "mobs": 1,
         "items": 1,
         "quests": 1,
-        "cartobot_areas": 46,
-        "cartobot_rooms": 2500,
-        "cartobot_exits": 6000,
-        "cartobot_mobs": 800,
-        "cartobot_items": 700,
-        "cartobot_repository_records": 5900,
-        "map_svg": 46,
-        "map_dot": 15,
-        "screenshot": 124,
         "knowledge_claims": 100,
         "world_knowledge_entries": 100,
         "quest_catalog": 1,
@@ -1754,6 +1745,11 @@ class BotBrain:
         repository_counts: dict[str, int] = {}
         repository_conn = self.persistent_knowledge.conn
         for key, table in (
+            ("cartobot_areas", "cartobot_areas"),
+            ("cartobot_rooms", "cartobot_rooms"),
+            ("cartobot_exits", "cartobot_exits"),
+            ("cartobot_mobs", "cartobot_mobs"),
+            ("cartobot_items", "cartobot_items"),
             ("cartobot_repository_records", "cartobot_repository_records"),
             ("cartobot_repository_map_assets", "cartobot_repository_map_assets"),
             ("search_documents", "squishums_search_documents"),
@@ -1773,8 +1769,25 @@ class BotBrain:
                     repository_counts[key] = 0
             except Exception:
                 repository_counts[key] = 0
+        for asset_type in ("map_svg", "map_dot", "screenshot"):
+            try:
+                row = repository_conn.execute(
+                    "SELECT COUNT(*) FROM cartobot_repository_map_assets WHERE asset_type = ?",
+                    (asset_type,),
+                ).fetchone()
+                repository_counts[asset_type] = int(row[0]) if row else 0
+            except Exception:
+                repository_counts[asset_type] = 0
         repository_thresholds = {
+            "cartobot_areas": 46,
+            "cartobot_rooms": 2500,
+            "cartobot_exits": 6000,
+            "cartobot_mobs": 800,
+            "cartobot_items": 700,
             "cartobot_repository_records": 5900,
+            "map_svg": 46,
+            "map_dot": 15,
+            "screenshot": 124,
             "cartobot_repository_map_assets": 185,
             "search_documents": 1000,
             "query_templates": 5,
@@ -1784,6 +1797,10 @@ class BotBrain:
             for key, minimum in repository_thresholds.items()
             if repository_counts.get(key, 0) < minimum
         ]
+        # Repository/Cartobot evidence belongs to the configured read-only
+        # knowledge store, not necessarily the operational gameplay database.
+        # Keep it a startup requirement, but report it under its own namespace.
+        missing.extend(f"repository_{item}" for item in repository_missing)
         return {
             "status": "ready" if not missing else ("empty" if not any(counts.values()) else "partial"),
             "ready": not missing,
