@@ -238,4 +238,3 @@ def reconcile_cartobot_with_local(
         db.conn.commit()
     db.invalidate_edges_cache()
     return counts
-
