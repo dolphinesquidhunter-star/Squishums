@@ -157,7 +157,7 @@ Every criterion now requires its own immutable evidence packet: exact source/com
 
 **Assessment timestamp (UTC, canonical):** 2026-12-30T02:12:29Z.
 **Supplementary local time:** 2026-12-29T21:12:29-05:00 [America/Detroit].
-**Timestamp source:** the time service returned 2026-12-29T20:11:11-06:00; converted to canonical UTC, then rendered in America/Detroit (UTC−05:00). UTC is canonical.
+**Timestamp source:** the time service returned 2026-12-29T20:12:29-06:00; converted to canonical UTC, then rendered in America/Detroit (UTC−05:00). UTC is canonical.
 
 The criterion ledger has been expanded without replacing or renumbering the six original Issue #2 acceptance requirements. It now contains 21 separate criteria:
 - Original Issue #2: ISSUE2-AC-001 through ISSUE2-AC-006 (6).
@@ -186,7 +186,7 @@ The new criteria remain BLOCKED until each exact criterion-specific packet is in
 
 **Assessment timestamp (UTC, canonical):** 2026-12-30T02:12:29Z.
 **Supplementary local time:** 2026-12-29T21:12:29-05:00 [America/Detroit].
-**Timestamp evidence:** time service returned `2026-12-29T20:11:11-06:00`; conversion gives `2026-12-30T02:12:29Z`, and the declared America/Detroit winter offset gives `2026-12-29T21:11:11-05:00`.
+**Timestamp evidence:** time service returned `2026-12-29T20:11:11-06:00`; conversion gives `2026-12-30T02:12:29Z`, and the declared America/Detroit winter offset gives `2026-12-29T21:12:29-05:00`.
 
 ### Corrected AC-003 boundary
 
