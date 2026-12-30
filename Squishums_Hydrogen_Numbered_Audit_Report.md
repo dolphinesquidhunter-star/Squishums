@@ -2180,3 +2180,8 @@ This section records subsequent implementation work without changing the origina
 - The exact-head CI run observed at bb8a07c8 had passed the targeted subsystem groups and was running the complete Python suite at last inspection. It predates the later bootstrap, Ankheg and workflow-path commits. Therefore it does not verify the latest branch head. No green exact-head CI result is claimed here.
 - These changes do not close all S1 findings. Bootstrap route/chest and recall semantics, remaining boss-combat result/heal/escape proof, survival false-success paths, area-readiness unknown-state behavior, and full live progression/remort remain open for independent verification and remediation.
 - No live-game evidence, level-100 checkpoint, or remort completion is claimed. Continue with exact-head CI and caller-level review before considering this draft mergeable.
+
+
+### Additional Ankheg healing-safety correction
+- The farming loop no longer sends a raw heal command or decrements a consumable solely because CommandGate accepted the transport command. If the combat callback returns victory but current survival state still requires healing, the cycle stops with `heal_not_verified_by_combat_callback`; the callback must own and verify healing before farming can continue.
+- Regression test: `test_ankheg_farm_stops_when_healing_is_not_verified_by_combat_callback` (commit `12c0cbed`). Implementation commit: `3a79fa46`. This code change has a CI run in progress; the test commit is newer than that run, so the final exact head remains unverified.
