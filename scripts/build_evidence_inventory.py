@@ -287,6 +287,14 @@ def build_inventory(root: Path) -> dict[str, Any]:
             }
             for number in (3, 7, 8, 9, 10, 11, 14)
         ],
+        {
+            "source_id": "cartobot_src_3_user_library",
+            "unit_kind": "archive_member",
+            "unit_count": 6,
+            "sha256": "23fa681d32e48fb683243a11c573c7abf35ce71676510c53c0703381f0c93fee",
+            "disposition": "UNPROCESSED",
+            "note": "Authoritative user Library file cartobot-src (3).zip; SHA-256 verified from the exact 228,548-byte archive. Six non-directory source members are present. It is not tracked in the Git repository and must not be replaced by the older embedded Cartobot fallback.",
+        },
     ]
     external_units = sum(int(item["unit_count"]) for item in external_sources)
     total_units = tracked_units + external_units
@@ -331,8 +339,8 @@ def build_inventory(root: Path) -> dict[str, Any]:
             },
             {
                 "source_id": "cartobot_src_3",
-                "status": "REPORTED_ABSENT",
-                "note": "Project notes identify Cartobot (3) as absent on disk; available Cartobot source files are fallbacks.",
+                "status": "AVAILABLE_IN_USER_LIBRARY_NOT_TRACKED",
+                "note": "Exact user Library file cartobot-src (3).zip is available and verified (228,548 bytes; SHA-256 23fa681d32e48fb683243a11c573c7abf35ce71676510c53c0703381f0c93fee). It is not present in the repository checkout; keep it authoritative for source comparison and do not substitute the older embedded fallback.",
             },
             {
                 "source_id": "local_credentials",
@@ -360,7 +368,7 @@ def build_inventory(root: Path) -> dict[str, Any]:
                 p for p in git_files if p.lower().endswith((".db", ".sqlite", ".sqlite3"))
             ),
             "expected_but_not_tracked": [
-                {"path": p, "tracked": p in git_files, "exists_in_checkout": (root / p).exists(), "ignored": p in ignored_paths} for p in EXPECTED_BUT_NOT_TRACKED
+                {"path": p, "tracked": p in git_files, "exists_in_checkout": (root / p).exists(), "ignored": p in ignored_paths, "available_in_user_library": p == "cartobot-src (3).zip"} for p in EXPECTED_BUT_NOT_TRACKED
             ],
         },
     }
