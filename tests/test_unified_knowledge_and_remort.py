@@ -106,8 +106,10 @@ class UnifiedKnowledgeAndRemortTests(unittest.TestCase):
             self.assertIsNone(brain.db.get_room(rk_phantom))
             self.assertIsNotNone(brain.db.get_room(rk_clean_1715))
 
+            changes_before_reconciliation = brain.db.conn.total_changes
             rec = reconcile_cartobot_with_local(brain.db, world_intel=brain.world_intel)
             self.assertIsInstance(rec, dict)
+            self.assertEqual(brain.db.conn.total_changes, changes_before_reconciliation)
 
             # Verify WorldMapper.navigate_to walks clean #1715 -> #1716 via CommandGate
             sent_cmds: list[str] = []
