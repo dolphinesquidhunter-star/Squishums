@@ -2304,3 +2304,11 @@ This section records subsequent implementation work without changing the origina
 - Added `_room_trigger_verified`, requiring both command execution and a verified room change. The travel branch now records failure/recovery unless both are true.
 - Added `test_room_trigger_result_requires_verified_room_change`; orchestrator code/test paths are already included in the functional workflow filter.
 - Commits: `c2cc238d` (runtime), `446e7a1a` (test).
+
+
+### Rest/sleep posture false-success correction — 2026-12-30
+- A further call-site audit found `rest_or_sleep_safe` updated stored posture to `sleeping` or `resting` from CommandGate `outcome == "ok"` alone. In the fever branch it also returned `mode="resting"` without verifying the rest response. A generic `Ok.` could therefore mutate posture without a server-confirmed state change.
+- Added `_sleep_confirmed` and reused the separate `_rest_confirmed` helper. Sleep/rest posture is now updated only on recognized success text; unrecognized replies return `mode="unconfirmed"` and leave the prior position unchanged. Fever fallback also reports whether rest was actually confirmed.
+- Added direct sleep-pattern tests and `test_generic_sleep_and_rest_acknowledgements_do_not_change_posture`, which verifies generic `Ok.` responses do not mutate a standing character's posture.
+- Commits: `5af8a354` (runtime), `54e0faae` (tests). `tests/test_survival.py` is already included in the functional workflow filter.
+- This strict text recognition may reject legitimate server wording not yet captured in fixtures; do not broaden it without transcript evidence.
