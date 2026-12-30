@@ -12,7 +12,7 @@ The authoritative Cartobot reference for this work is the user-provided Library 
 - `cartobot/README.md`: 215,357 bytes, 1,637 lines, SHA-256 `539d838954eaa1e5c8c2599902b4f2bea503889d72bfc8c060a313fd7203c9ca`
 - Other members: `render_map.py`, `html_pages.py`, `quotes.py`, and `html.sh`.
 
-The repository's tracked `cartobot/dodbot.py` and README are different fallback versions. They must not be described as source (3), and source (3) must not be replaced by the fallback. The exact source (3) archive remains in the user's Library and is not tracked in the repository.
+As of PR #14 commit `4a9c2ee270656afd4a24fc4d0b6af71db13119ca`, the tracked `cartobot/dodbot.py` and `cartobot/README.md` have been replaced with the exact source-(3) members. The other four files already matched and were left byte-for-byte unchanged. `tests/test_cartobot_source3_provenance.py` now pins the byte sizes and SHA-256 hashes of all six members. The authoritative ZIP remains in the user's Library; only its extracted source files are tracked in Git.
 
 ## Non-negotiable data contract
 
