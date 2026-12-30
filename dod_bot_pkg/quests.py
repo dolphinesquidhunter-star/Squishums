@@ -2125,9 +2125,7 @@ class QuestManager:
         patterns = self.db.get_quest_patterns(include_unverified=False)
         # Immutable defaults remain available even when no pattern rows are pre-populated.
         # Stored learned patterns take precedence; defaults are never written into SQLite.
-        seen_types = {str(p.get("quest_type") or "") for p in patterns}
         for reference in DEFAULT_QUEST_PATTERNS:
-            if reference["quest_type"] not in seen_types:
                 patterns.append({
                     "id": None,
                     "quest_type": reference["quest_type"],
