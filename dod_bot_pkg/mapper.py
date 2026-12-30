@@ -3447,11 +3447,13 @@ class WorldMapper:
         target_area = str(chosen.get("dest_area") or chosen.get("destination_area") or "").strip().lower()
         observed_area = str((dest_room or {}).get("area") or "").strip().lower()
         room_changed = bool(new_key and new_key != cur_key)
+        has_planned_destination = bool(target_room_key or target_area)
         completed = bool(
             room_changed
             and (
                 (target_room_key and new_key == target_room_key)
                 or (target_area and observed_area == target_area)
+                or (not has_planned_destination and docked)
             )
         )
         if completed:
