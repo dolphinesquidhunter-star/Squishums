@@ -2306,7 +2306,6 @@ class BotBrain:
                 body_plain=unboxed,
             )
             if hasattr(self, "world_intel") and self.world_intel is not None:
-                self.world_intel.extract_help_entry(topic)
             if hasattr(self, "knowledge") and self.knowledge is not None:
                 self.knowledge.extract_help_topic(
                     {
