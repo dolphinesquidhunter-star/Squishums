@@ -2202,3 +2202,12 @@ This section records subsequent implementation work without changing the origina
 - CI path filters now include `tests/test_hobgoblin_keep.py`, so the revised farm-cycle fixture is exercised by the functional workflow.
 - New commits include `acb3c303` (no-MinPos posture semantics), `38e2c7b6` (unknown-HP percentage handling), `0451354f` (ad-hoc transport verification), `53765ff7` (posture test expectation), `531407ac` (unknown-HP test), `193f4790` (verified Ankheg mapper fixture), `273464ea` (CI path filter), and `b3722d5a` (absolute burst danger with unknown HP maximum).
 - Exact-head verification remains pending. Runs `52836554648` (workflow path filter revision) and `52836596613` (latest code revision) were queued/in progress at report update. Earlier overlapping runs are on older commits and cannot certify the current head. No merge readiness or live MUD validation is claimed.
+
+
+### Combat spell-healing false-success correction — 2026-12-30
+- Caller-level trace: `CombatEngine.run_combat_step` invokes `BossEngine.decide_survival_action`, then `CombatEngine._try_combat_heal`. The latter previously treated any CommandGate `outcome == "ok"` as a successful spell heal. CommandGate's generic failure registry does not cover every spell-specific refusal/failure line (e.g. `You fail to cast cure serious.`), so transport acceptance could be misreported as `healed`.
+- Corrected `_try_combat_heal` for non-consumable heals: reject any line matching parser `COMBAT_SKILL_FAIL_RE`; require at least one explicit `COMBAT_HEAL_RE` or `COMBAT_REGEN_RE` line before returning a healed outcome. Consumables retain their existing stomach-full, no-effect and permanent-refusal checks.
+- Added regression `test_combat_spell_heal_requires_explicit_server_success` in `tests/test_bosses.py`; test path added to functional CI filters.
+- Commits: `616a7db5` (runtime), `928f9509` (regression), `74997404` (CI path).
+- Remaining caveat: success recognition is intentionally fail-closed. Any legitimate server heal wording not represented by the parser's current heal/regeneration patterns will be treated as unverified and will not be reported as healed. Such wording should be captured from live output and added with a fixture before allowing it.
+- This is an offline code-path correction, not live-game proof. Exact-head CI after these commits is pending.
