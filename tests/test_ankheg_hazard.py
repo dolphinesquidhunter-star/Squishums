@@ -371,5 +371,28 @@ class TestGorstalYigosAndAnkhegHazard(unittest.TestCase):
         self.assertIn("target_room_missing", missing_room["failed_checks"])
 
 
+    def test_ankheg_farm_refuses_unverified_direct_transport_movement(self) -> None:
+        sent: list[str] = []
+
+        async def transport(command: str) -> list[str]:
+            sent.append(command)
+            return ["Ok."]
+
+        gate = CommandGate(self.db, transport)
+        surv = SurvivalPlanner(self.db, gate)
+        bosses = BossEngine(self.db, gate, surv)
+
+        result = asyncio.run(
+            bosses.run_ankheg_farm_cycle(
+                combat_fn=lambda: {"outcome": "victory"},
+                target_room_key=self.r_ankheg,
+                mapper=None,
+            )
+        )
+        self.assertFalse(result["ran"])
+        self.assertEqual(result["stop_reason"], "verified_mapper_required")
+        self.assertEqual(sent, [])
+
+
 if __name__ == "__main__":
     unittest.main()
