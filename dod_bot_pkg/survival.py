@@ -3054,7 +3054,7 @@ class SurvivalPlanner:
                 try:
                     bres = await self.gate.send(bcmd, cooldown_key=f"survival:remote_buy_heal:{kw}")
                     if bres.outcome == "ok":
-                        buy_text = "\\n".join(strip_ansi(line) for line in (bres.lines or []))
+                        buy_text = "\n".join(strip_ansi(line) for line in (bres.lines or []))
                         if SHOP_BUY_REFUSE_RE.search(buy_text) or not SHOP_BUY_CONFIRM_RE.search(buy_text):
                             failed[need] = "purchase_unconfirmed"
                             continue
@@ -3104,7 +3104,7 @@ class SurvivalPlanner:
                 if bres.outcome != "ok":
                     failed[need] = bres.failure_reason or bres.outcome
                     continue
-                buy_text = "\\n".join(strip_ansi(line) for line in (bres.lines or []))
+                buy_text = "\n".join(strip_ansi(line) for line in (bres.lines or []))
                 if SHOP_BUY_REFUSE_RE.search(buy_text) or not SHOP_BUY_CONFIRM_RE.search(buy_text):
                     failed[need] = "purchase_unconfirmed"
                     continue
