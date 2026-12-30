@@ -94,6 +94,31 @@ def _unit_metadata(path: Path, raw: bytes) -> dict[str, Any]:
 
 
 
+
+def _repository_file_metadata(rel: str, raw: bytes) -> dict[str, Any]:
+    """Account for every tracked repository file, including code and binary assets."""
+    try:
+        decoded = raw.decode("utf-8-sig")
+        encoding = "utf-8-sig" if raw.startswith(b"\xef\xbb\xbf") else "utf-8"
+        line_count = len(decoded.splitlines())
+        file_kind = "text"
+    except UnicodeDecodeError:
+        encoding = "binary"
+        line_count = None
+        file_kind = "binary"
+    return {
+        "path": rel,
+        "suffix": Path(rel).suffix.lower(),
+        "size_bytes": len(raw),
+        "sha256": hashlib.sha256(raw).hexdigest(),
+        "encoding": encoding,
+        "line_count": line_count,
+        "file_kind": file_kind,
+        "evidence_scope": is_evidence_path(rel),
+    }
+
+
+
 VALID_DISPOSITIONS = {
     "useful", "duplicate", "irrelevant_with_reason",
     "conflicting", "ambiguous", "parse_failure",
@@ -218,7 +243,13 @@ def _read_disposition_ledger(root: Path) -> tuple[Path, list[dict[str, Any]]]:
 
 def build_inventory(root: Path) -> dict[str, Any]:
     tracked = _git("ls-files", "-z").split("\0")
-    paths = sorted(p for p in tracked if p and is_evidence_path(p))
+    tracked_paths = sorted(p for p in tracked if p)
+    repository_files = [
+        _repository_file_metadata(rel, (root / rel).read_bytes())
+        for rel in tracked_paths
+    ]
+    untracked_paths = [p for p in _git("ls-files", "--others", "--exclude-standard", "-z").split("\0") if p]
+    paths = sorted(p for p in tracked_paths if is_evidence_path(p))
     entries: list[dict[str, Any]] = []
     for rel in paths:
         path = root / rel
@@ -284,6 +315,8 @@ def build_inventory(root: Path) -> dict[str, Any]:
             "note": "Live verification is separate from offline integration and requires explicit live evidence references.",
         },
         "files": entries,
+        "repository_files": repository_files,
+        "untracked_files": sorted(untracked_paths),
         "external_sources": external_sources,
         "unavailable_or_untracked_sources": [
             {
@@ -309,6 +342,10 @@ def build_inventory(root: Path) -> dict[str, Any]:
         ],
         "summary": {
             "file_count": len(entries),
+            "repository_file_count": len(repository_files),
+            "repository_total_bytes": sum(int(item["size_bytes"]) for item in repository_files),
+            "repository_text_line_count": sum(int(item["line_count"] or 0) for item in repository_files),
+            "untracked_file_count": len(untracked_paths),
             "tracked_file_unit_count": tracked_units,
             "external_discussion_unit_count": external_units,
             "unit_count": total_units,
