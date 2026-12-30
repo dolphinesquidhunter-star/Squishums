@@ -200,7 +200,9 @@ def build_snapshot(capture_root: Path) -> tuple[dict[str, Any], dict[str, Any], 
     exits: list[dict[str, Any]] = []
     room_source_map: list[dict[str, Any]] = []
     vnums_path = paths["vnums"].as_posix()
-    for row in unique_by_key(raw["vnums"], lambda x: x.get("vnum"), vnums_path, rejects):
+    accepted_vnums = unique_by_key(raw["vnums"], lambda x: x.get("vnum"), vnums_path, rejects)
+    exit_source_map: list[dict[str, Any]] = []
+    for row in accepted_vnums:
         try:
             vnum = int(row["vnum"])
         except Exception:
@@ -237,6 +239,13 @@ def build_snapshot(capture_root: Path) -> tuple[dict[str, Any], dict[str, Any], 
                 "is_locked": edge.get("is_locked", False),
                 "is_incomplete": edge.get("is_incomplete", False),
                 "raw_token": edge.get("raw_token", ""),
+            })
+            exit_source_map.append({
+                "source_path": vnums_path,
+                "source_line": row.get("_source_line"),
+                "source_line_sha256": row.get("_source_line_sha256"),
+                "destination_table": "cartobot_exits",
+                "destination_key": {"from_vnum": vnum, "direction": edge["direction"]},
             })
 
     mobs_path = paths["mobs"].as_posix()
@@ -333,23 +342,72 @@ def build_snapshot(capture_root: Path) -> tuple[dict[str, Any], dict[str, Any], 
         "items": items,
         "passages": passages,
     }
+    accepted_area_keys = {str(x.get("area") or "").casefold(): x for x in areas}
+    area_source_map = [
+        {
+            "source_path": paths["areas"].as_posix(),
+            "source_line": row.get("_source_line"),
+            "source_line_sha256": row.get("_source_line_sha256"),
+            "destination_table": "cartobot_areas",
+            "destination_key": {"area": row.get("area"), "slug": slugify(row.get("area"))},
+        }
+        for row in areas_raw
+        if str(row.get("area") or "").casefold() in accepted_area_keys
+        and row.get("_source_line") == next(
+            (x.get("_source_line") for x in areas_raw
+             if str(x.get("area") or "").casefold() == str(row.get("area") or "").casefold()), None
+        )
+    ]
+    death_source_map = [
+        {
+            "source_path": paths["death-rooms"].as_posix(),
+            "source_line": row.get("_source_line"),
+            "source_line_sha256": row.get("_source_line_sha256"),
+            "destination_table": "cartobot_rooms",
+            "destination_key": {"vnum": int(row["vnum"])},
+            "contributes_field": "danger",
+        }
+        for row in raw["death-rooms"] if str(row.get("vnum") or "").isdigit()
+    ]
+    frontier_source_map = [
+        {
+            "source_path": paths["unexplored-exit-rooms"].as_posix(),
+            "source_line": row.get("_source_line"),
+            "source_line_sha256": row.get("_source_line_sha256"),
+            "destination_table": "cartobot_rooms",
+            "destination_key": {"vnum": int(row["vnum"])},
+            "contributes_field": "unexplored",
+        }
+        for row in raw["unexplored-exit-rooms"] if str(row.get("vnum") or "").isdigit()
+    ]
+    dashboard_source_map = [
+        {
+            "source_path": dashboard_path.as_posix(),
+            "source_json_pointer": f"/known_passages/{idx}",
+            "destination_table": "cartobot_passages",
+            "destination_key": {
+                "passage_key": "cartobot-passage:" + sha256_bytes(
+                    json.dumps(row, sort_keys=True).encode("utf-8")
+                )[:32]
+            },
+        }
+        for idx, row in enumerate(dashboard.get("known_passages", []) if isinstance(dashboard, dict) else [])
+        if row.get("destination")
+    ]
     source_mapping = [
+        *area_source_map,
         *room_source_map,
+        *exit_source_map,
+        *death_source_map,
+        *frontier_source_map,
         *mob_source_map,
         *item_source_map,
-        *[
-            {
-                "source_path": paths["areas"].as_posix(),
-                "source_line": row.get("_source_line"),
-                "source_line_sha256": row.get("_source_line_sha256"),
-                "destination_table": "cartobot_areas",
-                "destination_key": {"slug": slugify(row.get("area"))},
-            }
-            for row in areas_raw if row.get("area")
-        ],
+        *dashboard_source_map,
     ]
+    source_manifest["source_to_record"] = source_mapping
+    source_manifest["record_counts"] = {k: len(v) for k, v in data.items()}
     return data, {
-        "files": source_manifest,
+        "files": {k: v for k, v in source_manifest.items() if k not in {"source_to_record", "record_counts"}},
         "source_to_record": source_mapping,
         "record_counts": {k: len(v) for k, v in data.items()},
         "death_room_markers": len(death_vnums),
