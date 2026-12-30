@@ -40,6 +40,12 @@ Issue: [#2 — Integrate gameplay evidence into Botbrain with measurable coverag
 
 - **Verbatim requirement:** "A reproducible source inventory and line/record coverage report exists, with hashes and explicit exclusions."
 - **Status:** **BLOCKED**.
+- **Expected outcome:** Every in-scope source unit is inventoried with exact source identity/hash, unit type/count, parse state, explicit exclusion/unavailable status and deterministic coverage totals.
+- **Evidence required:** Pinned inventory JSON; per-source hashes and counts; full external/untracked search records; exclusions; command/stdout/stderr/exit codes; repeated-run comparison; SHA-256 manifest.
+- **Exact source files / records / assets:** `scripts/build_evidence_inventory.py`; `tests/test_evidence_inventory.py`; Git index/tree and listed gameplay/help/Cartobot/map files; Issue/PR discussion units; `EVIDENCE_DISPOSITIONS.jsonl`.
+- **Current observed result:** PR #7 body reports 243 files, 71,583 tracked units, 5 external discussion units, 71,588 total units and zero parse failures. That is a historical authored summary, not current raw output.
+- **Assessment timestamp/version:** UTC `2026-12-30T02:04:44Z`; supplementary local `2026-12-29T21:04:44-05:00 [America/Detroit]`; reviewed from branch head `80e3533eae06ab9dbc6f2aaaf776c57a495df004`.
+
 - **Evidence references (candidate/background evidence, not sufficient to pass):**
   - Generator: `scripts/build_evidence_inventory.py` at PR #7 head `499a8541a737eabca4a0f4ecaf866b67de74bd4`, blob `bfb36f9c7504c4a0b7f119f3917220e032a4cd84`.
   - Tests: `tests/test_evidence_inventory.py` at the same head, blob `d28646e8feec0a2b1d37493c41cb89e569579db4`.
@@ -64,6 +70,12 @@ Issue: [#2 — Integrate gameplay evidence into Botbrain with measurable coverag
 
 - **Verbatim requirement:** "Every useful claim has exact provenance, confidence/evidence class, and a documented runtime/help consumer or reason it is not used."
 - **Status:** **BLOCKED**.
+- **Expected outcome:** Every useful claim has an exact source hash/range, confidence/evidence class, destination identity or justified non-use reason, provenance and specific runtime/help consumer; all unresolved units remain visible.
+- **Evidence required:** Complete range/hash-bound disposition ledger; claim-level provenance and confidence; destination PK and consumer map; reproducible SQL/runtime traces; output/exit-code packet.
+- **Exact source files / records / assets:** `EVIDENCE_DISPOSITIONS.jsonl`; `KNOWLEDGE_INTEGRATION_LEDGER.md`; inventory generator; `dod_bot_pkg/` consumer modules; destination DB provenance tables.
+- **Current observed result:** PR #7 body reports 0/71,588 semantically dispositioned and functional integration unmeasured. This is a historical PR-authored summary, not a populated claim-by-claim packet.
+- **Assessment timestamp/version:** UTC `2026-12-30T02:04:44Z`; supplementary local `2026-12-29T21:04:44-05:00 [America/Detroit]`; reviewed from branch head `80e3533eae06ab9dbc6f2aaaf776c57a495df004`.
+
 - **Evidence references:** `project_knowledge/EVIDENCE_DISPOSITIONS.md`; expected machine ledger `project_knowledge/EVIDENCE_DISPOSITIONS.jsonl`; `project_knowledge/KNOWLEDGE_INTEGRATION_LEDGER.md`; inventory generator `scripts/build_evidence_inventory.py`; PR #7 [run 52455414788](https://github.com/dolphinesquidhunter-star/Squishums/actions/runs/52455414788). Required packet target: `project_knowledge/evidence/ISSUE2-AC-002/` (not yet present).
 - **Exact sources/tables/records involved:** every source unit from AC-001; every row in `EVIDENCE_DISPOSITIONS.jsonl`; implementation consumers in `dod_bot_pkg/`; database provenance records in the actual destination schema, once an enriched destination exists. No complete claim-level destination record set is currently evidenced.
 - **Reproduction procedure:** after regenerating the inventory at a pinned commit, validate every disposition against the exact source hash and 1-based inclusive ranges using:
@@ -96,6 +108,12 @@ Issue: [#2 — Integrate gameplay evidence into Botbrain with measurable coverag
 
 - **Verbatim requirement (unchanged):** "End-to-end replay exercises real Botbrain decision paths with outbound actions safely intercepted; failures produce actionable traces and regression tests."
 - **Status:** **BLOCKED**.
+- **Expected outcome:** Hash-pinned historical data traverses the real offline Botbrain decision path and production CommandGate; outbound actions are safely captured/suppressed; expected/observed outcomes and actionable regression traces are reproducible. Live server response is separate and not required.
+- **Evidence required:** Historical input hash/range; database hash and SQL rows; planner context/decision trace; production CommandGate result; outbound suppression and zero-network-write proof; mismatch regression; raw output/exit codes.
+- **Exact source files / records / assets:** `dod_bot_pkg/replay_sim.py`; `dod_bot_pkg/brain.py`; production CommandGate/transport modules; `tests/test_replay_and_simulation.py`; `tests/test_repository_decision_integration.py`; hash-pinned gameplay log segment.
+- **Current observed result:** Existing test sources include inline synthetic transcripts, fake transport and `SimulatedMudWorld`; they do not provide a qualifying hash-pinned historical-input→real offline Botbrain→CommandGate trace.
+- **Assessment timestamp/version:** UTC `2026-12-30T02:04:44Z`; supplementary local `2026-12-29T21:04:44-05:00 [America/Detroit]`; reviewed from branch head `80e3533eae06ab9dbc6f2aaaf776c57a495df004`.
+
 - **Evidence references (candidate/offline only; not sufficient to pass):**
   - `dod_bot_pkg/replay_sim.py`, `tests/test_replay_and_simulation.py`, `dod_bot_pkg/brain.py`.
   - PR #7 head `499a8541a737eabca4a0f4ecaf866b67de74bd4`; PR #8 head `75ba973d7a07372813c2a518bb747915b0c2cef3`.
@@ -120,6 +138,12 @@ Issue: [#2 — Integrate gameplay evidence into Botbrain with measurable coverag
 
 - **Verbatim requirement:** "Knowledge databases/help files are updated only with supported, deduplicated information and maintain rollback/provenance."
 - **Status:** **BLOCKED**.
+- **Expected outcome:** Supported unique evidence is stored with source-level provenance, deduplication/reject explanations and repeatable reversible updates; destination DB/help state is demonstrably correct.
+- **Evidence required:** Source/destination DB hashes; source-to-record manifest; SQL outputs; reject/duplicate report; provenance queries; deterministic checksums; repeat-run idempotency; rollback/restore proof and exit codes.
+- **Exact source files / records / assets:** Private `dod_master.db` at commit `e42f1c7631a68d5b62ea99683a9ded018a27c316`; PR #8 `db.py` and `repository_knowledge.py`; source assets; staged destination DB.
+- **Current observed result:** The source DB transfer and integrity check were previously recorded, but no enriched destination manifest, per-domain raw SQL, idempotency comparison or ingestion rollback packet is attached.
+- **Assessment timestamp/version:** UTC `2026-12-30T02:04:44Z`; supplementary local `2026-12-29T21:04:44-05:00 [America/Detroit]`; reviewed from branch head `80e3533eae06ab9dbc6f2aaaf776c57a495df004`.
+
 - **Evidence references:**
   - Source database: private repository [`Squishums-private-data` database commit `e42f1c7631a68d5b62ea99683a9ded018a27c316`](https://github.com/dolphinesquidhunter-star/Squishums-private-data/commit/e42f1c7631a68d5b62ea99683a9ded018a27c316), path `dod_master.db`, 138,002,432 bytes, SHA-256 `07ce7c30e940f35a3e21f72ca13df5bc44af034047af88476583fbc03fe43712`.
   - Transfer/integrity run: [private DB Actions run 52630110130](https://github.com/dolphinesquidhunter-star/Squishums-private-data/actions/runs/52630110130); transfer and remote LFS re-fetch checks succeeded. This verifies transfer/integrity only.
@@ -155,6 +179,12 @@ Issue: [#2 — Integrate gameplay evidence into Botbrain with measurable coverag
 
 - **Verbatim requirement:** "Current test commands, results, commit SHA, offline progress percentages, unresolved gaps, and live status are recorded; no historical test result is presented as current."
 - **Status:** **BLOCKED**.
+- **Expected outcome:** Current tested commit, exact commands, tool versions, unedited test output/exit codes, current offline source-accounting and functional percentages, unresolved gaps and separate live status are all reproducible.
+- **Evidence required:** Full current-head CI/local logs; exact workflow/run SHA; individual stdout/stderr/exit codes; coverage generator output; unresolved-gap register; live status evidence or explicit NOT VERIFIED.
+- **Exact source files / records / assets:** `.github/workflows/issue-2-evidence-checks.yml`; current test files; inventory/disposition generator and ledger; PR run metadata/logs; live evidence store if any.
+- **Current observed result:** Candidate PR #8 CI summary covers targeted tests at a prior head; PR #7 historical CI is on an older commit. Complete current-head raw test/progress packets are not attached.
+- **Assessment timestamp/version:** UTC `2026-12-30T02:04:44Z`; supplementary local `2026-12-29T21:04:44-05:00 [America/Detroit]`; reviewed from branch head `80e3533eae06ab9dbc6f2aaaf776c57a495df004`.
+
 - **Evidence references:** [PR #7](https://github.com/dolphinesquidhunter-star/Squishums/pull/7); [PR #8](https://github.com/dolphinesquidhunter-star/Squishums/pull/8); candidate run [52627922145](https://github.com/dolphinesquidhunter-star/Squishums/actions/runs/52627922145); project status `project_knowledge/VERIFICATION_STATUS.md`; candidate criterion packet `project_knowledge/evidence/ISSUE2-AC-005/` (not yet present).
 - **Exact sources involved:** exact tested code commit for each run, `.github/workflows/issue-2-evidence-checks.yml`, actual workflow step logs, `scripts/build_evidence_inventory.py`, `project_knowledge/EVIDENCE_DISPOSITIONS.jsonl`, and live-verification trace store (none linked here).
 - **Reproduction procedure:** retrieve complete logs and metadata from the exact Actions run and compare the run's checked-out SHA with the current PR head; for local reproduction run all commands named in that workflow at the same commit, plus:
@@ -176,6 +206,12 @@ Issue: [#2 — Integrate gameplay evidence into Botbrain with measurable coverag
 
 - **Verbatim requirement:** "Completion is reported only when the defined offline criteria reach 100%; live verification remains its own evidence-based status."
 - **Status:** **BLOCKED**.
+- **Expected outcome:** Offline completion is claimed only after 100% source accounting and 100% eligible useful-evidence functional integration with per-unit exercise evidence; live coverage is calculated separately from live traces.
+- **Evidence required:** Complete inventory/disposition range ledger; full metrics output; per-useful-unit provenance/consumer traces; regression results; independent live numerator/denominator and live traces for any live claim.
+- **Exact source files / records / assets:** Issue #2 progress formula; inventory and disposition scripts/data; all source manifests and consumers; runtime evidence packets; separately controlled live-verification records.
+- **Current observed result:** Latest PR #7 description reports 0/71,588 source-accounted and functional integration/live verification unmeasured. No current independent 100% evidence exists.
+- **Assessment timestamp/version:** UTC `2026-12-30T02:04:44Z`; supplementary local `2026-12-29T21:04:44-05:00 [America/Detroit]`; reviewed from branch head `80e3533eae06ab9dbc6f2aaaf776c57a495df004`.
+
 - **Evidence references:** Issue #2 acceptance/progress definition; PR #7 description; `scripts/build_evidence_inventory.py`; `project_knowledge/EVIDENCE_DISPOSITIONS.md`; PR #7 candidate CI run `52455414788`; required packet `project_knowledge/evidence/ISSUE2-AC-006/` (not yet present).
 - **Exact sources involved:** full in-scope source set; complete JSONL disposition ledger; each useful source unit's provenance and exercised consumer evidence; current code/database commits; live runtime trace repository, if a live claim is made.
 - **Reproduction procedure:** regenerate AC-001 inventory and AC-002 metrics at the exact current integration commit. Require source accounting = 100%, no unprocessed/ambiguous/conflicting units without an explicit justified safe/non-automatable terminal disposition, and functional integration = 100% of the eligible useful denominator with one reproducible exercised-consumer evidence reference per unit. Independently calculate live coverage from live-verified rows only; never infer it from offline coverage.
