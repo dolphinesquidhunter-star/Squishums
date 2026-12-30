@@ -17,6 +17,7 @@ EXPECTED_IDS = (
     + [f"RUNTIME-AC-{i:03d}" for i in range(1, 7)]
 )
 REQUIRED_FIELDS = (
+    "**Verbatim requirement",
     "**Status:**",
     "**Expected outcome:**",
     "**Evidence required:**",
@@ -89,7 +90,7 @@ def main() -> int:
             assert (path.parent / target).resolve().is_file(), f"broken relative link in {path.name}: {target}"
     assert "OVERALL ACCEPTANCE GATE: BLOCKED" in ledger, "overall gate is not BLOCKED"
     print(f"PASS: {len(headings)} unique criterion IDs present (6 original + 5 AUDIT + 4 INGESTION + 6 RUNTIME)")
-    print("PASS: all 21 criteria explicitly BLOCKED and include all 11 required record fields")
+    print("PASS: all 21 criteria explicitly BLOCKED and include all 12 required record fields")
     print("PASS: six original Issue #2 requirement sentences preserved exactly")
     print("PASS: AC-003 requires offline Botbrain + CommandGate trace and explicitly does not require a live response")
     print("PASS: offline/live distinction, canonical UTC timestamp and America/Detroit supplementary timestamp present")
