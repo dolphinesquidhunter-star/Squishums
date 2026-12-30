@@ -1108,6 +1108,7 @@ class MasterCrawler:
             index_immediately=not index_after,
         )
         if index_after and not self.is_stopped():
+            self.world_intel.index_all_help_topics(incremental=True)
             self.world_intel.reconcile_maps_with_live_rooms()
 
         report = self.get_completeness_report()
