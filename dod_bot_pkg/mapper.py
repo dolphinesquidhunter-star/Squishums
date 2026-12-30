@@ -3474,7 +3474,7 @@ class WorldMapper:
             ),
             "from_room_key": cur_key,
             "room_key": new_key,
-            "dest_area": (dest_room or {}).get("area"),
+            "dest_area": (dest_room or {}).get("area") if completed else None,
         }
 
     # ------------------------------------------------------------------
@@ -3984,10 +3984,15 @@ class WorldMapper:
                 or (goal_room_key and p.get("dest_room_key") == goal_room_key)
             ):
                 tres = await self.board_transport(str(p["command"]))
-                if tres.get("docked") or (
-                    destination_area and str(tres.get("dest_area") or "").lower() == destination_area.lower()
-                ):
-                    return {"arrived": True, "method": "transport", **tres}
+                transport_area_match = bool(
+                    destination_area
+                    and str(tres.get("dest_area") or "").lower() == destination_area.lower()
+                )
+                transport_room_match = bool(
+                    goal_room_key and tres.get("room_key") == goal_room_key
+                )
+                if tres.get("verified") and (transport_area_match or transport_room_match):
+                    return {"arrived": True, "verified": True, "method": "transport", **tres}
 
         # Try ladder route hint when starting from/recalling to hub (e.g. Knat)
         if destination_area and ladder is not None and hasattr(ladder, "follow_route_hint"):
