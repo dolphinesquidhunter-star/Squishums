@@ -234,6 +234,8 @@ The following criteria are additive. They do not replace, combine, renumber or m
 
 ### AUDIT-AC-001 — Complete source inventory and explicit exclusion accounting
 
+- **Verbatim requirement:** "Every in-scope source unit must be inventoried with a content hash, exact unit coverage, and documented exclusions."
+
 - **Status:** **BLOCKED**.
 - **Expected outcome:** At a pinned repository commit, every in-scope tracked and discoverable source is represented exactly once in an inventory with path/source identity, SHA-256, byte size, unit type and count, parser status, and scope. External Drive/library items, databases, ignored/untracked sources, GitHub discussions and user-provided corrections must be enumerated or explicitly classified unavailable/excluded with reproducible search scope and reason. Inventory counts and reruns must be deterministic.
 - **Evidence required:** Immutable inventory JSON and SHA-256; exact commit/tree SHA; source manifest; all untracked/ignored/external-source search scopes and raw results; explicit exclusions; tool versions; complete command/stdout/stderr/exit-code packet; repeated-run comparison; manifest hashing.
@@ -247,6 +249,8 @@ The following criteria are additive. They do not replace, combine, renumber or m
 - **Reviewer explanation:** Historical counts are candidate references only. The inventory script and old workflow artifacts do not by themselves show that current scope is complete, especially for Drive/library, ignored local data and user corrections. No qualifying current evidence packet exists.
 
 ### AUDIT-AC-002 — Full source database schema and integrity audit
+
+- **Verbatim requirement:** "The source database schema and integrity must be audited against a reproducible, hash-pinned snapshot."
 
 - **Status:** **BLOCKED**.
 - **Expected outcome:** The exact original and any proposed destination database are identified by immutable commit/path, byte size and SHA-256; SQLite version/schema version are recorded; integrity, tables/views/triggers/indexes, columns, keys, foreign keys, constraints and per-domain row counts are reproduced with raw SQL output. Missing expected tables must be reported as missing, not counted as zero.
@@ -262,6 +266,8 @@ The following criteria are additive. They do not replace, combine, renumber or m
 
 ### AUDIT-AC-003 — Exact knowledge-domain and class/skill coverage
 
+- **Verbatim requirement:** "Required knowledge domains and exact class, skill, and archive coverage must be reconciled against authoritative sources."
+
 - **Status:** **BLOCKED**.
 - **Expected outcome:** Every required knowledge domain has an explicit source-derived expected count and exact destination count; class identity set matches the authoritative 13-class set; each class has complete SLIST/skill/level coverage; archive datasets are validated individually rather than by aggregate minimums; Cartobot rooms/exits/mobs/items/statistics and help/egg/command domains have source-to-database coverage and explicit gaps.
 - **Evidence required:** Authoritative per-domain source manifest; SQL count/query results; exact class roster and per-class/skill/level matrix; per-archive-dataset counts; negative fixtures for missing class/skill/data/asset subsets; DB SHA/schema; raw test output and exit codes.
@@ -275,6 +281,8 @@ The following criteria are additive. They do not replace, combine, renumber or m
 - **Reviewer explanation:** Aggregate totals and distinct class count can mask missing members or partial skill ranges. The recorded source DB is known to be behind the accepted site-capture counts. A code-level readiness threshold is not evidence that the real DB passes complete domain coverage.
 
 ### AUDIT-AC-004 — Claim-level provenance and runtime/help consumer mapping
+
+- **Verbatim requirement:** "Every useful evidence claim must have exact provenance and a mapped runtime or help consumer."
 
 - **Status:** **BLOCKED**.
 - **Expected outcome:** Every useful evidence unit maps to exact source hash/range/record, evidence class/confidence, transformation, destination DB table and primary key (or explicit non-use/rejection reason), and a specific help/runtime consumer. Any offline-verified status must have an exercised, reproducible query-to-consumer trace; pending, ambiguous and conflicting claims stay visible.
@@ -290,6 +298,8 @@ The following criteria are additive. They do not replace, combine, renumber or m
 
 ### AUDIT-AC-005 — Individual map and screenshot asset coverage
 
+- **Verbatim requirement:** "Every map and screenshot asset must be individually verified and associated with its correct world location."
+
 - **Status:** **BLOCKED**.
 - **Expected outcome:** Every expected DOT, SVG and PNG screenshot is listed individually with original source path, byte size, SHA-256, format, dimensions/resolution, successful read/open verification, area and room/location keys, and the corresponding database asset record. Missing, duplicate, orphaned, unreadable and ambiguously located assets are separately accounted for.
 - **Evidence required:** Complete per-asset source/destination manifest; SHA-256 and stat output for each file; image metadata/dimension output; successful retrieval/open check; DB asset row IDs and location associations; duplicate/orphan checks; source hashes; unedited outputs/exit codes.
@@ -303,6 +313,8 @@ The following criteria are additive. They do not replace, combine, renumber or m
 - **Reviewer explanation:** Aggregate file counts can include unreadable, duplicated or incorrectly associated maps. Screenshots cannot be accepted as covering locations without individual path/hash/location evidence.
 
 ### INGESTION-AC-001 — Source-to-record ingestion traceability and rejection accounting
+
+- **Verbatim requirement:** "Every ingested source unit must map to its destination record, with transformations, rejects, duplicates, and exclusions accounted for."
 
 - **Status:** **BLOCKED**.
 - **Expected outcome:** Every destination row/binary record created or changed by ingestion maps to one or more exact source file hashes and source ranges/record IDs, named transformation/version, destination table and primary key. Every source unit is accounted for as inserted, updated, duplicate, rejected, conflicting or deliberately excluded with a documented reason. Source and destination counts reconcile by domain.
@@ -318,6 +330,8 @@ The following criteria are additive. They do not replace, combine, renumber or m
 
 ### INGESTION-AC-002 — Binary map/screenshot storage and location indexing
 
+- **Verbatim requirement:** "Every map and screenshot asset must be stored byte-for-byte or through a verified transformation and indexed to the correct location."
+
 - **Status:** **BLOCKED**.
 - **Expected outcome:** Every expected source asset is stored byte-for-byte (or has an explicitly versioned/verified transformation) and retrievable by a stable asset key; each asset record carries source provenance, hash, media type, metadata and correct area/room/location associations. Database retrieval reproduces the same bytes/hash as the source.
 - **Evidence required:** Per-asset source/destination hashes; DB asset primary keys and metadata; exact location associations; SQL retrieval/export commands; byte-for-byte comparison output; failed/missing/orphan association reports; DB hash and exit codes.
@@ -331,6 +345,8 @@ The following criteria are additive. They do not replace, combine, renumber or m
 - **Reviewer explanation:** Schema and test code do not prove the assets were ingested, retained intact, retrievable, or indexed to the correct world locations.
 
 ### INGESTION-AC-003 — Deterministic repeat-run idempotency
+
+- **Verbatim requirement:** "Repeated ingestion from the same baseline and inputs must be deterministic and create no unintended duplicates or drift."
 
 - **Status:** **BLOCKED**.
 - **Expected outcome:** Starting from the same immutable baseline and same input hashes/configuration, two consecutive ingestion runs produce the same logical destination contents; the second run creates no unintended duplicate rows/assets, no count drift and no provenance loss. Stable idempotency keys and deterministic checksums are demonstrated.
@@ -346,6 +362,8 @@ The following criteria are additive. They do not replace, combine, renumber or m
 
 ### INGESTION-AC-004 — Database update rollback and recovery
 
+- **Verbatim requirement:** "Every ingestion update must have a tested rollback that restores the exact prior database state."
+
 - **Status:** **BLOCKED**.
 - **Expected outcome:** Every ingestion/migration is reversible. A recoverable pre-update copy and relevant WAL/SHM state are preserved; forced failures at staged and final verification restore the exact prior database bytes/state or cleanly remove only newly created files; restore integrity and application reopen checks pass.
 - **Evidence required:** Before/after DB and WAL/SHM hashes; backup manifest; fault-injection test inputs; unedited logs and exit codes; restored-byte comparisons; PRAGMA integrity_check after restore; app reopen/read-only verification; no-change proof for original DB.
@@ -359,6 +377,8 @@ The following criteria are additive. They do not replace, combine, renumber or m
 - **Reviewer explanation:** A separate HTTP import-route rollback test cannot establish that the knowledge importer restores its own destination database. The relevant path and failure points remain unverified.
 
 ### RUNTIME-AC-001 — Runtime retrieval from the operational knowledge database
+
+- **Verbatim requirement:** "The real offline Botbrain must retrieve provenance-bearing knowledge from the configured operational database."
 
 - **Status:** **BLOCKED**.
 - **Expected outcome:** For a hash-pinned database and scenario, the actual Botbrain consumer opens the configured local database read-only, issues the documented query, retrieves the expected provenance-bearing record IDs/values, and supplies them to the relevant runtime context. Missing/ambiguous data fails safely and is observable.
@@ -374,6 +394,8 @@ The following criteria are additive. They do not replace, combine, renumber or m
 
 ### RUNTIME-AC-002 — Retrieved knowledge demonstrably informs planner decisions
 
+- **Verbatim requirement:** "Retrieved knowledge must demonstrably inform the real offline planner decision and rationale."
+
 - **Status:** **BLOCKED**.
 - **Expected outcome:** A provenance-bearing retrieved fact is present in planner context and demonstrably affects a decision/ranking/rationale in the real offline Botbrain path. A control run with the fact absent or changed produces the expected contrast; unsafe/historical facts cannot override current authoritative observations.
 - **Evidence required:** Scenario/input and DB hashes; SQL results; planner input/context serialization; decision/ranking/rationale; controlled A/B run outputs; source evidence class; CommandGate result for proposed action; regression assertions and exit codes.
@@ -387,6 +409,8 @@ The following criteria are additive. They do not replace, combine, renumber or m
 - **Reviewer explanation:** A test name or statement that data is exposed to planner context does not prove a real retrieved fact affects a runtime decision. The causal A/B trace is absent.
 
 ### RUNTIME-AC-003 — CommandGate evaluates and safely intercepts resulting actions
+
+- **Verbatim requirement:** "Evidence-backed proposed actions must pass through production CommandGate and be safely captured or suppressed offline."
 
 - **Status:** **BLOCKED**.
 - **Expected outcome:** Every action proposed from the evidence-backed planner passes through the production CommandGate path; gate policy and allow/deny rationale are logged; offline replay routes outbound actions only to a recording/suppression sink, proving zero live socket/transport writes. Any live execution claim additionally requires separate live server response evidence.
@@ -402,6 +426,8 @@ The following criteria are additive. They do not replace, combine, renumber or m
 
 ### RUNTIME-AC-004 — Character/account state and knowledge isolation
 
+- **Verbatim requirement:** "Character-specific state and knowledge must remain isolated across accounts, characters, sessions, and restarts."
+
 - **Status:** **BLOCKED**.
 - **Expected outcome:** Character-specific state, inventory, skills, progression, learned observations and account/session context remain isolated across characters and databases according to explicit ownership keys. Switching character or reopening the process cannot expose another character's state or attribute one character's events to another.
 - **Evidence required:** Schema keys/constraints and ownership mapping; two-or-more-character fixture manifest; query results per character; cross-access negative assertions; restart/reopen tests; session identity traces; exact DB hash, stdout/stderr and exit codes.
@@ -416,6 +442,8 @@ The following criteria are additive. They do not replace, combine, renumber or m
 
 ### RUNTIME-AC-005 — Inventory, identify, restriction and equipment reconciliation
 
+- **Verbatim requirement:** "Inventory and equipment decisions must reconcile current identify and restriction evidence without promoting unsupported historical leads."
+
 - **Status:** **BLOCKED**.
 - **Expected outcome:** Actual inventory/identify/consider evidence is reconciled against the knowledge catalogue and character-specific ownership. Historical item leads remain non-equip-eligible until current identify/restriction/level/class and equipment-slot checks authorize them. Conflicts, unknown items, duplicates and stale observations remain explicitly unresolved rather than silently replacing verified gear.
 - **Evidence required:** Hash-pinned source event and DB item/observation records; character inventory/equipment SQL; provenance/confidence and timestamp; identify/consider outputs; restriction rules; planner/equipment eligibility trace; CommandGate result; positive and negative assertions; raw outputs/exit codes.
@@ -429,6 +457,8 @@ The following criteria are additive. They do not replace, combine, renumber or m
 - **Reviewer explanation:** A catalogue entry or test summary cannot show the character's real inventory was reconciled safely. This criterion requires a trace through current identity/level/restriction checks, not historical item metadata alone.
 
 ### RUNTIME-AC-006 — Evidence-driven character progression and remort verification
+
+- **Verbatim requirement:** "Character progression and remort must be verified through earned, traceable state transitions rather than manually seeded checkpoints."
 
 - **Status:** **BLOCKED**.
 - **Expected outcome:** A continuous, evidence-backed progression scenario derives level/XP/state changes from actual parsed game responses or a clearly labelled deterministic offline game model driven by real progression rules—not manually seeded level checkpoints. The trace demonstrates XP/combat/quest or other progression inputs, state transitions, skill/class eligibility, level milestones and remort decision/eligibility; offline and live evidence are separately labelled.
