@@ -470,6 +470,28 @@ class WorldIntelligenceTests(unittest.TestCase):
         self._seed_sample_corpus()
         self.intel.index_all_help_topics(incremental=True)
         self.intel.ingest_structured_tables()
+        self.db.upsert_cartobot_area(
+            area="Silverwatch", slug="silverwatch", vnum_min=4100,
+            vnum_max=4102, room_count=3, commit=True,
+        )
+        self.db.upsert_cartobot_room(
+            vnum=4100, name="West Gate", area="Silverwatch",
+            area_slug="silverwatch", flags="", visits=2, commit=True,
+        )
+        runtime_asset = b"synthetic planner map"
+        self.db.upsert_knowledge_asset(
+            asset_id="asset:synthetic-silverwatch-map",
+            source_path="maps/silverwatch.dot",
+            source_sha256=hashlib.sha256(runtime_asset).hexdigest(),
+            content=runtime_asset,
+            media_type="text/vnd.graphviz",
+            asset_format="dot",
+            provenance="synthetic_test_fixture",
+            area_slug="silverwatch",
+            area_name="Silverwatch",
+            location_status="exact_area_map",
+            metadata={"evidence_class": "synthetic"},
+        )
         self.db.conn.close()
 
         brain = BotBrain(BotConfig(db_path=str(self.db_path)))
