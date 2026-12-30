@@ -2282,3 +2282,10 @@ This section records subsequent implementation work without changing the origina
 - Updated the existing test to assert `continue=False`, `recommended_action=alert_prompt_max_hp`, and `hp_unknown` for both missing and zero HP maximum. It continues to assert that the recovery supervisor does not enter an unnecessary rest/stand loop and that BossEngine does not invent a 100-HP maximum or panic-flee solely due missing max telemetry.
 - Added `tests/test_crash_spinloop_and_crawler_fixes.py` to functional CI path filters.
 - Commits: `64bd4158` (test expectation), `80ffb85d` (CI path).
+
+
+### PR branch/base reconciliation blocker — 2026-12-30
+- PR #16 remains draft/open. GitHub reports `mergeable=false`; compare status is `diverged`. The safety branch is 91 commits ahead and 15 commits behind its PR base branch `chatgpt/cartobot-index-runtime-bridge-pr11-20261230` (base SHA observed `b3e1b3202bbf15beb28f71dae3215fcc98d9ea71`).
+- The base branch has additional changes in overlapping files including `dod_bot_pkg/area_readiness.py`, `bosses.py`, `combat.py`, `mapper.py`, and two readiness regression test files. It also has non-overlapping integration updates in `brain.py`, `equipment.py`, `hunting.py`, persistent knowledge tests, and ledger validation.
+- Comparison confirms these are real overlapping edits, not merely behind-only commits. Do not force-update, rebase, retarget, or merge blindly. Preserve the current isolated branch and reconcile the base changes with the safety fixes after exact-head CI; specifically retain the base branch's stronger unknown-HP regression coverage and its BossEngine persistent-knowledge wiring.
+- No changes were made to main or the PR base branch. PR #16 is not merge-ready until branch/base reconciliation, a clean exact-head full suite, and final validators all pass.
