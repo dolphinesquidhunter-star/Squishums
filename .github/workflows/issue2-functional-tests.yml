@@ -17,7 +17,11 @@ on:
       - main
     paths:
       - dod_bot_pkg/**
+      - scripts/**
       - tests/**
+      - knowledge/cartobot/site-capture/2026-12-28/**
+      - "cartobot-src (1).zip"
+      - "cartobot/cartobot-src (1).zip"
       - .github/workflows/issue2-functional-tests.yml
 
 permissions:
@@ -29,8 +33,6 @@ jobs:
     steps:
       - name: Check out feature revision
         uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
         with:
           fetch-depth: 0
       - name: Set up Python
