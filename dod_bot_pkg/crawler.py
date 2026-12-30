@@ -300,7 +300,6 @@ class MasterCrawler:
         )
         self.db.mark_command_help_verified(kw, verified=(outcome == "captured"), help_keyword=kw)
         if outcome == "captured" and index_immediately:
-            self.world_intel.extract_help_entry(kw)
         return outcome
 
     def _schedule_help_retry(self, primary_keyword: str, error_reason: str) -> str:
