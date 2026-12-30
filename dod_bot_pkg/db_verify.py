@@ -11,7 +11,19 @@ from typing import Any, Optional
 from dod_bot_pkg.db import SCHEMA_SQL, inspect_sqlite_readonly
 
 SQLITE_MAGIC = b"SQLite format 3\x00"
-CORE_SQUISHUMS_TABLES = frozenset({"character_state","raw_logs","command_log","rooms","room_exits","bot_kv","skills","help_topics"})
+EXPECTED_SKILL_CLASSES = frozenset({
+    "angel", "assassin", "augurer", "cleric", "demon", "druid", "mage",
+    "paladin", "psionicist", "ranger", "thief", "vampire", "warrior",
+})
+CORE_SQUISHUMS_TABLES = frozenset({
+    "character_state", "raw_logs", "command_log", "rooms", "room_exits",
+    "bot_kv", "skills", "help_topics", "areas", "mobs", "items", "quests",
+    "quest_catalog", "quest_givers", "shops", "shop_items", "class_crawl_status",
+})
+REQUIRED_POPULATED_TABLES = frozenset({
+    "help_topics", "skills", "areas", "rooms", "mobs", "items", "quests",
+    "quest_catalog", "quest_givers", "shops", "shop_items",
+})
 
 
 def extract_schema_table_names() -> set[str]:
@@ -101,6 +113,42 @@ def verify_staged_database_readonly(db_path: str | Path) -> dict[str, Any]:
             "readonly_summary": ro_summary,
         }
 
+    # A structurally valid but empty shell is not an operational gameplay database.
+    row_counts: dict[str, int] = {}
+    for table_name in sorted(REQUIRED_POPULATED_TABLES):
+        row_counts[table_name] = int(conn.execute(f'SELECT COUNT(*) FROM "{table_name}"').fetchone()[0])
+    skill_class_counts = {
+        str(row[0]).strip().lower(): int(row[1])
+        for row in conn.execute(
+            "SELECT LOWER(class), COUNT(*) FROM skills GROUP BY LOWER(class)"
+        ).fetchall()
+    }
+    completed_classes = {
+        str(row[0]).strip().lower()
+        for row in conn.execute(
+            "SELECT class_name FROM class_crawl_status WHERE LOWER(status) = 'done'"
+        ).fetchall()
+    }
+    missing_populated = sorted(name for name, count in row_counts.items() if count <= 0)
+    missing_skill_classes = sorted(EXPECTED_SKILL_CLASSES - set(skill_class_counts))
+    incomplete_slist_classes = sorted(EXPECTED_SKILL_CLASSES - completed_classes)
+    if missing_populated or missing_skill_classes or incomplete_slist_classes:
+        return {
+            "ok": False,
+            "error": "SQLite integrity passed, but the existing DB is not a fully populated gameplay-knowledge database.",
+            "integrity_check": integrity_check,
+            "table_count": len(tables),
+            "missing_populated_tables": missing_populated,
+            "populated_table_row_counts": row_counts,
+            "missing_skill_classes": missing_skill_classes,
+            "incomplete_slist_classes": incomplete_slist_classes,
+            "skill_class_row_counts": skill_class_counts,
+            "readonly_summary": ro_summary,
+        }
+
+    conn.close()
+    conn = None
+
     return {
         "ok": True,
         "db_path": str(path),
@@ -115,6 +163,9 @@ def verify_staged_database_readonly(db_path: str | Path) -> dict[str, Any]:
         "expected_schema_table_count": len(expected_tables),
         "matching_schema_table_count": len(matching_schema_tables),
         "missing_core_tables": missing_core_tables,
+        "populated_table_row_counts": row_counts,
+        "skill_class_row_counts": skill_class_counts,
+        "completed_slist_classes": sorted(completed_classes),
         "readonly_summary": ro_summary,
     }
 
