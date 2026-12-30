@@ -155,8 +155,8 @@ Every criterion now requires its own immutable evidence packet: exact source/com
 
 ## Corrected three-workstream criterion ledger — assessment 2026-12-30
 
-**Assessment timestamp (UTC, canonical):** 2026-12-30T02:04:44Z.  
-**Supplementary local time:** 2026-12-29T21:04:44-05:00 [America/Detroit].  
+**Assessment timestamp (UTC, canonical):** 2026-12-30T02:04:44Z.
+**Supplementary local time:** 2026-12-29T21:04:44-05:00 [America/Detroit].
 **Timestamp source:** the time service returned 2026-12-29T20:04:44-06:00; this was converted to UTC, then rendered in the declared America/Detroit zone. UTC is canonical.
 
 The criterion ledger has been expanded without replacing or renumbering the six original Issue #2 acceptance requirements. It now contains 21 separate criteria:
