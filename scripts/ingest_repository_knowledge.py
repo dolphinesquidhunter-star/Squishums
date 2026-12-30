@@ -71,6 +71,7 @@ def verify(path: Path) -> dict[str, Any]:
                 "cartobot_repository_map_assets", "squishums_search_documents",
                 "squishums_search_fts", "squishums_query_templates",
                 "botbrain_knowledge_index_manifest", "botbrain_knowledge_fts",
+                "botbrain_knowledge_binary_assets",
                 "botbrain_repository_files", "botbrain_repository_blobs",
                 "botbrain_repository_chunks", "botbrain_repository_fts",
                 "botbrain_repository_index_state", "botbrain_repository_ref_state",
@@ -79,7 +80,8 @@ def verify(path: Path) -> dict[str, Any]:
         source = conn.execute(
             "SELECT COUNT(*) AS tables,COALESCE(SUM(source_rows),0) AS source_rows,"
             "COALESCE(SUM(indexed_rows),0) AS indexed_rows,"
-            "COALESCE(SUM(empty_or_nontext_rows),0) AS empty_rows "
+            "COALESCE(SUM(empty_or_nontext_rows),0) AS empty_rows,"
+            "COALESCE(SUM(binary_asset_values),0) AS binary_values "
             "FROM botbrain_knowledge_index_manifest"
         ).fetchone()
         database_index = {
@@ -87,6 +89,9 @@ def verify(path: Path) -> dict[str, Any]:
             "source_rows": int(source["source_rows"]),
             "indexed_rows": int(source["indexed_rows"]),
             "empty_or_nontext_rows": int(source["empty_rows"]),
+            "binary_asset_values": int(source["binary_values"]),
+            "binary_asset_blobs": int(counts["botbrain_knowledge_binary_assets"] or 0),
+            "binary_assets_complete": int(source["binary_values"]) == int(counts["botbrain_knowledge_binary_assets"] or 0),
             "accounted_rows": int(source["indexed_rows"]) + int(source["empty_rows"]),
             "complete": int(source["source_rows"]) == (
                 int(source["indexed_rows"]) + int(source["empty_rows"])
@@ -212,6 +217,7 @@ def run(database: Path, repo_root: Path, *, keep_backup: bool = True) -> dict[st
             verification["integrity_check"] != "ok"
             or verification["foreign_key_violations"]
             or not verification["database_index"]["complete"]
+            or not verification["database_index"]["binary_assets_complete"]
             or not verification["repository_index"]["all_refs_complete"]
         ):
             raise RuntimeError(f"final database verification failed: {verification}")
