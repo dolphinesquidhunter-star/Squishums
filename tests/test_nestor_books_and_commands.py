@@ -125,6 +125,28 @@ class TestNestorBooksAndCommands(unittest.TestCase):
         supplies2 = SuppliesManager(self.db, gate2, equipment=EquipmentManager(self.db, gate2))
         self.assertIsNone(asyncio.run(supplies2._refresh_live_inventory_for_purchase()))
 
+    def test_score_currency_formats_replace_stale_balances_and_breakdown(self) -> None:
+        supplies = SuppliesManager(self.db, CommandGate(self.db, lambda cmd: asyncio.sleep(0, result=[]), clock=self.clock))
+        self.db.set_kv("currency_breakdown", {"gold": 99, "total_copper": 9900})
+        self.db.update_character_vitals(gold=99, total_copper=9900)
+        supplies.parse_score_stats(["Gold: 7"])
+        state = self.db.get_character_state()
+        self.assertEqual(state.get("gold"), 7)
+        self.assertEqual(state.get("total_copper"), 700)
+        self.assertIsNone(self.db.get_kv("currency_breakdown"))
+
+        self.db.set_kv("currency_breakdown", {"gold": 99, "total_copper": 9900})
+        supplies.parse_score_stats(["Total Copper: 43"])
+        state = self.db.get_character_state()
+        self.assertEqual(state.get("gold"), 0)
+        self.assertEqual(state.get("total_copper"), 43)
+        self.assertIsNone(self.db.get_kv("currency_breakdown"))
+
+        supplies.parse_score_stats(["Platinum: 1", "Gold: 2", "Silver: 3", "Copper: 4"])
+        state = self.db.get_character_state()
+        self.assertEqual(state.get("total_copper"), 734)
+        self.assertEqual(self.db.get_kv("currency_breakdown")["total_copper"], 734)
+
     def test_command_registry_essential_topics_and_immortal_refusal_no_loop(self) -> None:
         for req in ("read", "recite", "drop", "where", "affects", "pcolors", "immprompt"):
             self.assertIn(req, ESSENTIAL_HELP_TOPICS)
