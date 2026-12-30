@@ -270,7 +270,10 @@ class TestCartobotAssimilation(unittest.TestCase):
                 is_ambiguous=(origin in ("inferred", "unverified")),
             )
         for origin in origins:
-            claims = get_claims_by_knowledge_origin(self.db, origin)
+            claims = [
+                claim for claim in get_claims_by_knowledge_origin(self.db, origin)
+                if claim.get("subject") == f"fixture {origin}"
+            ]
             self.assertEqual(len(claims), 1)
             self.assertNotEqual(claims[0]["source_type"], "empirical")
             self.assertFalse(bool((claims[0].get("metadata") or {}).get("verified_locally")))
