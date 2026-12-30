@@ -67,6 +67,7 @@ from dod_bot_pkg.knowledge import (
     seed_player_knowledge,
 )
 from dod_bot_pkg.persistent_knowledge import PersistentKnowledgeStore
+from dod_bot_pkg.knowledge_access import KnowledgeRepository
 from dod_bot_pkg.ladder import AreaLadderManager, KnatSurveyManager
 from dod_bot_pkg.learning import LearningEngine
 from dod_bot_pkg.login import (
@@ -309,6 +310,7 @@ class BotBrain:
             require_existing=require_existing_db,
             verify_integrity=verify_db_integrity,
         )
+        self.knowledge_repo = KnowledgeRepository(self.db)
         self.parser = StreamParser()
 
         self.writer: Optional[asyncio.StreamWriter] = None
@@ -745,6 +747,7 @@ class BotBrain:
             knowledge=self.knowledge,
             world_intel=self.world_intel,
             persistent_knowledge=self.persistent_knowledge,
+            knowledge_repo=self.knowledge_repo,
             enforce_catalogue_phase=True,
             quest_priority_min_level=self.config.quest_priority_min_level,
         )
