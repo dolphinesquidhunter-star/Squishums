@@ -216,8 +216,8 @@ def import_map_assets(
                 except ValueError:
                     continue
                 heading = str(shot.get("heading") or "")
-                floor_match = re.search(r"\\bfloor\\s+(-?\\d+)", heading, re.IGNORECASE)
-                region_match = re.search(r"\\bRegion\\s+(\\d+)", heading, re.IGNORECASE)
+                floor_match = re.search(r"\bfloor\s+(-?\d+)", heading, re.IGNORECASE)
+                region_match = re.search(r"\bRegion\s+(\d+)", heading, re.IGNORECASE)
                 screenshot_metadata[rel] = {
                     "area_slug_from_manifest": area_slug,
                     "source_url": shot.get("source_url") or area.get("source_url"),
