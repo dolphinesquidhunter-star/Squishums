@@ -694,6 +694,13 @@ class SkillsManager:
                     "catalogue_only": catalogue_only,
                     "source_provenance": sk.get("source_provenance"),
                     "verification_status": sk.get("verification_status"),
+                    "source_path": sk.get("source_path"),
+                    "source_sha256": sk.get("source_sha256"),
+                    "source_line_start": sk.get("source_line_start"),
+                    "source_line_end": sk.get("source_line_end"),
+                    "source_raw_text": sk.get("source_raw_text"),
+                    "evidence_class": sk.get("evidence_class"),
+                    "captured_at": sk.get("captured_at"),
                 }
             )
         enriched.sort(
