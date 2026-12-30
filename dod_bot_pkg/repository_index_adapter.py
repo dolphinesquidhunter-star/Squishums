@@ -206,55 +206,76 @@ def install(PersistentKnowledgeStore: type) -> None:
         return result
 
     def search_shops(self: Any, query: str = "", limit: int = 20) -> dict[str, Any]:
+        def historical_vendor_snapshot() -> dict[str, Any]:
+            if not self._table_exists("cartobot_items"):
+                return {"available": False, "shops": [], "shop_items": [], "populated": False}
+            q = f"%{str(query).lower()}%"
+            rows = self.conn.execute(
+                "SELECT * FROM cartobot_items WHERE LOWER(COALESCE(how_obtained,''))='sold' "
+                "AND (LOWER(COALESCE(item_name,'')) LIKE ? OR LOWER(COALESCE(area_name,'')) LIKE ? "
+                "OR LOWER(COALESCE(room_title,'')) LIKE ?)",
+                (q, q, q),
+            ).fetchall()
+            shops: dict[tuple[str, int | None, str], dict[str, Any]] = {}
+            items = []
+            for row in rows:
+                item = dict(row)
+                area_name = str(item.get("area_name") or "")
+                room_vnum = int(item["room_vnum"]) if item.get("room_vnum") is not None else None
+                room_title = str(item.get("room_title") or "")
+                key = (area_name, room_vnum, room_title)
+                shop_key = f"cartobot-shop:{area_name}:{room_vnum}:{room_title}"
+                shop = shops.setdefault(key, {
+                    "shop_key": shop_key, "shopkeeper": None, "shopkeeper_identified": False,
+                    "area": area_name, "room_vnum": room_vnum, "room_title": room_title,
+                    "item_count": 0, "snapshot_id": item.get("snapshot_id"),
+                    "source_table": "cartobot_items",
+                    "evidence_class": "historical_vendor_stock_location",
+                    "verification_status": "not_live_verified",
+                })
+                shop["item_count"] += 1
+                items.append({
+                    "shop_key": shop_key, "item_name": item.get("item_name"),
+                    "price": item.get("price_text"), "price_text": item.get("price_text"),
+                    "price_copper": item.get("price_copper"), "area": area_name,
+                    "room_vnum": room_vnum, "room_title": room_title,
+                    "source_record_key": item.get("item_key"), "snapshot_id": item.get("snapshot_id"),
+                    "source_table": "cartobot_items",
+                    "evidence_class": "historical_vendor_stock_listing",
+                    "verification_status": "not_live_verified",
+                })
+            shop_rows = sorted(shops.values(), key=lambda x: (x["area"], x["room_vnum"] or -1, x["room_title"]))
+            return {
+                "available": True, "shops": shop_rows[:max(1, min(int(limit), 100))],
+                "shop_items": items[:max(1, min(int(limit) * 30, 500))],
+                "populated": bool(shop_rows or items), "shopkeeper_names_available": False,
+                "source_table_counts": {"cartobot_sold_items": len(items), "cartobot_vendor_locations": len(shop_rows)},
+                "evidence_class": "historical_cartobot_vendor_stock",
+                "verification_status": "documented_not_live_verified",
+            }
+
+        normalized: dict[str, Any] | None = None
         if self._table_exists("shops") and self._table_exists("shop_items"):
             if int(self.conn.execute("SELECT COUNT(*) FROM shops").fetchone()[0]) > 0:
-                return original_search_shops(self, query, limit=limit)
-        if not self._table_exists("cartobot_items"):
-            return original_search_shops(self, query, limit=limit)
-        q = f"%{str(query).lower()}%"
-        rows = self.conn.execute(
-            "SELECT * FROM cartobot_items WHERE LOWER(COALESCE(how_obtained,''))='sold' "
-            "AND (LOWER(COALESCE(item_name,'')) LIKE ? OR LOWER(COALESCE(area_name,'')) LIKE ? "
-            "OR LOWER(COALESCE(room_title,'')) LIKE ?)",
-            (q, q, q),
-        ).fetchall()
-        shops: dict[tuple[str, int | None, str], dict[str, Any]] = {}
-        items = []
-        for row in rows:
-            item = dict(row)
-            area_name = str(item.get("area_name") or "")
-            room_vnum = int(item["room_vnum"]) if item.get("room_vnum") is not None else None
-            room_title = str(item.get("room_title") or "")
-            key = (area_name, room_vnum, room_title)
-            shop_key = f"cartobot-shop:{area_name}:{room_vnum}:{room_title}"
-            shop = shops.setdefault(key, {
-                "shop_key": shop_key, "shopkeeper": None, "shopkeeper_identified": False,
-                "area": area_name, "room_vnum": room_vnum, "room_title": room_title,
-                "item_count": 0, "snapshot_id": item.get("snapshot_id"),
-                "source_table": "cartobot_items",
-                "evidence_class": "historical_vendor_stock_location",
-                "verification_status": "not_live_verified",
-            })
-            shop["item_count"] += 1
-            items.append({
-                "shop_key": shop_key, "item_name": item.get("item_name"),
-                "price": item.get("price_text"), "price_text": item.get("price_text"),
-                "price_copper": item.get("price_copper"), "area": area_name,
-                "room_vnum": room_vnum, "room_title": room_title,
-                "source_record_key": item.get("item_key"), "snapshot_id": item.get("snapshot_id"),
-                "source_table": "cartobot_items",
-                "evidence_class": "historical_vendor_stock_listing",
-                "verification_status": "not_live_verified",
-            })
-        shop_rows = sorted(shops.values(), key=lambda x: (x["area"], x["room_vnum"] or -1, x["room_title"]))
-        return {
-            "available": True, "shops": shop_rows[:max(1, min(int(limit), 100))],
-            "shop_items": items[:max(1, min(int(limit) * 30, 500))],
-            "populated": bool(shop_rows or items), "shopkeeper_names_available": False,
-            "source_table_counts": {"cartobot_sold_items": len(items), "cartobot_vendor_locations": len(shop_rows)},
-            "evidence_class": "historical_cartobot_vendor_stock",
-            "verification_status": "documented_not_live_verified",
-        }
+                normalized = original_search_shops(self, query, limit=limit)
+                historical = historical_vendor_snapshot()
+                if historical.get("populated"):
+                    # Keep historical observations in separate fields: they must never
+                    # be mistaken for live shopkeepers, stock, prices, or buy authority.
+                    return {
+                        **normalized,
+                        "historical_shops": historical["shops"],
+                        "historical_shop_items": historical["shop_items"],
+                        "historical_populated": True,
+                        "historical_evidence_class": historical["evidence_class"],
+                        "historical_verification_status": historical["verification_status"],
+                        "historical_shopkeeper_names_available": False,
+                    }
+                return normalized
+        historical = historical_vendor_snapshot()
+        if historical.get("populated"):
+            return historical
+        return original_search_shops(self, query, limit=limit)
 
     def search_prices(self: Any, query: str = "", limit: int = 30) -> list[dict[str, Any]]:
         if self._table_exists("shop_items") and int(self.conn.execute("SELECT COUNT(*) FROM shop_items").fetchone()[0]) > 0:
