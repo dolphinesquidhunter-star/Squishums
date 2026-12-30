@@ -12,6 +12,7 @@ on:
       - dod_bot_pkg/skills.py
       - dod_bot_pkg/db_verify.py
       - tests/test_db_verify.py
+      - tests/test_zero_importer_contract.py
       - tests/test_phase3b_player_seed.py
       - docs/ISSUE2_FULL_KNOWLEDGE_INGESTION.md
       - dod_bot_pkg/config.py
@@ -78,6 +79,8 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Enforce zero-importer contract
+        run: python -m unittest discover -s tests -p 'test_zero_importer_contract.py' -v
       - name: Run read-only database verifier tests
         run: python -m unittest discover -s tests -p 'test_db_verify.py' -v
       - name: Run explicit player-claim persistence tests
