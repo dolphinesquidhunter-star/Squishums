@@ -170,6 +170,7 @@ class TaskPlanner:
 
         repository_context: dict[str, list[dict[str, Any]]] = {}
         repository_room_telemetry: dict[int, dict[str, Any]] = {}
+        repository_map_assets: list[dict[str, Any]] = []
         repository_mob_prior: Optional[dict[str, Any]] = None
         if getattr(self, "knowledge_repo", None) is not None:
             try:
@@ -186,6 +187,12 @@ class TaskPlanner:
                     repository_room_telemetry = self.knowledge_repo.get_room_telemetry(
                         vnums={int(room_vnum)}
                     )
+                if cur_area:
+                    import re
+                    area_slug = re.sub(r"[^a-z0-9]+", "_", cur_area.lower()).strip("_")
+                    repository_map_assets = self.knowledge_repo.list_map_assets(
+                        area_slug=area_slug, include_content=False, limit=12
+                    )
                 if hunt_target:
                     repository_mob_prior = self.knowledge_repo.get_mob_prior(hunt_target)
             except Exception:
@@ -193,6 +200,7 @@ class TaskPlanner:
                 # live-state planning or relax CommandGate policy.
                 repository_context = {}
                 repository_room_telemetry = {}
+                repository_map_assets = []
                 repository_mob_prior = None
 
         uncertainties: list[str] = []
@@ -238,6 +246,7 @@ class TaskPlanner:
             "persistent_knowledge_context": persistent_context,
             "repository_context": repository_context,
             "repository_room_telemetry": repository_room_telemetry,
+            "repository_map_assets": repository_map_assets,
             "repository_mob_prior": repository_mob_prior,
         }
 
@@ -280,10 +289,35 @@ class TaskPlanner:
             return {}
         try:
             state = player_state or {}
-            return dict(store.mob_guidance(
+            guidance = dict(store.mob_guidance(
                 mob_name,
                 character_level=int(state.get("level")) if state.get("level") is not None else None,
             ))
+            repository = getattr(self, "knowledge_repo", None)
+            prior = repository.get_mob_prior(mob_name) if repository is not None else None
+            if prior:
+                wins = int(prior.get("wins") or 0)
+                deaths = int(prior.get("deaths") or 0)
+                flees = int(prior.get("flees") or 0)
+                kill_level = prior.get("kill_level")
+                level = state.get("level")
+                below_estimate = False
+                try:
+                    below_estimate = level is not None and kill_level is not None and int(level) < int(kill_level)
+                except (TypeError, ValueError):
+                    pass
+                historical_caution = bool(deaths > wins or below_estimate)
+                guidance["repository_historical_prior"] = {
+                    **prior,
+                    "advisory_caution": historical_caution,
+                    "outcome_counts": {"wins": wins, "flees": flees, "deaths": deaths},
+                    "under_kill_level_estimate": below_estimate,
+                    "policy": "historical_tie_break_only_never_live_safety_authority",
+                }
+                guidance["advisory_caution"] = bool(
+                    guidance.get("advisory_caution") or historical_caution
+                )
+            return guidance
         except Exception:
             # An unavailable optional archive must never break live-state planning.
             return {}
