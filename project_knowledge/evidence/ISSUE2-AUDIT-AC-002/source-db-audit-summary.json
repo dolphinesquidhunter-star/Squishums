@@ -1,0 +1,47 @@
+{
+  "binary_asset_table_candidates": [],
+  "coverage_boundary": "This report audits the database file only. It does not prove source-capture completeness, runtime consumers, or map/screenshot binaries stored outside the database.",
+  "database_bytes": 138002432,
+  "database_file": "dod_master.db",
+  "database_sha256": "07ce7c30e940f35a3e21f72ca13df5bc44af034047af88476583fbc03fe43712",
+  "focus_table_counts_or_missing": {
+    "ascii_map_connections": 0,
+    "ascii_maps": 2,
+    "cartobot_passages": 0,
+    "character_equipped_gear": null,
+    "character_inventory_events": null,
+    "character_inventory_snapshots": null,
+    "gear_swap_history": 0,
+    "gear_want_list": 0,
+    "shop_items": 0,
+    "shops": 0
+  },
+  "foreign_key_violation_count": 0,
+  "integrity_check": "ok",
+  "read_only": true,
+  "report_version": 1,
+  "sqlite_master_object_counts": {
+    "index": 181,
+    "table": 143
+  },
+  "sqlite_version": "3.46.1",
+  "table_counts_csv_bytes": 3403,
+  "table_counts_csv_sha256": "1508db635197cbca539dfcc7f55fd14b815e6f1902401e58a9c2413e064647ee",
+  "tables_with_zero_rows": [
+    "alignment_rules", "ascii_map_connections", "blood_stats", "bootstrap_steps",
+    "cartobot_passages", "character_state_snapshots", "class_refill_methods",
+    "contradictions", "cooking_sources", "diagnosis_verification_log",
+    "discovered_portals", "discovered_transports", "discovery_facts", "farm_stats",
+    "gear_swap_history", "gear_want_list", "hlist_crawl_runs", "item_keep",
+    "item_restrictions", "item_stats", "knat_budget_log", "knat_entities",
+    "knowledge_contradictions", "mob_areas", "mob_immunities", "quest_givers",
+    "quest_samples", "race_class_allowed", "remediation_records",
+    "research_character_creations", "research_characters", "research_experiments",
+    "research_hypotheses", "research_progression_log", "research_raw_observations",
+    "research_sessions", "research_strategy_stats", "riddle_bank",
+    "room_special_triggers", "scroll_requirements", "shop_items", "shops",
+    "sim_verification_runs", "sim_verification_steps", "starter_guide",
+    "starter_weapons", "transport_phase_transitions", "variety_cycles"
+  ],
+  "user_table_count": 142
+}
