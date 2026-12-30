@@ -247,6 +247,33 @@ class TestAreaLadderAndKnatSurvey(unittest.TestCase):
         self.assertIn("unverified_exit", result["reason"])
         self.assertEqual(sent, [])
 
+    def test_route_hint_refuses_recorded_but_unverified_exit(self) -> None:
+        room_key = self.db.upsert_room(905, "Partially Mapped Room", "Unknown Area", visited=True)
+        destination = self.db.upsert_room(906, "Unverified Destination", "Other Area")
+        self.db.update_character_vitals(
+            room_vnum=905, room_title="Partially Mapped Room",
+            room_area="Unknown Area", room_key=room_key,
+        )
+        self.db.upsert_room_exit(
+            room_key, "north", to_room_key=destination, to_vnum=906, verified=False
+        )
+        sent: list[str] = []
+
+        async def transport(cmd: str) -> list[str]:
+            sent.append(cmd)
+            return ["You cannot go that way."]
+
+        stack = self._build_stack(transport)
+        result = asyncio.run(
+            stack["ladder"].follow_route_hint(
+                "Other Area", mapper=stack["mapper"], route_hint="north"
+            )
+        )
+        self.assertFalse(result["arrived"])
+        self.assertFalse(result["verified"])
+        self.assertIn("unverified_exit", result["reason"])
+        self.assertEqual(sent, [])
+
     def test_transport_dock_cue_without_matching_destination_is_not_arrival(self) -> None:
         origin = self.db.upsert_room(910, "Harbor", "Knat", visited=True)
         wrong = self.db.upsert_room(911, "Unrelated Dock", "Other Area", visited=True)
