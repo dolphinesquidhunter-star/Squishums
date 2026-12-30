@@ -183,6 +183,9 @@ def parse_egg_file(egg_text: str) -> dict[str, Any]:
     collecting_body = False
     body_buf: list[str] = []
     declared_total_sweeper: Optional[int] = None
+    sweeper_request_count = 0
+    duplicate_topics: list[str] = []
+    duplicate_conflicts: list[dict[str, str]] = []
 
     def _flush_entry() -> None:
         nonlocal current_req_idx, current_req_total, current_topic, current_cmd, collecting_body, body_buf
@@ -228,6 +231,16 @@ def parse_egg_file(egg_text: str) -> dict[str, Any]:
             "body_sha256": sha256_text(body_plain) if body_plain else "",
         }
         if kw in seen_topics:
+            prior = help_entries[seen_topics[kw]]
+            duplicate_topics.append(kw)
+            if prior.get("body_sha256") != entry.get("body_sha256"):
+                duplicate_conflicts.append(
+                    {
+                        "keyword": kw,
+                        "prior_body_sha256": str(prior.get("body_sha256") or ""),
+                        "duplicate_body_sha256": str(entry.get("body_sha256") or ""),
+                    }
+                )
             help_entries[seen_topics[kw]] = entry
         else:
             seen_topics[kw] = len(help_entries)
@@ -251,6 +264,7 @@ def parse_egg_file(egg_text: str) -> dict[str, Any]:
         m_req = _SWEEPER_REQ_RE.match(st)
         if m_req:
             _flush_entry()
+            sweeper_request_count += 1
             current_req_idx = int(m_req.group(1))
             current_req_total = int(m_req.group(2))
             current_topic = m_req.group(3).strip().upper()
@@ -278,6 +292,9 @@ def parse_egg_file(egg_text: str) -> dict[str, Any]:
         "hlist_unknown": hlist_unknown,
         "help_entries": help_entries,
         "sweeper_declared_total": declared_total_sweeper,
+        "sweeper_request_count": sweeper_request_count,
+        "duplicate_topics": duplicate_topics,
+        "duplicate_conflicts": duplicate_conflicts,
     }
 
 
