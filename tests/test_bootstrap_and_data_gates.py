@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections import Counter
 import os
 import sys
 import tempfile
@@ -70,6 +71,19 @@ class TestBootstrapAndDataGates(unittest.TestCase):
 
     def _clock(self) -> float:
         return self.clock_now[0]
+
+    def test_bootstrap_weapon_delta_requires_positive_weapon_identity(self) -> None:
+        self.assertIsNone(
+            BootstrapManager._select_weapon_from_delta(
+                Counter({"a leather belt": 1, "a mysterious token": 1})
+            )
+        )
+        self.assertEqual(
+            BootstrapManager._select_weapon_from_delta(
+                Counter({"a leather belt": 1, "a steel dagger": 1})
+            ),
+            "a steel dagger",
+        )
 
     def test_help_start_fact_extraction_and_hilorex_say_no_login_capture(self) -> None:
         facts = parse_help_start_facts(HELP_START_SAMPLE)
