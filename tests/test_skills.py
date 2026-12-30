@@ -36,10 +36,10 @@ class TestSkillsManager(unittest.TestCase):
     def test_slist_capture_refuses_partial_class_coverage_without_writes(self) -> None:
         source = Path(__file__).resolve().parent.parent / "2026-12-20#23-05-18.txt"
         lines = source.read_text(encoding="utf-8", errors="replace").splitlines(keepends=True)
-        start = next(i for i, line in enumerate(lines) if re.match(r"^\\s*slist\\s+angel\\s*$", line.strip(), re.I))
+        start = next(i for i, line in enumerate(lines) if re.match(r"^\s*slist\s+angel\s*$", line.strip(), re.I))
         end = next(
             i for i in range(start + 1, len(lines))
-            if re.match(r"^\\s*slist\\s+[A-Za-z]+\\s*$", line.strip(), re.I)
+            if re.match(r"^\s*slist\s+[A-Za-z]+\s*$", line.strip(), re.I)
         )
         partial_path = Path(self.tmp.name) / "partial-slist.txt"
         partial_path.write_text("".join(lines[:start] + lines[end:]), encoding="utf-8")
