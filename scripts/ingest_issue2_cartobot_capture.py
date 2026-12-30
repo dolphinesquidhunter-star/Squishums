@@ -286,7 +286,7 @@ def build_snapshot(capture_root: Path) -> tuple[dict[str, Any], dict[str, Any], 
             rejects.append({"source_path": items_path, "source_line": row.get("_source_line"), "reason": "item name missing"})
             continue
         where = str(row.get("where") or "")
-        place = re.search(r"#(\d+)\\s+([^,]+?),\\s*([^#]+)", where)
+        place = re.search(r"#(\d+)\s+([^,]+?),\s*([^#]+)", where)
         room_vnum = int(place.group(1)) if place else None
         room_title = place.group(2).strip() if place else None
         area_name = place.group(3).strip() if place else None
