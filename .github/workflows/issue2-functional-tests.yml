@@ -43,6 +43,8 @@ jobs:
           python-version: "3.12"
       - name: Run persistent-knowledge and planner integration tests
         run: python -m unittest discover -s tests -p 'test_persistent_knowledge.py' -v
+      - name: Run archive path configuration tests
+        run: python -m unittest discover -s tests -p 'test_config.py' -v
       - name: Run existing equipment reconciliation regression tests
         run: python -m unittest discover -s tests -p 'test_equipment.py' -v
       - name: Run existing CommandGate regression tests
@@ -50,6 +52,6 @@ jobs:
       - name: Run existing BotBrain regression tests
         run: python -m unittest discover -s tests -p 'test_brain.py' -v
       - name: Compile modified runtime modules
-        run: python -m py_compile dod_bot_pkg/brain.py dod_bot_pkg/planner.py dod_bot_pkg/persistent_knowledge.py
+        run: python -m py_compile dod_bot_pkg/config.py dod_bot_pkg/brain.py dod_bot_pkg/planner.py dod_bot_pkg/persistent_knowledge.py dod_bot_pkg/equipment.py tests/test_persistent_knowledge.py
       - name: Check diff whitespace
         run: git diff --check origin/main...HEAD

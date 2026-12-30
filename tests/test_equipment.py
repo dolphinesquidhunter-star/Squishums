@@ -48,7 +48,33 @@ class TestEquipmentManager(unittest.TestCase):
         self.db.close()
         self.tmp.cleanup()
 
-    def test_scores_two_items_picks_better_and_states_why(self) -> None:
+    def test_authoritative_equipment_snapshot_reconciles_changed_and_missing_slots(self) -> None:
+        gate = CommandGate(self.db, lambda c: asyncio.sleep(0, result=[]), clock=self.clock)
+        eq = EquipmentManager(self.db, gate)
+        self.db.upsert_equipped_gear(
+            slot="wield", item_key=None, item_name="a bronze dagger", keyword="dagger", score=4.0
+        )
+        self.db.upsert_equipped_gear(
+            slot="shield", item_key=None, item_name="a wooden shield", keyword="shield", score=2.0
+        )
+        parsed = eq.parse_equipment_output([
+            "You are using:",
+            "<wielded>           a silver sword",
+        ])
+        self.assertEqual(parsed, {"wield": "a silver sword"})
+        gear = {row["slot"]: row["item_name"] for row in self.db.get_equipped_gear()}
+        self.assertEqual(gear, {"wield": "a silver sword"})
+
+        eq.parse_equipment_output(["You are using:", "Nothing."])
+        self.assertEqual(self.db.get_equipped_gear(), [])
+
+        self.db.upsert_equipped_gear(
+            slot="wield", item_key=None, item_name="a bronze mace", keyword="mace", score=1.0
+        )
+        eq.parse_equipment_output(["Unheaded partial equipment text"])
+        self.assertEqual(self.db.get_equipped_gear()[0]["item_name"], "a bronze mace")
+
+    def test_scores_two_items_picks_better_and_states_why(self) -> None
         gate = CommandGate(self.db, lambda c: asyncio.sleep(0, result=[]), clock=self.clock)
         surv = SurvivalPlanner(self.db, gate, clock=self.clock)
         eq = EquipmentManager(self.db, gate, surv)

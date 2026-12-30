@@ -10,12 +10,47 @@ from dod_bot_pkg.config import (
     load_active_character_session,
     load_profiles,
     load_research_character_session,
+    resolve_persistent_knowledge_path,
     recover_character_credentials,
     validate_startup_credentials,
 )
 
 
 class TestConfigAndCredentials(unittest.TestCase):
+    def test_persistent_knowledge_path_resolution_precedence_and_env_relative_path(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            profiles = root / "state" / "dod_profiles.json"
+            profiles.parent.mkdir()
+            cfg = BotConfig(
+                profiles_path=str(profiles),
+                persistent_knowledge_path="configured/archive.db",
+            )
+            env_file = profiles.parent / ".env"
+            env_file.write_text(
+                "DOD_PERSISTENT_KNOWLEDGE_DB=env/archive.db\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(
+                resolve_persistent_knowledge_path(cfg),
+                profiles.parent / "env" / "archive.db",
+            )
+            self.assertEqual(
+                resolve_persistent_knowledge_path(
+                    cfg, env={"DOD_PERSISTENT_KNOWLEDGE_DB": "override.db"}
+                ),
+                profiles.parent / "override.db",
+            )
+            self.assertEqual(
+                resolve_persistent_knowledge_path(cfg, explicit_path=root / "cli.db"),
+                root / "cli.db",
+            )
+            self.assertIsNone(
+                resolve_persistent_knowledge_path(
+                    BotConfig(profiles_path=str(profiles)), env={}
+                )
+            )
+
     def test_gitignore_contains_local_credentials(self) -> None:
         gi = Path(".gitignore").read_text(encoding="utf-8")
         self.assertIn("dod_local_credentials.json", gi)
