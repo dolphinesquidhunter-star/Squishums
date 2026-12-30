@@ -293,7 +293,7 @@ class TestRunAnalyzerAndTacticalTuning(unittest.TestCase):
         async def transport(cmd: str) -> list[str]:
             sent.append(cmd)
             if "cure serious" in cmd:
-                return ["<150/200hp 85/100m 100mv 0/1000 0 >[excellent]"]
+                return ["You feel better!", "<150/200hp 85/100m 100mv 0/1000 0 >[excellent]"]
             if "cure poison" in cmd:
                 return ["A warm feeling runs through your body.", "<150/200hp 75/100m 100mv 0/1000 0 >[excellent]"]
             return ["Your mace bludgeons the cave bear."]
