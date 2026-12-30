@@ -56,6 +56,7 @@ class TaskPlanner:
         bootstrap: Optional[Any] = None,
         knowledge: Optional[Any] = None,
         world_intel: Optional[Any] = None,
+        persistent_knowledge: Optional[Any] = None,
         enforce_catalogue_phase: bool = False,
         quest_priority_min_level: int = QUEST_PRIORITY_MIN_LEVEL,
     ) -> None:
@@ -80,6 +81,7 @@ class TaskPlanner:
         self.bootstrap = bootstrap
         self.knowledge = knowledge
         self.world_intel = world_intel
+        self.persistent_knowledge = persistent_knowledge
         self.enforce_catalogue_phase = bool(enforce_catalogue_phase)
         self.quest_priority_min_level = int(quest_priority_min_level)
 
@@ -145,6 +147,25 @@ class TaskPlanner:
         hunt_g = self._query_unified(hunt_target, domain="combat_encounter", entity_type="mob", category="mob", player_state=player_state) if hunt_target else {}
         cls_g = self._query_unified(cls_name, domain="mechanic", entity_type="class", player_state=player_state) if cls_name else {}
 
+        room_vnum = player_state.get("room_vnum")
+        if room_vnum is None:
+            try:
+                room_vnum = int(player_state.get("room_key"))
+            except (TypeError, ValueError):
+                room_vnum = None
+        persistent_context: dict[str, Any] = {}
+        if getattr(self, "persistent_knowledge", None) is not None:
+            try:
+                persistent_context = self.persistent_knowledge.decision_context(
+                    area=cur_area or None,
+                    room_vnum=room_vnum,
+                    target_mob=hunt_target or None,
+                    class_name=cls_name or None,
+                    level=int(player_state.get("level")) if player_state.get("level") is not None else None,
+                )
+            except Exception:
+                persistent_context = {}
+
         uncertainties: list[str] = []
         hazards: list[str] = []
         for label, g in (("area", area_g), ("hunt_target", hunt_g), ("class", cls_g)):
@@ -185,7 +206,25 @@ class TaskPlanner:
             "guided_area_count": len((guided or {}).get("areas") or []),
             "guided_ability_count": len((guided or {}).get("abilities") or []),
             "guided_quest_count": len((guided or {}).get("quests") or []),
+            "persistent_knowledge_context": persistent_context,
         }
+
+    def _persistent_archive_mob_guidance(
+        self, mob_name: str, player_state: Optional[dict[str, Any]] = None
+    ) -> dict[str, Any]:
+        """Return historical archive guidance for planner tie-breaking only."""
+        store = getattr(self, "persistent_knowledge", None)
+        if store is None or not hasattr(store, "mob_guidance"):
+            return {}
+        try:
+            state = player_state or {}
+            return dict(store.mob_guidance(
+                mob_name,
+                character_level=int(state.get("level")) if state.get("level") is not None else None,
+            ))
+        except Exception:
+            # An unavailable optional archive must never break live-state planning.
+            return {}
 
     def get_knowledge_guided_priorities(self, player_state: dict[str, Any]) -> dict[str, Any]:
         """Return ranked area, ability, equipment, quest, mob, and exploration priorities
@@ -1584,6 +1623,9 @@ class TaskPlanner:
             if ug_h.get("avoid_mob"):
                 hunt_target = None
         if hunt_target:
+            archive_hunt = self._persistent_archive_mob_guidance(str(hunt_target), player_state)
+            if archive_hunt:
+                k_ctx["active_target_archive_guidance"] = archive_hunt
             target_low = str(hunt_target).strip().lower()
             if self.bosses is not None and "ankheg" in target_low and hasattr(self.bosses, "can_farm_ankheg"):
                 ok_farm, farm_reason = self.bosses.can_farm_ankheg(player_state)
@@ -1735,7 +1777,7 @@ class TaskPlanner:
         # Active target selection in current room or routing to rooms with safe mobs
         if self.hunting is not None:
             mobs_here = self.hunting._mobs_in_current_room(player_state)
-            safe_ranked: list[tuple[float, int, str, dict[str, Any]]] = []
+            safe_ranked: list[tuple[float, int, int, str, dict[str, Any], dict[str, Any]]] = []
             for mname in mobs_here:
                 excl, _ = self.hunting.is_excluded_mob(
                     mname, player_state, room_key=player_state.get("room_key")
@@ -1752,16 +1794,21 @@ class TaskPlanner:
                     continue
                 xp_rate = self.hunting.score_mob_xp_per_min(mname, player_state)
                 verified_rank = 0 if self._mob_is_consider_verified(mname) else 1
-                safe_ranked.append((xp_rate, verified_rank, mname, ug_m))
+                archive_guidance = self._persistent_archive_mob_guidance(mname, player_state)
+                archive_caution_rank = 1 if archive_guidance.get("advisory_caution") else 0
+                safe_ranked.append((xp_rate, verified_rank, archive_caution_rank, mname, ug_m, archive_guidance))
             if safe_ranked:
-                safe_ranked.sort(key=lambda x: (-x[0], x[1], x[2]))
-                best_mob = safe_ranked[0][2]
-                best_ug = safe_ranked[0][3]
+                # Historical Cartobot evidence is only a secondary tie-break; live exclusions,
+                # current XP/min and current consider verification retain precedence.
+                safe_ranked.sort(key=lambda x: (-x[0], x[1], x[2], x[3]))
+                best_mob = safe_ranked[0][3]
+                best_ug = safe_ranked[0][4]
+                best_archive = safe_ranked[0][5]
                 best_kw = self._short_target_keyword(best_mob, player_state=player_state) or CombatEngine._keyword_from_mob(best_mob)
                 return PlannedTask(
                     task_type="hunting",
                     category="hunting",
-                    reason=f"Target available in room: '{best_mob}' (xp/min={safe_ranked[0][0]})",
+                    reason=f"Target available in room: '{best_mob}' (xp/min={safe_ranked[0][0]}; historical archive is a tie-breaker only)",
                     target=best_kw,
                     metadata={
                         "action": "pick_and_hunt",
@@ -1772,6 +1819,7 @@ class TaskPlanner:
                             "immune_actions": best_ug.get("immune_actions", []),
                             "vulnerable_actions": best_ug.get("vulnerable_actions", []),
                             "uncertainty_flags": best_ug.get("uncertainty_flags", []),
+                            "persistent_archive": best_archive,
                         },
                     },
                 )
