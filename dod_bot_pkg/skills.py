@@ -2852,5 +2852,3 @@ VALID_DOD_SLIST_CLASSES: frozenset[str] = frozenset(
         "psionicist",
     }
 )
-
-
