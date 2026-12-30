@@ -344,12 +344,12 @@ class KnowledgeRepository:
             ) + self.search(area, domain="map_knowledge", limit=2)
         if target_mob:
             context["target_mob"] = (
+                # A higher historical kill-level is a warning to lower-level
+                # characters, not a reason to hide the mob from their knowledge context.
+                # Do not apply character-level applicability filters to historical mob priors.
                 self.search(
                     target_mob,
                     domain="historical_mobs",
-                    class_name=class_name,
-                    race=race,
-                    level=level,
                     limit=4,
                 )
                 + self.search(target_mob, domain="combat_evidence", limit=2)
