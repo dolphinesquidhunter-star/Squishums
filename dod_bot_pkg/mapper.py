@@ -3997,8 +3997,8 @@ class WorldMapper:
                     cur_area = str(self.db.get_character_state().get("room_area") or "").strip()
                 if cur_area.lower() == hub.lower():
                     hres = await ladder.follow_route_hint(destination_area, mapper=self)
-                    if hres.get("arrived"):
-                        return {"arrived": True, "method": "route_hint", **hres}
+                    if hres.get("arrived") and hres.get("verified"):
+                        return {"arrived": True, "verified": True, "method": "route_hint", **hres}
 
         # Fallback: word of recall toward hub if destination is hub/Knat
         if destination_area and destination_area.lower() == "knat":
