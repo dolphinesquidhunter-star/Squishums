@@ -928,7 +928,10 @@ class AreaReadinessManager:
         low_mv = False
         low_heals = False
 
-        if hp_cur is None or (not hp_max_known and has_any_samples):
+        if hp_cur is None or not hp_max_known:
+            # A current HP value without its maximum cannot establish a safe
+            # fraction or two-pull reserve. Never treat missing max telemetry
+            # as permission to continue leveling.
             low_hp = True
             reasons.append("hp_unknown")
         elif hp_cur <= max_dmg and (not hp_max_known or hp_cur < int(hp_max or 0)):
