@@ -213,7 +213,7 @@ class TestRepositoryKnowledgeIntegration(unittest.TestCase):
         self.db.conn.execute(
             "INSERT INTO squishums_query_templates(query_key,description,sql_text) "
             "VALUES('fixture_rooms','Fixture read-only query',"
-            "'SELECT vnum,name FROM cartobot_rooms WHERE vnum=:vnum')"
+            "'SELECT :vnum AS vnum')"
         )
         self.db.conn.execute(
             "INSERT INTO squishums_query_templates(query_key,description,sql_text) "
