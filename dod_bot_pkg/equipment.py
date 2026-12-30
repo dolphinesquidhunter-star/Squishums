@@ -51,6 +51,13 @@ WEIGHT_LIMIT_RE = re.compile(
 )
 EQUIP_SLOT_LINE_RE = re.compile(r"^<([^>]+)>\s+(.+)$")
 
+# A transport-level "ok" is not proof that the MUD inventory changed.
+GET_ITEM_SUCCESS_RE = re.compile(
+    r"\b(?:you\s+(?:get|pick\s+up|take|retrieve)\b|"
+    r"you\s+now\s+have\b|you\s+put\s+.+?\s+in\s+(?:your\s+)?inventory)\b",
+    re.IGNORECASE,
+)
+
 EQUIP_SUCCESS_HINTS = (
     "you wear",
     "you wield",
@@ -1285,12 +1292,16 @@ class EquipmentManager:
         damaged_items: list[dict[str, Any]] = []
         worn_copy_counts: dict[str, int] = {}
         st = self.db.get_character_state()
+        saw_using_header = False
         for raw in lines:
             clean = strip_ansi(raw).strip()
             if not clean:
                 continue
             low = clean.lower()
-            if low.startswith("you are using") or low == "nothing.":
+            if low.startswith("you are using"):
+                saw_using_header = True
+                continue
+            if low == "nothing.":
                 continue
             dur_hit = self.detect_durability_warning(clean, context="equipment")
             m = EQUIP_SLOT_LINE_RE.match(clean)
@@ -1328,15 +1339,20 @@ class EquipmentManager:
                                 "keyword": kw_derived,
                             }
                         )
-                    existing = self.db.get_equipped_gear(slot)
-                    if not existing or not str(existing[0].get("item_name") or "").strip():
-                        self.db.upsert_equipped_gear(
-                            slot=slot,
-                            item_key=None,
-                            item_name=clean_item_name,
-                            keyword=kw_derived,
-                            score=0.0,
-                        )
+                    # Do not mutate the durable worn snapshot line-by-line. A complete
+                    # "You are using" listing replaces it atomically below; partial output
+                    # may only fill an unknown slot without deleting previously observed gear.
+                    if not saw_using_header:
+                        existing = self.db.get_equipped_gear(slot)
+                        if not existing or not str(existing[0].get("item_name") or "").strip():
+                            self.db.upsert_equipped_gear(
+                                slot=slot,
+                                item_key=None,
+                                item_name=clean_item_name,
+                                keyword=kw_derived,
+                                score=0.0,
+                                source="partial_equipment_parse",
+                            )
                     continue
             self.db.log_unknown_line(
                 raw_ansi=raw,
@@ -1345,10 +1361,17 @@ class EquipmentManager:
                 room_vnum=st.get("room_vnum"),
                 in_combat=bool(st.get("in_combat")),
             )
-        if worn:
+        if worn or saw_using_header:
             self.db.set_kv("worn_item_copies", worn_copy_counts)
             self.db.set_kv("damaged_worn_items", damaged_items)
             self.db.set_kv("repair_severe", any(bool(d.get("severe")) for d in damaged_items))
+        if saw_using_header:
+            self.db.replace_equipped_gear_snapshot(
+                worn,
+                complete=True,
+                source="equipment_command",
+                evidence_excerpt="\\n".join(strip_ansi(x).strip() for x in lines if strip_ansi(x).strip())[:1000],
+            )
         return worn
 
     async def repair_damaged_gear(
@@ -2180,7 +2203,15 @@ class EquipmentManager:
             weight_cur=weight_cur,
             weight_max=weight_max,
         )
-        self.db.set_inventory_snapshot(inv_items)
+        self.db.set_inventory_snapshot(
+            inv_items,
+            carrying_count=carry_cur,
+            carrying_max=carry_max,
+            weight_cur=weight_cur,
+            weight_max=weight_max,
+            source="inventory_command",
+            complete=True,
+        )
         return InventorySnapshot(
             carrying_count=carry_cur,
             carrying_max=carry_max,
@@ -2454,6 +2485,15 @@ class EquipmentManager:
                 accepted.append(str(item_type).lower())
             mstate["accepted_types"] = accepted
         self._set_merchant_state(shop_key, mstate)
+        self.db.record_inventory_event(
+            "sale",
+            status="confirmed",
+            item_name=item_name,
+            room_key=self.db.get_character_state().get("room_key"),
+            source="EquipmentManager.sell_item_to_merchant",
+            evidence_excerpt=joined[:1000],
+            details={"shop_key": shop_key, "copper_gained": copper_gained, "price": sale_price, "currency": sale_cur},
+        )
         return {
             "sold": True,
             "item_name": item_name,
@@ -2591,6 +2631,15 @@ class EquipmentManager:
             if cur_c >= paid_copper:
                 self.db.update_character_vitals(total_copper=cur_c - paid_copper)
 
+        self.db.record_inventory_event(
+            "purchase",
+            status="confirmed",
+            item_name=item_name,
+            room_key=self.db.get_character_state().get("room_key"),
+            source="EquipmentManager.buy_shop_item_guarded",
+            evidence_excerpt=joined[:1000],
+            details={"shop_key": shop_key, "command": cmd_used, "paid_copper": paid_copper},
+        )
         return {
             "bought": True,
             "command": cmd_used,
@@ -3188,6 +3237,7 @@ class EquipmentManager:
         kw = self.derive_item_keyword(item_name_or_kw)
         r_key = room_key or st.get("room_key")
         picked = already_in_inventory
+        pickup_evidence = "Already present in the caller-provided inventory snapshot." if already_in_inventory else ""
         corpse_first = bool(mob_name) if from_corpse is None else bool(from_corpse)
         if not already_in_inventory:
             if corpse_first:
@@ -3196,7 +3246,8 @@ class EquipmentManager:
                         f"get {kw} corpse",
                         cooldown_key=f"equipment:get_corpse:{kw}",
                     )
-                    c_joined = "\n".join(strip_ansi(l).lower() for l in (cres.lines or []))
+                    corpse_text = "\\n".join(strip_ansi(l) for l in (cres.lines or []))
+                    c_joined = corpse_text.lower()
                     corpse_missing_err = any(
                         p in c_joined
                         for p in (
@@ -3211,17 +3262,54 @@ class EquipmentManager:
                             "not in",
                         )
                     )
-                    picked = cres.outcome == "ok" and not corpse_missing_err
+                    picked = (
+                        cres.outcome == "ok"
+                        and not corpse_missing_err
+                        and bool(GET_ITEM_SUCCESS_RE.search(corpse_text))
+                    )
+                    if picked:
+                        pickup_evidence = corpse_text
                 except FailedActionError:
                     picked = False
             if not picked:
                 try:
                     gres = await self.gate.send(f"get {kw}", cooldown_key=f"equipment:get:{kw}")
-                    picked = gres.outcome == "ok"
+                    direct_text = "\\n".join(strip_ansi(l) for l in (gres.lines or []))
+                    picked = gres.outcome == "ok" and bool(GET_ITEM_SUCCESS_RE.search(direct_text))
+                    if picked:
+                        pickup_evidence = direct_text
                 except FailedActionError as exc:
                     return {"picked_up": False, "identified": False, "reason": str(exc)}
             if not picked:
-                return {"picked_up": False, "identified": False, "reason": "get_failed"}
+                self.db.record_inventory_event(
+                    "loot",
+                    status="unconfirmed",
+                    item_name=item_name_or_kw,
+                    room_key=r_key,
+                    mob_name=mob_name,
+                    source="EquipmentManager.pickup_and_identify_loot",
+                    evidence_excerpt="No explicit pickup confirmation was present in the get response.",
+                )
+                return {"picked_up": False, "identified": False, "reason": "unconfirmed_get_response"}
+            self.db.record_inventory_event(
+                "loot",
+                status="confirmed",
+                item_name=item_name_or_kw,
+                room_key=r_key,
+                mob_name=mob_name,
+                source="EquipmentManager.pickup_and_identify_loot",
+                evidence_excerpt=pickup_evidence[:1000],
+            )
+        else:
+            self.db.record_inventory_event(
+                "loot",
+                status="observed",
+                item_name=item_name_or_kw,
+                room_key=r_key,
+                mob_name=mob_name,
+                source="EquipmentManager.pickup_and_identify_loot",
+                evidence_excerpt=pickup_evidence,
+            )
 
         id_res = await self.identify_item(kw, item_name_hint=item_name_or_kw)
         item_key = id_res.get("item_key")
