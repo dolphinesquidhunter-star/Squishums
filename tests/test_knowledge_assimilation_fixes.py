@@ -22,6 +22,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import dod_bot_pkg.cartobot_importer as cb_imp
+from dod_bot_pkg.egg_importer import import_egg_knowledge
 from dod_bot_pkg.bosses import HIT_MARGIN
 from dod_bot_pkg.brain import BotBrain
 from dod_bot_pkg.config import BotConfig
@@ -175,6 +176,43 @@ class KnowledgeAssimilationFixesTests(unittest.TestCase):
             self.assertFalse((summary2.get("slist") or {}).get("imported"))
             self.assertEqual((summary2.get("slist") or {}).get("reason"), "already_up_to_date")
             self.assertEqual((summary2.get("egg") or {}).get("reason"), "already_up_to_date")
+        finally:
+            brain.db.close()
+
+    def test_egg_import_refuses_incomplete_help_sweeper_without_writes(self) -> None:
+        cfg = BotConfig(db_path=str(Path(self.tmp.name) / "partial_egg.db"))
+        brain = BotBrain(config=cfg, clock=self.mono, wall_clock=self.wall)
+        try:
+            source = Path(__file__).resolve().parent.parent / "egg.txt"
+            partial_path = Path(self.tmp.name) / "partial-egg.txt"
+            raw = source.read_text(encoding="utf-8", errors="replace")
+            self.assertIn("ALL 822 HELP FILES COMPLETED", raw)
+            partial_path.write_text(
+                raw.replace("ALL 822 HELP FILES COMPLETED", "ALL 821 HELP FILES COMPLETED"),
+                encoding="utf-8",
+            )
+            result = import_egg_knowledge(
+                brain.knowledge,
+                egg_path=partial_path,
+                run_indexers=False,
+            )
+            self.assertFalse(result["imported"])
+            self.assertFalse(result["complete"])
+            self.assertEqual(result["reason"], "incomplete_egg_capture")
+            self.assertEqual(result["sweeper_declared_total"], 821)
+            self.assertEqual(result["sweeper_requests_parsed"], 822)
+            self.assertEqual(
+                int(brain.db.conn.execute("SELECT COUNT(*) FROM help_topics").fetchone()[0]),
+                0,
+            )
+            self.assertEqual(
+                int(brain.db.conn.execute("SELECT COUNT(*) FROM hlist_manifest").fetchone()[0]),
+                0,
+            )
+            self.assertEqual(
+                int(brain.db.conn.execute("SELECT COUNT(*) FROM knowledge_claims").fetchone()[0]),
+                0,
+            )
         finally:
             brain.db.close()
 
