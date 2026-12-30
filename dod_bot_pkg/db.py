@@ -3597,7 +3597,7 @@ class BotDatabase:
         had_mob_encounters = "mob_encounters" in pre_existing_tables
         if not initialize_schema:
             required_tables = set(re.findall(
-                r"CREATE TABLE IF NOT EXISTS\\s+([A-Za-z0-9_]+)",
+                r"CREATE TABLE IF NOT EXISTS\s+([A-Za-z0-9_]+)",
                 SCHEMA_SQL,
                 flags=re.IGNORECASE,
             ))
