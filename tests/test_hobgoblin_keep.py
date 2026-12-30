@@ -227,9 +227,14 @@ class TestHobgoblinKeepFeatureSetA(unittest.TestCase):
         self.assertIn("a black key", res["kept_keys"])
         self.assertTrue(self.db.is_item_kept("a black key"))
         self.assertTrue(eq._is_protected_item("a black key"))
-        # All 5 seeded drops verified
-        g_srcs = self.db.get_gear_sources("Gorstal")
-        self.assertEqual(sum(1 for s in g_srcs if int(s["verified"]) == 1), 5)
+        # Preserve all five historical drops as advisory references, never as verified sources.
+        g_srcs = [
+            row for row in cat.get_reference_gear_sources()
+            if str(row.get("source_name") or "").lower() == "gorstal"
+        ]
+        self.assertEqual(len(g_srcs), 5)
+        self.assertTrue(all(row["verification_status"] == "not_live_verified" for row in g_srcs))
+        self.assertTrue(all(row["executable"] is False for row in g_srcs))
 
     def test_pre_id_wear_rules_seeded_vs_unseeded_and_weapon_skill(self) -> None:
         gate = CommandGate(self.db, lambda _c: asyncio.sleep(0, result=[]))
