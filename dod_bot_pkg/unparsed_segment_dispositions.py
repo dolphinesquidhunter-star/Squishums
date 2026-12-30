@@ -33,8 +33,6 @@ DISPOSITIONS = {
 
 def disposition_unparsed_segments(db: Any) -> dict[str, Any]:
     conn = db.conn
-    if not db.table_exists("knowledge_unparsed_segments") if hasattr(db, "table_exists") else False:
-        return {"total": 0, "dispositioned": 0, "status": "no_unparsed_segments_table"}
     exists = conn.execute(
         "SELECT 1 FROM sqlite_master WHERE type='table' AND name='knowledge_unparsed_segments'"
     ).fetchone()
