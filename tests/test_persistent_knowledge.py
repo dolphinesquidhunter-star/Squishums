@@ -398,6 +398,9 @@ class TestPlannerPersistentArchiveIntegration(unittest.TestCase):
                   room_vnum INTEGER, location_status TEXT, metadata_json TEXT,
                   provenance TEXT, source_commit TEXT, content BLOB
                 );
+                CREATE TABLE bot_kv(key TEXT PRIMARY KEY, value TEXT, updated_at TEXT);
+                INSERT INTO bot_kv VALUES
+                  ('cartobot_repository_dashboard','{"areas":46,"rooms":2587}','now');
                 INSERT INTO issue2_ingestion_sources VALUES
                   (1,'cartobot_snapshot_database','capture.db','hash',100,'fixture','snapshot','now');
                 INSERT INTO issue2_cartobot_records VALUES
@@ -415,6 +418,11 @@ class TestPlannerPersistentArchiveIntegration(unittest.TestCase):
                 self.assertTrue(brain.persistent_knowledge.available)
                 self.assertIsNot(brain.persistent_knowledge.conn, brain.db.conn)
                 self.assertIs(brain.planner.persistent_knowledge, brain.persistent_knowledge)
+                self.assertIs(brain.knowledge_repo.conn, brain.persistent_knowledge.conn)
+                self.assertEqual(
+                    brain.knowledge_repo.get_historical_dashboard(),
+                    {"areas": 46, "rooms": 2587},
+                )
                 self.assertEqual(
                     brain.persistent_knowledge.get_area("Arravale")["payload"]["area"],
                     "Arravale",
