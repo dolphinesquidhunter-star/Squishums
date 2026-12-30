@@ -16,6 +16,12 @@ import sys
 from pathlib import Path
 from typing import Any, Optional
 
+# Executing a file under scripts/ sets sys.path[0] to that directory; explicitly
+# add the repository root so the existing package imports resolve in CLI/CI runs.
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
 from dod_bot_pkg.cartobot_importer import import_cartobot_bundle
 from dod_bot_pkg.cartobot_web import import_cartobot_web_snapshot, parse_cartobot_exits_text
 from dod_bot_pkg.db import BotDatabase
