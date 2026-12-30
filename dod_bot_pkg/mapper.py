@@ -3442,8 +3442,18 @@ class WorldMapper:
 
         new_key = await self.sync_current_room()
         dest_room = self.db.get_room(new_key) if new_key else None
-        # A dock cue is not proof of arrival; require an observed room transition.
-        completed = bool(new_key and new_key != cur_key)
+        # A room change alone is insufficient: verify it matches the planned destination.
+        target_room_key = chosen.get("dest_room_key") or chosen.get("to_room_key")
+        target_area = str(chosen.get("dest_area") or chosen.get("destination_area") or "").strip().lower()
+        observed_area = str((dest_room or {}).get("area") or "").strip().lower()
+        room_changed = bool(new_key and new_key != cur_key)
+        completed = bool(
+            room_changed
+            and (
+                (target_room_key and new_key == target_room_key)
+                or (target_area and observed_area == target_area)
+            )
+        )
         if completed:
             self.db.upsert_discovered_transport(
                 room_key=cur_key,
@@ -3466,7 +3476,10 @@ class WorldMapper:
             "waiting_seen": waiting,
             "docked": completed,
             "verified": completed,
-            "reason": None if completed else ("dock_cue_without_room_change" if docked else "room_change_not_verified"),
+            "reason": None if completed else (
+                "dock_cue_without_room_change" if docked and not room_changed
+                else "destination_not_verified"
+            ),
             "from_room_key": cur_key,
             "room_key": new_key,
             "dest_area": (dest_room or {}).get("area"),
@@ -3978,9 +3991,13 @@ class WorldMapper:
                 (destination_area and str(p.get("dest_area") or "").lower() == destination_area.lower())
                 or (goal_room_key and p.get("dest_room_key") == goal_room_key)
             ):
-                tres = await self.board_transport(str(p["command"]))
-                if tres.get("docked") or (
-                    destination_area and str(tres.get("dest_area") or "").lower() == destination_area.lower()
+                tres = await self.board_transport(p)
+                if tres.get("verified") and (
+                    (goal_room_key and tres.get("room_key") == goal_room_key)
+                    or (
+                        destination_area
+                        and str(tres.get("dest_area") or "").lower() == destination_area.lower()
+                    )
                 ):
                     return {"arrived": True, "method": "transport", **tres}
 
