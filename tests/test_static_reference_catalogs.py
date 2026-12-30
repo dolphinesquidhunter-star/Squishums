@@ -40,6 +40,17 @@ class TestStaticReferenceCatalogs(unittest.TestCase):
         self.assertEqual(self.db.conn.execute("SELECT COUNT(*) FROM consumables").fetchone()[0], 0)
 
 
+    def test_explicit_builtin_seeders_remain_available(self) -> None:
+        ladder = AreaLadderManager(self.db, object(), auto_seed=True)
+        self.assertGreaterEqual(len(self.db.get_area_ladder()), 4)
+        supplies = SuppliesManager(self.db, object(), auto_seed=True)
+        self.assertEqual(
+            self.db.conn.execute("SELECT COUNT(*) FROM consumables").fetchone()[0],
+            len(SEEDED_SUPPLIES),
+        )
+        self.assertIsNotNone(ladder)
+        self.assertIsNotNone(supplies)
+
     def test_hobgoblin_gear_sources_remain_advisory_without_database_seeding(self) -> None:
         manager = CatalogueManager(self.db, object(), object())
         rows = manager.get_reference_gear_sources()
