@@ -145,6 +145,12 @@ class FakePlanner:
 
 
 class TestOrchestratorAndLogin(unittest.TestCase):
+    def test_transport_result_requires_verified_docking(self) -> None:
+        self.assertFalse(BotOrchestrator._transport_trip_verified({"boarded": True, "docked": False, "verified": False}))
+        self.assertFalse(BotOrchestrator._transport_trip_verified({"boarded": True, "docked": True, "verified": False}))
+        self.assertFalse(BotOrchestrator._transport_trip_verified({"boarded": False, "docked": True, "verified": True}))
+        self.assertTrue(BotOrchestrator._transport_trip_verified({"boarded": True, "docked": True, "verified": True}))
+
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
         self.clock = FakeClock()
