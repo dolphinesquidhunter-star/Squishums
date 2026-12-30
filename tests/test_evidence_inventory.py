@@ -6,7 +6,7 @@ import unittest
 import zipfile
 from pathlib import Path
 
-from scripts.build_evidence_inventory import _calculate_disposition_metrics, _unit_metadata, is_evidence_path
+from scripts.build_evidence_inventory import _calculate_disposition_metrics, _repository_file_metadata, _unit_metadata, is_evidence_path
 
 
 class EvidenceInventoryTests(unittest.TestCase):
@@ -19,6 +19,17 @@ class EvidenceInventoryTests(unittest.TestCase):
         self.assertFalse(is_evidence_path("tests/test_replay_and_simulation.py"))
         self.assertFalse(is_evidence_path("project_knowledge/EVIDENCE_DISPOSITIONS.md"))
         self.assertFalse(is_evidence_path("project_knowledge/EVIDENCE_DISPOSITIONS.jsonl"))
+
+    def test_repository_file_inventory_records_text_encoding_and_binary_assets(self) -> None:
+        text_meta = _repository_file_metadata("dod_bot_pkg/brain.py", b"line one\\nline two\\n")
+        binary_meta = _repository_file_metadata("assets/map.png", b"\\x89PNG\\x00\\xff")
+        self.assertEqual(text_meta["encoding"], "utf-8")
+        self.assertEqual(text_meta["line_count"], 2)
+        self.assertFalse(text_meta["evidence_scope"])
+        self.assertEqual(len(text_meta["sha256"]), 64)
+        self.assertEqual(binary_meta["encoding"], "binary")
+        self.assertIsNone(binary_meta["line_count"])
+        self.assertEqual(binary_meta["file_kind"], "binary")
 
     def test_jsonl_counts_nonblank_records_and_reports_malformed_records(self) -> None:
         with tempfile.TemporaryDirectory() as td:
