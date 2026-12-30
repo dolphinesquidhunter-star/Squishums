@@ -285,8 +285,8 @@ class TestArea3HelpKnowledgeUsability(unittest.TestCase):
         self._tmp.cleanup()
 
     def test_egg_import_dedup_provenance_and_unified_retrieval(self) -> None:
-        egg_path = Path(__file__).resolve().parent.parent / "egg.txt"
-        self.assertTrue(egg_path.exists(), "egg.txt must exist in repository root")
+        egg_path = Path(__file__).resolve().parent.parent / "knowledge" / "sources" / "egg.txt"
+        self.assertTrue(egg_path.exists(), "knowledge/sources/egg.txt must exist")
         km = KnowledgeManager(self.db)
         wi = WorldIntelligenceEngine(self.db)
 

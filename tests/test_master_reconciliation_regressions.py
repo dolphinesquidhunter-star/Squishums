@@ -429,7 +429,7 @@ class TestMasterReconciliationRegressions(unittest.TestCase):
 
     def test_real_log_wrapped_slist_and_crawler_wrong_class_isolation(self) -> None:
         root = Path(__file__).resolve().parent.parent
-        gptr2_lines = (root / "GPTR2.txt").read_text(encoding="utf-8", errors="replace").splitlines()[64:277]
+        gptr2_lines = (root / "knowledge" / "sources" / "gptr2.txt").read_text(encoding="utf-8", errors="replace").splitlines()[64:277]
         entries_g, unknown_g = parse_slist_block("Vampire", gptr2_lines)
         self.assertEqual(unknown_g, [])
         self.assertEqual(len(entries_g), 144)
@@ -438,7 +438,7 @@ class TestMasterReconciliationRegressions(unittest.TestCase):
         self.assertTrue(by_g["pugilism"]["has_current"])
         self.assertEqual(by_g["create food"]["adept_pct"], 95)
 
-        log_lines = (root / "2026-12-20#23-05-18.txt").read_text(encoding="utf-8", errors="replace").splitlines()
+        log_lines = (root / "knowledge" / "sources" / "gameplay_log_2026-12-20.txt").read_text(encoding="utf-8", errors="replace").splitlines()
         typo_block = log_lines[1352:1574]
         valid_block = log_lines[1577:1669]
 

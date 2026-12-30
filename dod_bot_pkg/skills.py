@@ -2863,7 +2863,7 @@ def import_slist_capture(
     path = (
         Path(capture_path)
         if capture_path is not None
-        else Path(__file__).resolve().parent.parent / "2026-12-20#23-05-18.txt"
+        else Path(__file__).resolve().parent.parent / "knowledge" / "sources" / "gameplay_log_2026-12-20.txt
     )
     if not path.is_file():
         return {"imported": False, "reason": "file_missing", "path": str(path), "classes": {}}

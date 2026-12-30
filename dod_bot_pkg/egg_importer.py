@@ -44,7 +44,7 @@ from dod_bot_pkg.parser import (
 
 EGG_IMPORTER_VERSION = "egg_importer_v1.0"
 
-DEFAULT_EGG_PATH = Path(__file__).resolve().parent.parent / "egg.txt"
+DEFAULT_EGG_PATH = Path(__file__).resolve().parent.parent / "knowledge" / "sources" / "egg.txt"
 
 _SWEEPER_START_RE = re.compile(
     r"^(?:Log session starting at .+|SWEEPSTART|\[HELP SWEEPER\].*Requesting HLIST)",

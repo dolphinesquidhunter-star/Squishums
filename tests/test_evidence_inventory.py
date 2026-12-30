@@ -16,7 +16,10 @@ from scripts.build_evidence_inventory import (
 
 class EvidenceInventoryTests(unittest.TestCase):
     def test_evidence_scope_includes_known_sources_and_excludes_runtime_code(self) -> None:
-        self.assertTrue(is_evidence_path("egg.txt"))
+        self.assertTrue(is_evidence_path("egg.txt"))  # legacy path compatibility
+        self.assertTrue(is_evidence_path("knowledge/sources/egg.txt"))
+        self.assertTrue(is_evidence_path("knowledge/sources/gameplay_log_2026-12-20.txt"))
+        self.assertTrue(is_evidence_path("reports/hydrogen_audit.md"))
         self.assertTrue(is_evidence_path("cartobot/dodbot.py"))
         self.assertTrue(is_evidence_path("project_knowledge/GAMEPLAY_LOG_FINDINGS.md"))
         self.assertTrue(is_evidence_path("knowledge/cartobot/site-capture/2026-12-28/data/vnums.jsonl"))

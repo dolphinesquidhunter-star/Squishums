@@ -118,7 +118,7 @@ def import_areas_txt(
     areas_path: Optional[str | Path] = None,
 ) -> dict[str, Any]:
     """Import all area definitions from `areas.txt` cleanly into `areas`."""
-    path = Path(areas_path) if areas_path is not None else (ROOT_DIR / "areas.txt")
+    path = Path(areas_path) if areas_path is not None else (ROOT_DIR / "knowledge" / "sources" / "areas.txt")
     if not path.is_file():
         return {"imported": False, "reason": "file_missing", "path": str(path)}
     raw = path.read_text(encoding="utf-8", errors="replace")
@@ -181,7 +181,7 @@ def build_master_database(
         empirical_seed_summary = seed_empirical_log_knowledge(km)
         cartobot_seed_summary = seed_cartobot_knowledge(km)
 
-        slist_path = root / "2026-12-20#23-05-18.txt"
+        slist_path = root / "knowledge" / "sources" / "gameplay_log_2026-12-20.txt"
         slist_summary: dict[str, Any] = {"imported": False, "reason": "file_missing"}
         if slist_path.is_file():
             slist_summary = import_slist_capture(db, capture_path=slist_path)
@@ -197,9 +197,9 @@ def build_master_database(
                     },
                 )
 
-        areas_summary = import_areas_txt(db, areas_path=root / "areas.txt")
+        areas_summary = import_areas_txt(db, areas_path=root / "knowledge" / "sources" / "areas.txt")
 
-        egg_path = resolve_egg_path(root / "egg.txt")
+        egg_path = resolve_egg_path(root / "knowledge" / "sources" / "egg.txt")
         egg_summary: dict[str, Any] = {"imported": False, "reason": "file_missing"}
         if egg_path.is_file():
             egg_summary = import_egg_knowledge(

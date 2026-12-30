@@ -38,7 +38,9 @@ SOURCE_DIRS = (
     "project_knowledge/",
     "public/assets/aistudio/",
     "cartobot/",
+    "knowledge/sources/",
     "knowledge/cartobot/site-capture/2026-12-28/",
+    "reports/",
 )
 
 TEXT_SUFFIXES = {".txt", ".md", ".py", ".dot", ".svg", ".sh", ".yml", ".yaml"}
@@ -321,13 +323,13 @@ def build_inventory(root: Path) -> dict[str, Any]:
             "gameplay_or_help_capture"
             if rel
             in {
-                "GPT3.txt",
-                "GPTR.txt",
-                "GPTR2.txt",
-                "2026-12-20#23-05-18.txt",
-                "LL.txt",
-                "kzi.txt",
-                "egg.txt",
+                "knowledge/sources/gpt3.txt",
+                "knowledge/sources/gptr.txt",
+                "knowledge/sources/gptr2.txt",
+                "knowledge/sources/gameplay_log_2026-12-20.txt",
+                "knowledge/sources/ll.txt",
+                "knowledge/sources/kzi.txt",
+                "knowledge/sources/egg.txt",
             }
             else "cartobot_reference"
             if rel.startswith("cartobot/") or rel == "cartobot-src (1).zip"
