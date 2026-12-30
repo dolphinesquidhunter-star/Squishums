@@ -19,6 +19,14 @@ The current repository-index sidecar does **not** index that archive. Its reposi
 
 Therefore the sidecar's Cartobot source-code search index is not yet proven to represent the user's authoritative source (3). Do not silently treat source (1) or the sidecar's Cartobot source records as the current primary. The source (3) archive must be reconciled into the repository and its read-only index/data package before claiming Cartobot provenance is complete. The map/room/mob records in the sidecar are a separate captured dataset and must be provenance-checked independently.
 
+## SLIST source provenance and MinPos boundary
+
+The 1,394 historical class-skill rows are backed by 1,394 rows in `slist_skill_source_evidence`, all from `2026-12-20#23-05-18.txt` (SHA-256 `20e24ff12a9c15584d2ce19cd7e51ec1c0a825536d549b4c8e7fd9349dc7fa91`; captured `2026-12-20T23:05:18`). The capture contains 14 `slist <class>` commands and normalizes to 13 classes; the `psioncist` spelling is an alias for `psionicist`. The per-class row counts and line-level raw text are retained in the sidecar evidence table. A highest unlock level below 100 for a class is not by itself proof of a missing capture: SLIST lists skill unlocks, not one row for every level.
+
+The largest `egg (1).txt` file (SHA-256 `376488fbff973280777c57e24ebf9f699ade6d99f324b88b3aea8fcf7818d809`) is **not** the source of those class rows. It contains the SLIST help topic and an example `slist 2 2`, but no per-class `slist <class>` capture. The class data comes from the separate dated capture above.
+
+The historical `skills` rows have NULL `min_pos` and `required_style` for all 1,394 entries. Those constraints must be learned from the live character SLIST output; do not infer them from this catalogue. Runtime `get_class_skills` exposes source path/hash/line range/raw text and marks every row historical, catalogue-only and non-executable until current-character proficiency evidence exists.
+
 ## Important: sidecar, not operational database
 
 This artifact is useful as a read-only historical/reference knowledge sidecar. It is **not** a replacement for the populated operational `dod_master.db`. The strict operational verifier rejects it because live gameplay tables are incomplete or empty, including areas, rooms, mobs, quests, quest catalog, quest givers, shops, shop items and class-crawl completion. Do not point `DOD_DB_PATH` at this file.
