@@ -63,10 +63,12 @@ class ZeroImporterContractTests(unittest.TestCase):
                             violations.append(f"{path.relative_to(ROOT)}:{node.lineno}:{node.name}")
         self.assertEqual(violations, [])
 
-    def test_botbrain_does_not_instantiate_a_runtime_knowledge_crawler(self) -> None:
+    def test_botbrain_retains_live_game_crawler_without_external_importers(self) -> None:
         brain = (PACKAGE / "brain.py").read_text(encoding="utf-8")
-        self.assertNotIn("MasterCrawler", brain)
-        self.assertIn("self.crawler = None", brain)
+        self.assertIn("from dod_bot_pkg.crawler import MasterCrawler", brain)
+        self.assertIn("self.crawler = MasterCrawler(", brain)
+        self.assertNotIn("CartobotSyncManager", brain)
+        self.assertNotIn("import_cartobot_web_snapshot", brain)
 
     def test_startup_has_no_knowledge_capture_or_class_slist_preload(self) -> None:
         brain = (PACKAGE / "brain.py").read_text(encoding="utf-8")
