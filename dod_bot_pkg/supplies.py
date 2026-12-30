@@ -592,6 +592,48 @@ class SuppliesManager:
         _, eff_copper = self.effective_funds()
         return eff_copper >= need_copper
 
+    async def _refresh_live_inventory_for_purchase(self) -> Optional[list[dict[str, str]]]:
+        """Return a freshly parsed inventory only when the live response has an inventory header."""
+        parser = getattr(self.equipment, "parse_inventory_output", None)
+        if not callable(parser):
+            return None
+        try:
+            result = await self.gate.send(
+                "inventory", cooldown_key="supplies:purchase_inventory_verify", respect_cooldown=False
+            )
+        except FailedActionError:
+            return None
+        if result.outcome != "ok" or not result.lines:
+            return None
+        clean_lines = [strip_ansi(str(line)).strip() for line in result.lines]
+        has_header = any(
+            line.lower().startswith("you are carrying")
+            or re.search(r"\bcarrying\s*(?:\(\s*\d+\s*/\s*\d+\s*\)|\d+\s*/\s*\d+)", line, re.IGNORECASE)
+            for line in clean_lines
+        )
+        if not has_header:
+            return None
+        try:
+            snapshot = parser(result.lines)
+        except Exception:
+            logger.exception("Live inventory verification parse failed")
+            return None
+        items = getattr(snapshot, "items", None)
+        if not isinstance(items, list):
+            return None
+        return [
+            {"name": str(item.get("name") or ""), "keyword": str(item.get("keyword") or "")}
+            for item in items if isinstance(item, dict) and str(item.get("name") or "").strip()
+        ]
+
+    @staticmethod
+    def _inventory_item_count(items: list[dict[str, str]], item_name: str) -> int:
+        def normalize(value: str) -> str:
+            cleaned = strip_ansi(str(value or "")).strip().casefold()
+            return re.sub(r"^(?:a|an|the|some)\s+", "", cleaned)
+        target = normalize(item_name)
+        return sum(1 for item in items if normalize(str(item.get("name") or "")) == target)
+
     async def _verify_live_shop_offer(
         self, room_key: Optional[str], item_name: str
     ) -> Optional[dict[str, Any]]:
@@ -2313,6 +2355,11 @@ class SuppliesManager:
                         continue
                     kw = c["keyword"]
                     try:
+                    inventory_before = await self._refresh_live_inventory_for_purchase()
+                    if inventory_before is None:
+                        continue
+                    item_name_for_delta = str(live_offer["item_name"])
+                    count_before = self._inventory_item_count(inventory_before, item_name_for_delta)
                         res, _, shop_shut = await execute_buy_exact(
                             self.gate,
                             live_offer["item_name"],
@@ -2331,6 +2378,16 @@ class SuppliesManager:
                         if SHOP_BUY_REFUSE_RE.search(joined_buy) or not SHOP_BUY_CONFIRM_RE.search(joined_buy):
                             continue
                         if res.outcome == "ok":
+                            inventory_after = await self._refresh_live_inventory_for_purchase()
+                            if (
+                                inventory_after is None
+                                or self._inventory_item_count(inventory_after, item_name_for_delta) <= count_before
+                            ):
+                                logger.warning(
+                                    "Shop buy confirmation lacked a verified inventory increase for %s; "
+                                    "leaving purchase accounting unchanged", item_name_for_delta
+                                )
+                                continue
                             self._debit_currency(live_price, cur_unit)
                             self.db.upsert_consumable(
                                 item_key=c["item_key"],
