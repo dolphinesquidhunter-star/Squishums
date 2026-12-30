@@ -172,6 +172,8 @@ class TestSurvivalPlanner(unittest.TestCase):
 
         async def transport(cmd: str) -> list[str]:
             sent.append(cmd)
+            if cmd == "list":
+                return ["5 copper a waterskin"]
             if cmd == "buy waterskin":
                 return ["Ok."]
             return []
