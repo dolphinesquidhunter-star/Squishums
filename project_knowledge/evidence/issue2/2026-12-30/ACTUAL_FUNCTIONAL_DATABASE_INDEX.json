@@ -1,0 +1,40 @@
+{
+  "schema_version": "1.1.0",
+  "evidence_class": "offline_actual_functional_database_index",
+  "capture_date_utc": "2026-12-30",
+  "input_database_sha256": "9d063b45b4ca32783ef53cadc5ad1b9f8e359256a3526615d75b87d26c8b5f43",
+  "indexed_database_sha256": "852bed0fd7d3697dd26a3b7af23e560a5500663a8c8ae8c6ec2de5eef063d012",
+  "compressed_database_sha256": "f7be7cc0689ef0a86048c790a12bd1cafbf8661b8af6ba26f616efaa8af5cb07",
+  "deliverable_bundle_sha256": "20b0b58b7f81046932cd321231e5b04293ad5eefe8415e44e0f57a02373ddafe",
+  "source_tables": 148,
+  "source_rows": 192297,
+  "indexed_text_rows": 192297,
+  "nontext_or_empty_rows": 0,
+  "row_accounting_complete": true,
+  "database_binary_asset_values": 185,
+  "database_binary_asset_blobs": 185,
+  "binary_asset_accounting_complete": true,
+  "generated_fts_rows": 192297,
+  "excluded_sensitive_columns": 3,
+  "sqlite_integrity_check": "ok",
+  "foreign_key_violations": 0,
+  "source_database_unchanged": true,
+  "elapsed_seconds": 17.57,
+  "indexed_database_bytes": 425226240,
+  "gzip_bytes": 44451015,
+  "search_smoke_test_match_counts": {
+    "ankheg": 677,
+    "death": 6775,
+    "fireball": 57,
+    "hobgoblin": 38310,
+    "map": 273,
+    "quest": 708
+  },
+  "required_next_operation": "Run scripts/ingest_repository_knowledge.py against this indexed database from a complete checkout of this branch. This adds the domain-aware Cartobot capture index and all active/other Git branch source files to the same database using a pre-run SQLite backup and rollback on failure.",
+  "acceptance_limitations": [
+    "This index proves complete text-row accounting and byte-exact preservation of embedded BLOB values in the supplied database snapshot.",
+    "This is not a live-game verification.",
+    "The CI full repository-ingestion test used a clean temporary BotDatabase; this separate report records the actual uploaded functional database index.",
+    "The complete repository/all-branch index has been exercised in CI, but has not yet been merged into this actual database snapshot."
+  ]
+}
