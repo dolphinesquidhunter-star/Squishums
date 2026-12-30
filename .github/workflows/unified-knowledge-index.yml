@@ -72,7 +72,6 @@ jobs:
             scripts/build_unified_knowledge_index.py \
             scripts/ingest_repository_knowledge.py \
             dod_bot_pkg/repository_index_adapter.py \
-                        tests/test_full_gameplay_catalogue_ingestion.py \
             tests/test_repository_ingestion_verification.py \
             dod_bot_pkg/brain.py \
             dod_bot_pkg/planner.py \
