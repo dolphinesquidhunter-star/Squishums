@@ -5,13 +5,16 @@ It does not represent a live game session or live-verified world state.
 """
 from __future__ import annotations
 
+import hashlib
 import json
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
 
 from dod_bot_pkg.db import BotDatabase
 from dod_bot_pkg.knowledge_access import KnowledgeRepository
+from scripts.build_unified_knowledge_index import create_schema as create_unified_index_schema
 from dod_bot_pkg.repository_knowledge import (
     ARCHIVE_REL_DIR,
     _ensure_repository_tables,
@@ -169,6 +172,42 @@ class TestRepositoryKnowledgeIntegration(unittest.TestCase):
         self.assertEqual(second["status"], "unchanged")
         self.assertEqual(first_counts, second_counts)
         self.assertEqual(first_hashes, second_hashes)
+
+    def test_generic_repository_binary_assets_are_hash_verified_and_retrievable(self):
+        create_unified_index_schema(self.db.conn)
+        raw = b"\x89PNG\r\n\x1a\nrepo-asset-bytes"
+        sha = hashlib.sha256(raw).hexdigest()
+        self.db.conn.execute(
+            "INSERT INTO botbrain_repository_blobs VALUES(?,?,?,?,?)",
+            (sha, len(raw), sqlite3.Binary(raw), "image/png", "maps/test.png"),
+        )
+        self.db.conn.execute(
+            "INSERT INTO botbrain_repository_files(source_path,git_commit,git_blob_sha,"
+            "content_sha256,byte_size,mime_type,category,disposition,disposition_reason,"
+            "line_count,indexed_chunks,blob_sha256,indexed_at_utc) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            ("maps/test.png","commit123","gitblob123",sha,len(raw),"image/png",
+             "gameplay_visual_or_map_asset","indexed_binary_asset","exact bytes retained",
+             None,1,sha,"2026-12-30T00:00:00Z"),
+        )
+        self.db.conn.execute(
+            "INSERT INTO botbrain_repository_files(source_path,git_commit,git_blob_sha,"
+            "content_sha256,byte_size,mime_type,category,disposition,disposition_reason,"
+            "line_count,indexed_chunks,blob_sha256,indexed_at_utc) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            ("private/dod_local_credentials.json","commit123","gitblob456",
+             hashlib.sha256(b"excluded").hexdigest(),8,"application/json",
+             "excluded_sensitive","excluded","credential path",None,0,None,
+             "2026-12-30T00:00:00Z"),
+        )
+        repo = KnowledgeRepository(self.db)
+        asset = repo.get_repository_file_bytes("maps/test.png")
+        self.assertEqual(asset["content"], raw)
+        self.assertEqual(asset["content_sha256"], sha)
+        self.assertEqual(asset["git_commit"], "commit123")
+        self.assertIsNone(repo.get_repository_file_bytes("private/dod_local_credentials.json"))
+        listed = repo.list_repository_files(category="gameplay_visual_or_map_asset")
+        self.assertEqual(listed[0]["source_path"], "maps/test.png")
 
     def test_readonly_query_template_rejects_mutations(self):
         self.db.conn.execute(
