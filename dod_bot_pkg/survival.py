@@ -3036,13 +3036,29 @@ class SurvivalPlanner:
                         failed[need] = str(exc)
 
             elif need == "heal":
+                live_offer = await self._verify_live_shop_offer(
+                    dest["room_key"], str(dest.get("item_name") or "")
+                )
+                if not live_offer:
+                    failed[need] = "live_shop_offer_unverified"
+                    continue
+                live_price_cp = normalize_currency_to_copper(live_offer["price"], live_offer["currency"])
+                current_state = self.db.get_character_state()
+                current_copper = max(int(current_state.get("total_copper") or 0), int(current_state.get("gold") or 0) * 100)
+                if current_copper < live_price_cp:
+                    failed[need] = "live_shop_offer_unaffordable"
+                    continue
                 kw = dest["keyword"]
                 bcmd = f"buy {kw}"
                 commands_tried.append(bcmd)
                 try:
                     bres = await self.gate.send(bcmd, cooldown_key=f"survival:remote_buy_heal:{kw}")
                     if bres.outcome == "ok":
-                        self._debit_resupply_purchase(dest.get("price"), str(dest.get("currency") or "gold"))
+                        buy_text = "\\n".join(strip_ansi(line) for line in (bres.lines or []))
+                        if SHOP_BUY_REFUSE_RE.search(buy_text) or not SHOP_BUY_CONFIRM_RE.search(buy_text):
+                            failed[need] = "purchase_unconfirmed"
+                            continue
+                        self._debit_resupply_purchase(live_offer["price"], live_offer["currency"])
                         item_key = "scroll_wehesl" if "wehesl" in str(dest["item_name"]).lower() else f"shop_{kw}"
                         self.db.upsert_consumable(
                             item_key=item_key,
@@ -3054,7 +3070,7 @@ class SurvivalPlanner:
                             identified=True,
                             source_type="shop",
                             source_room_key=dest["room_key"],
-                            price=dest.get("price"),
+                            price=live_offer["price"],
                             needs_verification=False,
                         )
                         satisfied.append("heal")
@@ -3065,6 +3081,18 @@ class SurvivalPlanner:
                     failed[need] = str(exc)
 
             elif need == "light":
+                live_offer = await self._verify_live_shop_offer(
+                    dest["room_key"], str(dest.get("item_name") or "")
+                )
+                if not live_offer:
+                    failed[need] = "live_shop_offer_unverified"
+                    continue
+                live_price_cp = normalize_currency_to_copper(live_offer["price"], live_offer["currency"])
+                current_state = self.db.get_character_state()
+                current_copper = max(int(current_state.get("total_copper") or 0), int(current_state.get("gold") or 0) * 100)
+                if current_copper < live_price_cp:
+                    failed[need] = "live_shop_offer_unaffordable"
+                    continue
                 kw = dest["keyword"]
                 bcmd = f"buy {kw}"
                 commands_tried.append(bcmd)
@@ -3076,7 +3104,11 @@ class SurvivalPlanner:
                 if bres.outcome != "ok":
                     failed[need] = bres.failure_reason or bres.outcome
                     continue
-                self._debit_resupply_purchase(dest.get("price"), str(dest.get("currency") or "gold"))
+                buy_text = "\\n".join(strip_ansi(line) for line in (bres.lines or []))
+                if SHOP_BUY_REFUSE_RE.search(buy_text) or not SHOP_BUY_CONFIRM_RE.search(buy_text):
+                    failed[need] = "purchase_unconfirmed"
+                    continue
+                self._debit_resupply_purchase(live_offer["price"], live_offer["currency"])
                 hcmd = f"hold {kw}"
                 commands_tried.append(hcmd)
                 try:
