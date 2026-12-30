@@ -68,6 +68,11 @@ class BotOrchestrator:
         """A transport action is navigation success only after boarding and verified docking."""
         return bool(result.get("boarded") and result.get("docked") and result.get("verified"))
 
+    @staticmethod
+    def _room_trigger_verified(result: dict[str, Any]) -> bool:
+        """A room trigger counts as travel only after its command executes and room changes."""
+        return bool(result.get("executed") and result.get("moved"))
+
     def __init__(
         self,
         *,
@@ -2253,8 +2258,9 @@ class BotOrchestrator:
                     room_key=player_state.get("room_key"),
                     trigger_cmd=meta_tr.get("special_trigger") or plan.target,
                 )
-                steps = 1 if trig_res.get("moved") else 0
-                move_failed = not bool(trig_res.get("executed"))
+                trigger_verified = self._room_trigger_verified(trig_res)
+                steps = 1 if trigger_verified else 0
+                move_failed = not trigger_verified
             async def _walk_path_with_recovery(
                 initial_path: list[tuple[str, str]],
                 goal_rk_opt: Optional[str],
