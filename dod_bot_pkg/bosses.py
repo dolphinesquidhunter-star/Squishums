@@ -1029,6 +1029,10 @@ class BossEngine:
             if self.survival is not None and hasattr(self.survival, "is_stomach_potion_blocked"):
                 stomach_blk, _ = self.survival.is_stomach_potion_blocked()
             for top in heals:
+                if bool(top.get("needs_verification")):
+                    continue
+                if top.get("item_level") is not None and int(top["item_level"]) > int(st.get("level") or 1):
+                    continue
                 itype = str(top.get("item_type") or "").lower()
                 if stomach_blk and itype == "potion":
                     continue
@@ -1064,9 +1068,12 @@ class BossEngine:
         hp_cur = int(st.get("hp_cur") or 0)
         raw_hp_max = st.get("hp_max")
         hp_max = int(raw_hp_max) if (raw_hp_max is not None and int(raw_hp_max) > 0) else None
-        if hp_max is not None:
+        if hp_max is not None and 0 <= hp_cur <= hp_max:
             hp_pct = max(0.0, float(hp_cur) / float(hp_max))
         else:
+            # Unknown maximum HP cannot establish a percentage. Avoid both
+            # false reassurance and a panic-flee caused solely by missing max
+            # telemetry; absolute HP vs observed burst still gates survival.
             hp_pct = 1.0 if hp_cur > 0 else 0.0
         cur_room = st.get("room_key")
 
@@ -1093,6 +1100,10 @@ class BossEngine:
                 if ds:
                     hist_burst = int(ds.get("max_burst") or 0)
         effective_burst = max(int(fight_max_burst), hist_burst)
+        if hp_max is None and effective_burst > 0 and hp_cur <= effective_burst:
+            # Unknown max HP is not a percentage signal, but an observed burst
+            # at least as large as current absolute HP is still actionable danger.
+            hp_pct = 0.0
         thresholds = self._resolve_tactical_thresholds(
             mob_name=mob_name,
             area=st.get("room_area"),
@@ -1927,14 +1938,26 @@ class BossEngine:
         return lo, hi
 
     def count_carried_heals(self) -> int:
-        rows = self.db.get_all_consumables(include_empty=False, role="healing")
-        order_ok = bool(self.db.get_character_state().get("order_member"))
-        char_name = (self.db.get_character_state().get("char_name") or "Player").strip()
+        # Use the same combat eligibility filter as actual consumable selection
+        # whenever SuppliesManager is available; raw inventory counts are not
+        # proof that an item can be used by this character in combat.
+        if self.supplies is not None and hasattr(self.supplies, "_eligible_consumables"):
+            rows = self.supplies._eligible_consumables(
+                roles=("healing",), in_combat=True, allow_unverified=False
+            )
+        else:
+            rows = self.db.get_all_consumables(include_empty=False, role="healing")
+        st = self.db.get_character_state()
+        order_ok = bool(st.get("order_member"))
+        char_name = (st.get("char_name") or "Player").strip()
+        char_level = int(st.get("level") or 1)
         total = 0
         for r in rows:
+            if not bool(r.get("identified")) or bool(r.get("needs_verification")):
+                continue
             if bool(r.get("order_only")) and not order_ok:
                 continue
-            if not bool(r.get("identified")):
+            if r.get("item_level") is not None and int(r["item_level"]) > char_level:
                 continue
             if str(r.get("item_type") or "").lower() == "scroll":
                 req = self.db.get_scroll_requirement(r["item_key"], char_name)
@@ -1954,6 +1977,7 @@ class BossEngine:
         st = player_state if player_state is not None else self.db.get_character_state()
         lvl = int(st.get("level") or 1)
         hp_cur = int(st.get("hp_cur") or 0)
+        hp_max = int(st.get("hp_max") or 0)
         res_cur = int(st.get("resource_cur") or 0)
         res_max = int(st.get("resource_max") or 0)
 
@@ -1972,10 +1996,18 @@ class BossEngine:
 
         danger = self.compute_mob_danger("Ankheg", area="Hobgoblin Keep", room_key=target_room_key)
         min_hp_req = max(1, 4 * int(danger.expected_burst or 15))
-        if hp_cur < min_hp_req:
+        if hp_max <= 0:
+            failed.append("hp_max_unknown")
+        elif hp_cur < 0 or hp_cur > hp_max:
+            failed.append("hp_current_invalid")
+        elif hp_cur < min_hp_req:
             failed.append(f"hp_{hp_cur}_below_4x_burst_{min_hp_req}")
 
-        if res_max > 0 and res_cur < res_max:
+        if res_max <= 0:
+            failed.append("resource_max_unknown")
+        elif res_cur < 0 or res_cur > res_max:
+            failed.append("resource_current_invalid")
+        elif res_cur < res_max:
             failed.append(f"resource_{res_cur}_below_full_{res_max}")
 
         active_buffs = {str(b).lower() for b in (self.db.get_kv("active_buffs", []) or [])}
@@ -1991,7 +2023,12 @@ class BossEngine:
         if not corpse_ok:
             failed.append("corpse_risk_not_accepted")
 
-        if target_room_key:
+        if not target_room_key:
+            failed.append("target_room_unknown")
+        else:
+            target_room = self.db.get_room(target_room_key)
+            if not target_room:
+                failed.append("target_room_missing")
             t_exits = self.db.get_room_exits(target_room_key)
             if not any(
                 e.get("verified") and not e.get("is_locked") and not e.get("blocked_reason")
@@ -2032,14 +2069,35 @@ class BossEngine:
         min_heals: Optional[int] = None,
         max_kills: int = 10,
         accept_corpse_risk: bool = True,
+        target_room_key: Optional[str] = None,
     ) -> dict[str, Any]:
         """Farm Ankheg: enter -> fight (NO flee; heal at flee_hp) -> leave -> repeat until XP collapse or <5 heals."""
         req_heals = int(min_heals if min_heals is not None else self.ankheg_farm_min_heals)
         st0 = self.db.get_character_state()
+        entry_room_key = st0.get("room_key")
+        # The direct CommandGate fallback cannot prove that an entry/exit command
+        # reached the intended room. Require mapper-confirmed movement for farming.
+        if mapper is None:
+            return {
+                "ran": False,
+                "kills": 0,
+                "xp_gained": 0,
+                "outcome": "failed",
+                "stop_reason": "verified_mapper_required",
+            }
+        if not entry_room_key or not target_room_key:
+            return {
+                "ran": False,
+                "kills": 0,
+                "xp_gained": 0,
+                "outcome": "failed",
+                "stop_reason": "verified_entry_and_target_rooms_required",
+            }
         readiness = self.evaluate_ankheg_farm_readiness(
             min_heals=req_heals,
             accept_corpse_risk=accept_corpse_risk,
             player_state=st0,
+            target_room_key=target_room_key,
         )
         if not readiness["ready"]:
             return {
@@ -2074,6 +2132,7 @@ class BossEngine:
                 min_heals=req_heals,
                 accept_corpse_risk=accept_corpse_risk,
                 player_state=self.db.get_character_state(),
+                target_room_key=target_room_key,
             )
             if not iter_readiness["ready"]:
                 if any(c.startswith("heals_") for c in iter_readiness["failed_checks"]):
@@ -2082,21 +2141,12 @@ class BossEngine:
                     stop_reason = ",".join(iter_readiness["failed_checks"])
                 break
 
-            # Enter Ankheg room
-            if mapper is not None:
-                ok_in, _ = await mapper.step_move(enter_cmd)
-                if not ok_in:
-                    stop_reason = "enter_failed"
-                    break
-            else:
-                try:
-                    res_in = await self.gate.send(enter_cmd, cooldown_key="farm:ankheg:enter")
-                    if res_in.outcome != "ok":
-                        stop_reason = "enter_failed"
-                        break
-                except FailedActionError:
-                    stop_reason = "enter_failed"
-                    break
+            # Enter Ankheg room and verify the exact destination, not merely command acceptance.
+            ok_in, _ = await mapper.step_move(enter_cmd)
+            entered_room_key = self.db.get_character_state().get("room_key")
+            if not ok_in or entered_room_key != target_room_key:
+                stop_reason = "enter_destination_unverified"
+                break
 
             maybe_coro = combat_fn()
             if hasattr(maybe_coro, "__await__"):
@@ -2107,21 +2157,6 @@ class BossEngine:
                 outcome = "invalid_combat_result"
                 stop_reason = "invalid_combat_result"
                 break
-
-            # Enforce survival heal if combat callback didn't heal yet and HP dropped
-            surv = self.decide_survival_action(mob_name="Ankheg", allow_flee=False)
-            if surv["action"] == "heal" and surv.get("heal_option"):
-                try:
-                    hres = await self.gate.send(
-                        surv["heal_option"]["command"],
-                        cooldown_key="farm:ankheg:heal",
-                    )
-                    if hres.outcome == "ok":
-                        heals_used += 1
-                        if surv["heal_option"].get("item_key"):
-                            self.db.decrement_consumable(surv["heal_option"]["item_key"], 1)
-                except FailedActionError:
-                    pass
 
             f_out = str(fight_res.get("outcome") or "").strip().lower()
             total_xp += int(fight_res.get("xp") or 0)
@@ -2141,21 +2176,23 @@ class BossEngine:
                 stop_reason = f"fight_{f_out}"
                 break
 
+            # Never send a raw heal command or decrement a consumable based only
+            # on CommandGate transport acceptance. The combat callback must
+            # perform and verify its own healing, then return updated state.
+            surv = self.decide_survival_action(mob_name="Ankheg", allow_flee=False)
+            if surv["action"] == "heal":
+                outcome = "survival_action_unverified"
+                stop_reason = "heal_not_verified_by_combat_callback"
+                break
+
             kills += 1
 
-            # Exit Ankheg room safely after each kill
-            exit_ok = False
-            if mapper is not None:
-                exit_ok, _ = await mapper.step_move(exit_cmd)
-            else:
-                try:
-                    res_out = await self.gate.send(exit_cmd, cooldown_key="farm:ankheg:exit")
-                    exit_ok = res_out.outcome == "ok"
-                except FailedActionError:
-                    exit_ok = False
-            if not exit_ok:
+            # Exit and verify return to the exact known approach room.
+            exit_ok, _ = await mapper.step_move(exit_cmd)
+            exited_room_key = self.db.get_character_state().get("room_key")
+            if not exit_ok or exited_room_key != entry_room_key:
                 outcome = "exit_failed"
-                stop_reason = "exit_failed"
+                stop_reason = "exit_destination_unverified"
                 break
 
             # Check repeat-kill XP collapse

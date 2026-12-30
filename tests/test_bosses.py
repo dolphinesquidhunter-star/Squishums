@@ -524,5 +524,40 @@ class TestBossEnginePart2(unittest.TestCase):
         self.assertGreaterEqual(float(prod_row["clock_ts"]), 1_000_000_000.0)
 
 
+    def test_combat_spell_heal_requires_explicit_server_success(self) -> None:
+        async def transport(_cmd: str) -> list[str]:
+            return ["You fail to cast cure serious."]
+
+        gate = CommandGate(self.db, transport, clock=self.clock)
+        surv = SurvivalPlanner(self.db, gate, clock=self.clock)
+        combat = CombatEngine(self.db, gate, surv, clock=self.clock)
+        result = asyncio.run(
+            combat._try_combat_heal(
+                {"kind": "spell", "name": "cure serious", "command": "cast 'cure serious'"},
+                cd_prefix="combat:heal",
+                outcome_label="healed",
+                reason="regression",
+            )
+        )
+        self.assertIsNone(result)
+
+    def test_ankheg_heal_count_excludes_items_needing_verification(self) -> None:
+        self.db.upsert_consumable(
+            item_key="verified-heal", item_name="verified healing potion",
+            keyword="verified", item_type="potion", role="healing",
+            count=2, identified=True, needs_verification=False,
+        )
+        self.db.upsert_consumable(
+            item_key="unverified-heal", item_name="unverified healing potion",
+            keyword="unverified", item_type="potion", role="healing",
+            count=9, identified=True, needs_verification=True,
+        )
+        async def transport(_cmd: str) -> list[str]:
+            return []
+        gate = CommandGate(self.db, transport, clock=self.clock)
+        surv = SurvivalPlanner(self.db, gate, clock=self.clock)
+        bosses = BossEngine(self.db, gate, surv, clock=self.clock)
+        self.assertEqual(bosses.count_carried_heals(), 2)
+
 if __name__ == "__main__":
     unittest.main()

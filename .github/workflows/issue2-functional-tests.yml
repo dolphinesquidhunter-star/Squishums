@@ -5,7 +5,15 @@ on:
     branches:
       - chatgpt/issue2-functional-work-2026-12-30
       - chatgpt/cartobot-index-runtime-bridge-pr11-20261230
+      - chatgpt/critical-safety-repairs-20261230
     paths:
+      - .github/workflows/issue2-functional-tests.yml
+      - dod_bot_pkg/bootstrap.py
+      - dod_bot_pkg/bosses.py
+      - tests/test_bootstrap_and_data_gates.py
+      - tests/test_ankheg_hazard.py
+      - tests/test_hobgoblin_keep.py
+      - tests/test_bosses.py
       - src/components/GoogleDriveDbImporter.tsx
       - src/lib/driveImport.ts
       - src/lib/driveImport.test.ts
@@ -20,6 +28,9 @@ on:
       - tests/test_skills.py
       - tests/test_survival.py
       - dod_bot_pkg/survival.py
+      - dod_bot_pkg/mapper.py
+      - dod_bot_pkg/ladder.py
+      - tests/test_area_ladder_and_knat.py
       - dod_bot_pkg/db_verify.py
       - tests/test_db_verify.py
       - tests/test_zero_importer_contract.py
@@ -144,7 +155,7 @@ jobs:
       - name: Run Cartobot capability and assimilation regressions
         run: python -m unittest discover -s tests -p 'test_cartobot_assimilation.py' -v
       - name: Compile modified runtime modules
-        run: python -m py_compile dod_bot_pkg/config.py dod_bot_pkg/db.py dod_bot_pkg/brain.py dod_bot_pkg/planner.py dod_bot_pkg/persistent_knowledge.py dod_bot_pkg/repository_index_adapter.py dod_bot_pkg/__init__.py dod_bot_pkg/equipment.py dod_bot_pkg/catalogue.py dod_bot_pkg/quest_catalog.py dod_bot_pkg/skills.py dod_bot_pkg/cartobot_web.py dod_bot_pkg/db_verify.py dod_bot_pkg/sim_world_dod.py dod_bot_pkg/survival.py tests/test_db_verify.py tests/test_player_claim_submission.py scripts/build_evidence_inventory.py tests/test_evidence_inventory.py tests/test_zero_importer_contract.py tests/test_survival.py tests/test_skills.py tests/test_persistent_knowledge.py tests/test_repository_index_runtime_adapter.py tests/test_equipment.py
+        run: python -m py_compile dod_bot_pkg/config.py dod_bot_pkg/db.py dod_bot_pkg/brain.py dod_bot_pkg/planner.py dod_bot_pkg/persistent_knowledge.py dod_bot_pkg/repository_index_adapter.py dod_bot_pkg/__init__.py dod_bot_pkg/equipment.py dod_bot_pkg/catalogue.py dod_bot_pkg/quest_catalog.py dod_bot_pkg/skills.py dod_bot_pkg/mapper.py dod_bot_pkg/ladder.py dod_bot_pkg/cartobot_web.py dod_bot_pkg/db_verify.py dod_bot_pkg/sim_world_dod.py dod_bot_pkg/survival.py tests/test_db_verify.py tests/test_player_claim_submission.py scripts/build_evidence_inventory.py tests/test_evidence_inventory.py tests/test_zero_importer_contract.py tests/test_survival.py tests/test_skills.py tests/test_persistent_knowledge.py tests/test_repository_index_runtime_adapter.py tests/test_equipment.py
       - name: Run complete Python test suite
         run: timeout 600s python -m unittest discover -s tests -v
       - name: Validate the 21-group evidence ledger

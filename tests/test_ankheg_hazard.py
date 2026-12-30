@@ -348,6 +348,110 @@ class TestGorstalYigosAndAnkhegHazard(unittest.TestCase):
         self.assertFalse(ok_pen)
         self.assertIn("xp_penalty", why_pen)
 
+        # Adaptive farm readiness must not treat missing resource maxima or
+        # an unknown target room as safe defaults.
+        uncertain = dict(self.db.get_character_state())
+        uncertain["resource_max"] = 0
+        uncertain["resource_cur"] = 0
+        readiness = bosses.evaluate_ankheg_farm_readiness(
+            min_heals=0,
+            accept_corpse_risk=True,
+            player_state=uncertain,
+            target_room_key=None,
+        )
+        self.assertIn("resource_max_unknown", readiness["failed_checks"])
+        self.assertIn("target_room_unknown", readiness["failed_checks"])
+
+        uncertain_hp = dict(self.db.get_character_state())
+        uncertain_hp["hp_max"] = 0
+        hp_readiness = bosses.evaluate_ankheg_farm_readiness(
+            min_heals=0,
+            accept_corpse_risk=True,
+            player_state=uncertain_hp,
+            target_room_key=self.r_ankheg,
+        )
+        self.assertIn("hp_max_unknown", hp_readiness["failed_checks"])
+
+        missing_room = bosses.evaluate_ankheg_farm_readiness(
+            min_heals=0,
+            accept_corpse_risk=True,
+            player_state=self.db.get_character_state(),
+            target_room_key="not-a-real-room",
+        )
+        self.assertIn("target_room_missing", missing_room["failed_checks"])
+
+
+    def test_ankheg_farm_refuses_unverified_direct_transport_movement(self) -> None:
+        sent: list[str] = []
+
+        async def transport(command: str) -> list[str]:
+            sent.append(command)
+            return ["Ok."]
+
+        gate = CommandGate(self.db, transport)
+        surv = SurvivalPlanner(self.db, gate)
+        bosses = BossEngine(self.db, gate, surv)
+
+        result = asyncio.run(
+            bosses.run_ankheg_farm_cycle(
+                combat_fn=lambda: {"outcome": "victory"},
+                target_room_key=self.r_ankheg,
+                mapper=None,
+            )
+        )
+        self.assertFalse(result["ran"])
+        self.assertEqual(result["stop_reason"], "verified_mapper_required")
+        self.assertEqual(sent, [])
+
+
+    def test_ankheg_farm_stops_when_healing_is_not_verified_by_combat_callback(self) -> None:
+        self.db.update_character_vitals(
+            level=18, hp_cur=80, hp_max=80,
+            resource_type="mana", resource_cur=150, resource_max=150,
+            room_key=self.r_approach, room_vnum=1733,
+        )
+        gate = CommandGate(self.db, lambda _cmd: asyncio.sleep(0, result=["Ok."]))
+        surv = SurvivalPlanner(self.db, gate)
+        bosses = BossEngine(self.db, gate, surv)
+        bosses.decide_survival_action = lambda **_kwargs: {"action": "heal"}  # type: ignore[method-assign]
+
+        class ConfirmingMapper:
+            async def step_move(_self, direction: str) -> tuple[bool, str]:
+                if direction == "east":
+                    self.db.update_character_vitals(room_key=self.r_ankheg, room_vnum=1735)
+                    return True, "entered"
+                if direction == "west":
+                    self.db.update_character_vitals(room_key=self.r_approach, room_vnum=1733)
+                    return True, "exited"
+                return False, "unknown_direction"
+
+        result = asyncio.run(
+            bosses.run_ankheg_farm_cycle(
+                combat_fn=lambda: {"outcome": "victory", "xp": 100},
+                enter_cmd="east",
+                exit_cmd="west",
+                mapper=ConfirmingMapper(),
+                min_heals=0,
+                max_kills=1,
+                accept_corpse_risk=True,
+                target_room_key=self.r_ankheg,
+            )
+        )
+        self.assertTrue(result["ran"])
+        self.assertEqual(result["kills"], 0)
+        self.assertEqual(result["outcome"], "survival_action_unverified")
+        self.assertEqual(result["stop_reason"], "heal_not_verified_by_combat_callback")
+
+
+    def test_unknown_hp_max_does_not_trigger_percentage_based_panic_flee(self) -> None:
+        self.db.update_character_vitals(hp_cur=20, hp_max=0)
+        gate = CommandGate(self.db, lambda _cmd: asyncio.sleep(0, result=["Ok."]))
+        surv = SurvivalPlanner(self.db, gate)
+        bosses = BossEngine(self.db, gate, surv)
+        decision = bosses.decide_survival_action(allow_flee=True)
+        self.assertEqual(decision["action"], "fight")
+        self.assertEqual(decision["hp_pct"], 1.0)
+
 
 if __name__ == "__main__":
     unittest.main()

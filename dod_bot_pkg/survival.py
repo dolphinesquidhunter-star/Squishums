@@ -2360,10 +2360,19 @@ class SurvivalPlanner:
         char_lvl = int(st.get("level") or 1)
         char_name = st.get("char_name")
 
-        # 2. cast 'create spring' if practised
-        if self.db.character_has_usable_skill(
+        # 2. cast 'create spring' only when the live position/SLIST gate permits it.
+        # In combat, require explicit SLIST MinPos at fighting or higher.
+        spring_eval = self.db.evaluate_skill_usability(
             char_class, "create spring", char_lvl, char_name=char_name
-        ) and not self.gate.is_on_cooldown("water:create_spring"):
+        )
+        spring_min_pos = str(spring_eval.get("min_pos") or "").strip().lower()
+        spring_position = str(st.get("position") or "").strip().lower()
+        spring_awake = spring_position not in {"sleep", "sleeping"}
+        spring_combat_ok = (
+            not bool(st.get("in_combat"))
+            or spring_min_pos in {"fighting", "berserk", "aggressive", "defensive", "evasive"}
+        )
+        if spring_eval.get("usable") and spring_awake and spring_combat_ok and not self.gate.is_on_cooldown("water:create_spring"):
             cmd = "cast 'create spring'"
             commands_tried.append(cmd)
             try:

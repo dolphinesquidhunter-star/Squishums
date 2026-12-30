@@ -147,7 +147,7 @@ class TestAreaLadderAndKnatSurvey(unittest.TestCase):
 
         async def transport(cmd: str) -> list[str]:
             nonlocal cur_vnum
-            dirs = {"ne": "northeast", "northeast": "northeast", "u": "up", "up": "up"}
+            dirs = {"ne": "northeast", "northeast": "northeast", "u": "up", "up": "up", "d": "down", "down": "down"}
             if cmd in dirs and dirs[cmd] in rooms[cur_vnum]["exits"]:
                 cur_vnum = rooms[cur_vnum]["exits"][dirs[cmd]]
                 r = rooms[cur_vnum]
@@ -184,6 +184,23 @@ class TestAreaLadderAndKnatSurvey(unittest.TestCase):
         self.assertFalse(bad["verified"])
         self.assertIn("unverified_exit", bad["reason"])
 
+        # An empty exit catalogue is unknown, not permission to issue a guessed move.
+        original_get_room_exits = self.db.get_room_exits
+        self.db.get_room_exits = lambda _room_key: []
+        try:
+            missing_exit = asyncio.run(
+                stack["ladder"].follow_route_hint(
+                    "Tropical Forest",
+                    mapper=stack["mapper"],
+                    route_hint="ne",
+                )
+            )
+        finally:
+            self.db.get_room_exits = original_get_room_exits
+        self.assertFalse(missing_exit["arrived"])
+        self.assertFalse(missing_exit["verified"])
+        self.assertIn("unverified_exit", missing_exit["reason"])
+
         # Valid step-by-step hint confirms by room text and marks verified=True
         ok = asyncio.run(
             stack["ladder"].follow_route_hint(
@@ -197,6 +214,92 @@ class TestAreaLadderAndKnatSurvey(unittest.TestCase):
         self.assertTrue(ok["verified"])
         tf_after = self.db.get_area_ladder("Tropical Forest")[0]
         self.assertEqual(int(tf_after["verified"]), 1)
+
+        # Traversing the complete hint without destination evidence is not arrival.
+        unconfirmed = asyncio.run(
+            stack["ladder"].follow_route_hint(
+                "Tropical Forest",
+                mapper=stack["mapper"],
+                route_hint="down",
+                confirm_markers=("marker-that-is-not-present",),
+            )
+        )
+        self.assertFalse(unconfirmed["arrived"])
+        self.assertFalse(unconfirmed["verified"])
+
+    def test_route_hint_refuses_when_current_room_has_no_recorded_exits(self) -> None:
+        room_key = self.db.upsert_room(901, "Unmapped Room", "Unknown Area", visited=True)
+        self.db.update_character_vitals(room_vnum=901, room_title="Unmapped Room", room_area="Unknown Area", room_key=room_key)
+        sent: list[str] = []
+
+        async def transport(cmd: str) -> list[str]:
+            sent.append(cmd)
+            return ["You cannot go that way."]
+
+        stack = self._build_stack(transport)
+        result = asyncio.run(
+            stack["ladder"].follow_route_hint(
+                "Some Destination", mapper=stack["mapper"], route_hint="north"
+            )
+        )
+        self.assertFalse(result["arrived"])
+        self.assertFalse(result["verified"])
+        self.assertIn("unverified_exit", result["reason"])
+        self.assertEqual(sent, [])
+
+    def test_route_hint_refuses_recorded_but_unverified_exit(self) -> None:
+        room_key = self.db.upsert_room(905, "Partially Mapped Room", "Unknown Area", visited=True)
+        destination = self.db.upsert_room(906, "Unverified Destination", "Other Area")
+        self.db.update_character_vitals(
+            room_vnum=905, room_title="Partially Mapped Room",
+            room_area="Unknown Area", room_key=room_key,
+        )
+        self.db.upsert_room_exit(
+            room_key, "north", to_room_key=destination, to_vnum=906, verified=False
+        )
+        sent: list[str] = []
+
+        async def transport(cmd: str) -> list[str]:
+            sent.append(cmd)
+            return ["You cannot go that way."]
+
+        stack = self._build_stack(transport)
+        result = asyncio.run(
+            stack["ladder"].follow_route_hint(
+                "Other Area", mapper=stack["mapper"], route_hint="north"
+            )
+        )
+        self.assertFalse(result["arrived"])
+        self.assertFalse(result["verified"])
+        self.assertIn("unverified_exit", result["reason"])
+        self.assertEqual(sent, [])
+
+    def test_transport_dock_cue_without_matching_destination_is_not_arrival(self) -> None:
+        origin = self.db.upsert_room(910, "Harbor", "Knat", visited=True)
+        wrong = self.db.upsert_room(911, "Unrelated Dock", "Other Area", visited=True)
+        self.db.update_character_vitals(room_vnum=910, room_title="Harbor", room_area="Knat", room_key=origin)
+
+        async def transport(cmd: str) -> list[str]:
+            if cmd == "board ship":
+                self.db.update_character_vitals(room_vnum=911, room_title="Unrelated Dock", room_area="Other Area", room_key=wrong)
+                return ["The ship pulls away.", "We have docked."]
+            return ["Unrelated Dock", "Exits: east"]
+
+        stack = self._build_stack(transport)
+        result = asyncio.run(
+            stack["mapper"].board_transport({
+                "room_key": origin,
+                "transport_type": "ship",
+                "board_command": "board ship",
+                "dest_area": "Tropical Forest",
+                "dest_room_key": "expected-destination",
+                "fare_copper": 0,
+            })
+        )
+        self.assertTrue(result["boarded"])
+        self.assertFalse(result["docked"])
+        self.assertFalse(result["verified"])
+        self.assertEqual(result["reason"], "destination_not_verified")
 
     def test_planner_leaves_keep_when_xp_drops_or_level_exceeds_leave_keep_level(self) -> None:
         r_keep = self.db.upsert_room(1607, "Courtyard", "Hobgoblin Keep", visited=True)

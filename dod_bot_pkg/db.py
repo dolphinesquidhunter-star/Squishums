@@ -8007,20 +8007,28 @@ class BotDatabase:
         in_combat: bool = False,
     ) -> bool:
         req = str(min_pos or "").strip().lower()
+        cur = str(current_position or "").strip().lower()
+        # The game does not permit casting while asleep, regardless of SLIST MinPos.
+        if cur in {"sleep", "sleeping"}:
+            return False
+        combat_positions = {"fighting", "berserk", "aggressive", "defensive", "evasive"}
+        is_combat_position = cur in combat_positions
         if not req:
+            # No SLIST MinPos means no additional posture threshold. The
+            # explicit sleeping prohibition above still applies. Abilities
+            # with special combat restrictions (for example Create Spring)
+            # must enforce those restrictions at their call site.
             return True
         req_rank = cls._POSITION_RANKS.get(req)
         if req_rank is None:
-            return True
-        cur = str(current_position or "").strip().lower()
-        if in_combat:
-            cur_rank = cls._POSITION_RANKS.get(cur, 7)
-            if cur_rank > 7:
-                cur_rank = 7
-        elif not cur:
-            return True
-        else:
-            cur_rank = cls._POSITION_RANKS.get(cur, 8)
+            return False
+        cur_rank = cls._POSITION_RANKS.get(cur)
+        if cur_rank is None:
+            return False
+        if in_combat or is_combat_position:
+            # Fighting posture is not a substitute for a resting/sitting
+            # MinPos. Only an explicit combat-eligible MinPos may pass.
+            return req_rank == cls._POSITION_RANKS["fighting"] and cur_rank == cls._POSITION_RANKS["fighting"]
         return cur_rank >= req_rank
 
     @classmethod
@@ -8031,8 +8039,10 @@ class BotDatabase:
     ) -> bool:
         req = str(required_style or "").strip().lower()
         cur = str(current_style or "").strip().lower()
-        if not req or not cur:
+        if not req:
             return True
+        if not cur:
+            return False
         req_ord = cls._STYLE_CALM_ORDER.get(req)
         cur_ord = cls._STYLE_CALM_ORDER.get(cur)
         if req_ord is None or cur_ord is None:

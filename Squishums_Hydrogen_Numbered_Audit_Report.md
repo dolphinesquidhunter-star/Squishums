@@ -2161,3 +2161,61 @@ Commit 31060ca0c7a501a8a410d2d7f959ecaeb8903bc6. Progress 200/200 (100%); zero r
 199 tsconfig.json: ES2022, bundler resolution, isolated modules, React JSX, root alias, noEmit, dist excluded. No confirmed defect; skipLibCheck limits dependency declaration checking.
 200 vite.config.ts: React/Tailwind, root alias, build-time recursive src/assets copy to dist/src/assets, DISABLE_HMR controls HMR and watching. Potential issues: non-atomic copy, silent missing source directory, no validation of referenced assets; build and runtime asset verification needed. No confirmed blocking defect.
 Audit scope: static inspection only; no production changes or tests executed in this batch. Full repository file pass complete; this does not establish live bot correctness or successful build/test execution.
+
+
+---
+
+## 2026-12-30 Follow-up: Critical Safety Remediation (PR #16)
+This section records subsequent implementation work without changing the original audit findings or treating unverified items as closed.
+
+### Implemented on the isolated branch
+- **Skill execution posture:** BotDatabase.is_position_compatible now rejects asleep positions even if the SLIST MinPos says sleeping; when SLIST MinPos is present, unknown current positions and unknown MinPos values fail closed; when MinPos is absent, explicit sleeping and combat states remain blocked without inventing a posture threshold; combat with a posture requirement needs an explicit fighting-eligible MinPos; missing required fighting style is not treated as compatible. Regression coverage includes sleeping, unknown posture, missing MinPos, combat/resting MinPos and unknown style. The startup/reconnect integration fixture now supplies explicit awake posture rather than relying on an unknown default.
+- **Route and transport verification:** route hints require a known current room and a recorded, verified, unblocked exit before issuing movement; destination arrival is reported only after destination evidence confirms it. Transport dock text alone is not arrival; a fresh room transition and planned destination match are required. A subsequent additional check rejects a recorded but unverified exit.
+- **Starter bootstrap weapon proof:** inventory deltas are now accepted as weapons only when detect_weapon_type positively identifies a supported weapon type; unknown items are not fallback weapons. A successful-looking wield response no longer substitutes for a fresh equipment snapshot confirming the acquired weapon in the wield slot. Added regression coverage for unknown inventory deltas.
+- **Ankheg farming readiness and movement:** unknown resource maximum and missing/missing-key target room now block readiness. The farming cycle requires a mapper and exact entry/target room keys; it verifies arrival in the Ankheg room and return to the original approach room. The unverified direct-CommandGate movement fallback is removed. Added regressions for unknown resource/room state and refusal to farm without verified mapper movement.
+
+### Exact revision and evidence boundary
+- Work is confined to chatgpt/critical-safety-repairs-20261230, draft PR #16, based on chatgpt/cartobot-index-runtime-bridge-pr11-20261230; main, production databases, character profiles and live MUD state were not modified.
+- Relevant implementation/test commits include 17ec4609 (position fail-closed), d6f1e3a3 (unverified route exits), 02251263 and bb8a07c8 (posture regression fixtures), 0e593254 / f502c9f0 (bootstrap proof), 7122fa8d / 555347a6 (Ankheg readiness), 06e9a312 / ddfd0be3 (mapper-confirmed farming movement), and b0eeef22 (CI path filters).
+- The exact-head CI run observed at bb8a07c8 had passed the targeted subsystem groups and was running the complete Python suite at last inspection. It predates the later bootstrap, Ankheg and workflow-path commits. Therefore it does not verify the latest branch head. No green exact-head CI result is claimed here.
+- These changes do not close all S1 findings. Bootstrap route/chest and recall semantics, remaining boss-combat result/heal/escape proof, survival false-success paths, area-readiness unknown-state behavior, and full live progression/remort remain open for independent verification and remediation.
+- No live-game evidence, level-100 checkpoint, or remort completion is claimed. Continue with exact-head CI and caller-level review before considering this draft mergeable.
+
+
+### Additional Ankheg healing-safety correction
+- The farming loop no longer sends a raw heal command or decrements a consumable solely because CommandGate accepted the transport command. If the combat callback returns victory but current survival state still requires healing, the cycle stops with `heal_not_verified_by_combat_callback`; the callback must own and verify healing before farming can continue.
+- Regression test: `test_ankheg_farm_stops_when_healing_is_not_verified_by_combat_callback` (commit `12c0cbed`). Implementation commit: `3a79fa46`. This code change has a CI run in progress; the test commit is newer than that run, so the final exact head remains unverified.
+
+
+### Follow-up: posture compatibility regression and unknown HP
+- The first complete suite on the strict unknown-posture revision ran 599 tests and failed 35 tests with 2 errors. Several failures were cascading skill/heal/readiness regressions because many pre-existing fixtures and catalogue rows omit MinPos and posture telemetry. The implementation was narrowed: an explicit SLIST MinPos still requires known compatible posture; sleeping is always rejected; combat with a posture requirement requires an explicit fighting MinPos; when SLIST MinPos is absent, the code does not invent a posture threshold but still blocks explicit sleeping/combat states. Targeted MinPos/skill/survival/BotBrain groups passed after the adjustment. A new full-suite run is still in progress; no full-suite pass is claimed.
+- Boss tactical HP percentages no longer interpret missing/invalid HP maxima as 100% health. Unknown HP is treated as critical for tactical decisions, and Ankheg farm readiness explicitly blocks unknown/invalid HP maxima. Regression coverage was added for unknown HP telemetry.
+- Latest known code/test commits for this follow-up: `eba4944f` / `6480f16e` (MinPos semantics and tests), `99fd689d` / `044d5f8a` (unknown HP handling and tests). Exact-head CI is pending.
+
+
+### CI failure review and corrective follow-up — 2026-12-30
+- Exact tested revision `044d5f8a74468f1a32e8261909872386d9d1ca5c`, workflow run [52825960652](https://github.com/dolphinesquidhunter-star/Squishums/actions/runs/52825960652), completed **failure**: 603 Python tests, 7 failures. Failing tests: `test_feed_used_mid_fight_below_buffer_and_never_sends_tae`, `test_taedium_only_at_fight_start_never_in_combat_and_refusal_handled`, `test_07_gates_type_cmd_portals_ships_and_fares`, `test_openers_combat_skills_rescue_steal_and_concentration_pacing`, `test_unknown_hp_max_no_rest_stand_loop_and_no_100hp_boss_fallback`, `test_adaptive_ankheg_farm_heals_noflee_xp_collapse_and_scarlet_embrace`, and `test_early_in_combat_heal_and_death_buff_debuff_hygiene`. Do not describe PR #16 as green.
+- Root-cause analysis identified an over-broad posture restriction: an absent SLIST MinPos was being treated as a reason to block any action during combat. Corrected `is_position_compatible`: absent MinPos imposes no extra posture threshold, while asleep remains prohibited; explicitly position-restricted skills still require known compatible posture. Create Spring retains its separate stricter combat guard, requiring an explicit combat-eligible MinPos.
+- Corrected unknown-HP tactical behavior: a missing HP maximum no longer creates a percentage-based panic flee by itself. The code still uses observed absolute HP versus a known incoming burst as a danger signal, and Ankheg farm readiness continues to reject unknown HP maxima. This is not a claim that unknown HP is safe.
+- Transport verification now preserves compatibility for ad-hoc boarding commands only when there is both a fresh room transition and a server dock cue. If the transport record specifies a destination room/area, exact destination matching remains mandatory.
+- Updated Ankheg farm regression coverage to provide a mapper that confirms the exact entry and return room transitions; the old fixture did not satisfy the newly required mapper/target-room contract.
+- CI path filters now include `tests/test_hobgoblin_keep.py`, so the revised farm-cycle fixture is exercised by the functional workflow.
+- New commits include `acb3c303` (no-MinPos posture semantics), `38e2c7b6` (unknown-HP percentage handling), `0451354f` (ad-hoc transport verification), `53765ff7` (posture test expectation), `531407ac` (unknown-HP test), `193f4790` (verified Ankheg mapper fixture), `273464ea` (CI path filter), and `b3722d5a` (absolute burst danger with unknown HP maximum).
+- Exact-head verification remains pending. Runs `52836554648` (workflow path filter revision) and `52836596613` (latest code revision) were queued/in progress at report update. Earlier overlapping runs are on older commits and cannot certify the current head. No merge readiness or live MUD validation is claimed.
+
+
+### Combat spell-healing false-success correction — 2026-12-30
+- Caller-level trace: `CombatEngine.run_combat_step` invokes `BossEngine.decide_survival_action`, then `CombatEngine._try_combat_heal`. The latter previously treated any CommandGate `outcome == "ok"` as a successful spell heal. CommandGate's generic failure registry does not cover every spell-specific refusal/failure line (e.g. `You fail to cast cure serious.`), so transport acceptance could be misreported as `healed`.
+- Corrected `_try_combat_heal` for non-consumable heals: reject any line matching parser `COMBAT_SKILL_FAIL_RE`; require at least one explicit `COMBAT_HEAL_RE` or `COMBAT_REGEN_RE` line before returning a healed outcome. Consumables retain their existing stomach-full, no-effect and permanent-refusal checks.
+- Added regression `test_combat_spell_heal_requires_explicit_server_success` in `tests/test_bosses.py`; test path added to functional CI filters.
+- Commits: `616a7db5` (runtime), `928f9509` (regression), `74997404` (CI path).
+- Remaining caveat: success recognition is intentionally fail-closed. Any legitimate server heal wording not represented by the parser's current heal/regeneration patterns will be treated as unverified and will not be reported as healed. Such wording should be captured from live output and added with a fixture before allowing it.
+- This is an offline code-path correction, not live-game proof. Exact-head CI after these commits is pending.
+
+
+### Healing inventory readiness eligibility correction — 2026-12-30
+- Further caller-level review found `BossEngine.count_carried_heals` counted identified healing consumables even when `needs_verification=1`. This could satisfy Ankheg minimum-heal readiness with supplies the bot itself marks as requiring verification.
+- When `SuppliesManager` is available, the count now delegates to the same combat eligibility filter used for actual consumable selection (`_eligible_consumables(roles=("healing",), in_combat=True, allow_unverified=False)`). The fallback path explicitly excludes unverified consumables and items above character level; the combat-heal fallback selection also skips those records.
+- Added `test_ankheg_heal_count_excludes_items_needing_verification`: two verified heals plus nine identified-but-unverified heals must count as two, not eleven.
+- Commits: `686ae694` (runtime), `92114b25` (regression). Functional workflow already includes `tests/test_bosses.py` from commit `74997404`.
+- Remaining caveat: fallback scroll eligibility still relies on available per-character scroll requirement records; live scroll recitation outcomes and the completeness of the requirement catalogue remain unverified. This change reduces false readiness but does not establish that every counted heal is usable in every live state.

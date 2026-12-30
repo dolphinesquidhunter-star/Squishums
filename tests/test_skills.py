@@ -309,6 +309,17 @@ class TestSkillsManager(unittest.TestCase):
         self.assertIn("magic missile", plan.combat_actions[0].command_template)
 
 
+    def test_position_and_style_compatibility_respects_slist_minpos_and_sleep(self) -> None:
+        self.assertFalse(self.db.is_position_compatible("fighting", "resting", in_combat=True))
+        self.assertFalse(self.db.is_position_compatible(None, "resting", in_combat=False))
+        self.assertFalse(self.db.is_position_compatible("standing", "unknown-position", in_combat=False))
+        self.assertTrue(self.db.is_position_compatible("fighting", "fighting", in_combat=True))
+        self.assertTrue(self.db.is_position_compatible(None, None, in_combat=False))
+        self.assertFalse(self.db.is_position_compatible("sleeping", None, in_combat=False))
+        self.assertTrue(self.db.is_position_compatible(None, None, in_combat=True))
+        self.assertFalse(self.db.is_position_compatible("sleeping", "sleeping", in_combat=False))
+        self.assertFalse(self.db.is_style_compatible(None, "aggressive"))
+
     def test_class_slist_min_position_is_used_when_character_row_omits_it(self) -> None:
         self.db.update_character_vitals(
             char_name="Loriska", class_name="Cleric", level=10,
@@ -487,6 +498,8 @@ class TestSkillsManager(unittest.TestCase):
             resource_max=100,
             room_vnum=1716,
             room_key=r_start,
+            position="standing",
+            in_combat=0,
             practice_points=0,  # stale 0 before level-up!
         )
 

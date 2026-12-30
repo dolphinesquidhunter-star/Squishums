@@ -489,8 +489,24 @@ class TestHobgoblinKeepFeatureSetA(unittest.TestCase):
         self.assertNotIn("flee", sent)
         self.assertIn(c_step["outcome"], ("healed", "healed_instead_of_flee"))
 
-        # Run full farm cycle: kill 1 good XP (2000), kill 2 XP collapsed (400 < 0.65*1975) -> stops!
-        self.db.update_character_vitals(hp_cur=200, hp_max=200, in_combat=0)
+        # Run full farm cycle only through mapper-confirmed entry/exit room transitions.
+        self.db.upsert_room_exit(self.r_courtyard, "east", to_room_key=self.r_ankheg, to_vnum=1735, verified=True)
+        self.db.upsert_room_exit(self.r_ankheg, "west", to_room_key=self.r_courtyard, to_vnum=1607, verified=True)
+        self.db.update_character_vitals(
+            hp_cur=200, hp_max=200, in_combat=0, room_key=self.r_courtyard,
+            room_vnum=1607, room_area="Hobgoblin Keep",
+        )
+
+        class ConfirmingMapper:
+            async def step_move(_self, direction: str) -> tuple[bool, str]:
+                if direction == "east":
+                    self.db.update_character_vitals(room_key=self.r_ankheg, room_vnum=1735)
+                    return True, "entered"
+                if direction == "west":
+                    self.db.update_character_vitals(room_key=self.r_courtyard, room_vnum=1607)
+                    return True, "exited"
+                return False, "unknown_direction"
+
         xp_seq = [2000, 400]
 
         def fake_fight() -> dict[str, int | str]:
@@ -498,7 +514,12 @@ class TestHobgoblinKeepFeatureSetA(unittest.TestCase):
             self.clock.advance(5.0)
             return {"outcome": "victory", "xp": xp, "hp_lost": 60, "heals_used": 1}
 
-        farm_res = asyncio.run(bosses.run_ankheg_farm_cycle(combat_fn=fake_fight, max_kills=5))
+        farm_res = asyncio.run(
+            bosses.run_ankheg_farm_cycle(
+                combat_fn=fake_fight, mapper=ConfirmingMapper(),
+                target_room_key=self.r_ankheg, max_kills=5,
+            )
+        )
         self.assertTrue(farm_res["ran"])
         self.assertEqual(farm_res["kills"], 2)
         self.assertEqual(farm_res["stop_reason"], "xp_collapsed_penalty")

@@ -3381,7 +3381,7 @@ class WorldMapper:
             return {"boarded": False, "reason": "no_transport_in_room"}
 
         now_utc = self._now_utc()
-        board_cmd = str(chosen.get("board_command") or f"board {chosen.get('transport_type') or 'ship'}").strip()
+        board_cmd = str(chosen.get("board_command") or chosen.get("command") or f"board {chosen.get('transport_type') or 'ship'}").strip()
         last_used = chosen.get("last_used_ts")
         if last_used is None:
             trip_kv = self.db.get_kv("last_transport_trip") or {}
@@ -3450,7 +3450,18 @@ class WorldMapper:
 
         new_key = await self.sync_current_room()
         dest_room = self.db.get_room(new_key) if new_key else None
-        completed = bool(docked or (new_key and new_key != cur_key))
+        # A room change alone is insufficient: verify it matches the planned destination.
+        target_room_key = chosen.get("dest_room_key") or chosen.get("to_room_key")
+        target_area = str(chosen.get("dest_area") or chosen.get("destination_area") or "").strip().lower()
+        observed_area = str((dest_room or {}).get("area") or "").strip().lower()
+        room_changed = bool(new_key and new_key != cur_key)
+        completed = bool(
+            room_changed
+            and (
+                (target_room_key and new_key == target_room_key)
+                or (target_area and observed_area == target_area)
+            )
+        )
         if completed:
             self.db.upsert_discovered_transport(
                 room_key=cur_key,
@@ -3472,6 +3483,11 @@ class WorldMapper:
             "boarded": True,
             "waiting_seen": waiting,
             "docked": completed,
+            "verified": completed,
+            "reason": None if completed else (
+                "dock_cue_without_room_change" if docked and not room_changed
+                else "destination_not_verified"
+            ),
             "from_room_key": cur_key,
             "room_key": new_key,
             "dest_area": (dest_room or {}).get("area"),
@@ -3983,9 +3999,13 @@ class WorldMapper:
                 (destination_area and str(p.get("dest_area") or "").lower() == destination_area.lower())
                 or (goal_room_key and p.get("dest_room_key") == goal_room_key)
             ):
-                tres = await self.board_transport(str(p["command"]))
-                if tres.get("docked") or (
-                    destination_area and str(tres.get("dest_area") or "").lower() == destination_area.lower()
+                tres = await self.board_transport(p)
+                if tres.get("verified") and (
+                    (goal_room_key and tres.get("room_key") == goal_room_key)
+                    or (
+                        destination_area
+                        and str(tres.get("dest_area") or "").lower() == destination_area.lower()
+                    )
                 ):
                     return {"arrived": True, "method": "transport", **tres}
 
@@ -4005,7 +4025,7 @@ class WorldMapper:
                     cur_area = str(self.db.get_character_state().get("room_area") or "").strip()
                 if cur_area.lower() == hub.lower():
                     hres = await ladder.follow_route_hint(destination_area, mapper=self)
-                    if hres.get("arrived"):
+                    if hres.get("arrived") and hres.get("verified"):
                         return {"arrived": True, "method": "route_hint", **hres}
 
         # Fallback: word of recall toward hub if destination is hub/Knat

@@ -609,22 +609,35 @@ class AreaLadderManager:
             if not canon:
                 return {"arrived": False, "verified": False, "reason": f"invalid_direction:{tok}", "steps": steps_taken}
             cur_key = mapper.current_room_key or self.db.get_character_state().get("room_key")
-            if cur_key:
-                exits = {e["direction"].lower(): e for e in self.db.get_room_exits(cur_key)}
-                if exits and canon not in exits:
-                    return {
-                        "arrived": False,
-                        "verified": False,
-                        "reason": f"unverified_exit:{canon}_not_in_{cur_key}",
-                        "steps": steps_taken,
-                    }
-                if canon in exits and exits[canon].get("blocked_reason"):
-                    return {
-                        "arrived": False,
-                        "verified": False,
-                        "reason": f"blocked_exit:{canon}",
-                        "steps": steps_taken,
-                    }
+            if not cur_key:
+                return {
+                    "arrived": False,
+                    "verified": False,
+                    "reason": "unverified_exit:no_current_room",
+                    "steps": steps_taken,
+                }
+            exits = {e["direction"].lower(): e for e in self.db.get_room_exits(cur_key)}
+            if not exits or canon not in exits:
+                return {
+                    "arrived": False,
+                    "verified": False,
+                    "reason": f"unverified_exit:{canon}_not_in_{cur_key}",
+                    "steps": steps_taken,
+                }
+            if not bool(exits[canon].get("verified")):
+                return {
+                    "arrived": False,
+                    "verified": False,
+                    "reason": f"unverified_exit:{canon}_edge_not_verified",
+                    "steps": steps_taken,
+                }
+            if exits[canon].get("blocked_reason"):
+                return {
+                    "arrived": False,
+                    "verified": False,
+                    "reason": f"blocked_exit:{canon}",
+                    "steps": steps_taken,
+                }
             ok_m, _ = await mapper.step_move(canon)
             if not ok_m:
                 return {"arrived": False, "verified": False, "reason": f"move_failed:{canon}", "steps": steps_taken}
@@ -656,7 +669,7 @@ class AreaLadderManager:
                 est_xp_per_hour=float(existing.get("est_xp_per_hour") or 0.0),
             )
         return {
-            "arrived": True,
+            "arrived": confirmed,
             "verified": confirmed,
             "steps": steps_taken,
             "room_key": st.get("room_key"),
