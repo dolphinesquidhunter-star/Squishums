@@ -120,6 +120,12 @@ class TestRepositoryIndex(unittest.TestCase):
                                 "WHERE source_path='.env.example'").fetchone()[0]
             self.assertIn("[REDACTED]",template)
             self.assertNotIn("example-placeholder",template)
+            credential_example=db.execute(
+              "SELECT content FROM botbrain_repository_fts "
+              "WHERE source_path='dod_local_credentials.example.json'"
+            ).fetchone()[0]
+            self.assertIn("[REDACTED]",credential_example)
+            self.assertNotIn("replace-me",credential_example)
             self.assertIsNone(db.execute(
               "SELECT 1 FROM botbrain_repository_blobs WHERE first_source_path='.env.local'"
             ).fetchone())
