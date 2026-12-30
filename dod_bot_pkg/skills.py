@@ -766,6 +766,50 @@ class SkillsManager:
             count += 1
         return count
 
+    async def sync_slist_for_character(
+        self, *, class_name: str, force: bool = False
+    ) -> dict[str, Any]:
+        """Run live `slist <class>` and update only the class skill catalogue."""
+        cls = str(class_name or "").strip()
+        if not cls:
+            return {"synced": False, "skills_updated": 0, "reason": "missing_class"}
+        cmd = f"slist {cls.lower()}"
+        cd_key = f"skills:class_slist:{cls.lower()}"
+        if (not force) and self.gate.is_on_cooldown(cd_key):
+            return {"synced": False, "skills_updated": 0, "reason": "cooldown"}
+        try:
+            res = await self.gate.send(
+                cmd, cooldown_key=cd_key, respect_cooldown=(not force)
+            )
+        except FailedActionError as exc:
+            return {"synced": False, "skills_updated": 0, "reason": str(exc)}
+        lines = [strip_ansi(line) for line in (res.lines or [])]
+        if not lines:
+            return {"synced": False, "skills_updated": 0, "reason": "no_output"}
+        entries, unknown = parse_slist_block(cls, lines)
+        updated = 0
+        for entry in entries:
+            name = str(entry.get("name") or "").strip()
+            if not name:
+                continue
+            self.db.upsert_skill(
+                cls,
+                str(entry.get("type") or "Skill"),
+                int(entry.get("level") or 1),
+                name,
+                int(entry.get("adept_pct") or 95),
+                min_pos=entry.get("min_pos"),
+                required_style=entry.get("required_style"),
+            )
+            updated += 1
+        return {
+            "synced": updated > 0,
+            "skills_updated": updated,
+            "entries": len(entries),
+            "unknown_lines": len(unknown),
+            "class_name": cls,
+        }
+
     async def sync_character_slist(
         self,
         *,
