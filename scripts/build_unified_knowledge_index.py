@@ -188,14 +188,20 @@ def evidence_class(table: str) -> str:
 def build_database_index(conn, force=False):
     create_schema(conn)
     conn.row_factory=sqlite3.Row
-    if not force and conn.execute("SELECT COUNT(*) FROM botbrain_knowledge_index_manifest").fetchone()[0]:
+    current_version = conn.execute(
+        "SELECT MIN(index_version) FROM botbrain_knowledge_index_manifest"
+    ).fetchone()[0]
+    if not force and current_version == VERSION:
         return database_index_report(conn)
     conn.execute("DELETE FROM botbrain_knowledge_fts")
+    conn.execute("DELETE FROM botbrain_knowledge_binary_assets")
     conn.execute("DELETE FROM botbrain_knowledge_index_manifest")
     tables=[r[0] for r in conn.execute(
       "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' "
-      "AND name NOT LIKE 'botbrain_knowledge_%' AND name NOT LIKE 'botbrain_repository_%' AND name NOT LIKE 'squishums_search_fts%' ORDER BY name")]
-    total=indexed_total=empty_total=0; manifests=[]
+      "AND name NOT LIKE 'botbrain_knowledge_%' AND name NOT LIKE 'botbrain_repository_%' "
+      "AND name NOT LIKE 'squishums_search_fts%' ORDER BY name")]
+    total=indexed_total=empty_total=binary_total=0
+    manifests=[]
     for table in tables:
         info=conn.execute(f"PRAGMA table_info({quote_id(table)})").fetchall()
         cols=[str(r["name"]) for r in info]
@@ -204,41 +210,108 @@ def build_database_index(conn, force=False):
         excluded=sorted(set(cols)-set(keep))
         schema_hash=digest(json.dumps([(r["name"],r["type"],r["pk"]) for r in info],sort_keys=True).encode())
         count=conn.execute(f"SELECT COUNT(*) FROM {quote_id(table)}").fetchone()[0]
-        total+=count; indexed=empty=scan=0; batch=[]
+        total+=count
+        indexed=empty=scan=binary_values=0
+        text_batch=[]
+        binary_batch=[]
         if keep:
             order=" ORDER BY "+",".join(quote_id(c) for c in pk) if pk else ""
             cur=conn.execute(f"SELECT {','.join(quote_id(c) for c in keep)} FROM {quote_id(table)}{order}")
             while True:
                 rows=cur.fetchmany(500)
-                if not rows: break
+                if not rows:
+                    break
                 for row in rows:
-                    values=dict(row); parts=[]
+                    values=dict(row)
+                    key="|".join(
+                        f"{c}={values[c]}" for c in pk if values.get(c) is not None
+                    )
+                    if not key:
+                        scan+=1
+                        key=f"scan={scan}"
+                    parts=[]
                     for col,val in values.items():
-                        if val is None or isinstance(val,(bytes,bytearray,memoryview)): continue
+                        if val is None:
+                            continue
+                        if isinstance(val,(bytes,bytearray,memoryview)):
+                            payload=bytes(val)
+                            if payload:
+                                binary_batch.append((
+                                    table,key,col,digest(payload),len(payload),
+                                    detect_media_type(col,payload),sqlite3.Binary(payload),
+                                    evidence_class(table),now(),
+                                ))
+                                binary_values+=1
+                            continue
                         value=redacted(str(val).strip())
-                        if value: parts.append(f"{col}: {value}")
-                    if not parts: empty+=1; continue
-                    key="|".join(f"{c}={values[c]}" for c in pk if values.get(c) is not None)
-                    if not key: scan+=1; key=f"scan={scan}"
-                    batch.append((table,key,evidence_class(table),"\n".join(parts))); indexed+=1
-                if len(batch)>=1000:
-                    conn.executemany("INSERT INTO botbrain_knowledge_fts VALUES(?,?,?,?)",batch); batch=[]
-            if batch: conn.executemany("INSERT INTO botbrain_knowledge_fts VALUES(?,?,?,?)",batch)
-        else: empty=count
-        indexed_total+=indexed; empty_total+=empty
-        manifests.append((table,count,indexed,empty,json.dumps(excluded),schema_hash,now(),VERSION))
-    conn.executemany("INSERT INTO botbrain_knowledge_index_manifest VALUES(?,?,?,?,?,?,?,?)",manifests)
+                        if value:
+                            parts.append(f"{col}: {value}")
+                    if parts:
+                        text_batch.append((table,key,evidence_class(table),"\\n".join(parts)))
+                        indexed+=1
+                    else:
+                        empty+=1
+                if len(text_batch)>=1000:
+                    conn.executemany(
+                        "INSERT INTO botbrain_knowledge_fts VALUES(?,?,?,?)",text_batch
+                    )
+                    text_batch=[]
+                if len(binary_batch)>=100:
+                    conn.executemany(
+                        "INSERT OR REPLACE INTO botbrain_knowledge_binary_assets("
+                        "source_table,source_key,source_column,content_sha256,byte_size,media_type,"
+                        "content,evidence_class,indexed_at_utc) VALUES(?,?,?,?,?,?,?,?,?)",
+                        binary_batch,
+                    )
+                    binary_batch=[]
+            if text_batch:
+                conn.executemany(
+                    "INSERT INTO botbrain_knowledge_fts VALUES(?,?,?,?)",text_batch
+                )
+            if binary_batch:
+                conn.executemany(
+                    "INSERT OR REPLACE INTO botbrain_knowledge_binary_assets("
+                    "source_table,source_key,source_column,content_sha256,byte_size,media_type,"
+                    "content,evidence_class,indexed_at_utc) VALUES(?,?,?,?,?,?,?,?,?)",
+                    binary_batch,
+                )
+        else:
+            empty=count
+        indexed_total+=indexed
+        empty_total+=empty
+        binary_total+=binary_values
+        manifests.append((
+            table,count,indexed,empty,json.dumps(excluded),schema_hash,now(),VERSION,binary_values
+        ))
+    conn.executemany(
+        "INSERT INTO botbrain_knowledge_index_manifest VALUES(?,?,?,?,?,?,?,?,?)",manifests
+    )
     conn.commit()
-    return {"source_tables":len(tables),"source_rows":total,"indexed_rows":indexed_total,
-            "empty_or_nontext_rows":empty_total,"excluded_sensitive_columns":sum(len(json.loads(r[4])) for r in manifests),
-            "index_version":VERSION}
+    return {
+        "source_tables":len(tables),"source_rows":total,"indexed_rows":indexed_total,
+        "empty_or_nontext_rows":empty_total,"binary_asset_values":binary_total,
+        "excluded_sensitive_columns":sum(len(json.loads(r[4])) for r in manifests),
+        "index_version":VERSION,
+    }
 
 def database_index_report(conn):
-    a=conn.execute("SELECT COUNT(*),COUNT(DISTINCT source_table) FROM botbrain_knowledge_fts").fetchone()
-    b=conn.execute("SELECT COUNT(*),COALESCE(SUM(source_rows),0),COALESCE(SUM(indexed_rows),0),"
-                   "COALESCE(SUM(empty_or_nontext_rows),0) FROM botbrain_knowledge_index_manifest").fetchone()
-    return {"indexed_rows":a[0],"indexed_tables":a[1],"manifest_tables":b[0],"source_rows":b[1],
-            "indexed_source_rows":b[2],"empty_or_nontext_rows":b[3],"index_version":VERSION}
+    a=conn.execute(
+        "SELECT COUNT(*),COUNT(DISTINCT source_table) FROM botbrain_knowledge_fts"
+    ).fetchone()
+    b=conn.execute(
+        "SELECT COUNT(*),COALESCE(SUM(source_rows),0),COALESCE(SUM(indexed_rows),0),"
+        "COALESCE(SUM(empty_or_nontext_rows),0),COALESCE(SUM(binary_asset_values),0) "
+        "FROM botbrain_knowledge_index_manifest"
+    ).fetchone()
+    return {
+        "indexed_rows":a[0],"indexed_tables":a[1],"manifest_tables":b[0],
+        "source_rows":b[1],"indexed_source_rows":b[2],
+        "empty_or_nontext_rows":b[3],"binary_asset_values":b[4],
+        "binary_asset_blobs":conn.execute(
+            "SELECT COUNT(*) FROM botbrain_knowledge_binary_assets"
+        ).fetchone()[0],
+        "index_version":VERSION,
+    }
 
 def git(root,*args):
     return subprocess.run(["git",*args],cwd=root,check=True,stdout=subprocess.PIPE).stdout.decode("utf-8","replace").strip()
