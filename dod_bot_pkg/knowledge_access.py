@@ -670,34 +670,91 @@ class KnowledgeRepository:
         snapshot_id: Optional[str] = None,
         limit: int = 50,
     ) -> list[dict[str, Any]]:
-        """Return snapshot-scoped Cartobot exits with provenance; never mark them live-verified."""
-        if not self._table_exists("cartobot_repository_exit_observations"):
+        """Return snapshot-scoped exits as historical evidence, never live route authority."""
+        cap = max(1, min(int(limit), 500))
+        if self._table_exists("cartobot_repository_exit_observations"):
+            clauses = ["1=1"]
+            args: list[Any] = []
+            if from_vnum is not None:
+                clauses.append("from_vnum=?")
+                args.append(int(from_vnum))
+            if direction:
+                clauses.append("LOWER(direction)=LOWER(?)")
+                args.append(str(direction))
+            if snapshot_id:
+                clauses.append("snapshot_id=?")
+                args.append(str(snapshot_id))
+            args.append(cap)
+            rows = self.conn.execute(
+                "SELECT snapshot_id,source_exit_id,from_vnum,direction,to_vnum,is_locked,"
+                "is_incomplete,raw_token,conflict_status,local_verified,last_verified_ts "
+                "FROM cartobot_repository_exit_observations WHERE " + " AND ".join(clauses) +
+                " ORDER BY from_vnum,direction,source_exit_id LIMIT ?",
+                tuple(args),
+            ).fetchall()
+            if rows:
+                return [{
+                    **dict(row),
+                    "provenance": "cartobot_repository_snapshot",
+                    "verification_status": "historical_unverified_not_route_authority",
+                    "is_live_verified": False,
+                } for row in rows]
+
+        # Older repository imports kept the same exit tokens in the immutable room
+        # records but did not create a separate per-exit snapshot table. Parse those
+        # exact strings as a read-only fallback so the observations remain usable.
+        if not self._table_exists("cartobot_repository_records"):
             return []
-        clauses = ["1=1"]
-        args: list[Any] = []
-        if from_vnum is not None:
-            clauses.append("from_vnum=?")
-            args.append(int(from_vnum))
-        if direction:
-            clauses.append("LOWER(direction)=LOWER(?)")
-            args.append(str(direction))
+        clauses = ["dataset='rooms'"]
+        args = []
         if snapshot_id:
             clauses.append("snapshot_id=?")
             args.append(str(snapshot_id))
-        args.append(max(1, min(int(limit), 500)))
-        rows = self.conn.execute(
-            "SELECT snapshot_id,source_exit_id,from_vnum,direction,to_vnum,is_locked,"
-            "is_incomplete,raw_token,conflict_status,local_verified,last_verified_ts "
-            "FROM cartobot_repository_exit_observations WHERE " + " AND ".join(clauses) +
-            " ORDER BY from_vnum,direction,source_exit_id LIMIT ?",
+        source_rows = self.conn.execute(
+            "SELECT source_path,source_url,snapshot_id,record_key,record_json "
+            "FROM cartobot_repository_records WHERE " + " AND ".join(clauses) +
+            " ORDER BY record_key",
             tuple(args),
         ).fetchall()
-        return [{
-            **dict(row),
-            "provenance": "cartobot_repository_snapshot",
-            "verification_status": "historical_unverified_not_route_authority",
-            "is_live_verified": False,
-        } for row in rows]
+        results: list[dict[str, Any]] = []
+        token_re = re.compile(r"([a-z][a-z ]*?)\s*(?:→|->|\s)\s*#?(\d+)(?:\b|$)", re.IGNORECASE)
+        for source in source_rows:
+            payload = self._safe_json(source["record_json"])
+            vnum = _int_or_none(payload.get("vnum"))
+            if vnum is None or (from_vnum is not None and vnum != int(from_vnum)):
+                continue
+            raw = str(payload.get("exits") or "")
+            for token in re.split(r"[,;]\s*", raw):
+                match = token_re.fullmatch(token.strip())
+                if not match:
+                    continue
+                dir_name = re.sub(r"\s+", " ", match.group(1).strip())
+                to_vnum = _int_or_none(match.group(2))
+                if not dir_name or to_vnum is None:
+                    continue
+                if direction and dir_name.lower() != str(direction).lower():
+                    continue
+                results.append({
+                    "snapshot_id": source["snapshot_id"],
+                    "source_exit_id": None,
+                    "from_vnum": vnum,
+                    "direction": dir_name,
+                    "to_vnum": to_vnum,
+                    "is_locked": False,
+                    "is_incomplete": False,
+                    "raw_token": token,
+                    "conflict_status": "unverified_archive_observation",
+                    "local_verified": False,
+                    "last_verified_ts": None,
+                    "source_path": source["source_path"],
+                    "source_url": source["source_url"] or payload.get("source_url"),
+                    "provenance": "cartobot_repository_snapshot",
+                    "verification_status": "historical_unverified_not_route_authority",
+                    "is_live_verified": False,
+                })
+                if len(results) >= cap:
+                    return results
+        return results
 
     def get_mob_prior(self, mob_name: str) -> Optional[dict[str, Any]]:
         """Return an unambiguous exact-line or exact-keyword historical mob prior."""
