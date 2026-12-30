@@ -40,11 +40,15 @@ on:
       - dod_bot_pkg/repository_index_adapter.py
       - dod_bot_pkg/__init__.py
       - tests/test_repository_index_runtime_adapter.py
+      - tests/test_cartobot_integration_note_line_references.py
+      - project_knowledge/CARTOBOT_INTEGRATION_NOTES.md
       - tests/test_config.py
       - tests/test_persistent_knowledge.py
       - tests/test_brain.py
       - tests/test_unified_knowledge_and_remort.py
       - tests/test_cartobot_assimilation.py
+      - tests/test_cartobot_integration_note_line_references.py
+      - project_knowledge/CARTOBOT_INTEGRATION_NOTES.md
       - tests/test_equipment.py
       - tests/test_command_gate.py
       - project_knowledge/ISSUE_2_CRITERION_EVIDENCE_LEDGER.md
