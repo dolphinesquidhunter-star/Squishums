@@ -248,6 +248,47 @@ class TestAreaReadinessGatesAndFrontiers(unittest.TestCase):
         self.assertTrue(rep_ok.ready)
         self.assertEqual(rep_ok.recommended_action, "proceed")
 
+    def test_unknown_max_hp_always_blocks_continuous_leveling(self) -> None:
+        self._setup_equipped_lv12_cleric()
+
+        # No combat telemetry: a positive current HP value must not be treated
+        # as a safe two-pull reserve when the prompt omits maximum HP.
+        for hp_cur in (1, 50):
+            self.db.update_character_vitals(hp_cur=hp_cur, hp_max=None, mv_cur=120, resource_cur=150)
+            result = self.mgr.evaluate_resources_to_continue_leveling("Green Valley", "valley wolf")
+            self.assertFalse(result["continue"], f"unexpected continuation at {hp_cur} HP")
+            self.assertEqual(result["recommended_action"], "alert_prompt_max_hp")
+            self.assertIn("hp_unknown", result["reasons"])
+
+        # Even clean combat telemetry cannot compensate for an unknown max HP.
+        self.db.update_character_vitals(hp_cur=100, hp_max=None, mv_cur=120, resource_cur=150)
+        self.db.insert_combat_log(
+            mob_name="valley wolf",
+            room_key="10::Trail::Green Valley",
+            room_vnum=10,
+            area="Green Valley",
+            actions=["kill wolf"],
+            damage_dealt_events=2,
+            damage_taken=20,
+            resource_type="mana",
+            resource_used=10,
+            resource_gained=0,
+            time_to_kill_sec=4.0,
+            rounds=2,
+            xp_gained=200,
+            result="victory",
+        )
+        result_with_telemetry = self.mgr.evaluate_resources_to_continue_leveling("Green Valley", "valley wolf")
+        self.assertFalse(result_with_telemetry["continue"])
+        self.assertEqual(result_with_telemetry["recommended_action"], "alert_prompt_max_hp")
+        self.assertIn("hp_unknown", result_with_telemetry["reasons"])
+
+        # With known max HP and no telemetry, the conservative estimate remains usable.
+        self.db.update_character_vitals(hp_cur=180, hp_max=180, mv_cur=120, resource_cur=150)
+        result_known_max = self.mgr.evaluate_resources_to_continue_leveling("Green Valley", "unseen wolf")
+        self.assertTrue(result_known_max["continue"])
+        self.assertEqual(result_known_max["recommended_action"], "continue")
+
     def test_evaluate_resources_to_continue_leveling_two_pull_math(self) -> None:
         self._setup_equipped_lv12_cleric()
         for _ in range(4):
