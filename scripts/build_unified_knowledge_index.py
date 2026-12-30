@@ -243,9 +243,6 @@ def ingest_repository(conn,repo_root):
                                     add_repo_chunk(conn,rel,"archive_member_reference",info.filename,no,a,b,chunk)
                                     n+=1; nc+=1
                                 na+=1
-            conn.execute("INSERT INTO botbrain_repository_files VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                         (rel+"!"+info.filename if False else rel,commit,blob_sha,h,size,mime,category,disposition,
-                          reason,line_count,n,h,timestamp,VERSION)) if False else None
         conn.execute("INSERT OR REPLACE INTO botbrain_repository_files(source_path,git_commit,git_blob_sha,"
                      "content_sha256,byte_size,mime_type,category,disposition,disposition_reason,line_count,"
                      "indexed_chunks,blob_sha256,indexed_at_utc) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
