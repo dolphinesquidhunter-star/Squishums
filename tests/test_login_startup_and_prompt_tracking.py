@@ -195,7 +195,13 @@ class TestLoginStartupAndPromptTracking(unittest.TestCase):
                     "[BOT|90/90hp 40/40m 0/0bp 100/100mv 0 10/100 Day Room:<#1716> ] >",
                 ):
                     brain.on_incoming_line(ln, ln, is_prompt_hint=ln.startswith("[BOT|"))
-                await asyncio.sleep(0.15)
+                # Poll for the serialized queue to drain instead of relying on a
+                # fixed short sleep that flakes under a loaded full-suite runner.
+                deadline = asyncio.get_running_loop().time() + 3.0
+                while asyncio.get_running_loop().time() < deadline:
+                    if len(sent_cmds) >= 3 and brain.login.is_logged_in:
+                        break
+                    await asyncio.sleep(0.01)
 
             asyncio.run(burst())
             self.assertEqual(max_concurrent_calls, 1)
