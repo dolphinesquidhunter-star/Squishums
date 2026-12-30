@@ -43,6 +43,15 @@ class ZeroImporterContractTests(unittest.TestCase):
                             violations.append(f"{path.relative_to(ROOT)}:{node.lineno}:import {alias.name}")
         self.assertEqual(violations, [])
 
+    def test_no_google_drive_database_importer_surface_remains(self) -> None:
+        forbidden = (
+            ROOT / "src/components/GoogleDriveDbImporter.tsx",
+            ROOT / "src/lib/driveImport.ts",
+            ROOT / "src/lib/driveImport.test.ts",
+            ROOT / "src/lib/driveAuth.ts",
+        )
+        self.assertEqual([str(p.relative_to(ROOT)) for p in forbidden if p.exists()], [])
+
     def test_cartobot_web_module_has_no_network_or_snapshot_importer(self) -> None:
         path = PACKAGE / "cartobot_web.py"
         source = path.read_text(encoding="utf-8")
