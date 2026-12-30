@@ -7,6 +7,11 @@ on:
       - chatgpt/cartobot-index-runtime-bridge-pr11-20261230
       - chatgpt/critical-safety-repairs-20261230
     paths:
+      - .github/workflows/issue2-functional-tests.yml
+      - dod_bot_pkg/bootstrap.py
+      - dod_bot_pkg/bosses.py
+      - tests/test_bootstrap_and_data_gates.py
+      - tests/test_ankheg_hazard.py
       - src/components/GoogleDriveDbImporter.tsx
       - src/lib/driveImport.ts
       - src/lib/driveImport.test.ts
