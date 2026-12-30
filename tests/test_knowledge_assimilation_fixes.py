@@ -113,7 +113,7 @@ class KnowledgeAssimilationFixesTests(unittest.TestCase):
             # Simulate a same-hash legacy egg ledger without source-coverage proof.
             brain.db.set_kv(
                 "egg_import_ledger",
-                {"importer_version": "egg_importer_v1.0", "file_hash": egg_hash, "help_entries_parsed": 816},
+                {"importer_version": "egg_importer_v1.1", "file_hash": egg_hash, "help_entries_parsed": 816},
             )
             summary1 = brain.assimilate_repository_knowledge()
             slist1 = summary1.get("slist") or {}
