@@ -8,6 +8,8 @@ on:
     paths:
       - dod_bot_pkg/brain.py
       - dod_bot_pkg/crawler.py
+      - dod_bot_pkg/supervisor.py
+      - dod_bot_pkg/sim_world_dod.py
       - dod_bot_pkg/knowledge.py
       - dod_bot_pkg/cartobot_web.py
       - dod_bot_pkg/skills.py
@@ -19,6 +21,8 @@ on:
       - dod_bot_pkg/repository_index_adapter.py
       - tests/test_persistent_knowledge.py
       - tests/test_knowledge_assimilation_fixes.py
+      - tests/test_zero_importer_contract.py
+      - tests/test_static_reference_catalogs.py
       - .github/workflows/unified-knowledge-index.yml
   pull_request:
     branches:
@@ -31,6 +35,8 @@ on:
       - dod_bot_pkg/db_verify.py
       - dod_bot_pkg/brain.py
       - dod_bot_pkg/crawler.py
+      - dod_bot_pkg/supervisor.py
+      - dod_bot_pkg/sim_world_dod.py
       - dod_bot_pkg/planner.py
       - dod_bot_pkg/db.py
       - dod_bot_pkg/knowledge_access.py
@@ -38,6 +44,8 @@ on:
       - dod_bot_pkg/repository_index_adapter.py
       - tests/test_persistent_knowledge.py
       - tests/test_knowledge_assimilation_fixes.py
+      - tests/test_zero_importer_contract.py
+      - tests/test_static_reference_catalogs.py
       - .github/workflows/unified-knowledge-index.yml
 
 permissions:
@@ -58,6 +66,8 @@ jobs:
           python -m py_compile \
             dod_bot_pkg/brain.py \
             dod_bot_pkg/crawler.py \
+            dod_bot_pkg/supervisor.py \
+            dod_bot_pkg/sim_world_dod.py \
             dod_bot_pkg/planner.py \
             dod_bot_pkg/db.py \
             dod_bot_pkg/knowledge_access.py \
@@ -69,6 +79,8 @@ jobs:
             dod_bot_pkg/db_verify.py
       - name: Enforce zero-importer contract
         run: python -m unittest discover -s tests -p 'test_zero_importer_contract.py' -v
+      - name: Verify preserved built-in reference catalogs
+        run: python -m unittest discover -s tests -p 'test_static_reference_catalogs.py' -v
       - name: Test read-only persistent knowledge access
         run: python -m unittest discover -s tests -p 'test_persistent_knowledge.py' -v
       - name: Test BotBrain does not ingest or mutate knowledge at startup
