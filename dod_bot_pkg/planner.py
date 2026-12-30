@@ -170,6 +170,7 @@ class TaskPlanner:
 
         repository_context: dict[str, list[dict[str, Any]]] = {}
         repository_room_telemetry: dict[int, dict[str, Any]] = {}
+        repository_exit_observations: list[dict[str, Any]] = []
         repository_map_assets: list[dict[str, Any]] = []
         repository_item_sources: list[dict[str, Any]] = []
         repository_mob_prior: Optional[dict[str, Any]] = None
@@ -188,6 +189,9 @@ class TaskPlanner:
                 if room_vnum is not None:
                     repository_room_telemetry = self.knowledge_repo.get_room_telemetry(
                         vnums={int(room_vnum)}
+                    )
+                    repository_exit_observations = self.knowledge_repo.get_exit_observations(
+                        from_vnum=int(room_vnum), limit=16
                     )
                 if cur_area:
                     import re
@@ -210,6 +214,7 @@ class TaskPlanner:
                 # live-state planning or relax CommandGate policy.
                 repository_context = {}
                 repository_room_telemetry = {}
+                repository_exit_observations = []
                 repository_map_assets = []
                 repository_item_sources = []
                 repository_mob_prior = None
@@ -258,6 +263,7 @@ class TaskPlanner:
             "persistent_knowledge_context": persistent_context,
             "repository_context": repository_context,
             "repository_room_telemetry": repository_room_telemetry,
+            "repository_exit_observations": repository_exit_observations,
             "repository_map_assets": repository_map_assets,
             "repository_item_sources": repository_item_sources,
             "repository_mob_prior": repository_mob_prior,
