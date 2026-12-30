@@ -341,8 +341,8 @@ def build_inventory(root: Path) -> dict[str, Any]:
             },
             {
                 "source_id": "prior_chat_corrections",
-                "status": "NOT_YET_SEPARATELY_LEDGERED",
-                "note": "Only corrections preserved in tracked project notes and GitHub discussions are covered by this baseline; prior conversation sources need explicit provenance entries before claiming complete accounting.",
+                "status": "PARTIALLY_CAPTURED_IN_TRACKED_GAME_MECHANICS",
+                "note": "Known user-reported corrections are summarized in project_knowledge/GAME_MECHANICS.md with USER-REPORTED labels. The complete historical chat archive is not available as a line-addressable source, so completeness of prior-chat capture remains unverified.",
             },
         ],
         "summary": {
