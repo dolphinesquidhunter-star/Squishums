@@ -10,12 +10,12 @@ from pathlib import Path
 from typing import Any, Optional
 from dod_bot_pkg.db import SCHEMA_SQL, inspect_sqlite_readonly
 
-SQLITE_MAGIC = b"SQLite format 3\\x00"
+SQLITE_MAGIC = b"SQLite format 3\x00"
 CORE_SQUISHUMS_TABLES = frozenset({"character_state","raw_logs","command_log","rooms","room_exits","bot_kv","skills","help_topics"})
 
 
 def extract_schema_table_names() -> set[str]:
-    return set(re.findall(r"CREATE TABLE IF NOT EXISTS\\s+([A-Za-z0-9_]+)", SCHEMA_SQL))
+    return set(re.findall(r"CREATE TABLE IF NOT EXISTS\s+([A-Za-z0-9_]+)", SCHEMA_SQL))
 
 
 def sha256_file(file_path: Path) -> str:
