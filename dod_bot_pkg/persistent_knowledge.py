@@ -112,7 +112,11 @@ class PersistentKnowledgeStore:
 
     @staticmethod
     def _mob_key(value: Any) -> str:
-        tokens = PersistentKnowledgeStore._normal(value).split()
+        raw = str(value or "").strip()
+        # Cartobot often prefixes descriptions with transient flags such as
+        # "(Translucent)" or "(Mobinvis 10)"; these are not part of mob identity.
+        raw = re.sub(r"^\s*\([^)]*\)\s*", "", raw)
+        tokens = PersistentKnowledgeStore._normal(raw).split()
         while tokens and tokens[0] in {"a", "an", "the"}:
             tokens.pop(0)
         return " ".join(tokens)
@@ -142,7 +146,7 @@ class PersistentKnowledgeStore:
         area: Optional[str] = None, room_vnum: Optional[int] = None,
         limit: int = 20,
     ) -> list[dict[str, Any]]:
-        if not self.available:
+        if not self.available or not self._table_exists("issue2_cartobot_records"):
             return []
         where = ["dataset=?"]
         args: list[Any] = [dataset]
@@ -620,8 +624,8 @@ class PersistentKnowledgeStore:
 
     def find_route(self, from_vnum: int, to_vnum: int, *, max_nodes: int = 10000) -> dict[str, Any]:
         """Return an archive graph route labelled unreconciled; never a sendable command plan."""
-        if not self.available:
-            return {"found": False, "reason": "persistent Cartobot evidence unavailable"}
+        if not self.available or not self._table_exists("issue2_cartobot_records"):
+            return {"found": False, "reason": "persistent Cartobot graph evidence unavailable"}
         start, target = int(from_vnum), int(to_vnum)
         if start == target:
             return {"found": True, "nodes": [start], "directions": [],
@@ -874,4 +878,14 @@ class PersistentKnowledgeStore:
             if len(related) >= 24:
                 break
         result["related_evidence"] = related
+        # Repository reference material (gameplay docs, source capture JSONL and
+        # Cartobot reference text) is exposed beside DB records. Code/tests remain
+        # excluded from gameplay-facing retrieval unless explicitly requested.
+        repository_refs: list[dict[str, Any]] = []
+        if self._table_exists("botbrain_repository_fts"):
+            for hint in hints:
+                repository_refs.extend(self.search_repository_sources(hint, limit=3))
+                if len(repository_refs) >= 8:
+                    break
+        result["repository_references"] = repository_refs[:8]
         return result
