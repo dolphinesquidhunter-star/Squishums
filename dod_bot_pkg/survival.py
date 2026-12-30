@@ -2368,7 +2368,7 @@ class SurvivalPlanner:
         spring_min_pos = str(spring_eval.get("min_pos") or "").strip().lower()
         spring_combat_ok = (
             not bool(st.get("in_combat"))
-            or spring_min_pos in {"fighting", "berserk", "aggressive", "defensive", "evasive", "standing", "stand"}
+            or spring_min_pos in {"fighting", "berserk", "aggressive", "defensive", "evasive"}
         )
         if spring_eval.get("usable") and spring_combat_ok and not self.gate.is_on_cooldown("water:create_spring"):
             cmd = "cast 'create spring'"
