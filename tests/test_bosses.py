@@ -524,5 +524,22 @@ class TestBossEnginePart2(unittest.TestCase):
         self.assertGreaterEqual(float(prod_row["clock_ts"]), 1_000_000_000.0)
 
 
+    def test_combat_spell_heal_requires_explicit_server_success(self) -> None:
+        async def transport(_cmd: str) -> list[str]:
+            return ["You fail to cast cure serious."]
+
+        gate = CommandGate(self.db, transport, clock=self.clock)
+        surv = SurvivalPlanner(self.db, gate, clock=self.clock)
+        combat = CombatEngine(self.db, gate, surv, clock=self.clock)
+        result = asyncio.run(
+            combat._try_combat_heal(
+                {"kind": "spell", "name": "cure serious", "command": "cast 'cure serious'"},
+                cd_prefix="combat:heal",
+                outcome_label="healed",
+                reason="regression",
+            )
+        )
+        self.assertIsNone(result)
+
 if __name__ == "__main__":
     unittest.main()
