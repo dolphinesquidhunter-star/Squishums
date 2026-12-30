@@ -8013,8 +8013,6 @@ class BotDatabase:
             return False
         combat_positions = {"fighting", "berserk", "aggressive", "defensive", "evasive"}
         is_combat_position = cur in combat_positions
-        # Missing MinPos is not permission to act from an unknown, sleeping,
-        # or combat posture. Require a known awake non-combat position.
         if not req:
             # No SLIST MinPos means there is no additional posture threshold.
             # Still prohibit asleep and combat states; an explicit MinPos below
