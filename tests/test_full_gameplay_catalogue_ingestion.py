@@ -18,7 +18,11 @@ class TestCapturedGameplayCatalogueIngestion(unittest.TestCase):
         try:
             result=import_egg_knowledge(db,egg_path=ROOT/"egg.txt",run_indexers=False)
             self.assertGreaterEqual(db.conn.execute("SELECT COUNT(*) FROM help_topics").fetchone()[0],800)
-            self.assertGreaterEqual(db.conn.execute("SELECT COUNT(*) FROM hlist_manifest").fetchone()[0],800)
+            hlist_count=db.conn.execute("SELECT COUNT(*) FROM hlist_manifest").fetchone()[0]
+            self.assertGreaterEqual(hlist_count,800)
+            status_rows=db.conn.execute("SELECT COALESCE(NULLIF(status,''),'unclassified'),COUNT(*) FROM hlist_manifest GROUP BY COALESCE(NULLIF(status,''),'unclassified')").fetchall()
+            self.assertEqual(sum(int(row[1]) for row in status_rows),hlist_count)
+            self.assertNotIn("unclassified",{str(row[0]) for row in status_rows})
             self.assertIsInstance(result,dict)
         finally: db.close()
     def test_slist_capture_covers_class_outputs_and_preserves_provenance(self):
