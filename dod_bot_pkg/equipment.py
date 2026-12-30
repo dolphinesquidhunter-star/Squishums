@@ -1324,7 +1324,7 @@ class EquipmentManager:
             if match:
                 event_type = kind
                 item_name = str(match.groupdict().get("item") or match.groupdict().get("item_direct") or "").strip(" .!,:;")
-                item_name = re.sub(r"^(?:a|an|the|your|some)\\s+", "", item_name, flags=re.IGNORECASE).strip()
+                item_name = re.sub(r"^(?:a|an|the|your|some)\s+", "", item_name, flags=re.IGNORECASE).strip()
                 if kind == "recover" and item_name.casefold() in {"corpse", "your corpse"}:
                     item_name = None
                     details["recovery_scope"] = "corpse_recovered_item_contents_not_yet_reconciled"
