@@ -355,6 +355,7 @@ class SkillsManager:
         *,
         knowledge: Optional[Any] = None,
         world_intel: Optional[Any] = None,
+        persistent_knowledge: Optional[Any] = None,
         wall_clock: Optional[Callable[[], float]] = None,
     ) -> None:
         self.db = db
@@ -363,6 +364,7 @@ class SkillsManager:
         self.blood = blood
         self.knowledge = knowledge
         self.world_intel = world_intel
+        self.persistent_knowledge = persistent_knowledge
         self._wall_clock = wall_clock
         self._train_stats_backoff_until: float = 0.0
         self._skill_training_backoff_until: float = 0.0
@@ -584,7 +586,27 @@ class SkillsManager:
 
         eff_lvl = int(lvl)
         now_utc = self._now_utc()
-        unlocked = self.db.get_unlocked_skills(cls, eff_lvl)
+        unlocked = [dict(row) for row in self.db.get_unlocked_skills(cls, eff_lvl)]
+        # The read-only sidecar may contain historical class SLIST catalogue rows
+        # that are absent from the operational DB. Expose them as advisory-only
+        # catalogue entries; they cannot be practised or used until live character
+        # SLIST/proficiency evidence is present in character_skills.
+        if self.persistent_knowledge is not None and hasattr(self.persistent_knowledge, "get_class_skills"):
+            try:
+                reference_rows = self.persistent_knowledge.get_class_skills(
+                    cls, max_level=eff_lvl
+                )
+            except Exception:
+                reference_rows = []
+            known_names = {
+                str(row.get("name") or "").strip().lower() for row in unlocked
+            }
+            for reference in reference_rows:
+                name = str(reference.get("name") or "").strip().lower()
+                if not name or name in known_names:
+                    continue
+                unlocked.append(dict(reference))
+                known_names.add(name)
         existing_rows = self.db.get_character_skills(cname, cls)
         existing_map = {
             r["skill_name"].lower(): r
@@ -634,12 +656,14 @@ class SkillsManager:
             penalty = self._active_skill_max_penalty_pct(cname, skill_class=str(sk.get("class") or cls))
             adept = max(1, base_adept - penalty) if penalty > 0 else base_adept
             usable = cur_pct > 0
+            catalogue_only = bool(sk.get("catalogue_only") and cur_row is None)
             is_no_practice = (name_low in NO_PRACTICE) or (str(sk.get("type") or "").strip().lower() == "tongue")
             at_practice_cap = bool(
                 trainer_capped or (trainer_cap_pct is not None and cur_pct >= int(trainer_cap_pct))
             )
             needs_training = (
-                (not trainer_capped)
+                (not catalogue_only)
+                and (not trainer_capped)
                 and (cur_pct < adept)
                 and (not is_deferred)
                 and (not (exclude_no_practice and is_no_practice))
@@ -667,6 +691,9 @@ class SkillsManager:
                     "usable": usable,
                     "category": cat,
                     "needs_training": needs_training,
+                    "catalogue_only": catalogue_only,
+                    "source_provenance": sk.get("source_provenance"),
+                    "verification_status": sk.get("verification_status"),
                 }
             )
         enriched.sort(
