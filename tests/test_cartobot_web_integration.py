@@ -224,7 +224,7 @@ class TestCartobotWebIntegration(unittest.TestCase):
             world_intel=wi,
         )
         res_ok = sync_ok.sync_now(force=True)
-        self.assertEqual(res_ok["status"], "ok")
+        self.assertEqual(res_ok["status"], "ok", msg=f"Cartobot sync failure details: {res_ok!r}")
         self.assertTrue(res_ok["imported"])
         self.assertEqual(res_ok["stats"]["mobs"], 2)  # AFK Loriska filtered!
 
