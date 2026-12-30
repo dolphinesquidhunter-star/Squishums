@@ -2259,3 +2259,11 @@ This section records subsequent implementation work without changing the origina
 - Restored the intended safe compatibility rule: if a transport has a planned destination, require an exact room/area match; if it is ad-hoc and has no planned destination, require BOTH a fresh room change AND the dock cue. Dock text alone and room change alone remain insufficient.
 - Fix commit: `03cae26b`. Existing `test_07_gates_type_cmd_portals_ships_and_fares` covers the positive ad-hoc ferry path; exact-head CI is pending.
 - This run is useful evidence: the prior seven failures had been reduced to one in the 603-test full suite. Do not infer that the current branch is green until the exact current head completes the full suite and final validators.
+
+
+### Latest full-suite findings: transport, heal fixture, serialized-login flake — 2026-12-30
+- Full suite on `74997404` ran 604 tests and had three failures: the ad-hoc ferry destination check (`test_07_gates_type_cmd_portals_ships_and_fares`), a combat-heal success fixture that returned only a prompt with no healing event (`test_early_in_combat_heal_and_death_buff_debuff_hygiene`), and a serialized-login concurrency test whose fixed 150ms wait expired before the login queue drained (`test_serialized_login_line_processing_order_in_brain`).
+- Transport correction is recorded above and committed as `03cae26b`.
+- Updated the combat-heal fixture to return the parser-recognized explicit server success phrase `You feel better!` before the prompt. This preserves the runtime's requirement for positive heal evidence rather than weakening it to accept a bare prompt. Commit `e4ced102`; added `tests/test_run_analyzer.py` to the workflow filter in `14e68182`.
+- Made the serialized-login test poll up to three seconds for all three expected commands and logged-in state, rather than assuming a 150ms completion window. Added the test file to the workflow path filter. Commits `376750bd` and `c1588684`. This addresses test nondeterminism; it does not change login runtime behavior.
+- Exact-head CI after these changes is pending. Older 603/604-test runs are historical evidence only and do not certify the current branch.
