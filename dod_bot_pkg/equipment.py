@@ -1286,6 +1286,109 @@ class EquipmentManager:
         self.db.set_kv("last_durability_warning", strip_ansi(line).strip())
         return {"repair_needed": True, "severe": severe, "warning": hit, "line": strip_ansi(line).strip()}
 
+    def observe_inventory_lifecycle_line(
+        self,
+        line: str,
+        *,
+        room_key: Optional[str] = None,
+        source: str = "parsed_server_line",
+    ) -> Optional[dict[str, Any]]:
+        """Record explicitly stated inventory/equipment lifecycle facts.
+
+        This is a passive evidence observer. It never changes the inventory snapshot
+        or claims that a proposed command succeeded. It records only concrete server
+        text (drop, consume, equip, unequip, destroy, disarm, mob pickup, recovery,
+        or death) and leaves subsequent complete inventory/equipment listings to
+        reconcile durable current state.
+        """
+        clean = strip_ansi(str(line or "")).strip()
+        if not clean:
+            return None
+        low = clean.casefold()
+        state = self.db.get_character_state()
+        observed_room = str(room_key or state.get("room_key") or "") or None
+        event_type: Optional[str] = None
+        item_name: Optional[str] = None
+        mob_name: Optional[str] = None
+        details: dict[str, Any] = {}
+        patterns = (
+            ("drop", re.compile(r"^you (?:drop|let go of|toss|throw down) (?:your )?(?P<item>.+?)[.!]?$", re.I)),
+            ("consume", re.compile(r"^you (?:eat|drink|quaff|consume|swallow) (?:the |an? )?(?P<item>.+?)[.!]?$", re.I)),
+            ("equip", re.compile(r"^you (?:wear|wield|hold) (?:the |an? )?(?P<item>.+?)[.!]?$", re.I)),
+            ("unequip", re.compile(r"^you (?:remove|stop using|unwield|unhold) (?:the |an? )?(?P<item>.+?)[.!]?$", re.I)),
+            ("recover", re.compile(r"^you (?:recover|retrieve|get) (?:your |the )?(?P<item>.+?)(?: from (?:your )?corpse)?[.!]?$", re.I)),
+            ("destroy", re.compile(r"^(?:your )?(?P<item>.+?) (?:is|was|has been) (?:destroyed|shattered|broken|crumbled|reduced to dust)[.!]?$", re.I)),
+        )
+        for kind, pattern in patterns:
+            match = pattern.match(clean)
+            if match:
+                event_type = kind
+                item_name = str(match.group("item") or "").strip(" .!,:;")
+                break
+
+        if event_type is None and (
+            "disarm" in low
+            or ("knock" in low and ("from your hand" in low or "from your grip" in low))
+            or "flies from your hand" in low
+        ):
+            event_type = "disarm"
+            equipped = self.db.get_equipped_gear()
+            wielded = next(
+                (row for row in equipped if str(row.get("slot") or "").casefold() in {"wield", "wield_2", "dual_wield"}),
+                None,
+            )
+            item_name = str(wielded.get("item_name")) if wielded else None
+            details["floor_tracking"] = "weapon_disarmed_to_floor" if (
+                "ground" in low or "floor" in low or "flies" in low or "knock" in low
+            ) else "disarm_location_not_explicit"
+            details["last_observed_wielded_item"] = item_name
+
+        if event_type is None:
+            mob_pickup = re.search(
+                r"^(?P<mob>.+?) picks up (?P<item>.+?)[.!]?$",
+                clean,
+                re.IGNORECASE,
+            )
+            if mob_pickup:
+                event_type = "mob_pickup"
+                mob_name = mob_pickup.group("mob").strip()
+                item_name = mob_pickup.group("item").strip(" .!,:;")
+                details["floor_tracking"] = "mob_picked_up_observed_floor_item"
+
+        if event_type is None and any(token in low for token in (
+            "you are dead", "you have died", "you have been slain", "you die",
+            "has killed you", "your soul is torn",
+        )):
+            event_type = "death"
+            details["last_inventory_snapshot"] = self.db.get_inventory_snapshot()
+            details["last_equipment_snapshot"] = self.db.get_equipped_gear()
+            details["recovery_required"] = True
+
+        if event_type is None:
+            return None
+        if item_name:
+            item_name = item_name.strip()
+            if len(item_name) > 180:
+                item_name = item_name[:180]
+        event_id = self.db.record_inventory_event(
+            event_type,
+            status="confirmed",
+            item_name=item_name,
+            room_key=observed_room,
+            mob_name=mob_name,
+            source=source,
+            evidence_excerpt=clean[:1000],
+            details=details,
+        )
+        return {
+            "event_id": event_id,
+            "event_type": event_type,
+            "item_name": item_name,
+            "mob_name": mob_name,
+            "room_key": observed_room,
+            "evidence_excerpt": clean[:1000],
+        }
+
     def parse_equipment_output(self, lines: list[str]) -> dict[str, str]:
         worn: dict[str, str] = {}
         slot_counts: dict[str, int] = {}
