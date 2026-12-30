@@ -42,6 +42,7 @@ from dod_bot_pkg.combat import CombatEngine
 from dod_bot_pkg.command_gate import CommandGate, DIRECTION_COMMANDS
 from dod_bot_pkg.config import (
     BotConfig,
+    KNOWN_CLASSES,
     is_placeholder_profile,
     load_active_character_session,
     redact_secrets,
@@ -1626,7 +1627,9 @@ class BotBrain:
     _PERSISTENT_KNOWLEDGE_THRESHOLDS: dict[str, int] = {
         "skills": 1000,
         "skills_classes": 13,
+        "slist_classes_done": 13,
         "help_topics": 700,
+        "hlist_max_level_covered": 100,
         "help_entry_archive": 700,
         "hlist_manifest": 700,
         "command_capabilities": 100,
@@ -1642,6 +1645,11 @@ class BotBrain:
         "screenshot": 124,
         "knowledge_claims": 100,
         "world_knowledge_entries": 100,
+        "quest_catalog": 1,
+        "quest_givers": 1,
+        "shops": 1,
+        "shop_items": 1,
+        "npc_instructions": 1,
         "squishums_search_documents": 1000,
         "squishums_query_templates": 5,
     }
@@ -1652,7 +1660,9 @@ class BotBrain:
         table_queries = (
             ("skills", "SELECT COUNT(*) FROM skills"),
             ("skills_classes", "SELECT COUNT(DISTINCT LOWER(class)) FROM skills"),
+            ("slist_classes_done", "SELECT COUNT(DISTINCT LOWER(class_name)) FROM class_crawl_status WHERE LOWER(status) = 'done'"),
             ("help_topics", "SELECT COUNT(*) FROM help_topics"),
+            ("hlist_max_level_covered", "SELECT COALESCE(MAX(max_level_covered), 0) FROM crawl_coverage WHERE crawl_name = 'hlist'"),
             ("help_entry_archive", "SELECT COUNT(*) FROM help_entry_archive"),
             ("hlist_manifest", "SELECT COUNT(*) FROM hlist_manifest"),
             ("command_capabilities", "SELECT COUNT(*) FROM command_capabilities"),
@@ -1665,6 +1675,11 @@ class BotBrain:
             ("cartobot_repository_records", "SELECT COUNT(*) FROM cartobot_repository_records"),
             ("knowledge_claims", "SELECT COUNT(*) FROM knowledge_claims"),
             ("world_knowledge_entries", "SELECT COUNT(*) FROM world_knowledge_entries"),
+            ("quest_catalog", "SELECT COUNT(*) FROM quest_catalog"),
+            ("quest_givers", "SELECT COUNT(*) FROM quest_givers"),
+            ("shops", "SELECT COUNT(*) FROM shops"),
+            ("shop_items", "SELECT COUNT(*) FROM shop_items"),
+            ("npc_instructions", "SELECT COUNT(*) FROM npc_instructions"),
             ("squishums_search_documents", "SELECT COUNT(*) FROM squishums_search_documents"),
             ("squishums_query_templates", "SELECT COUNT(*) FROM squishums_query_templates"),
         )
@@ -1683,16 +1698,37 @@ class BotBrain:
                 counts[asset_type] = int(row[0]) if row else 0
             except Exception:
                 counts[asset_type] = 0
+        class_rows = self.db.conn.execute(
+            """
+            SELECT LOWER(class) AS class_name, COUNT(*) AS row_count,
+                   MIN(level) AS min_level, MAX(level) AS max_level
+            FROM skills GROUP BY LOWER(class)
+            """
+        ).fetchall()
+        skills_class_coverage = {
+            str(row["class_name"]): {
+                "rows": int(row["row_count"] or 0),
+                "min_level": int(row["min_level"] or 0),
+                "max_level": int(row["max_level"] or 0),
+            }
+            for row in class_rows
+        }
+        expected_classes = {str(name).strip().lower() for name in KNOWN_CLASSES}
+        missing_skill_classes = sorted(expected_classes - set(skills_class_coverage))
         missing = [
             f"{metric}:{int(counts.get(metric, 0))}<{minimum}"
             for metric, minimum in self._PERSISTENT_KNOWLEDGE_THRESHOLDS.items()
             if int(counts.get(metric, 0)) < int(minimum)
         ]
+        if missing_skill_classes:
+            missing.append("skills_missing_classes:" + ",".join(missing_skill_classes))
         return {
             "status": "ready" if not missing else ("empty" if not any(counts.values()) else "partial"),
             "ready": not missing,
             "missing": missing,
             "counts": counts,
+            "skills_class_coverage": skills_class_coverage,
+            "missing_skill_classes": missing_skill_classes,
             "thresholds": dict(self._PERSISTENT_KNOWLEDGE_THRESHOLDS),
             "repository_available": bool(
                 getattr(self, "knowledge_repo", None)
