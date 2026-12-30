@@ -9,6 +9,7 @@ if str(ROOT) not in sys.path: sys.path.insert(0,str(ROOT))
 from dod_bot_pkg.db import BotDatabase
 from dod_bot_pkg.egg_importer import import_egg_knowledge
 from dod_bot_pkg.slist_importer import import_slist_capture
+from dod_bot_pkg.unparsed_segment_dispositions import disposition_unparsed_segments
 from scripts.ingest_repository_knowledge import run as ingest_repository
 
 def _backup(source:Path,destination:Path)->None:
@@ -34,6 +35,9 @@ def run(database:Path,repo_root:Path,*,keep_backup:bool=True)->dict[str,Any]:
     try:
         db=BotDatabase(database,require_existing=True,verify_integrity=True)
         egg_result=import_egg_knowledge(db,egg_path=egg_path,run_indexers=True)
+        segment_dispositions=disposition_unparsed_segments(db)
+        if segment_dispositions.get('status')!='PASS':
+            raise RuntimeError(f"Unparsed help segment disposition incomplete: {segment_dispositions}")
         slist_result=import_slist_capture(db,slist_path)
         db.conn.commit()
         status_rows=db.conn.execute(
@@ -44,6 +48,8 @@ def run(database:Path,repo_root:Path,*,keep_backup:bool=True)->dict[str,Any]:
           "help_entry_archive":_count(db.conn,"help_entry_archive"),"skills":_count(db.conn,"skills"),
           "skill_classes":int(db.conn.execute('SELECT COUNT(DISTINCT "class") FROM skills').fetchone()[0]),
           "slist_skill_source_evidence":_count(db.conn,"slist_skill_source_evidence"),
+          "unparsed_segments_total":segment_dispositions["total"],
+          "unparsed_segments_dispositioned":segment_dispositions["dispositioned"],
           "hlist_declared_total":int(egg_result.get("hlist_declared_total") or 0),
           "hlist_duplicate_entries":max(0,int(egg_result.get("hlist_declared_total") or 0)-_count(db.conn,"hlist_manifest")),
           "hlist_status_counts":hlist_status_counts,
@@ -62,7 +68,7 @@ def run(database:Path,repo_root:Path,*,keep_backup:bool=True)->dict[str,Any]:
             raise RuntimeError(f"SLIST class/skill coverage incomplete: {counts}")
         db.close(); db=None
         result=ingest_repository(database,repo_root,keep_backup=keep_backup)
-        result["gameplay_catalogue_ingestion"]={"egg_import":egg_result,"slist_import":slist_result,
+        result["gameplay_catalogue_ingestion"]={"egg_import":egg_result,"slist_import":slist_result,"unparsed_segment_disposition":segment_dispositions,
           "verified_table_counts":counts,"status":"PASS",
           "evidence_class":"captured_historical_gameplay_reference_not_live_verified"}
         result["verification"]["gameplay_catalogue_counts"]=counts
