@@ -309,6 +309,13 @@ class TestSkillsManager(unittest.TestCase):
         self.assertIn("magic missile", plan.combat_actions[0].command_template)
 
 
+    def test_position_and_style_compatibility_fail_closed_for_combat_and_unknown_state(self) -> None:
+        self.assertFalse(self.db.is_position_compatible("fighting", "resting", in_combat=True))
+        self.assertFalse(self.db.is_position_compatible(None, "resting", in_combat=False))
+        self.assertFalse(self.db.is_position_compatible("standing", "unknown-position", in_combat=False))
+        self.assertTrue(self.db.is_position_compatible("fighting", "fighting", in_combat=True))
+        self.assertFalse(self.db.is_style_compatible(None, "aggressive"))
+
     def test_class_slist_min_position_is_used_when_character_row_omits_it(self) -> None:
         self.db.update_character_vitals(
             char_name="Loriska", class_name="Cleric", level=10,
