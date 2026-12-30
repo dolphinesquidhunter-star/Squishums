@@ -142,7 +142,9 @@ class BotConfig:
     fix_demote_failures: int = 3
 
     cartobot_sync_enabled: bool = True
-    # Optional pre-ingested archive sidecar; runtime opens it read-only.
+    # Optional additional pre-ingested read-only archive. When unset, BotBrain
+    # opens db_path through a second read-only connection and uses that complete
+    # operational database as its default persistent knowledge corpus.
     persistent_knowledge_path: Optional[str] = None
     trusted_players: tuple[str, ...] = field(default_factory=tuple)
 
