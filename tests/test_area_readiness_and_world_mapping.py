@@ -285,6 +285,15 @@ class TestAreaReadinessGatesAndFrontiers(unittest.TestCase):
         self.assertFalse(low_mana_res["continue"])
         self.assertEqual(low_mana_res["recommended_action"], "rest")
 
+    def test_continue_leveling_blocks_unknown_hp_max_even_without_combat_logs(self) -> None:
+        self._setup_equipped_lv12_cleric()
+        self.db.update_character_vitals(hp_cur=180, hp_max=0, mv_cur=120)
+        result = self.mgr.evaluate_resources_to_continue_leveling("Green Valley", "unknown wolf")
+        self.assertFalse(result["continue"])
+        self.assertFalse(result["ready"])
+        self.assertEqual(result["recommended_action"], "alert_prompt_max_hp")
+        self.assertIn("hp_unknown", result["reasons"])
+
     def test_pick_next_area_frontier_skips_unready_areas(self) -> None:
         self._setup_equipped_lv12_cleric()
         self.db.upsert_area("Hilorex", "Hilorex 1-5", rec_min_level=1, rec_max_level=5, avg_mob_level=2)
