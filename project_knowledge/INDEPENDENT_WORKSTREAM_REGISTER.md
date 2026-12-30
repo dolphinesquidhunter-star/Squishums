@@ -155,9 +155,9 @@ Every criterion now requires its own immutable evidence packet: exact source/com
 
 ## Corrected three-workstream criterion ledger — assessment 2026-12-30
 
-**Assessment timestamp (UTC, canonical):** 2026-12-30T02:04:44Z.
-**Supplementary local time:** 2026-12-29T21:04:44-05:00 [America/Detroit].
-**Timestamp source:** the time service returned 2026-12-29T20:04:44-06:00; this was converted to UTC, then rendered in the declared America/Detroit zone. UTC is canonical.
+**Assessment timestamp (UTC, canonical):** 2026-12-30T02:11:11Z.
+**Supplementary local time:** 2026-12-29T21:11:11-05:00 [America/Detroit].
+**Timestamp source:** the time service returned 2026-12-29T20:11:11-06:00; converted to canonical UTC, then rendered in America/Detroit (UTC−05:00). UTC is canonical.
 
 The criterion ledger has been expanded without replacing or renumbering the six original Issue #2 acceptance requirements. It now contains 21 separate criteria:
 - Original Issue #2: ISSUE2-AC-001 through ISSUE2-AC-006 (6).
@@ -180,3 +180,66 @@ Every original and new criterion now specifies expected outcome, evidence requir
 New validator: `scripts/validate_issue2_criterion_ledger.py`. CI workflow: `.github/workflows/criterion-ledger-validation.yml`. The validator checks all 21 expected unique IDs, every required criterion field, BLOCKED statuses, preservation of the six original acceptance sentences, the AC-003 offline/live boundary, canonical UTC timestamp, and local relative-link resolution. It expressly reports that documentation validation does not functionally verify database ingestion, runtime, progression or live gameplay.
 
 The new criteria remain BLOCKED until each exact criterion-specific packet is independently reproduced and reviewed. This update documents requirements and gaps; it does not claim the criteria have been met.
+
+
+## Independent final verification record — 2026-12-30
+
+**Assessment timestamp (UTC, canonical):** 2026-12-30T02:11:11Z.  
+**Supplementary local time:** 2026-12-29T21:11:11-05:00 [America/Detroit].  
+**Timestamp evidence:** time service returned `2026-12-29T20:11:11-06:00`; conversion gives `2026-12-30T02:11:11Z`, and the declared America/Detroit winter offset gives `2026-12-29T21:11:11-05:00`.
+
+### Corrected AC-003 boundary
+
+AC-003 is an offline replay criterion. It requires hash-pinned historical input to traverse the real offline Botbrain decision path; database retrieval, planner context/decision/rationale, production CommandGate evaluation, outbound capture/suppression and zero network/game writes; expected-versus-observed offline result; trace-backed regression; and repeatability. **A live game response is not required for AC-003.** Live server response and character-state verification remain separate evidence for any live gameplay claim.
+
+### Criterion accounting
+
+- Original Issue #2 criteria, unchanged: `ISSUE2-AC-001` through `ISSUE2-AC-006` (6).
+- AUDIT: `AUDIT-AC-001` through `AUDIT-AC-005` (5).
+- INGESTION: `INGESTION-AC-001` through `INGESTION-AC-004` (4).
+- RUNTIME INTEGRATION: `RUNTIME-AC-001` through `RUNTIME-AC-006` (6).
+
+All 21 criteria have their own status, expected outcome, evidence requirement, packet path/reference, exact sources, reproduction procedure, observed result, raw-output/exit-code statement, missing evidence, timestamp/version and reviewer explanation. **All 21 remain BLOCKED.** Documentation of these criteria is not completion evidence.
+
+### Reproducible validation and raw result
+
+Validated PR merge ref for branch head `f4c697ead273fcf17252738d7d3e1a61e2f6d76c` using [Actions run 52660470082](https://github.com/dolphinesquidhunter-star/Squishums/actions/runs/52660470082), job `162967271008`, runner Ubuntu 26.04, CPython 3.12.16, Git 2.56.1. The successful job checked out merge ref `021a9982ca27d80b62c755f3f3a8d6d84eb91b00`, which merged this PR head into the then-current main base for the PR validation only; it did not change the main branch.
+
+Commands executed by the workflow:
+```bash
+python scripts/validate_issue2_criterion_ledger.py --root "$GITHUB_WORKSPACE"
+python -m py_compile scripts/validate_issue2_criterion_ledger.py
+git diff --check origin/main...HEAD
+```
+
+Unedited validator stdout:
+```text
+PASS: 21 unique criterion IDs present (6 original + 5 AUDIT + 4 INGESTION + 6 RUNTIME)
+PASS: all 21 criteria explicitly BLOCKED and include all 11 required record fields
+PASS: six original Issue #2 requirement sentences preserved exactly
+PASS: AC-003 requires offline Botbrain + CommandGate trace and explicitly does not require a live response
+PASS: offline/live distinction, canonical UTC timestamp and America/Detroit supplementary timestamp present
+PASS: standard/register relative links resolve; overall gate remains BLOCKED
+SCOPE: documentation validation only; no DB, ingestion, runtime, progression, or live-game criterion is functionally verified
+```
+
+Exit/result: validator step success; Python compile step success; whitespace check success; workflow run conclusion `success`. The exact job log is durable under run 52660470082. Earlier failed validator runs are retained in Actions history: run 52660291566 exposed a timestamp-label regex bug; run 52660371935 exposed trailing Markdown whitespace. Both issues were corrected, and the later successful run passed all three steps. The failed attempts are not deleted or hidden.
+
+### Diff and scope
+
+Relative to the user-designated starting commit `80e3533eae06ab9dbc6f2aaaf776c57a495df004`, this workstream changed three existing documents and added two documentation-validation files:
+- Modified `project_knowledge/ACCEPTANCE_EVIDENCE_STANDARD.md`.
+- Modified `project_knowledge/ISSUE_2_CRITERION_EVIDENCE_LEDGER.md`.
+- Modified `project_knowledge/INDEPENDENT_WORKSTREAM_REGISTER.md`.
+- Added `scripts/validate_issue2_criterion_ledger.py`.
+- Added `.github/workflows/criterion-ledger-validation.yml`.
+
+No production Botbrain code, main branch, database, source captures, maps, screenshots or game assets were modified. No database import/update, live game action, merge or rebase was performed.
+
+### Link verification limitation
+
+The validator confirmed all relative Markdown links resolve. The GitHub connector fetched the seven public Issue/PR/Actions references used by the documents. The two links into `Squishums-private-data` returned GitHub API 404 to this connector, consistent with their private-repository access boundary; they are retained as owner-private references and are **not claimed independently link-verified in this pass**.
+
+### Gate
+
+**OVERALL ACCEPTANCE GATE: BLOCKED.** The Actions success proves only the documentation validator, compilation and whitespace checks at the tested PR revision. It does not prove database/schema completeness, ingestion, asset associations, knowledge retrieval, planner causality, CommandGate runtime behavior, character isolation, equipment reconciliation, progression or live gameplay. All criterion-specific evidence packets remain outstanding; no criterion has been promoted to PASS.
