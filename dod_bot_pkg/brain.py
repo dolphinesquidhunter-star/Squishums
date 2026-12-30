@@ -52,7 +52,6 @@ from dod_bot_pkg.config import (
     resolve_persistent_knowledge_path,
     scrub_log_text,
 )
-from dod_bot_pkg.crawler import MasterCrawler
 from dod_bot_pkg.db import BotDatabase
 from dod_bot_pkg.equipment import EquipmentManager
 from dod_bot_pkg.hunting import (
@@ -434,16 +433,8 @@ class BotBrain:
             world_intel=self.world_intel,
         )
         self.prompt_manager = PromptManager(db=self.db, gate=self.gate)
-        self.crawler = MasterCrawler(
-            db=self.db,
-            gate=self.gate,
-            is_stopped=lambda: self.kill_switch_active,
-            quest_report_path=self.config.quest_report_path,
-            is_captures_failing=lambda: self.consecutive_capture_timeouts > 0,
-            knowledge=self.knowledge,
-            world_intel=self.world_intel,
-            wall_clock=self._wall_clock,
-        )
+        # Static help/SLIST knowledge is supplied in the pre-populated DB; no runtime crawler/importer.
+        self.crawler = None
         self.catalogue = CatalogueManager(
             db=self.db,
             gate=self.gate,
@@ -1464,7 +1455,6 @@ class BotBrain:
         alert_msg = "NO GAME RESPONSES: check prompt or connection"
         self.panel_alert = alert_msg
         self.kill_switch_active = True
-        self.crawler.pause("no_game_responses")
         self.orchestrator.stop("no_game_responses", kill_switch=True)
         self.orchestrator.panel_alert = alert_msg
         self.orchestrator.current_task = "PAUSED_NO_RESPONSE"
@@ -1927,7 +1917,6 @@ class BotBrain:
                 return
         self.consecutive_capture_timeouts = 0
         self.panel_alert = ""
-        self.crawler.resume()
         self.orchestrator.kill_switch_active = False
         self.orchestrator.paused_stuck = False
         self.orchestrator.panel_alert = ""
