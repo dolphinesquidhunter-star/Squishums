@@ -579,9 +579,11 @@ class TestMultiCurrencyAndBank(unittest.TestCase):
             needs_verification=False,
         )
 
+        sent: list[str] = []
         async def shop_transport(cmd: str) -> list[str]:
-            if cmd == "buy wehesl":
-                return ["You buy a scroll reading 'wehesl' for 50 silver."]
+            sent.append(cmd)
+            if cmd.startswith("buy "):
+                return ["Nestor hands you a scroll reading 'wehesl' for 50 silver."]
             return ["Ok."]
 
         gate2 = CommandGate(self.db, shop_transport, clock=self.clock)
@@ -590,6 +592,8 @@ class TestMultiCurrencyAndBank(unittest.TestCase):
         self.assertIsNotNone(plan)
         res = asyncio.run(sup2.restock_supplies())
         self.assertTrue(res["restocked"])
+        self.assertEqual(len(sent), 1, "a purchase must be attempted exactly once")
+        self.assertTrue(sent[0].startswith("buy "))
         self.assertEqual(self.db.get_character_state()["total_copper"], 245)  # 745 - 500 = 245
 
     def test_bank_help_balance_withdraw_and_shopping_auto_withdrawal(self) -> None:
