@@ -386,19 +386,21 @@ STARTER_CHEST_IDENTIFY_FACTS = {
     'the eye of hilorex': ('light', 'light', 1, 0, {'save_vs_spell': -1, 'special_properties': 'glow magic'}),
 }
 
-def persist_starter_identify_facts(db: BotDatabase, item_name: str) -> bool:
+def persist_starter_identify_facts(db: BotDatabase, item_key: str, item_name: str) -> bool:
     facts = STARTER_CHEST_IDENTIFY_FACTS.get(item_name.strip().lower())
     if facts is None:
         return False
     item_type, slot, weight, armor, extras = facts
-    item_key = db.upsert_item(
-        name=item_name, keywords=item_name.lower(), item_type=item_type,
-        wear_location=slot, special_properties=extras.get('special_properties'),
-        weight=weight, value=0, level=1,
-        stats=[(key, str(value)) for key, value in extras.items() if key != 'special_properties'] + [('armor', str(armor))],
-        source='newbie chest identify supplied by user', increment_seen=False, needs_review=False,
+    db.conn.execute(
+        'UPDATE items SET item_type=?, wear_location=?, special_properties=?, weight=?, value=0, level=1, needs_review=0, review_reason=NULL WHERE item_key=?',
+        (item_type, slot, extras.get('special_properties'), weight, item_key),
     )
-    return bool(db.get_item_with_stats(item_key))
+    stats = [(key, str(value)) for key, value in extras.items() if key != 'special_properties'] + [('armor', str(armor))]
+    for label, value in stats:
+        db.conn.execute('INSERT OR IGNORE INTO item_stats (item_key, stat_label, stat_value) VALUES (?, ?, ?)', (item_key, label, value))
+    db.conn.commit()
+    return True
+
 
 class EquipmentManager:
     """Fact-based equipment scorer, restrictor, auto-equipper, and inventory planner."""
@@ -3454,7 +3456,7 @@ class EquipmentManager:
             )
             recorded_keys.append(item_key)
             # Persist supplied identify facts before equipment scoring.
-            persist_starter_identify_facts(self.db, item_name)
+            persist_starter_identify_facts(self.db, item_key, item_name)
             if not self.is_identify_capable():
                 self.db.enqueue_identify_item(
                     item_key, item_name, cands[0], source="newbie chest"
