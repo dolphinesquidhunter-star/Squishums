@@ -135,6 +135,18 @@ class TestEfficiencyPart1(unittest.TestCase):
         self.assertTrue(self.db.is_mob_zero_xp("a noxp wisp", 10))
         self.assertTrue(self.db.is_mob_flee_avoided("a dangerous brute", 10))
 
+    def test_remort_derived_learning_caches_are_class_scoped(self) -> None:
+        self.db.update_character_vitals(char_name="Alden", class_name="Warrior", level=10)
+        self.db.set_class_kv("bottleneck_levels", [10, 11])
+        self.db.set_class_kv("top_time_sinks_actions", [{"action": "travel"}])
+        self.db.update_character_vitals(char_name="Alden", class_name="Ranger", level=10)
+        self.assertIsNone(self.db.get_class_kv("bottleneck_levels"))
+        self.assertIsNone(self.db.get_class_kv("top_time_sinks_actions"))
+        self.db.set_class_kv("bottleneck_levels", [1])
+        self.db.update_character_vitals(char_name="Alden", class_name="Warrior", level=10)
+        self.assertEqual(self.db.get_class_kv("bottleneck_levels"), [10, 11])
+        self.assertEqual(self.db.get_class_kv("top_time_sinks_actions"), [{"action": "travel"}])
+
     def test_hunting_xp_evaluation_uses_only_active_character_class_and_level(self) -> None:
         async def transport(_cmd: str) -> list[str]:
             return []
