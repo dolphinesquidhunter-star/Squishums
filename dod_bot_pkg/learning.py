@@ -553,7 +553,7 @@ class LearningEngine:
     def rank_zones_by_xp_per_minute(
         self, *, player_level: Optional[int] = None
     ) -> list[dict[str, Any]]:
-        """Rank zones using only this character's positive XP observations at this level."""
+        """Rank zones by positive XP over all observed combat time for this character/class/level."""
         st = self.db.get_character_state()
         char_name = str(st.get("char_name") or "").strip()
         char_key = char_name.lower() if char_name else "__unassigned__"
