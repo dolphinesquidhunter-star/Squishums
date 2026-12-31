@@ -232,52 +232,34 @@ async def execute_buy_exact(
     """
     kw = (keyword or "").strip()
     phrase = buy_exact_phrase(item_name, kw)
-    candidates: list[str] = []
+    # Buying is non-idempotent: issue one purchase command only. A generic or
+    # empty response is ambiguous and must be reconciled against inventory
+    # before any further purchase attempt; never retry with a shorter keyword.
     if phrase and " " in phrase and phrase.lower() != kw.lower():
-        candidates.append(f"buy '{phrase}'")
-    if kw:
-        candidates.append(f"buy {kw}")
-    elif phrase:
-        candidates.append(f"buy {phrase}")
+        cmd = f"buy '{phrase}'"
+    elif kw:
+        cmd = f"buy {kw}"
+    else:
+        cmd = f"buy {phrase}"
 
-    last_res = None
-    last_cmd = candidates[-1] if candidates else f"buy {kw}"
-    for idx, cmd in enumerate(candidates):
-        has_fallback = idx + 1 < len(candidates)
-        try:
-            res = await gate.send(
-                cmd,
-                cooldown_key=f"{cooldown_key}:exact" if (has_fallback and " '" in cmd) else cooldown_key,
-                respect_cooldown=respect_cooldown,
-            )
-        except FailedActionError:
-            if has_fallback:
-                continue
-            raise
-        last_res = res
-        last_cmd = cmd
-        joined = "\n".join(strip_ansi(l) for l in (res.lines or []))
-        low = joined.lower()
-        if any(
-            tok in low
-            for tok in (
-                "shop is closed",
-                "sorry, we are closed",
-                "come back later",
-                "we are closed",
-                "closed for the night",
-            )
-        ):
-            return res, cmd, True
-        if has_fallback:
-            if SHOP_BUY_CONFIRM_RE.search(joined):
-                return res, cmd, False
-            if SHOP_BUY_REFUSE_RE.search(joined):
-                return res, cmd, False
-            # Unrecognized response (e.g. "They don't have that." or generic mock "Ok."/[]) -> fallback
-            continue
-        return res, cmd, False
-    return last_res, last_cmd, False
+    res = await gate.send(
+        cmd,
+        cooldown_key=cooldown_key,
+        respect_cooldown=respect_cooldown,
+    )
+    joined = "\n".join(strip_ansi(l) for l in (res.lines or []))
+    low = joined.lower()
+    shop_closed = any(
+        tok in low
+        for tok in (
+            "shop is closed",
+            "sorry, we are closed",
+            "come back later",
+            "we are closed",
+            "closed for the night",
+        )
+    )
+    return res, cmd, shop_closed
 
 
 SEEDED_SUPPLIES: tuple[dict[str, Any], ...] = (
