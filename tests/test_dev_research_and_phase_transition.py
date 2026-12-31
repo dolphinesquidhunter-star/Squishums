@@ -20,6 +20,7 @@ import json
 import os
 import tempfile
 import unittest
+from unittest.mock import patch
 from types import SimpleNamespace
 from pathlib import Path
 from typing import Optional
@@ -258,7 +259,7 @@ class DevResearchAndPhaseTransitionTests(unittest.TestCase):
                 "DOD_ALLOW_DEV_TELNET_AUTONOMOUS_TEST": "1",
                 "DOD_RESEARCH_CHAR_NAME": "Testi",
             }
-            with unittest.mock.patch.dict(os.environ, required_env, clear=False):
+            with patch.dict(os.environ, required_env, clear=False):
                 self.assertTrue(brain._dev_telnet_autonomous_test_allowed())
                 brain.session.profile.name = "OtherCharacter"
                 self.assertFalse(brain._dev_telnet_autonomous_test_allowed())
