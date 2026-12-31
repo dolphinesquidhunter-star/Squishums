@@ -528,10 +528,10 @@ class TestBossEnginePart2(unittest.TestCase):
         recent_iso = datetime.fromtimestamp(wall() - 300.0, tz=timezone.utc).isoformat()
         self.db.conn.execute(
             """
-            INSERT INTO boss_fights (ts, clock_ts, mob_name, outcome, player_level, player_max_hp, gear_score)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO boss_fights (ts, clock_ts, mob_name, outcome, player_level, player_max_hp, gear_score, char_key, class_key)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
-            (recent_iso, 50_000.0, "Legacy Wyrm", "death", 20, 250, 0.0),
+            (recent_iso, 50_000.0, "Legacy Wyrm", "death", 20, 250, 0.0, "vex", "cleric"),
         )
         self.db.conn.commit()
         ok_leg, reason_leg = bosses2.can_retry_boss("Legacy Wyrm")
@@ -541,10 +541,10 @@ class TestBossEnginePart2(unittest.TestCase):
         # Legacy monotonic clock_ts with ambiguous/corrupt ts -> never extends lockout indefinitely
         self.db.conn.execute(
             """
-            INSERT INTO boss_fights (ts, clock_ts, mob_name, outcome, player_level, player_max_hp, gear_score)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO boss_fights (ts, clock_ts, mob_name, outcome, player_level, player_max_hp, gear_score, char_key, class_key)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
-            ("not-a-timestamp", 50_000.0, "Ambiguous Wyrm", "death", 20, 250, 0.0),
+            ("not-a-timestamp", 50_000.0, "Ambiguous Wyrm", "death", 20, 250, 0.0, "vex", "cleric"),
         )
         self.db.conn.commit()
         ok_amb, _ = bosses2.can_retry_boss("Ambiguous Wyrm")
