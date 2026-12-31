@@ -526,7 +526,7 @@ class TestBossEnginePart2(unittest.TestCase):
         rb = asyncio.run(bosses.use_consumable("buff"))
         self.assertTrue(rb["used"])
         self.assertEqual(rb["command"], "recite scroll")
-        self.assertIn("sanctuary", self.db.get_kv("active_buffs", []))
+        self.assertIn("sanctuary", self.db.get_class_kv("active_buffs", []))
 
     def test_boss_retry_lockout_survives_process_restart_and_legacy_records(self) -> None:
         import time as _time
