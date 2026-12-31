@@ -2614,16 +2614,32 @@ class EquipmentManager:
             paid_copper = normalize_currency_to_copper(int(expected_price), currency)
             self.record_shop_price_quote(shop_key, item_name, int(expected_price), currency, price_kind="buy")
 
+        wallet_reconciliation_required = False
         if paid_copper > 0:
             cur_c = int(self.db.get_character_state().get("total_copper") or 0)
             if cur_c >= paid_copper:
                 self.db.update_character_vitals(total_copper=cur_c - paid_copper)
+                self.db.set_kv("wallet_reconciliation_required", None)
+            else:
+                # A confirmed debit larger than our local balance proves that
+                # the cached wallet is stale. Do not leave it looking trusted.
+                wallet_reconciliation_required = True
+                self.db.set_kv(
+                    "wallet_reconciliation_required",
+                    {
+                        "reason": "local_balance_below_confirmed_purchase_cost",
+                        "item_name": item_name,
+                        "paid_copper": paid_copper,
+                        "observed_balance": cur_c,
+                    },
+                )
 
         return {
             "bought": True,
             "command": cmd_used,
             "item_name": item_name,
             "paid_copper": paid_copper,
+            "wallet_reconciliation_required": wallet_reconciliation_required,
             "lines": bres.lines,
         }
 
