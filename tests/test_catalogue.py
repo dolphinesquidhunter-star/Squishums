@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from dod_bot_pkg.catalogue import CatalogueManager
+from dod_bot_pkg.catalogue import CatalogueManager, parse_shop_list_output
 from dod_bot_pkg.command_gate import CommandGate
 from dod_bot_pkg.db import BotDatabase
 from dod_bot_pkg.survival import SurvivalPlanner
@@ -193,6 +193,15 @@ class TestCatalogue(unittest.TestCase):
         self.assertIn("bp_buffer_guard", res["reason"])
         self.assertFalse(any(c.startswith("cast 'identify'") for c in sent))
         self.assertIn("examine dagger", sent)
+
+    def test_shop_list_parser_accepts_comma_separated_prices(self) -> None:
+        rows, unknown = parse_shop_list_output([
+            "[18 1,000 gold] a fine breastplate",
+            "2) [Lv 18] 1,000 gold a fine helm",
+            "[18] 1,000 gold a fine shield",
+        ])
+        self.assertEqual(unknown, [])
+        self.assertEqual([row["price"] for row in rows], [1000, 1000, 1000])
 
     def test_shop_listing_stored(self) -> None:
         async def transport(cmd: str) -> list[str]:
