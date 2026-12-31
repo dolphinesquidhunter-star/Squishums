@@ -1512,7 +1512,7 @@ class WorldMapper:
             if parsed.area_banner is None:
                 if known_areas and (not area or area == "Unknown Area"):
                     area = known_areas[0]
-                elif not known_areas:
+                elif not known_areas and observed_lines is None:
                     area = normalize_area_name(await self._resolve_area_via_where(area)) or area
             eff_vnum = int(vnum)
 
