@@ -32,7 +32,7 @@ from dod_bot_pkg.mapper import (
     find_shortest_path,
 )
 from dod_bot_pkg.hunting import derive_mob_keywords
-from dod_bot_pkg.parser import strip_ansi
+from dod_bot_pkg.parser import parse_quest_announcement_line, strip_ansi
 from dod_bot_pkg.quest_catalog import QuestCatalogManager, RiddleSolver
 
 
@@ -78,6 +78,22 @@ FIND_ITEM_CLAUSE_RE = re.compile(
 )
 QUEST_COMPLETE_RE = re.compile(
     r"(?:You have completed (?:the|your) quest|Quest completed!?|Thank you for slaying Yigos|Congratulations! You receive|Reward:\s*(.+))",
+    re.IGNORECASE,
+)
+QUESTMASTER_COMPLETE_CONFIRM_RE = re.compile(
+    r"(?:questmaster\s+congratulates\s+you|you\s+have\s+completed\s+(?:the|your)\s+quest|"
+    r"you\s+receive\s+\d+\s+(?:quest\s+points?|qp|glory)\b|"
+    r"you\s+are\s+awarded\s+\d+\s+(?:quest\s+points?|qp|glory)\b)",
+    re.IGNORECASE,
+)
+AUTHORITATIVE_NOT_COMPLETE_RE = re.compile(
+    r"\b(?:haven't\s+finished|have\s+not\s+finished|not\s+finished|aren't\s+on\s+a\s+quest|"
+    r"no\s+active\s+quest|incomplete|once\s+you\s+(?:finish|complete)|will\s+receive|"
+    r"before\s+claiming\s+your\s+reward)\b",
+    re.IGNORECASE,
+)
+NPC_ACK_ONLY_RE = re.compile(
+    r"\b(?:nods|thanks|thank\s+you|smiles|very\s+well|good\s+job|takes\s+note)\b",
     re.IGNORECASE,
 )
 QUEST_PROGRESS_RE = re.compile(r"(?:progress|remaining|count)\s*[:(]?\s*(\d+)\s*/\s*(\d+)", re.IGNORECASE)
@@ -1297,12 +1313,18 @@ class QuestManager:
         quest: dict[str, Any],
         rewards_text: Optional[str],
         *,
+        xp_gained: Optional[int] = None,
+        qp_gained: Optional[int] = None,
+        gold_gained: Optional[int] = None,
         duration_sec: float = 60.0,
     ) -> None:
         if self.learning is not None:
             self.learning.record_quest_completion(
                 quest_name=quest["name"],
                 area=quest.get("target_area"),
+                xp_gained=xp_gained,
+                qp_gained=qp_gained,
+                gold_gained=gold_gained,
                 duration_sec=duration_sec,
                 rewards_text=rewards_text,
             )
@@ -1313,9 +1335,9 @@ class QuestManager:
             self.db.record_quest_completion_reward(
                 quest_name=quest["name"],
                 area=quest.get("target_area"),
-                xp_gained=vals["xp"],
-                qp_gained=vals["qp"],
-                gold_gained=vals["gold"],
+                xp_gained=int(xp_gained if xp_gained is not None else vals["xp"]),
+                qp_gained=int(qp_gained if qp_gained is not None else vals["qp"]),
+                gold_gained=int(gold_gained if gold_gained is not None else vals["gold"]),
                 duration_sec=duration_sec,
                 rewards_text=rewards_text,
             )
@@ -1897,6 +1919,7 @@ class QuestManager:
             review_reason=None if (t_mob or t_item or t_area) else "unparsed_questmaster_assignment",
             time_remaining=t_rem,
             room_hint=r_hint,
+            quest_stage="questmaster_accepted",
         )
         return {
             "accepted": True,
@@ -1920,15 +1943,11 @@ class QuestManager:
         if res.outcome != "ok":
             return {"completed": False, "reason": res.failure_reason or res.outcome}
         joined = "\n".join(strip_ansi(l) for l in res.lines)
-        low = joined.lower()
-        if any(bad in low for bad in ("haven't finished", "not finished", "aren't on a quest", "no active quest", "incomplete")):
-            return {"completed": False, "reason": joined}
+        if AUTHORITATIVE_NOT_COMPLETE_RE.search(joined):
+            return {"completed": False, "reason": joined, "lines": res.lines}
         success = bool(
             QUEST_COMPLETE_RE.search(joined)
-            or "congratulations" in low
-            or "you receive" in low
-            or "quest points" in low
-            or "reward" in low
+            or QUESTMASTER_COMPLETE_CONFIRM_RE.search(joined)
         )
         qrow = self.db.get_quest(quest_name) if quest_name else None
         if qrow is None:
@@ -1936,10 +1955,32 @@ class QuestManager:
                 if str(q.get("status") or "").lower() in ("in_progress", "pending"):
                     qrow = q
                     break
+        if not success:
+            if qrow is not None:
+                self.db.update_quest_status(
+                    qrow["name"],
+                    qrow.get("status") or "in_progress",
+                    quest_stage="command_sent",
+                )
+            return {
+                "completed": False,
+                "quest": qrow["name"] if qrow else quest_name,
+                "command": "quest complete",
+                "reason": "awaiting_authoritative_completion",
+                "lines": res.lines,
+            }
         rew = self._extract_reward_from_text(joined, qrow.get("rewards_text") if qrow else None) or "questmaster_completed"
-        if success and qrow is not None:
-            self._complete_quest(qrow, rewards_text=rew)
-        return {"completed": success, "quest": qrow["name"] if qrow else quest_name, "command": "quest complete", "rewards": rew, "lines": res.lines}
+        if qrow is not None:
+            parsed_nums = self._extract_numeric_rewards(joined)
+            self._complete_quest(
+                qrow,
+                rewards_text=rew,
+                xp_gained=parsed_nums["xp"] or None,
+                glory_gained=parsed_nums["glory"] or None,
+                qp_gained=parsed_nums["qp"] or None,
+                gold_gained=parsed_nums["gold"] or None,
+            )
+        return {"completed": True, "quest": qrow["name"] if qrow else quest_name, "command": "quest complete", "rewards": rew, "lines": res.lines}
 
     def plan_catalog_quest(
         self,
@@ -3147,27 +3188,93 @@ class QuestManager:
             return False, res.lines, res.failure_reason or res.outcome
         return True, res.lines, "ok"
 
+    @staticmethod
+    def _is_authoritative_completion_text(text: str) -> bool:
+        clean = str(text or "")
+        if not clean or AUTHORITATIVE_NOT_COMPLETE_RE.search(clean):
+            return False
+        return bool(
+            QUEST_COMPLETE_RE.search(clean)
+            or QUESTMASTER_COMPLETE_CONFIRM_RE.search(clean)
+        )
+
+    @staticmethod
+    def _extract_numeric_rewards(text: Optional[str]) -> dict[str, int]:
+        out = {"xp": 0, "glory": 0, "qp": 0, "gold": 0}
+        if not text:
+            return out
+        s = str(text)
+        m_xp = re.search(r"(\d+)\s*(?:xp|exp|experience(?:\s+points?)?)\b", s, re.IGNORECASE)
+        if m_xp:
+            out["xp"] = int(m_xp.group(1))
+        m_gl = re.search(r"(\d+)\s*(?:glory(?:\s+points?)?)\b", s, re.IGNORECASE)
+        if m_gl:
+            out["glory"] = int(m_gl.group(1))
+        m_qp = re.search(r"(\d+)\s*(?:qp|quest\s+points?)\b", s, re.IGNORECASE)
+        if m_qp:
+            out["qp"] = int(m_qp.group(1))
+        m_gold = re.search(r"(\d+)\s*(?:gold(?:\s+coins?)?|coins?)\b", s, re.IGNORECASE)
+        if m_gold:
+            out["gold"] = int(m_gold.group(1))
+        return out
+
     def _complete_quest(
         self,
         quest: dict[str, Any],
         *,
         rewards_text: Optional[str],
-    ) -> None:
+        xp_gained: Optional[int] = None,
+        glory_gained: Optional[int] = None,
+        qp_gained: Optional[int] = None,
+        gold_gained: Optional[int] = None,
+        provenance: str = "direct_completion",
+    ) -> dict[str, Any]:
         qname = quest["name"]
-        req = self._quest_requirements(quest)
-        qtype = quest.get("quest_type") or req.get("quest_type") or "other"
+        fresh = self.db.get_quest(qname) or quest
+        already_completed = str(fresh.get("status") or "").lower() == "completed"
+        parsed_nums = self._extract_numeric_rewards(rewards_text)
+        eff_xp = int(xp_gained if xp_gained is not None else parsed_nums["xp"])
+        eff_glory = int(glory_gained if glory_gained is not None else parsed_nums["glory"])
+        eff_qp = int(qp_gained if qp_gained is not None else parsed_nums["qp"])
+        eff_gold = int(gold_gained if gold_gained is not None else parsed_nums["gold"])
+
+        if already_completed:
+            # Strict idempotency: never duplicate logs, XP/glory credits, or pattern increments.
+            updates: dict[str, Any] = {}
+            if rewards_text and not fresh.get("rewards_text"):
+                updates["rewards_text"] = rewards_text
+            if eff_xp > 0 and int(fresh.get("xp_gained") or 0) == 0:
+                updates["xp_gained"] = eff_xp
+            if eff_qp > 0 and int(fresh.get("qp_gained") or 0) == 0:
+                updates["qp_gained"] = eff_qp
+            if eff_gold > 0 and int(fresh.get("gold_gained") or 0) == 0:
+                updates["gold_gained"] = eff_gold
+            if updates:
+                cols = ", ".join(f"{k} = ?" for k in updates)
+                self.db.conn.execute(
+                    f"UPDATE quests SET {cols} WHERE LOWER(name) = LOWER(?)",
+                    [*updates.values(), qname],
+                )
+                self.db.conn.commit()
+            return {"completed": True, "already_completed": True, "quest": qname}
+
+        req = self._quest_requirements(fresh)
+        qtype = fresh.get("quest_type") or req.get("quest_type") or "other"
         target_count = int(req.get("target_count") or 1)
         req["progress_count"] = target_count
-        existing_steps = self._load_quest_steps(quest)
+        req["completion_provenance"] = provenance
+        if eff_glory > 0:
+            req["glory_gained"] = eff_glory
+        existing_steps = self._load_quest_steps(fresh)
         done_steps = (
             [{**s, "done": True} for s in existing_steps]
             if existing_steps
             else self._build_steps_for_quest(
-                objective_type=quest.get("objective_type") or "general",
+                objective_type=fresh.get("objective_type") or "general",
                 quest_type=qtype,
-                target_area=quest.get("target_area"),
-                target_mob=quest.get("target_mob"),
-                target_item=quest.get("target_item"),
+                target_area=fresh.get("target_area"),
+                target_mob=fresh.get("target_mob"),
+                target_item=fresh.get("target_item"),
                 target_npc=req.get("target_npc"),
                 target_room=req.get("target_room"),
                 target_count=target_count,
@@ -3186,9 +3293,15 @@ class QuestManager:
             requirements=req,
             needs_review=False,
             current_step_index=len(done_steps),
+            quest_stage="quest_completed",
         )
+        if eff_glory > 0:
+            st_cur = self.db.get_character_state()
+            self.db.update_character_vitals(
+                glory=int(st_cur.get("glory") or 0) + eff_glory
+            )
         pid = req.get("pattern_id") or req.get("proposed_pattern_id")
-        raw_sample = (quest.get("raw_assignment_text") or quest.get("raw_line") or "").strip()
+        raw_sample = (fresh.get("raw_assignment_text") or fresh.get("raw_line") or "").strip()
         if not pid and raw_sample:
             s_row = self.db.conn.execute(
                 "SELECT matched_pattern_id, proposed_pattern_id FROM quest_samples WHERE text = ?",
@@ -3206,14 +3319,234 @@ class QuestManager:
                 needs_review=False,
             )
         self._log_quest_reward_items(rewards_text)
-        self._record_quest_completion(quest, rewards_text)
+        self._record_quest_completion(
+            fresh,
+            rewards_text,
+            xp_gained=eff_xp if eff_xp > 0 else None,
+            qp_gained=eff_qp if eff_qp > 0 else None,
+            gold_gained=eff_gold if eff_gold > 0 else None,
+        )
         hub = getattr(self, "integration", None)
         if hub is not None and hasattr(hub, "emit"):
             hub.emit(
                 "quest_updated",
-                {"quest_name": qname, "status": "completed", "completed": True, "rewards": rewards_text},
+                {
+                    "quest_name": qname,
+                    "status": "completed",
+                    "quest_stage": "quest_completed",
+                    "completed": True,
+                    "rewards": rewards_text,
+                    "xp_gained": eff_xp,
+                    "glory_gained": eff_glory,
+                    "qp_gained": eff_qp,
+                    "gold_gained": eff_gold,
+                    "provenance": provenance,
+                },
                 source="quests",
             )
+        return {"completed": True, "already_completed": False, "quest": qname}
+
+    def observe_public_quest_announcement(
+        self,
+        *,
+        raw_line: str,
+        parsed: Optional[dict[str, Any]] = None,
+        clock_ts: Optional[float] = None,
+    ) -> dict[str, Any]:
+        """Persist and reconcile an unsolicited public quest-completion broadcast."""
+        import hashlib as _hashlib
+
+        clean_line = strip_ansi(str(raw_line or "")).strip()
+        info = dict(parsed) if parsed is not None else (parse_quest_announcement_line(clean_line) or {})
+        if not info or not info.get("player_name"):
+            return {"observed": False, "matched": False, "completed": False, "reason": "unrecognized_announcement"}
+
+        now_ts = float(clock_ts if clock_ts is not None else self._now_utc())
+        ts_bucket = int(now_ts // 5.0)
+        norm_clean = re.sub(r"\s+", " ", clean_line).lower()
+        norm_key_src = f"{norm_clean}::{ts_bucket}"
+        dedupe_key = _hashlib.sha256(norm_key_src.encode("utf-8", errors="replace")).hexdigest()
+
+        ann_player = str(info.get("player_name") or "").strip()
+        quest_title = str(info.get("quest_title") or "").strip() or None
+        rewards_text = str(info.get("rewards_text") or "").strip() or None
+        xp_gained = int(info.get("xp_gained") or 0)
+        glory_gained = int(info.get("glory_gained") or 0)
+        qp_gained = int(info.get("qp_gained") or 0)
+        gold_gained = int(info.get("gold_gained") or 0)
+        provenance = str(info.get("provenance") or "public_quest_announcement_unverified_format")
+
+        st = self.db.get_character_state()
+        local_char = str(st.get("char_name") or "").strip()
+
+        if not local_char or local_char.lower() == "examplechar":
+            rec = self.db.record_quest_announcement(
+                dedupe_key=dedupe_key,
+                raw_line=clean_line,
+                character_name=local_char or None,
+                player_name=ann_player,
+                quest_title=quest_title,
+                rewards_text=rewards_text,
+                xp_gained=xp_gained,
+                glory_gained=glory_gained,
+                qp_gained=qp_gained,
+                gold_gained=gold_gained,
+                provenance=provenance,
+                ambiguity_status="unknown_local_character",
+                linked=False,
+                clock_ts=now_ts,
+            )
+            return {
+                "observed": True,
+                "matched": False,
+                "completed": False,
+                "reason": "unknown_local_character",
+                "announcement_id": rec.get("id"),
+            }
+
+        if ann_player.lower() != local_char.lower():
+            rec = self.db.record_quest_announcement(
+                dedupe_key=dedupe_key,
+                raw_line=clean_line,
+                character_name=local_char,
+                player_name=ann_player,
+                quest_title=quest_title,
+                rewards_text=rewards_text,
+                xp_gained=xp_gained,
+                glory_gained=glory_gained,
+                qp_gained=qp_gained,
+                gold_gained=gold_gained,
+                provenance=provenance,
+                ambiguity_status="other_player",
+                linked=False,
+                clock_ts=now_ts,
+            )
+            return {
+                "observed": True,
+                "matched": False,
+                "completed": False,
+                "reason": "other_player_announcement",
+                "player_name": ann_player,
+                "announcement_id": rec.get("id"),
+            }
+
+        matched_quest: Optional[dict[str, Any]] = None
+        ambiguity_status = "unresolved"
+        all_quests = self.db.get_quests()
+        active_quests = self.db.get_active_quests()
+
+        if quest_title:
+            qt_low = quest_title.lower()
+            exact_active = [q for q in active_quests if str(q.get("name") or "").strip().lower() == qt_low]
+            exact_all = [q for q in all_quests if str(q.get("name") or "").strip().lower() == qt_low]
+            if len(exact_active) == 1:
+                matched_quest = exact_active[0]
+                ambiguity_status = "matched_exact_title"
+            elif len(exact_all) == 1:
+                matched_quest = exact_all[0]
+                ambiguity_status = "matched_exact_title_already_completed" if str(matched_quest.get("status") or "").lower() == "completed" else "matched_exact_title"
+            else:
+                partial_active = [
+                    q
+                    for q in active_quests
+                    if qt_low in str(q.get("name") or "").lower() or str(q.get("name") or "").lower() in qt_low
+                ]
+                if len(partial_active) == 1:
+                    matched_quest = partial_active[0]
+                    ambiguity_status = "matched_partial_title"
+                elif len(partial_active) > 1:
+                    ambiguity_status = "ambiguous_title_match"
+                else:
+                    partial_all = [
+                        q
+                        for q in all_quests
+                        if qt_low in str(q.get("name") or "").lower() or str(q.get("name") or "").lower() in qt_low
+                    ]
+                    if len(partial_all) == 1:
+                        matched_quest = partial_all[0]
+                        ambiguity_status = "matched_partial_title"
+                    elif len(partial_all) > 1:
+                        ambiguity_status = "ambiguous_title_match"
+                    else:
+                        ambiguity_status = "quest_title_not_in_db"
+        else:
+            # Untitled broadcast: associate ONLY when unambiguously 1 active quest exists.
+            if len(active_quests) == 1:
+                matched_quest = active_quests[0]
+                ambiguity_status = "unambiguous_single_active_quest"
+            elif len(active_quests) > 1:
+                ambiguity_status = "ambiguous_multiple_active_quests"
+            else:
+                ambiguity_status = "no_active_quest"
+
+        if matched_quest is None:
+            rec = self.db.record_quest_announcement(
+                dedupe_key=dedupe_key,
+                raw_line=clean_line,
+                character_name=local_char,
+                player_name=ann_player,
+                quest_title=quest_title,
+                matched_quest_name=None,
+                rewards_text=rewards_text,
+                xp_gained=xp_gained,
+                glory_gained=glory_gained,
+                qp_gained=qp_gained,
+                gold_gained=gold_gained,
+                provenance=provenance,
+                ambiguity_status=ambiguity_status,
+                linked=False,
+                clock_ts=now_ts,
+            )
+            return {
+                "observed": True,
+                "matched": False,
+                "completed": False,
+                "reason": ambiguity_status,
+                "candidate_count": len(active_quests),
+                "announcement_id": rec.get("id"),
+            }
+
+        rec = self.db.record_quest_announcement(
+            dedupe_key=dedupe_key,
+            raw_line=clean_line,
+            character_name=local_char,
+            player_name=ann_player,
+            quest_title=quest_title,
+            matched_quest_name=matched_quest["name"],
+            rewards_text=rewards_text,
+            xp_gained=xp_gained,
+            glory_gained=glory_gained,
+            qp_gained=qp_gained,
+            gold_gained=gold_gained,
+            provenance=provenance,
+            ambiguity_status=ambiguity_status,
+            linked=True,
+            clock_ts=now_ts,
+        )
+        eff_rew = rewards_text or matched_quest.get("rewards_text") or "public_quest_announcement"
+        comp_res = self._complete_quest(
+            matched_quest,
+            rewards_text=eff_rew,
+            xp_gained=xp_gained if xp_gained > 0 else None,
+            glory_gained=glory_gained if glory_gained > 0 else None,
+            qp_gained=qp_gained if qp_gained > 0 else None,
+            gold_gained=gold_gained if gold_gained > 0 else None,
+            provenance="public_quest_announcement",
+        )
+        return {
+            "observed": True,
+            "matched": True,
+            "completed": True,
+            "already_completed": bool(comp_res.get("already_completed")),
+            "quest": matched_quest["name"],
+            "ambiguity_status": ambiguity_status,
+            "announcement_id": rec.get("id"),
+            "inserted": bool(rec.get("inserted")),
+            "xp_gained": xp_gained,
+            "glory_gained": glory_gained,
+            "qp_gained": qp_gained,
+            "gold_gained": gold_gained,
+        }
 
     def on_mob_killed(self, mob_name: str) -> list[str]:
         """Update active kill_mob / kill_n_mobs quests when a matching mob is slain."""
@@ -3237,7 +3570,8 @@ class QuestManager:
             req["progress_count"] = prog
             req["target_count"] = tcount
             steps = self._load_quest_steps(q)
-            self.db.update_quest_status(q["name"], "in_progress", requirements=req)
+            stage_val = "objective_completed" if prog >= tcount else (q.get("quest_stage") or "in_progress")
+            self.db.update_quest_status(q["name"], "in_progress", requirements=req, quest_stage=stage_val)
             updated.append(str(q["name"]))
             hub = getattr(self, "integration", None)
             if hub is not None and hasattr(hub, "emit"):
@@ -3246,6 +3580,7 @@ class QuestManager:
                     {
                         "quest_name": q["name"],
                         "status": "in_progress",
+                        "quest_stage": stage_val,
                         "completed": False,
                         "progress": prog,
                         "target_count": tcount,
@@ -3400,6 +3735,7 @@ class QuestManager:
         *,
         status: str = "in_progress",
         requirements: Optional[dict[str, Any]] = None,
+        quest_stage: Optional[str] = None,
     ) -> None:
         self.db.update_quest_status(
             quest_name,
@@ -3407,6 +3743,7 @@ class QuestManager:
             steps=steps,
             requirements=requirements,
             current_step_index=max(0, min(int(current_step_index), len(steps))),
+            quest_stage=quest_stage,
         )
 
     @staticmethod
@@ -3419,6 +3756,7 @@ class QuestManager:
         steps: list[dict[str, Any]],
         *,
         requirements: Optional[dict[str, Any]] = None,
+        quest_stage: Optional[str] = "objective_completed",
     ) -> int:
         turn_in_idx = len(steps)
         for idx, s in enumerate(steps):
@@ -3427,7 +3765,12 @@ class QuestManager:
                 break
             s["done"] = True
         self._save_step_progress(
-            quest_name, steps, turn_in_idx, status="in_progress", requirements=requirements
+            quest_name,
+            steps,
+            turn_in_idx,
+            status="in_progress",
+            requirements=requirements,
+            quest_stage=quest_stage,
         )
         return turn_in_idx
 
@@ -3854,6 +4197,21 @@ class QuestManager:
         # Handle explicit turn_in step when current_step_index points at turn_in
         if cur_step_idx < len(steps) and steps[cur_step_idx].get("step") == "turn_in":
             turn_step = steps[cur_step_idx]
+            cur_stage = str(quest.get("quest_stage") or "").strip().lower()
+            if (
+                req.get("awaiting_completion_verification")
+                or req.get("item_given")
+                or cur_stage in ("item_given", "npc_acknowledged")
+            ):
+                return {
+                    "executed": True,
+                    "quest": qname,
+                    "completed": False,
+                    "awaiting_completion": True,
+                    "step": "turn_in",
+                    "stage": cur_stage or ("item_given" if req.get("item_given") else "npc_acknowledged"),
+                    "reason": "awaiting_authoritative_completion",
+                }
             turn_npc = turn_step.get("npc") or req.get("return_npc") or target_npc
             turn_item = turn_step.get("item") or target_item
             turn_dests: list[str] = []
@@ -3910,17 +4268,18 @@ class QuestManager:
             if NON_PROGRESS_ERROR_RE.search(joined_t):
                 self._record_cmd_failure(qname, cmd_turn, "turn_in_failed")
                 return {"executed": False, "quest": qname, "step": "turn_in", "reason": "turn_in_failed"}
-            if (
-                QUEST_COMPLETE_RE.search(joined_t)
-                or "thank you" in joined_t.lower()
-                or "you give " in joined_t.lower()
-                or "reward" in joined_t.lower()
-                or "congratulations" in joined_t.lower()
-                or "quest points" in joined_t.lower()
-            ):
+            if self._is_authoritative_completion_text(joined_t):
                 turn_step["done"] = True
                 rew = self._extract_reward_from_text(joined_t, quest.get("rewards_text")) or "quest_turned_in"
-                self._complete_quest(quest, rewards_text=rew)
+                pnums = self._extract_numeric_rewards(joined_t)
+                self._complete_quest(
+                    quest,
+                    rewards_text=rew,
+                    xp_gained=pnums["xp"] or None,
+                    glory_gained=pnums["glory"] or None,
+                    qp_gained=pnums["qp"] or None,
+                    gold_gained=pnums["gold"] or None,
+                )
                 return {
                     "executed": True,
                     "quest": qname,
@@ -3929,7 +4288,48 @@ class QuestManager:
                     "rewards": rew,
                     "command": cmd_turn,
                 }
-            return {"executed": True, "quest": qname, "completed": False, "step": "turn_in", "command": cmd_turn}
+            low_t = joined_t.lower()
+            saw_give = "you give " in low_t
+            saw_ack = bool(NPC_ACK_ONLY_RE.search(joined_t))
+            if saw_give or saw_ack:
+                if saw_give:
+                    req["item_given"] = True
+                if saw_ack:
+                    req["npc_acknowledged"] = True
+                req["awaiting_completion_verification"] = True
+                stage_now = "item_given" if saw_give else "npc_acknowledged"
+                turn_step["done"] = True
+                self._save_step_progress(
+                    qname,
+                    steps,
+                    len(steps),
+                    status="in_progress",
+                    requirements=req,
+                    quest_stage=stage_now,
+                )
+                return {
+                    "executed": True,
+                    "quest": qname,
+                    "completed": False,
+                    "awaiting_completion": True,
+                    "step": "turn_in",
+                    "stage": stage_now,
+                    "command": cmd_turn,
+                }
+            self.db.update_quest_status(
+                qname,
+                "in_progress",
+                requirements=req,
+                quest_stage="command_sent",
+            )
+            return {
+                "executed": True,
+                "quest": qname,
+                "completed": False,
+                "step": "turn_in",
+                "stage": "command_sent",
+                "command": cmd_turn,
+            }
 
         # Determine destination rooms ordered by quest type specificity
         dest_keys: list[str] = []
@@ -4172,6 +4572,20 @@ class QuestManager:
 
         # Handle speak_phrase
         if qtype == "speak_phrase":
+            if (
+                req.get("awaiting_completion_verification")
+                or req.get("npc_acknowledged")
+                or str(quest.get("quest_stage") or "").strip().lower() == "npc_acknowledged"
+            ) and not self._has_pending_turn_in(steps):
+                return {
+                    "executed": True,
+                    "quest": qname,
+                    "completed": False,
+                    "awaiting_completion": True,
+                    "step": "speak_phrase",
+                    "stage": str(quest.get("quest_stage") or "npc_acknowledged"),
+                    "reason": "awaiting_authoritative_completion",
+                }
             if not target_phrase:
                 self.db.mark_quest_needs_review(qname, "missing_speak_phrase")
                 return {"executed": False, "quest": qname, "needs_review": True, "reason": "missing_speak_phrase"}
@@ -4189,20 +4603,79 @@ class QuestManager:
             if NON_PROGRESS_ERROR_RE.search(joined_s):
                 self._record_cmd_failure(qname, cmd_say, "npc_not_responding")
                 return {"executed": False, "quest": qname, "reason": "npc_not_responding"}
-            low_s = joined_s.lower()
-            if QUEST_COMPLETE_RE.search(joined_s) or any(
-                tok in low_s for tok in ("nods", "thanks", "thank you", "smiles", "very well", "good job", "takes note")
-            ):
-                if self._has_pending_turn_in(steps) and not QUEST_COMPLETE_RE.search(joined_s):
-                    nxt = self._mark_steps_done_before_turn_in(qname, steps, requirements=req)
-                    return {"executed": True, "quest": qname, "completed": False, "step": "speak_phrase", "next_step": "turn_in", "current_step_index": nxt, "command": cmd_say}
+            if self._is_authoritative_completion_text(joined_s):
                 rew = self._extract_reward_from_text(joined_s, quest.get("rewards_text")) or "phrase_spoken"
-                self._complete_quest(quest, rewards_text=rew)
+                pnums = self._extract_numeric_rewards(joined_s)
+                self._complete_quest(
+                    quest,
+                    rewards_text=rew,
+                    xp_gained=pnums["xp"] or None,
+                    glory_gained=pnums["glory"] or None,
+                    qp_gained=pnums["qp"] or None,
+                    gold_gained=pnums["gold"] or None,
+                )
                 return {"executed": True, "quest": qname, "completed": True, "rewards": rew, "command": cmd_say}
-            return {"executed": True, "quest": qname, "completed": False, "command": cmd_say}
+            if NPC_ACK_ONLY_RE.search(joined_s):
+                req["npc_acknowledged"] = True
+                if self._has_pending_turn_in(steps):
+                    nxt = self._mark_steps_done_before_turn_in(
+                        qname,
+                        steps,
+                        requirements=req,
+                        quest_stage="npc_acknowledged",
+                    )
+                    return {
+                        "executed": True,
+                        "quest": qname,
+                        "completed": False,
+                        "awaiting_completion": True,
+                        "step": "speak_phrase",
+                        "next_step": "turn_in",
+                        "stage": "npc_acknowledged",
+                        "current_step_index": nxt,
+                        "command": cmd_say,
+                    }
+                req["awaiting_completion_verification"] = True
+                self.db.update_quest_status(
+                    qname,
+                    "in_progress",
+                    requirements=req,
+                    quest_stage="npc_acknowledged",
+                )
+                return {
+                    "executed": True,
+                    "quest": qname,
+                    "completed": False,
+                    "awaiting_completion": True,
+                    "step": "speak_phrase",
+                    "stage": "npc_acknowledged",
+                    "command": cmd_say,
+                }
+            self.db.update_quest_status(
+                qname,
+                "in_progress",
+                requirements=req,
+                quest_stage="command_sent",
+            )
+            return {"executed": True, "quest": qname, "completed": False, "stage": "command_sent", "command": cmd_say}
 
         # Handle deliver_item
         if qtype == "deliver_item":
+            cur_del_stage = str(quest.get("quest_stage") or "").strip().lower()
+            if (
+                req.get("awaiting_completion_verification")
+                or req.get("item_given")
+                or cur_del_stage in ("item_given", "npc_acknowledged")
+            ):
+                return {
+                    "executed": True,
+                    "quest": qname,
+                    "completed": False,
+                    "awaiting_completion": True,
+                    "step": "deliver_item",
+                    "stage": cur_del_stage or ("item_given" if req.get("item_given") else "npc_acknowledged"),
+                    "reason": "awaiting_authoritative_completion",
+                }
             if not (target_item and target_npc):
                 self.db.mark_quest_needs_review(qname, "missing_deliver_entities")
                 return {"executed": False, "quest": qname, "needs_review": True, "reason": "missing_deliver_entities"}
@@ -4222,14 +4695,68 @@ class QuestManager:
             if NON_PROGRESS_ERROR_RE.search(joined_gv) or "aren't carrying" in joined_gv.lower() or "don't have" in joined_gv.lower():
                 self._record_cmd_failure(qname, cmd_give, "deliver_failed")
                 return {"executed": False, "quest": qname, "reason": "deliver_failed"}
-            if QUEST_COMPLETE_RE.search(joined_gv) or "you give " in joined_gv.lower() or "thank you" in joined_gv.lower():
-                if self._has_pending_turn_in(steps) and not QUEST_COMPLETE_RE.search(joined_gv):
-                    nxt = self._mark_steps_done_before_turn_in(qname, steps, requirements=req)
-                    return {"executed": True, "quest": qname, "completed": False, "step": "deliver_item", "next_step": "turn_in", "current_step_index": nxt, "command": cmd_give}
+            if self._is_authoritative_completion_text(joined_gv):
                 rew = self._extract_reward_from_text(joined_gv, quest.get("rewards_text")) or "item_delivered"
-                self._complete_quest(quest, rewards_text=rew)
+                pnums = self._extract_numeric_rewards(joined_gv)
+                self._complete_quest(
+                    quest,
+                    rewards_text=rew,
+                    xp_gained=pnums["xp"] or None,
+                    glory_gained=pnums["glory"] or None,
+                    qp_gained=pnums["qp"] or None,
+                    gold_gained=pnums["gold"] or None,
+                )
                 return {"executed": True, "quest": qname, "completed": True, "rewards": rew, "command": cmd_give}
-            return {"executed": True, "quest": qname, "completed": False, "command": cmd_give}
+            low_gv = joined_gv.lower()
+            saw_give_gv = "you give " in low_gv
+            saw_ack_gv = bool(NPC_ACK_ONLY_RE.search(joined_gv))
+            if saw_give_gv or saw_ack_gv:
+                if saw_give_gv:
+                    req["item_given"] = True
+                if saw_ack_gv:
+                    req["npc_acknowledged"] = True
+                req["awaiting_completion_verification"] = True
+                stage_gv = "item_given" if saw_give_gv else "npc_acknowledged"
+                if self._has_pending_turn_in(steps):
+                    nxt = self._mark_steps_done_before_turn_in(
+                        qname,
+                        steps,
+                        requirements=req,
+                        quest_stage=stage_gv,
+                    )
+                    return {
+                        "executed": True,
+                        "quest": qname,
+                        "completed": False,
+                        "awaiting_completion": True,
+                        "step": "deliver_item",
+                        "next_step": "turn_in",
+                        "stage": stage_gv,
+                        "current_step_index": nxt,
+                        "command": cmd_give,
+                    }
+                self.db.update_quest_status(
+                    qname,
+                    "in_progress",
+                    requirements=req,
+                    quest_stage=stage_gv,
+                )
+                return {
+                    "executed": True,
+                    "quest": qname,
+                    "completed": False,
+                    "awaiting_completion": True,
+                    "step": "deliver_item",
+                    "stage": stage_gv,
+                    "command": cmd_give,
+                }
+            self.db.update_quest_status(
+                qname,
+                "in_progress",
+                requirements=req,
+                quest_stage="command_sent",
+            )
+            return {"executed": True, "quest": qname, "completed": False, "stage": "command_sent", "command": cmd_give}
 
         # Handle fetch_item / collect_items (slay dropping mob via multi-round CombatEngine if needed, then get item up to target_count)
         if qtype in ("fetch_item", "collect_items") and target_item:

@@ -141,7 +141,7 @@ class BotConfig:
     fix_promote_successes: int = 2
     fix_demote_failures: int = 3
 
-    cartobot_sync_enabled: bool = True
+    cartobot_sync_enabled: bool = False
     trusted_players: tuple[str, ...] = field(default_factory=tuple)
 
 

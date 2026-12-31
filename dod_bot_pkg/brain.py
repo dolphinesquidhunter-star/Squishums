@@ -404,7 +404,12 @@ class BotBrain:
         from dod_bot_pkg.world_intelligence import WorldIntelligenceEngine
 
         self.knowledge = KnowledgeManager(self.db, clock=self._wall_clock)
-        self.knowledge_seed_summary = seed_player_knowledge(self.knowledge)
+        if self.db.conn.execute(
+            "SELECT 1 FROM knowledge_claims WHERE source_table = 'player_input' LIMIT 1"
+        ).fetchone():
+            self.knowledge_seed_summary = {"seeded": 0, "skipped_existing": True}
+        else:
+            self.knowledge_seed_summary = seed_player_knowledge(self.knowledge)
         self.world_intel = WorldIntelligenceEngine(self.db, wall_clock=self._wall_clock)
         self.startup_knowledge_summary = self.inspect_persistent_knowledge()
         self.run_analyzer.knowledge = self.knowledge
@@ -415,7 +420,7 @@ class BotBrain:
         self.cartobot_sync = CartobotSyncManager(
             self.db,
             config=CartobotSyncConfig(
-                enabled=bool(getattr(self.config, "cartobot_sync_enabled", True)),
+                enabled=bool(getattr(self.config, "cartobot_sync_enabled", False)),
             ),
             clock=self._clock,
             world_intel=self.world_intel,
@@ -1715,6 +1720,29 @@ class BotBrain:
         self.startup_knowledge_summary = summary
         return summary
 
+    def verify_local_runtime_db(self, *, fail_if_unpopulated: bool = False) -> dict[str, Any]:
+        """Verify SQLite integrity, schema readiness, and populated dod_master.db thresholds."""
+        schema_report = self.db.verify_schema_and_integrity()
+        knowledge_report = self.inspect_persistent_knowledge()
+        self.startup_knowledge_summary = knowledge_report
+        ready = bool(schema_report.get("ok")) and bool(knowledge_report.get("ready"))
+        if not schema_report.get("ok"):
+            raise RuntimeError(
+                f"Local database schema/integrity verification failed: {schema_report}"
+            )
+        if fail_if_unpopulated and not ready:
+            missing_preview = ", ".join(list(knowledge_report.get("missing") or [])[:8])
+            raise RuntimeError(
+                f"Local database is not populated to runtime thresholds ({missing_preview}); rebuild dod_master.db via scripts/build_master_db.py."
+            )
+        return {
+            "ok": ready,
+            "db_path": self.db.db_path,
+            "schema": schema_report,
+            "knowledge": knowledge_report,
+            "cartobot_sync_enabled": bool(getattr(self.cartobot_sync.config, "enabled", False)),
+        }
+
     async def _startup_minimal_knowledge(self) -> None:
         """Fallback minimal help/areas lookup only if persistent knowledge tables are unpopulated."""
         st = self.db.get_character_state()
@@ -1872,10 +1900,17 @@ class BotBrain:
             pass
 
     def assimilate_repository_knowledge(self) -> dict[str, Any]:
-        """Idempotently assimilate empirical logs, egg.txt, Cartobot bundle/disk sources, and all 13-class slist Lv1-100 unlocks."""
+        """Deprecated offline helper: normal runtime relies solely on prebuilt `dod_master.db`."""
         import hashlib as _hashlib
+        import warnings as _warnings
         from pathlib import Path as _Path
 
+        _warnings.warn(
+            "assimilate_repository_knowledge() is deprecated for runtime; build dod_master.db offline via scripts/build_master_db.py.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        logger.warning("Deprecated assimilate_repository_knowledge() called; normal runtime uses prebuilt dod_master.db.")
         self.empirical_knowledge_seed_summary = seed_empirical_log_knowledge(self.knowledge)
         if not self.db.conn.execute(
             "SELECT 1 FROM knowledge_claims WHERE source_table = 'cartobot_source_bundle' LIMIT 1"
@@ -1965,7 +2000,10 @@ class BotBrain:
             logger.debug("Skipping Cartobot bundle import (%s)", exc)
 
         try:
-            self.cartobot_web_sync_summary = self.cartobot_sync.sync_if_due()
+            if bool(getattr(self.cartobot_sync.config, "enabled", False)):
+                self.cartobot_web_sync_summary = self.cartobot_sync.sync_if_due()
+            else:
+                self.cartobot_web_sync_summary = {"synced": False, "reason": "local_only_runtime_disabled"}
         except Exception as exc:
             logger.debug("Skipping Cartobot web sync (%s)", exc)
         try:
@@ -2278,6 +2316,20 @@ class BotBrain:
                 satiety_matched = True
             if satiety_matched and evt.kind == "unknown":
                 return
+
+        if evt.kind == "quest_announcement":
+            qa_res = self.quests.observe_public_quest_announcement(
+                raw_line=evt.plain,
+                parsed=evt.data,
+                clock_ts=float(self._wall_clock()) if self._wall_clock is not None else time.time(),
+            )
+            if getattr(self, "integration", None) is not None:
+                self.integration.emit(
+                    "quest_announcement_observed",
+                    qa_res,
+                    source="parser",
+                )
+            return
 
         if evt.kind in ("mob_tell", "mob_greeting"):
             ctx_tag = "quest_clerk" if CLERK_MOB_RE.search(evt.plain) else "general"
@@ -3045,6 +3097,8 @@ class BotBrain:
                 "prompt_combat",
             ):
                 evt.kind = "help_text"
+            elif evt.kind == "quest_announcement":
+                pass
             elif is_query_capture:
                 if evt.kind == "unknown":
                     evt.kind = "command_output"
@@ -4073,14 +4127,18 @@ async def _run_cli(args: argparse.Namespace) -> None:
         connection_mode="mudlet",
     )
     configure_live_logging(cfg.live_log_path)
+    req_populated = bool(getattr(args, "require_populated_db", False))
     brain = BotBrain(
         cfg,
-        require_existing_db=bool(getattr(args, "require_existing_db", False)),
+        require_existing_db=bool(getattr(args, "require_existing_db", False) or req_populated),
         verify_db_integrity=True,
+        require_populated_knowledge=req_populated,
     )
     brain._bridge_host = listen_host
     brain._bridge_port = listen_port
     try:
+        if req_populated:
+            brain.verify_local_runtime_db(fail_if_unpopulated=True)
         await brain.run()
     finally:
         await brain.shutdown()
@@ -4099,6 +4157,11 @@ if __name__ == "__main__":
         "--require-existing-db",
         action="store_true",
         help="Fail immediately if the target SQLite DB does not already exist instead of creating a new DB",
+    )
+    parser.add_argument(
+        "--require-populated-db",
+        action="store_true",
+        help="Fail closed if the target SQLite DB is missing, corrupt, schema-incompatible, or unpopulated",
     )
     _cli_args = parser.parse_args()
     asyncio.run(_run_cli(_cli_args))

@@ -672,6 +672,160 @@ def parse_mental_state_line(text: str) -> Optional[int]:
     clean = strip_ansi(str(text or "")).lower()
     if not clean:
         return None
+
+
+_QUEST_ANN_CHAT_GUARD_RE = re.compile(
+    r"^(?:You\s+(?:chat|say|tell|gossip|yell|shout|whisper|auction)\b|"
+    r"[^:\n]{1,40}\s+(?:chats|says|gossips|auctions|yells|shouts|whispers|asks|answers)\b|"
+    r"[A-Za-z][A-Za-z0-9_-]{1,20}\s+tells?\s+you\b|"
+    r"\[?(?:Chat|Gossip|Auction|OOC|Music|Say|Tell)\]?\s*:)",
+    re.IGNORECASE,
+)
+_QUEST_ANN_TAG_RE = re.compile(
+    r"^\s*(?:\[(?P<tag>Quest|Quests|Announce(?:ment)?|Global|System|Info)\]|<\s*(?P<tag2>Quest)\s*>)\s*(?P<body>.+?)\s*$",
+    re.IGNORECASE,
+)
+_QUEST_ANN_COMPLETED_RE = re.compile(
+    r"^(?P<player>[A-Za-z][A-Za-z0-9_-]{1,20})\s+"
+    r"(?:has\s+(?:just\s+)?completed|just\s+completed|completed|just\s+finished|has\s+finished|finished|solved)\s+"
+    r"(?:(?:the|a|an|their|his|her)\s+)?quest(?P<rest>.*)$",
+    re.IGNORECASE,
+)
+_QUEST_ANN_CONGRATS_RE = re.compile(
+    r"^(?:Congratulate|Congratulations\s+to)\s+(?P<player>[A-Za-z][A-Za-z0-9_-]{1,20})\s+"
+    r"(?:on|for)\s+(?:completing|finishing|solving)\s+(?:(?:the|a|an|their|his|her)\s+)?quest(?P<rest>.*)$",
+    re.IGNORECASE,
+)
+_QUEST_ANN_NON_PLAYER_SUBJECTS = frozenset({
+    "you",
+    "your",
+    "the",
+    "this",
+    "that",
+    "a",
+    "an",
+    "someone",
+    "player",
+    "quest",
+    "questmaster",
+    "system",
+})
+_QUEST_ANN_REWARD_SPLIT_RE = re.compile(
+    r"(?:^|\s)(?:and\s+(?:earned|received|gained)|for(?=\s+(?:\d+|a\s+reward|reward|glory|exp|xp|qp|gold|coins?))|"
+    r"earning|receiving|gaining|reward(?:ed)?\s*:)\s*(?P<rewards>.+)$",
+    re.IGNORECASE,
+)
+
+
+def parse_quest_announcement_line(line: str) -> Optional[dict[str, Any]]:
+    """Conservatively parse public DoD quest-completion announcements without matching chat/tell chatter.
+
+    NOTE: Exact verbatim DoD server broadcast wording is unverified in local repo transcripts;
+    patterns target conservative tagged & untagged global system broadcast families.
+    """
+    clean = strip_ansi(str(line or "")).strip()
+    if not clean or len(clean) < 12 or _QUEST_ANN_CHAT_GUARD_RE.match(clean):
+        return None
+
+    tagged_channel: Optional[str] = None
+    body = clean
+    m_tag = _QUEST_ANN_TAG_RE.match(clean)
+    if m_tag:
+        tagged_channel = (m_tag.group("tag") or m_tag.group("tag2") or "").strip()
+        body = m_tag.group("body").strip()
+        if not body or _QUEST_ANN_CHAT_GUARD_RE.match(body):
+            return None
+
+    # Untagged broadcasts must never be confused with direct player private messages/RP quotes
+    if not tagged_channel and (":" in body and not re.search(r"\bquest\s*:", body, re.IGNORECASE)):
+        return None
+
+    m_body = _QUEST_ANN_COMPLETED_RE.match(body)
+    format_family = "completed_quest"
+    if not m_body:
+        m_body = _QUEST_ANN_CONGRATS_RE.match(body)
+        format_family = "congratulate_quest"
+    if not m_body:
+        return None
+
+    player_name = m_body.group("player").strip()
+    if not player_name or player_name.lower() in _QUEST_ANN_NON_PLAYER_SUBJECTS:
+        return None
+
+    rest = (m_body.group("rest") or "").strip()
+    rest_clean = rest.strip(" \t\r\n.!")
+    if rest_clean.startswith(":"):
+        rest_clean = rest_clean[1:].strip()
+    elif rest_clean.startswith("-"):
+        rest_clean = rest_clean[1:].strip()
+
+    quest_title: Optional[str] = None
+    rewards_text: Optional[str] = None
+
+    m_quoted = re.match(r"^['\"](?P<qtitle>[^'\"]{2,120})['\"]\s*(?P<tail>.*)$", rest_clean)
+    if m_quoted:
+        quest_title = m_quoted.group("qtitle").strip()
+        tail = m_quoted.group("tail").strip(" \t,.")
+        m_rew = _QUEST_ANN_REWARD_SPLIT_RE.search(tail)
+        if m_rew:
+            rewards_text = m_rew.group("rewards").strip(" .!")
+        elif tail:
+            rewards_text = tail.strip(" .!")
+    elif rest_clean:
+        m_rew = _QUEST_ANN_REWARD_SPLIT_RE.search(rest_clean)
+        if m_rew:
+            prefix = rest_clean[: m_rew.start()].strip(" \t,:;-.'\"")
+            rewards_text = m_rew.group("rewards").strip(" .!")
+            if prefix:
+                quest_title = prefix
+        else:
+            # Strip trailing parenthetical / dash reward clauses if present
+            m_paren = re.match(r"^(?P<qtitle>.+?)\s*(?:\((?P<rew>[^)]+)\)|[—-]\s*(?P<rew2>.+))$", rest_clean)
+            if m_paren:
+                cand_rew = (m_paren.group("rew") or m_paren.group("rew2") or "").strip(" .!")
+                cand_title = m_paren.group("qtitle").strip(" .!'\"")
+                if cand_rew and re.search(r"\b(?:xp|exp|glory|qp|quest\s+points?|gold|coins?|reward)\b", cand_rew, re.IGNORECASE):
+                    quest_title = cand_title or None
+                    rewards_text = cand_rew
+                else:
+                    quest_title = rest_clean.strip(" .'\"") or None
+            else:
+                quest_title = rest_clean.strip(" .'\"") or None
+
+    if quest_title and quest_title.lower() in ("the quest", "a quest", "quest", "their quest", "his quest", "her quest"):
+        quest_title = None
+
+    reward_hay = rewards_text or ""
+    xp_gained = 0
+    glory_gained = 0
+    qp_gained = 0
+    gold_gained = 0
+    if reward_hay:
+        m_xp = re.search(r"(\d+)\s*(?:xp|exp|experience(?:\s+points?)?)\b", reward_hay, re.IGNORECASE)
+        if m_xp:
+            xp_gained = int(m_xp.group(1))
+        m_gl = re.search(r"(\d+)\s*(?:glory(?:\s+points?)?)\b", reward_hay, re.IGNORECASE)
+        if m_gl:
+            glory_gained = int(m_gl.group(1))
+        m_qp = re.search(r"(\d+)\s*(?:qp|quest\s+points?)\b", reward_hay, re.IGNORECASE)
+        if m_qp:
+            qp_gained = int(m_qp.group(1))
+        m_gold = re.search(r"(\d+)\s*(?:gold(?:\s+coins?)?|coins?)\b", reward_hay, re.IGNORECASE)
+        if m_gold:
+            gold_gained = int(m_gold.group(1))
+
+    return {
+        "player_name": player_name,
+        "quest_title": quest_title,
+        "rewards_text": rewards_text,
+        "xp_gained": xp_gained,
+        "glory_gained": glory_gained,
+        "qp_gained": qp_gained,
+        "gold_gained": gold_gained,
+        "tagged_channel": tagged_channel,
+        "format_family": format_family,
+        "provenance": "public_quest_announcement_unverified_format",
+    }
     for phrase, val in MENTAL_LINES:
         if phrase.lower() in clean:
             return val
@@ -2257,6 +2411,10 @@ class StreamParser:
             g_data = parse_level_gain_text(s)
             if g_data:
                 return ParsedEvent(kind="level_up_gains", plain=s, raw_ansi=raw_ansi, data=g_data)
+
+        qa_data = parse_quest_announcement_line(s)
+        if qa_data is not None:
+            return ParsedEvent(kind="quest_announcement", plain=s, raw_ansi=raw_ansi, data=qa_data)
 
         if PLAYER_DEATH_RE.match(s):
             return ParsedEvent(

@@ -980,7 +980,8 @@ CREATE TABLE IF NOT EXISTS quests (
     completed_at TEXT,
     duration_sec REAL,
     time_remaining INTEGER,
-    room_hint TEXT
+    room_hint TEXT,
+    quest_stage TEXT NOT NULL DEFAULT 'pending'
 );
 
 CREATE TABLE IF NOT EXISTS clans (
@@ -1428,6 +1429,30 @@ CREATE TABLE IF NOT EXISTS quest_completion_logs (
     duration_sec REAL NOT NULL DEFAULT 1.0,
     rewards_text TEXT
 );
+
+CREATE TABLE IF NOT EXISTS quest_announcements (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    dedupe_key TEXT UNIQUE NOT NULL,
+    ts TEXT NOT NULL,
+    clock_ts REAL,
+    raw_line TEXT NOT NULL,
+    character_name TEXT,
+    player_name TEXT,
+    quest_title TEXT,
+    matched_quest_name TEXT,
+    rewards_text TEXT,
+    xp_gained INTEGER NOT NULL DEFAULT 0,
+    glory_gained INTEGER NOT NULL DEFAULT 0,
+    qp_gained INTEGER NOT NULL DEFAULT 0,
+    gold_gained INTEGER NOT NULL DEFAULT 0,
+    provenance TEXT NOT NULL DEFAULT 'public_quest_announcement',
+    ambiguity_status TEXT NOT NULL DEFAULT 'unresolved',
+    linked INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_quest_announcements_quest ON quest_announcements(matched_quest_name, linked);
+CREATE INDEX IF NOT EXISTS idx_quest_announcements_char ON quest_announcements(LOWER(player_name), linked);
 
 CREATE TABLE IF NOT EXISTS quest_patterns (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -4257,10 +4282,19 @@ class BotDatabase:
             ("duration_sec", "REAL"),
             ("time_remaining", "INTEGER"),
             ("room_hint", "TEXT"),
+            ("quest_stage", "TEXT NOT NULL DEFAULT 'pending'"),
         )
         for col, col_def in migrations:
             if col not in existing:
                 self.conn.execute(f"ALTER TABLE quests ADD COLUMN {col} {col_def}")
+        self.conn.execute(
+            """
+            UPDATE quests
+            SET quest_stage = 'quest_completed'
+            WHERE LOWER(status) = 'completed'
+              AND (quest_stage IS NULL OR quest_stage = '' OR quest_stage = 'pending')
+            """
+        )
 
     def _migrate_character_state_columns(self) -> None:
         existing = {
@@ -8434,11 +8468,13 @@ class BotDatabase:
         current_step_index: Optional[int] = None,
         time_remaining: Optional[int] = None,
         room_hint: Optional[str] = None,
+        quest_stage: Optional[str] = None,
     ) -> None:
         now = utc_now_iso()
         req_json = json.dumps(requirements if requirements is not None else {})
         steps_json = json.dumps(steps if steps is not None else [])
         st_val = status or "pending"
+        stage_val = quest_stage or ("quest_completed" if st_val == "completed" else "pending")
         nr_val = 1 if needs_review else 0
         csi_val = int(current_step_index) if current_step_index is not None else 0
         tr_val = int(time_remaining) if time_remaining is not None else None
@@ -8450,8 +8486,8 @@ class BotDatabase:
                 steps_json, current_step_index, rewards_text, min_level, alignment_note,
                 fail_count, last_error, updated_at,
                 raw_assignment_text, quest_type, source_type, giver_room_key,
-                needs_review, review_reason, time_remaining, room_hint
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                needs_review, review_reason, time_remaining, room_hint, quest_stage
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(name) DO UPDATE SET
                 raw_line = excluded.raw_line,
                 status = CASE
@@ -8479,7 +8515,12 @@ class BotDatabase:
                 needs_review = CASE WHEN ? IS NOT NULL THEN ? ELSE quests.needs_review END,
                 review_reason = COALESCE(excluded.review_reason, quests.review_reason),
                 time_remaining = COALESCE(excluded.time_remaining, quests.time_remaining),
-                room_hint = COALESCE(excluded.room_hint, quests.room_hint)
+                room_hint = COALESCE(excluded.room_hint, quests.room_hint),
+                quest_stage = CASE
+                    WHEN quests.status = 'completed' AND ? IS NULL THEN quests.quest_stage
+                    WHEN ? IS NOT NULL THEN ?
+                    ELSE quests.quest_stage
+                END
             """,
             (
                 name.strip(),
@@ -8507,6 +8548,7 @@ class BotDatabase:
                 review_reason,
                 tr_val,
                 room_hint,
+                stage_val,
                 status,
                 status,
                 status,
@@ -8515,6 +8557,9 @@ class BotDatabase:
                 last_error,
                 needs_review,
                 nr_val,
+                quest_stage,
+                quest_stage,
+                quest_stage,
             ),
         )
         self.conn.commit()
@@ -8537,6 +8582,16 @@ class BotDatabase:
             ).fetchall()
         return [dict(r) for r in rows]
 
+    def get_active_quests(self) -> list[dict[str, Any]]:
+        rows = self.conn.execute(
+            """
+            SELECT * FROM quests
+            WHERE LOWER(status) NOT IN ('completed', 'failed', 'abandoned', 'needs_review')
+            ORDER BY updated_at DESC, captured_at ASC, name ASC
+            """
+        ).fetchall()
+        return [dict(r) for r in rows]
+
     def update_quest_status(
         self,
         name: str,
@@ -8556,8 +8611,13 @@ class BotDatabase:
         target_area: Optional[str] = None,
         time_remaining: Optional[int] = None,
         room_hint: Optional[str] = None,
+        quest_stage: Optional[str] = None,
     ) -> None:
         fields: dict[str, Any] = {"status": status, "updated_at": utc_now_iso()}
+        if quest_stage is not None:
+            fields["quest_stage"] = str(quest_stage)
+        elif str(status or "").strip().lower() == "completed":
+            fields["quest_stage"] = "quest_completed"
         if rewards_text is not None:
             fields["rewards_text"] = rewards_text
         if fail_count is not None:
@@ -10559,6 +10619,130 @@ class BotDatabase:
             "SELECT * FROM quest_completion_logs ORDER BY id ASC"
         ).fetchall()
         return [dict(r) for r in rows]
+
+    def record_quest_announcement(
+        self,
+        *,
+        dedupe_key: str,
+        raw_line: str,
+        character_name: Optional[str] = None,
+        player_name: Optional[str] = None,
+        quest_title: Optional[str] = None,
+        matched_quest_name: Optional[str] = None,
+        rewards_text: Optional[str] = None,
+        xp_gained: int = 0,
+        glory_gained: int = 0,
+        qp_gained: int = 0,
+        gold_gained: int = 0,
+        provenance: str = "public_quest_announcement",
+        ambiguity_status: str = "unresolved",
+        linked: bool = False,
+        clock_ts: Optional[float] = None,
+    ) -> dict[str, Any]:
+        now = utc_now_iso()
+        cur = self.conn.execute(
+            """
+            INSERT OR IGNORE INTO quest_announcements (
+                dedupe_key, ts, clock_ts, raw_line, character_name, player_name,
+                quest_title, matched_quest_name, rewards_text,
+                xp_gained, glory_gained, qp_gained, gold_gained,
+                provenance, ambiguity_status, linked, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                dedupe_key.strip(),
+                now,
+                float(clock_ts) if clock_ts is not None else self._now_utc(),
+                raw_line,
+                character_name.strip() if character_name else None,
+                player_name.strip() if player_name else None,
+                quest_title.strip() if quest_title else None,
+                matched_quest_name.strip() if matched_quest_name else None,
+                rewards_text,
+                int(xp_gained),
+                int(glory_gained),
+                int(qp_gained),
+                int(gold_gained),
+                provenance,
+                ambiguity_status,
+                1 if linked else 0,
+                now,
+            ),
+        )
+        inserted = bool(cur.rowcount and cur.rowcount > 0)
+        self.conn.commit()
+        row = self.conn.execute(
+            "SELECT * FROM quest_announcements WHERE dedupe_key = ?",
+            (dedupe_key.strip(),),
+        ).fetchone()
+        out = dict(row) if row else {"dedupe_key": dedupe_key.strip()}
+        out["inserted"] = inserted
+        return out
+
+    def get_quest_announcements(
+        self,
+        *,
+        matched_quest_name: Optional[str] = None,
+        linked: Optional[bool] = None,
+        limit: int = 100,
+    ) -> list[dict[str, Any]]:
+        clauses: list[str] = []
+        params: list[Any] = []
+        if matched_quest_name is not None:
+            clauses.append("LOWER(matched_quest_name) = LOWER(?)")
+            params.append(matched_quest_name.strip())
+        if linked is not None:
+            clauses.append("linked = ?")
+            params.append(1 if linked else 0)
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        rows = self.conn.execute(
+            f"SELECT * FROM quest_announcements {where} ORDER BY id ASC LIMIT ?",
+            tuple(params + [max(1, int(limit))]),
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+    def verify_schema_and_integrity(self) -> dict[str, Any]:
+        """Verify SQLite integrity and presence of all core runtime tables."""
+        ic_row = self.conn.execute("PRAGMA integrity_check").fetchone()
+        integrity = str(ic_row[0]) if ic_row else "unknown"
+        existing = {
+            str(r["name"])
+            for r in self.conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'"
+            ).fetchall()
+        }
+        required_tables = (
+            "character_state",
+            "areas",
+            "rooms",
+            "room_exits",
+            "mobs",
+            "items",
+            "skills",
+            "help_topics",
+            "quests",
+            "quest_announcements",
+            "quest_completion_logs",
+            "knowledge_claims",
+            "cartobot_areas",
+            "cartobot_rooms",
+            "cartobot_exits",
+            "cartobot_mobs",
+            "cartobot_items",
+        )
+        missing_tables = [t for t in required_tables if t not in existing]
+        counts: dict[str, int] = {}
+        for tbl in required_tables:
+            if tbl in existing:
+                counts[tbl] = int(
+                    self.conn.execute(f'SELECT COUNT(*) FROM "{tbl}"').fetchone()[0]
+                )
+        return {
+            "ok": integrity.lower() == "ok" and len(missing_tables) == 0,
+            "integrity": integrity,
+            "missing_tables": missing_tables,
+            "table_counts": counts,
+        }
 
     # ------------------------------------------------------------------
     # Data-Driven Quest Patterns (Part 2)
