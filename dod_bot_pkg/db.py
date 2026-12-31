@@ -3629,6 +3629,7 @@ class BotDatabase:
             self._migrate_character_xp_metrics()
             self._migrate_character_progression_metrics()
             self._migrate_character_combat_history()
+            self._migrate_character_blood_stats()
             self._migrate_knowledge_tables()
             self._migrate_discovery_tables()
             self._ensure_search_fts()
@@ -4350,7 +4351,7 @@ class BotDatabase:
 
     def _migrate_character_combat_history(self) -> None:
         """Tag encounter/boss history with the character and class that produced it."""
-        for table in ("mob_encounters", "boss_fights", "combat_logs"):
+        for table in ("mob_encounters", "boss_fights", "combat_logs", "command_log"):
             existing = {
                 row["name"] for row in self.conn.execute(f"PRAGMA table_info({table})").fetchall()
             }
@@ -4365,6 +4366,21 @@ class BotDatabase:
         )
         self.conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_combat_logs_character_class ON combat_logs(char_key, class_key, mob_name, id)"
+        )
+        self.conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_command_log_character_class ON command_log(char_key, class_key, id)"
+        )
+
+    def _migrate_character_blood_stats(self) -> None:
+        """Attribute blood-yield and buffer incidents to the character/class observed."""
+        existing = {
+            row["name"] for row in self.conn.execute("PRAGMA table_info(blood_stats)").fetchall()
+        }
+        for column in ("char_key", "class_key"):
+            if column not in existing:
+                self.conn.execute(f"ALTER TABLE blood_stats ADD COLUMN {column} TEXT")
+        self.conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_blood_stats_character_class ON blood_stats(char_key, class_key, mob, id)"
         )
 
     def _migrate_mob_spawns_columns(self) -> None:
@@ -4611,22 +4627,35 @@ class BotDatabase:
         cooldown_seconds: float = 0.0,
         error_detail: Optional[str] = None,
     ) -> int:
-        cur = self.conn.execute(
-            """
-            INSERT INTO command_log (
-                ts, command, fingerprint_json, outcome, response_excerpt, cooldown_seconds, error_detail
-            ) VALUES (?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                utc_now_iso(),
-                command,
-                json.dumps(list(fingerprint)),
-                outcome,
-                response_excerpt,
-                cooldown_seconds,
-                error_detail,
-            ),
-        )
+        state = self.get_character_state()
+        char_name = str(state.get("char_name") or "").strip()
+        class_name = str(state.get("class_name") or "").strip()
+        char_key = char_name.lower() if char_name else "__unassigned__"
+        class_key = class_name.lower() if class_name else "__unassigned__"
+        columns = {
+            row["name"] for row in self.conn.execute("PRAGMA table_info(command_log)").fetchall()
+        }
+        if {"char_key", "class_key"}.issubset(columns):
+            cur = self.conn.execute(
+                """
+                INSERT INTO command_log (
+                    ts, command, fingerprint_json, outcome, response_excerpt,
+                    cooldown_seconds, error_detail, char_key, class_key
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (utc_now_iso(), command, json.dumps(list(fingerprint)), outcome,
+                 response_excerpt, cooldown_seconds, error_detail, char_key, class_key),
+            )
+        else:
+            cur = self.conn.execute(
+                """
+                INSERT INTO command_log (
+                    ts, command, fingerprint_json, outcome, response_excerpt, cooldown_seconds, error_detail
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (utc_now_iso(), command, json.dumps(list(fingerprint)), outcome,
+                 response_excerpt, cooldown_seconds, error_detail),
+            )
         self.conn.commit()
         return int(cur.lastrowid)
 
@@ -9890,7 +9919,12 @@ class BotDatabase:
         return int(cur.lastrowid)
 
     def get_combat_logs(
-        self, mob_name: Optional[str] = None, limit: Optional[int] = None
+        self,
+        mob_name: Optional[str] = None,
+        limit: Optional[int] = None,
+        *,
+        area: Optional[str] = None,
+        newest_first: bool = False,
     ) -> list[dict[str, Any]]:
         columns = {
             row["name"] for row in self.conn.execute("PRAGMA table_info(combat_logs)").fetchall()
@@ -9905,9 +9939,13 @@ class BotDatabase:
         clauses = ["char_key = ?", "class_key = ?"]
         params: list[Any] = [char_key, class_key]
         if mob_name:
-            clauses.append("mob_name = ?")
+            clauses.append("LOWER(mob_name) = LOWER(?)")
             params.append(mob_name)
-        sql = "SELECT * FROM combat_logs WHERE " + " AND ".join(clauses) + " ORDER BY id ASC"
+        if area:
+            clauses.append("LOWER(COALESCE(area, '')) = LOWER(?)")
+            params.append(str(area).strip())
+        order = "DESC" if newest_first else "ASC"
+        sql = "SELECT * FROM combat_logs WHERE " + " AND ".join(clauses) + f" ORDER BY id {order}"
         if limit is not None:
             sql += " LIMIT ?"
             params.append(int(limit))
@@ -11606,66 +11644,110 @@ class BotDatabase:
         incident_flag: bool = False,
         notes: Optional[str] = None,
     ) -> int:
-        cur = self.conn.execute(
-            """
-            INSERT INTO blood_stats (
-                skill, mob, area, room_key, bp_before, bp_after, bp_gain,
-                hp_gain, duration_sec, incident_flag, notes, time
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                skill.strip().lower(),
-                mob.strip(),
-                area,
-                room_key,
-                bp_before,
-                bp_after,
-                int(bp_gain),
-                int(hp_gain),
-                round(float(duration_sec), 3),
-                1 if incident_flag else 0,
-                notes,
-                utc_now_iso(),
-            ),
-        )
+        state = self.get_character_state()
+        char_name = str(state.get("char_name") or "").strip()
+        class_name = str(state.get("class_name") or "").strip()
+        char_key = char_name.lower() if char_name else "__unassigned__"
+        class_key = class_name.lower() if class_name else "__unassigned__"
+        columns = {
+            row["name"] for row in self.conn.execute("PRAGMA table_info(blood_stats)").fetchall()
+        }
+        if {"char_key", "class_key"}.issubset(columns):
+            cur = self.conn.execute(
+                """
+                INSERT INTO blood_stats (
+                    skill, mob, area, room_key, bp_before, bp_after, bp_gain,
+                    hp_gain, duration_sec, incident_flag, notes, time, char_key, class_key
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (skill.strip().lower(), mob.strip(), area, room_key, bp_before, bp_after,
+                 int(bp_gain), int(hp_gain), round(float(duration_sec), 3),
+                 1 if incident_flag else 0, notes, utc_now_iso(), char_key, class_key),
+            )
+        else:
+            cur = self.conn.execute(
+                """
+                INSERT INTO blood_stats (
+                    skill, mob, area, room_key, bp_before, bp_after, bp_gain,
+                    hp_gain, duration_sec, incident_flag, notes, time
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (skill.strip().lower(), mob.strip(), area, room_key, bp_before, bp_after,
+                 int(bp_gain), int(hp_gain), round(float(duration_sec), 3),
+                 1 if incident_flag else 0, notes, utc_now_iso()),
+            )
         self.conn.commit()
         return int(cur.lastrowid)
 
+    def _active_blood_scope(self) -> Optional[tuple[str, str]]:
+        columns = {
+            row["name"] for row in self.conn.execute("PRAGMA table_info(blood_stats)").fetchall()
+        }
+        if not {"char_key", "class_key"}.issubset(columns):
+            return None
+        state = self.get_character_state()
+        char_name = str(state.get("char_name") or "").strip().lower()
+        class_name = str(state.get("class_name") or "").strip().lower()
+        if not char_name or not class_name:
+            return None
+        return char_name, class_name
+
     def get_blood_stats(self, limit: int = 200) -> list[dict[str, Any]]:
+        scope = self._active_blood_scope()
+        if scope is None:
+            return []
         rows = self.conn.execute(
-            "SELECT * FROM blood_stats ORDER BY id DESC LIMIT ?",
-            (int(limit),),
+            "SELECT * FROM blood_stats WHERE char_key = ? AND class_key = ? ORDER BY id DESC LIMIT ?",
+            (*scope, int(limit)),
         ).fetchall()
         return [dict(r) for r in rows]
 
     def get_best_blood_sources(self, limit: int = 25) -> list[dict[str, Any]]:
+        scope = self._active_blood_scope()
+        if scope is None:
+            return []
         rows = self.conn.execute(
             """
-            SELECT skill,
-                   mob,
-                   COALESCE(area, 'Unknown Area') AS area,
-                   COUNT(*) AS samples,
-                   AVG(bp_gain) AS avg_bp_gain,
-                   MAX(bp_gain) AS max_bp_gain,
-                   AVG(hp_gain) AS avg_hp_gain,
+            SELECT skill, mob, COALESCE(area, 'Unknown Area') AS area,
+                   COUNT(*) AS samples, AVG(bp_gain) AS avg_bp_gain,
+                   MAX(bp_gain) AS max_bp_gain, AVG(hp_gain) AS avg_hp_gain,
                    AVG(duration_sec) AS avg_duration_sec
             FROM blood_stats
+            WHERE char_key = ? AND class_key = ?
             GROUP BY skill, mob, COALESCE(area, 'Unknown Area')
             ORDER BY avg_bp_gain DESC, samples DESC
             LIMIT ?
             """,
-            (int(limit),),
+            (*scope, int(limit)),
         ).fetchall()
         return [dict(r) for r in rows]
 
     def get_blood_near_buffer_incidents(self, limit: int = 50) -> list[dict[str, Any]]:
+        scope = self._active_blood_scope()
+        if scope is None:
+            return []
         rows = self.conn.execute(
             """
             SELECT * FROM blood_stats
-            WHERE incident_flag = 1
+            WHERE char_key = ? AND class_key = ? AND incident_flag = 1
             ORDER BY id DESC LIMIT ?
             """,
-            (int(limit),),
+            (*scope, int(limit)),
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+    def get_blood_skill_summary(self) -> list[dict[str, Any]]:
+        scope = self._active_blood_scope()
+        if scope is None:
+            return []
+        rows = self.conn.execute(
+            """
+            SELECT skill, COUNT(*) AS samples, AVG(bp_gain) AS avg_gain, MAX(bp_gain) AS max_gain
+            FROM blood_stats
+            WHERE char_key = ? AND class_key = ? AND skill != 'buffer_guard'
+            GROUP BY skill ORDER BY avg_gain DESC
+            """,
+            scope,
         ).fetchall()
         return [dict(r) for r in rows]
 
@@ -14383,6 +14465,7 @@ class BotDatabase:
         mob_name: Optional[str] = None,
         *,
         norm_mob_name: Optional[str] = None,
+        area: Optional[str] = None,
         limit: Optional[int] = None,
         include_partial: bool = False,
         include_other_characters: bool = False,
@@ -14395,6 +14478,9 @@ class BotDatabase:
         if target_norm is not None:
             clauses.append("norm_mob_name = ?")
             params.append(target_norm)
+        if area:
+            clauses.append("LOWER(COALESCE(area, '')) = LOWER(?)")
+            params.append(str(area).strip())
         if not include_partial:
             clauses.append("is_partial_identity = 0")
         if not include_other_characters:
@@ -14657,7 +14743,7 @@ class BotDatabase:
         if not all_rows:
             # Conservative fallback for pre-existing callers/tests that only seeded boss_fights / combat_logs
             bf_rows = self.get_boss_fights(mob_name, limit=50)
-            cl_rows = self.get_combat_logs(mob_name=mob_name, limit=50)
+            cl_rows = self.get_combat_logs(mob_name=mob_name, limit=50, newest_first=True)
             if bf_rows:
                 used_legacy_fallback = True
                 for bf in bf_rows:
