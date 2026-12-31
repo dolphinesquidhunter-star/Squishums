@@ -1,11 +1,8 @@
-"""Complete Cartobot Source Bundle Parser & Idempotent Knowledge Importer (Python 3.10+ stdlib only).
+"""Cartobot (3)-first source parser and idempotent knowledge importer.
 
-Parses the authoritative Cartobot source bundle (``cartobot_source_bundle_1__4dd07eea.txt``),
-extracts Dawn of Demise mechanics, thresholds, regexes, formulas, world locations, shops,
-prices, mob behaviors, area hazards, skills, progression rules, and historical exceptions
-into ``BotDatabase`` (``knowledge_claims`` + ``knowledge_claim_evidence`` + import ledger)
-with strict provenance isolation (never promoting imported claims to ``empirical`` or
-``verified_locally=True``).
+A verified source3 archive or extracted-source manifest is authoritative. The embedded
+source_bundle_1 capture is legacy fallback material only. Imported claims retain strict
+provenance isolation and are never promoted to empirical or locally verified evidence.
 """
 
 from __future__ import annotations
@@ -53,6 +50,81 @@ _README_PATCH_RE = re.compile(
 )
 _VNUM_RANGE_RE = re.compile(r"#(\d+)[–-]#?(\d+)")
 
+SOURCE3_MANIFEST_NAME = "source3_manifest.json"
+
+
+def _git_blob_sha1(data: bytes) -> str:
+    """Return the Git blob object SHA-1 for exact, byte-for-byte provenance checks."""
+    header = b"blob " + str(len(data)).encode("ascii") + b"\0"
+    return hashlib.sha1(header + data).hexdigest()
+
+
+def _verified_cartobot_3_sources(
+    repo_root: Optional[str | Path] = None,
+) -> Optional[tuple[Path, dict[str, Any], dict[str, dict[str, Any]]]]:
+    """Load extracted Cartobot (3) files only when every manifest fingerprint matches."""
+    root = Path(repo_root) if repo_root is not None else Path(__file__).resolve().parent.parent
+    manifest_path = root / "cartobot" / SOURCE3_MANIFEST_NAME
+    if not manifest_path.is_file():
+        return None
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return None
+    if not isinstance(manifest, dict) or manifest.get("source") != "Cartobot (3)":
+        return None
+    entries = manifest.get("files")
+    if not isinstance(entries, list) or not entries:
+        return None
+    sections: dict[str, dict[str, Any]] = {}
+    for entry in entries:
+        if not isinstance(entry, dict):
+            return None
+        rel_text = str(entry.get("path") or "").strip()
+        rel_path = Path(rel_text)
+        if not rel_text or rel_path.is_absolute() or ".." in rel_path.parts:
+            return None
+        disk_path = root / rel_path
+        try:
+            raw = disk_path.read_bytes()
+        except OSError:
+            return None
+        if len(raw) != int(entry.get("bytes") or -1):
+            return None
+        if _git_blob_sha1(raw) != str(entry.get("git_blob_sha1") or ""):
+            return None
+        content = raw.decode("utf-8", errors="replace")
+        line_count = content.count("\n") + (1 if content and not content.endswith("\n") else 0)
+        if line_count != int(entry.get("lines") or -1):
+            return None
+        rel = rel_path.as_posix()
+        sections[rel] = {
+            "relpath": rel,
+            "content": content,
+            "start_line": 1,
+            "end_line": max(1, line_count),
+            "line_count": line_count,
+            "sha256": hashlib.sha256(raw).hexdigest(),
+            "disk_path": str(disk_path),
+        }
+    required = {"cartobot/dodbot.py", "cartobot/README.md"}
+    if not required.issubset(sections):
+        return None
+    return manifest_path, manifest, sections
+
+
+def _cartobot_3_manifest_bundle_hash(
+    manifest_path: Path,
+    manifest: dict[str, Any],
+    sections: dict[str, dict[str, Any]],
+) -> str:
+    """Hash the manifest and all verified source3 bytes, independent of legacy bundles."""
+    parts = [manifest_path.read_bytes()]
+    for rel in sorted(sections):
+        disk_path = Path(str(sections[rel]["disk_path"]))
+        parts.append(rel.encode("utf-8") + b"\0" + disk_path.read_bytes())
+    return hashlib.sha256(b"\0".join(parts)).hexdigest()
+
 # Embedded bundle files that are non-DoD UI/chat/telnet scaffolding or unsafe owner backdoors
 EXCLUDED_SCAFFOLDING_FILES: tuple[dict[str, str], ...] = (
     {
@@ -82,7 +154,7 @@ def resolve_cartobot_bundle_path(bundle_path: Optional[str | Path] = None) -> Pa
     if bundle_path is not None:
         return Path(bundle_path)
     root_dir = Path(__file__).resolve().parent.parent
-    # Prefer newest comprehensive Cartobot (3) archive whenever present on disk
+    # Prefer the original source3 archive when supplied.
     for zip3_cand in (
         root_dir / "cartobot-src (3).zip",
         Path("cartobot-src (3).zip"),
@@ -91,6 +163,15 @@ def resolve_cartobot_bundle_path(bundle_path: Optional[str | Path] = None) -> Pa
     ):
         if zip3_cand.exists():
             return zip3_cand
+    # The checked-in extracted source3 files are authoritative when their manifest matches.
+    manifest_path = root_dir / "cartobot" / SOURCE3_MANIFEST_NAME
+    if manifest_path.exists():
+        if _verified_cartobot_3_sources(root_dir) is None:
+            raise ValueError(
+                "Cartobot (3) source manifest does not match the extracted files; "
+                "refusing to silently import a legacy source bundle"
+            )
+        return manifest_path
     if DEFAULT_CARTOBOT_BUNDLE_PATH.exists():
         return DEFAULT_CARTOBOT_BUNDLE_PATH
     alt = Path("public/assets/aistudio/cartobot_source_bundle_1__4dd07eea.txt")
@@ -108,26 +189,53 @@ def resolve_cartobot_bundle_path(bundle_path: Optional[str | Path] = None) -> Pa
 
 
 def cartobot_3_source_status() -> dict[str, Any]:
-    """Report whether Cartobot (3) exists on disk and which fallback sources are active."""
+    """Report source3 archive/extracted-source status separately from legacy fallbacks."""
     root_dir = Path(__file__).resolve().parent.parent
     c3_candidates = (
         root_dir / "cartobot-src (3).zip",
         root_dir / "cartobot" / "cartobot-src (3).zip",
     )
     c3_found = next((p for p in c3_candidates if p.exists()), None)
+    if c3_found is not None:
+        return {
+            "cartobot_3_present": True,
+            "cartobot_3_path": str(c3_found),
+            "cartobot_3_status": "present",
+            "source_mode": "archive",
+            "fallback_sources": [],
+        }
+    verified = _verified_cartobot_3_sources(root_dir)
+    if verified is not None:
+        manifest_path, manifest, _sections = verified
+        return {
+            "cartobot_3_present": True,
+            "cartobot_3_path": str(manifest_path),
+            "cartobot_3_status": "present_as_extracted_sources",
+            "source_mode": "extracted_sources",
+            "source_commits": manifest.get("source_commits", {}),
+            "fallback_sources": [],
+        }
+    manifest_path = root_dir / "cartobot" / SOURCE3_MANIFEST_NAME
+    if manifest_path.exists():
+        return {
+            "cartobot_3_present": False,
+            "cartobot_3_path": str(manifest_path),
+            "cartobot_3_status": "manifest_mismatch_blocked",
+            "source_mode": "blocked",
+            "fallback_sources": [],
+        }
     fallbacks: list[str] = []
     for cand in (
         DEFAULT_CARTOBOT_BUNDLE_PATH,
-        root_dir / "cartobot" / "dodbot.py",
-        root_dir / "cartobot" / "README.md",
         root_dir / "cartobot" / "cartobot-src (1).zip",
     ):
         if cand.exists():
             fallbacks.append(str(cand))
     return {
-        "cartobot_3_present": c3_found is not None,
-        "cartobot_3_path": str(c3_found) if c3_found is not None else None,
-        "cartobot_3_status": "present" if c3_found is not None else "absent_on_disk_using_fallback",
+        "cartobot_3_present": False,
+        "cartobot_3_path": None,
+        "cartobot_3_status": "absent_on_disk_using_fallback",
+        "source_mode": "legacy_fallback",
         "fallback_sources": fallbacks,
     }
 
@@ -140,7 +248,13 @@ def compute_cartobot_effective_source_hash(
     bpath = resolve_cartobot_bundle_path(bundle_path)
     base_hash = bundle_hash
     if base_hash is None:
-        if bpath.exists():
+        if bpath.name == SOURCE3_MANIFEST_NAME:
+            verified = _verified_cartobot_3_sources(bpath.parent.parent)
+            if verified is None:
+                raise ValueError("Cartobot (3) extracted-source manifest failed verification")
+            manifest_path, manifest, sections = verified
+            base_hash = _cartobot_3_manifest_bundle_hash(manifest_path, manifest, sections)
+        elif bpath.exists():
             base_hash = hashlib.sha256(bpath.read_bytes()).hexdigest()
         else:
             base_hash = "missing"
@@ -1643,7 +1757,14 @@ def import_cartobot_bundle(
         bpath = resolve_cartobot_bundle_path(bundle_path)
         if not bpath.exists():
             raise FileNotFoundError(f"Cartobot source bundle not found: {bpath}")
-        if bpath.suffix.lower() == ".zip":
+        if bpath.name == SOURCE3_MANIFEST_NAME:
+            verified = _verified_cartobot_3_sources(bpath.parent.parent)
+            if verified is None:
+                raise ValueError("Cartobot (3) extracted-source manifest failed verification")
+            manifest_path, manifest, sections = verified
+            bundle_hash = _cartobot_3_manifest_bundle_hash(manifest_path, manifest, sections)
+            bundle_text = "\n".join(s["content"] for s in sections.values())
+        elif bpath.suffix.lower() == ".zip":
             raw_zip = bpath.read_bytes()
             bundle_hash = hashlib.sha256(raw_zip).hexdigest()
             sections = parse_cartobot_zip_bytes(raw_zip)
