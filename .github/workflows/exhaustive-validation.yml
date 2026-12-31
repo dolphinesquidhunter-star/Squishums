@@ -14,19 +14,6 @@ on:
       - "*.json"
       - "*.yml"
       - ".github/workflows/exhaustive-validation.yml"
-  pull_request:
-    branches:
-      - main
-    paths:
-      - "dod_bot_pkg/**"
-      - "tests/**"
-      - "scripts/**"
-      - "*.py"
-      - "*.ts"
-      - "*.tsx"
-      - "*.json"
-      - "*.yml"
-      - ".github/workflows/exhaustive-validation.yml"
 
 concurrency:
   group: squishums-exhaustive-validation
