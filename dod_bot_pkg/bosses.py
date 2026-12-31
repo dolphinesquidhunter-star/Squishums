@@ -591,15 +591,16 @@ class BossEngine:
         # the base consider/mob level.
         if base_lvl is None:
             return None
-        fights = self.db.get_boss_fights(mob_name, limit=200)
-        if fights:
-            outcomes = [str(row.get("outcome") or "").strip().lower() for row in fights]
-        else:
-            logs = self.db.get_combat_logs(mob_name=mob_name, limit=200)
-            outcomes = [str(row.get("result") or "").strip().lower() for row in logs]
-        wins = sum(1 for outcome in outcomes if outcome == "victory")
-        flees = sum(1 for outcome in outcomes if outcome in ("fled", "flee", "recalled", "loss"))
-        deaths = sum(1 for outcome in outcomes if outcome == "death")
+        profile = self.db.get_mob_combat_profile(
+            mob_name,
+            player_level=int(st.get("level") or 1),
+            gear_score=self.db.get_gear_metrics().get("gear_score"),
+            now_utc=self._now_utc(),
+        )
+        lifetime = profile.get("lifetime") or {}
+        wins = int(lifetime.get("victories") or 0)
+        flees = int(lifetime.get("flees") or 0)
+        deaths = int(lifetime.get("deaths") or 0)
         weak_info = self.compute_weak_gear_handicap(st)
         return compute_historical_kill_level(
             int(base_lvl),
