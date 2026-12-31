@@ -217,7 +217,9 @@ class TestStarterChestAndSmithy(unittest.TestCase):
             "SELECT name, source, times_seen FROM items WHERE source = 'newbie chest'"
         ).fetchall()
         self.assertEqual(len(rows), 13)
-        self.assertEqual(rows[0]["times_seen"], 1)
+        # The test inspected the renewable stock twice; times_seen counts
+        # observations, not physical copies in the chest or unique acquisitions.
+        self.assertTrue(all(int(row["times_seen"]) == 2 for row in rows))
 
         # Verify CommandGate was not asked to send more than 3 keyword attempts per item (Visor took 2: hilorex -> visor)
         self.assertLessEqual(len(r1_visor_gets) + len(r1_visor_wears), 3)
