@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - diagnostics/live-telnet-probe-20261230
+      - diagnostics/chest-timeout-repair-20261231
     paths:
       - "dod_bot_pkg/**"
       - "tests/**"
