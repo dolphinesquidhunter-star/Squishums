@@ -2161,3 +2161,42 @@ Commit 31060ca0c7a501a8a410d2d7f959ecaeb8903bc6. Progress 200/200 (100%); zero r
 199 tsconfig.json: ES2022, bundler resolution, isolated modules, React JSX, root alias, noEmit, dist excluded. No confirmed defect; skipLibCheck limits dependency declaration checking.
 200 vite.config.ts: React/Tailwind, root alias, build-time recursive src/assets copy to dist/src/assets, DISABLE_HMR controls HMR and watching. Potential issues: non-atomic copy, silent missing source directory, no validation of referenced assets; build and runtime asset verification needed. No confirmed blocking defect.
 Audit scope: static inspection only; no production changes or tests executed in this batch. Full repository file pass complete; this does not establish live bot correctness or successful build/test execution.
+
+
+## Batch 41 — December 30, 2026: reconcile direct ChatGPT repairs and new findings
+
+**Ledger maintenance note:** The preceding 200-file static review and its “no production changes/tests executed” statements describe the historical pinned snapshot and original audit batches only. They are not a current status statement for subsequent remediation work. This batch records subsequent work separately; it does not rewrite historical evidence or imply live-game validation.
+
+### Change register
+
+| ID | Change / issue | Source and evidence | Status | Verification / limitation |
+|---|---|---|---|---|
+| C-041-01 / F-041-01 | Exact destination room could be falsely accepted when another room in the requested area was reached. WorldMapper.travel_to_destination used area fallback alongside exact room matching for walk, portal and transport. | PR #30; dod_bot_pkg/mapper.py; diff shows the three fallback paths. | Fix committed on chatgpt/fix-exact-destination-verification-20261230; draft PR #30 open, unmerged. | Regression added for all three travel methods, including stale/misreported walk result. At recorded check, exact-head CI run 52880611180 was still in progress: compile and earlier offline test groups passed; complete Python suite and final evidence-ledger steps had not completed. No live MUD travel verified. |
+| C-041-02 | Exact-room arrival for walking must use observed current room identity, not trust a stale navigate_to result payload. | PR #30 diff; DB room_key is compared with requested key after navigation. | Included in C-041-01 implementation. | Regression deliberately returns arrived=True and target room in the navigation payload while DB state remains in the wrong room. Offline fixture only. |
+| C-041-03 / F-041-02 | New combat engagement could fail open when HuntingManager was absent: the fresh-consider gate was conditional on self.hunting being non-null, allowing a persisted target hint to reach combat without the verifier. | PR #36; dod_bot_pkg/orchestrator.py around the fresh-consider gate; added test in tests/test_orchestrator.py. | Fix committed on chatgpt/fix-planner-target-identity-20261230; draft PR #36 open, unmerged. | Regression asserts no combat invocation and no transport command, executed=False, outcome=no_target, reason=fresh_target_verifier_unavailable. No exact-head CI run was returned for head SHA 4b332dd64df6d42bf130fcbc3e99ea8061f347c7 at the recorded check; CI is unverified, not passed. No live combat verified. |
+| I-041-01 | CI trigger coverage for PR #36 is incomplete: current workflow branch filters did not include its base branch chatgpt/require-fresh-target-consider-20261230; no run was found for the PR head. | Workflow configuration inspected in PR #30 diff; fetch_commit_workflow_runs for PR #36 head returned an empty run list. | Open verification/infrastructure issue. | Add intended PR base/head branch coverage or use a reliable push/workflow dispatch path; verify exact PR #36 head receives the full required suite. Do not mark PR #36 validated until then. |
+| I-041-02 | The audit ledger itself had not yet been reconciled with PR #30 and PR #36, despite code changes being recorded in Git commits and PR descriptions. | Compared this report's previous final batch (Batch 40) with current PR metadata/diffs. | This Batch 41 entry closes the documentation gap for the changes and known CI state. | This entry is a ledger update, not a substitute for reviewing full PR ancestry, CI completion, merge state, or live behavior. |
+
+### PR and commit references
+
+- PR #30 — [Require exact room confirmation for every travel method](https://github.com/dolphinesquidhunter-star/Squishums/pull/30). Head: 695388cdf7e47c91ea69f1a315afee746bd89762. Base: chatgpt/critical-safety-repairs-20261230. Open, draft, unmerged.
+- PR #36 — [Fail closed when fresh combat target verification is unavailable](https://github.com/dolphinesquidhunter-star/Squishums/pull/36). Head: 4b332dd64df6d42bf130fcbc3e99ea8061f347c7. Base: chatgpt/require-fresh-target-consider-20261230. Open, draft, unmerged.
+- PR #30 exact-head workflow run: 52880611180, observed in progress. Steps through compile modified runtime modules had succeeded; complete Python suite and final evidence validation were pending.
+- PR #36 exact-head workflow: no run returned at the time of audit reconciliation.
+
+### Continuing audit queue
+
+1. Re-audit combat target identity end-to-end: fresh consider parsing, exact requested-vs-selected mob identity, verifier absence/failure, persisted targets, room sightings, multi-mob rooms, active-fight continuation and kill attribution. Distinguish safe refusal from inability to make progress.
+2. Trace quest lifecycle from accepted task through prerequisites, NPC/room routing, action, server-confirmed completion, reward/XP reconciliation and durable knowledge update. A sent command or synthetic reward line is not completion evidence.
+3. Trace XP and level progression from server output through parser, DB, planner, trainer/skill unlocks, equipment re-evaluation and next-level target selection. Verify no synthetic level simulation is presented as live progression.
+4. Audit continuous equipment upgrades across level, remort, class and stat changes, including reachability, affordability, restrictions, inventory ownership, equip confirmation and replacement rollback.
+5. Audit food, water, healing and supplies acquisition paths, especially crawler-free shopkeeper/NPC relationship lookup and verified purchase/inventory deltas.
+6. Compare current Squishums behavior against authoritative Library source cartobot-src (3).zip; keep Cartobot source provenance explicit and do not treat archived/embedded older bundles as the primary reference.
+7. Inspect runtime database persistence and actual planner consumption separately from import/crawl infrastructure. Private dod_master.db has not been inspected or changed in this workstream; do not claim database knowledge is populated or runtime-usable without direct evidence.
+
+### Evidence and safety status
+
+- The two fixes above are repository changes on isolated feature branches and open draft PRs; neither is merged into main.
+- The tests described above are offline regression fixtures. They do not prove a live server session, level 1–100 progression, remort, or real-world route/combat correctness.
+- No production database or live character state was accessed or modified by these two changes.
+- Keep each subsequent audit batch in this register with a unique ID, source paths/lines or commit/PR, severity, evidence class, fix status, test status, and remaining limitation. Preserve historical batch notes; append rather than silently rewriting old claims.
