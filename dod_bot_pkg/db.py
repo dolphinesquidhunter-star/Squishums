@@ -4229,7 +4229,11 @@ class BotDatabase:
             "ON kill_history(char_key, player_level, id)"
         )
         self.conn.execute(
-            "CREATE INDEX IF NOT EXISTS idx_perf_metrics_character "
+            "CREATE INDEX IF NOT EXISTS idx_kill_history_character_class_level "
+            "ON kill_history(char_key, class_key, player_level, id)"
+        )
+        self.conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_perf_metrics_character_class "
             "ON perf_metrics(char_key, class_key, metric_type, area)"
         )
 
