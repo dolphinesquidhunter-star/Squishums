@@ -191,7 +191,7 @@ class TestOrchestratorAndLogin(unittest.TestCase):
             xp_cur=1000,
             practice_points=3,
         )
-        self.db.set_kv("active_hunt_target", "goblin")
+        self.db.set_class_kv("active_hunt_target", "goblin")
         self.db.upsert_skill("Demon", "Spell", 10, "hellfire", 95)
 
         sent: list[str] = []
@@ -280,6 +280,7 @@ class TestOrchestratorAndLogin(unittest.TestCase):
     def test_stale_requested_target_is_not_replaced_by_another_mob(self) -> None:
         self.db.update_character_vitals(
             char_name="Lyra",
+            class_name="Warrior",
             level=10,
             hp_cur=100,
             hp_max=100,
@@ -288,7 +289,7 @@ class TestOrchestratorAndLogin(unittest.TestCase):
             room_key="1716::Temple Square::Midgaard",
             xp_cur=1000,
         )
-        self.db.set_kv("active_hunt_target", "a goblin")
+        self.db.set_class_kv("active_hunt_target", "a goblin")
         sent: list[str] = []
 
         async def transport(cmd: str) -> list[str]:
