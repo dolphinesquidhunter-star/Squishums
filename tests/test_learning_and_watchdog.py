@@ -133,7 +133,7 @@ class TestLearningAndWatchdog(unittest.TestCase):
             clock=self.clock,
         )
 
-        self.db.set_kv("active_hunt_target", "goblin")
+        self.db.set_class_kv("active_hunt_target", "goblin")
         fb = le.feed_into_systems(skills=skills, combat=combat, current_area="Midgaard")
         zc = fb["zone_choice"]
         self.assertTrue(zc.should_switch)
