@@ -268,6 +268,16 @@ class TestSystemIntegration(unittest.TestCase):
         self.assertEqual(int(kills[0]["xp_gained"]), 45)
         # One completed encounter must produce exactly one repeat-kill ring increment.
         self.assertEqual(self.brain.hunting.get_repeat_kill_count("A small cellar rat"), 1)
+        # The same victory must update room spawn history exactly once as well.
+        spawn_rows = self.brain.db.conn.execute(
+            """
+            SELECT kill_count FROM mob_spawns
+            WHERE room_key = ? AND LOWER(mob_name) = LOWER(?)
+            """,
+            (self.room_key, "A small cellar rat"),
+        ).fetchall()
+        self.assertEqual(len(spawn_rows), 1)
+        self.assertEqual(int(spawn_rows[0]["kill_count"]), 1)
 
     def test_02_shared_character_state_and_prompt_room_propagation(self) -> None:
         self._seed_room_pair()
