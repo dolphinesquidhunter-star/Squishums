@@ -3089,3 +3089,34 @@ Independently counted the current PR #55 `record_mob_encounter()` insert: 44 nam
 - **PR #59:** Exact-head offline integration passed.
 - Offline CI still does not establish live gameplay, level 1–100 progression, or remort completion.
 
+
+
+## Batch 65 — December 30, 2026: close two CommandGate retry-bypass gaps
+
+### F-065-01 — Pending command created before identity resolution could become invisible
+
+**Severity:** S1 Critical | **Status:** Corrected on PR #53 branch; exact-head CI running.
+
+The per-character guard used `__unassigned__` while login/score parsing had not yet resolved `char_name`. Once the character name appeared, the gate switched to a character-specific key and no longer checked the unassigned key. An action with an unknown transport outcome dispatched during login could therefore become retryable after identity resolution.
+
+**Repair:** Added `_unconfirmed_store_keys()` so every resolved character checks both its own key and the unassigned fallback key. Evidence-gated reconciliation checks/removes matching entries across both keys. Added a regression that dispatches `buy bread` with no identity, resolves the character as Ayla, and verifies a fresh gate still blocks the duplicate.
+
+### F-065-02 — Equivalent quoted/unquoted command forms could bypass the pending guard
+
+**Severity:** S1 Critical | **Status:** Corrected on PR #53 branch; exact-head CI running.
+
+The pending map used the lowercased command text verbatim. Equivalent MUD commands such as `buy 'bread'` and `buy bread`, or whitespace variants, could produce different keys and evade the guard.
+
+**Repair:** Added `_normalize_unconfirmed_command()` to normalize quote styles, remove command-argument quoting, collapse whitespace, and lowercase the command for pending-state storage and lookup. Reconciliation matches both new canonical keys and legacy raw keys. Added a restart regression proving `buy 'bread'` blocks `buy bread`, and the evidence-gated resolver recognizes the equivalent form.
+
+PR #53 current head: `1c5febfcd3c7ff870ca216ab2ef1837334c39f3f`. Exact-head push run `52893645971` and pull_request run `52893641407` were in progress at the latest check. No pass is claimed until both finish.
+
+### Current branch verification update
+
+- **PR #53:** `1c5febfcd3c7ff870ca216ab2ef1837334c39f3f`; exact-head CI pending after the identity-resolution and command-normalization regressions.
+- **PR #55:** `92cfd46ed52df352e16916c587b20cf319724aec`; exact-head full-suite run `52893125625` was in progress. Several intermediate heads failed while changes were being ported; do not treat them as the current-head result.
+- **PR #60:** Both exact-head push and pull_request runs passed.
+- **PR #61:** Both exact-head push and pull_request runs passed.
+- **PR #59:** Exact-head offline integration passed.
+- No live-game or remort proof is available from these offline checks.
+
