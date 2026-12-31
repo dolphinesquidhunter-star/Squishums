@@ -2521,7 +2521,7 @@ class EquipmentManager:
         sale_price = 0
         sale_cur = "copper"
         m_coin = re.search(
-            r"for\s+([\d,]+)\s+(copper|silver|electrum|gold|platinum)",
+            r"(?:for\s+|(?:gives|hands)\s+you\s+)([\d,]+)\s+(copper|silver|electrum|gold|platinum)(?:\s+coins?)?\b",
             joined,
             re.IGNORECASE,
         )
@@ -2537,6 +2537,18 @@ class EquipmentManager:
                 sale_price,
                 sale_cur,
                 price_kind="sell",
+            )
+
+        if copper_gained <= 0:
+            # Sale is confirmed but the payout amount is missing or unparseable.
+            # Prevent subsequent purchases from trusting a stale wallet balance.
+            self.db.set_kv(
+                "wallet_reconciliation_required",
+                {
+                    "reason": "sale_payout_unavailable",
+                    "item_name": item_name,
+                    "observed_balance": int(self.db.get_character_state().get("total_copper") or 0),
+                },
             )
 
         mstate = self._get_merchant_state(shop_key)
