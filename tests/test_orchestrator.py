@@ -92,7 +92,9 @@ class FakeHunting:
 
     @staticmethod
     def _mob_matches_target(candidate: str, target: str) -> bool:
-        return candidate.strip().lower() == target.strip().lower()
+        def norm(value: str) -> str:
+            return value.strip().lower().removeprefix("a ").removeprefix("an ").removeprefix("the ")
+        return norm(candidate) == norm(target)
 
 
 class FakeSkills:
