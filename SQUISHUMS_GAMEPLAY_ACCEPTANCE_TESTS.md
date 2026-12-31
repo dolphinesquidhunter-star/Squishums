@@ -91,3 +91,12 @@ For each audit finding record: finding ID; severity; location; evidence; associa
 
 ## Completion criteria
 Every audit finding has a traceable disposition; all applicable regression tests pass or have explicit unresolved failures; integrated trials demonstrate verified state changes; live progression claims have actual session evidence. No silent skips, invented mechanics, fabricated results or bypassed safety controls.
+
+
+## Starter departure and first leveling route (required gate)
+
+After Testi's armor has been collected and confirmed by the live `equipment` listing, the character must reach Gurg, request a weapon, confirm the inventory delta, wield it, and verify the wield slot. The bot must then return southwest from the Smithy to the chest room and southwest again to the named Avatar of Hilorex. Bootstrap is not complete until this exact room is confirmed.
+
+From the Avatar, use the exit direction actually reported by `look` (the current test fixture calls it `north`, i.e. the upward route), continue west into the western mob area, discover/confirm mobs, assess their level and danger, and begin safe hunting. Do not attack in the protected Avatar room. For the existing Hobgoblin Keep fixture, expected movement is: Smithy `southwest`, chest `southwest`, Avatar `north`, Outer Courtyard `west`, Western Wing; then consider/kill a suitable orc thief. The live server's reported exit labels take precedence over fixture naming.
+
+Pass requires command-order evidence, verified intermediate room identities, the persisted return-to-Avatar bootstrap step, a safe mob selection, and an actual XP/kill delta. A plan selection or a successful command transport alone is insufficient.
