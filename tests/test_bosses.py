@@ -116,6 +116,17 @@ class TestBossEnginePart2(unittest.TestCase):
         self.assertEqual(danger.expected_burst, 110)
         self.assertTrue(any("area_mobiles:Deadly" in r for r in danger.reasons))
 
+    def test_boss_readiness_block_cache_is_class_scoped(self) -> None:
+        self.db.update_character_vitals(char_name="Kael", class_name="Warrior", level=30)
+        warrior_block = {"mob_name": "a test dragon", "reasons": ["gear"], "ts": 1}
+        self.db.set_class_kv("boss_readiness_blocked", warrior_block)
+        self.db.update_character_vitals(class_name="Ranger", level=1)
+        self.assertIsNone(self.db.get_class_kv("boss_readiness_blocked"))
+        ranger_block = {"mob_name": "a test dragon", "reasons": ["level"], "ts": 2}
+        self.db.set_class_kv("boss_readiness_blocked", ranger_block)
+        self.db.update_character_vitals(class_name="Warrior", level=30)
+        self.assertEqual(self.db.get_class_kv("boss_readiness_blocked"), warrior_block)
+
     def test_shared_mob_counters_do_not_change_personal_kill_level(self) -> None:
         self.db.update_character_vitals(
             char_name="Kael", class_name="Warrior", level=30, hp_cur=300, hp_max=300
