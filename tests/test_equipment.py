@@ -256,7 +256,7 @@ class TestEquipmentManager(unittest.TestCase):
 
         async def transport(cmd: str) -> list[str]:
             sent.append(cmd)
-            if cmd == "buy backpack":
+            if cmd.startswith("buy "):
                 return ["You buy a sturdy leather backpack for 50 gold."]
             if cmd.startswith("put "):
                 return ["You put it in a sturdy leather backpack."]
