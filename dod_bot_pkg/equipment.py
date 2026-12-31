@@ -4675,14 +4675,12 @@ class EquipmentManager:
         inspect_bags: bool = True,
     ) -> dict[str, Any]:
         """Attempt to equip upgrades from best_known_loadout, retrieving unlocked gear from bags first."""
-        inv_names: Optional[set[str]] = None
+        inv_names: set[str] = set()
         if available_item_names is not None:
-            avail_low: Optional[set[str]] = {n.lower() for n in available_item_names}
-        else:
-            avail_low = None
-            if inspect_bags:
-                bag_info = await self.inspect_carried_bags()
-                inv_names = {str(it["name"]).lower() for it in bag_info["inventory"].items}
+            inv_names = {str(n).strip().lower() for n in available_item_names if str(n).strip()}
+        elif inspect_bags:
+            bag_info = await self.inspect_carried_bags()
+            inv_names = {str(it["name"]).strip().lower() for it in bag_info["inventory"].items if str(it.get("name") or "").strip()}
 
         bag_map = self.db.get_kv("carried_bag_contents", {}) or {}
         bag_lookup: dict[str, str] = {}
@@ -4702,11 +4700,9 @@ class EquipmentManager:
         def _is_available(item_name: str) -> bool:
             nl = item_name.lower()
             in_bag = nl in bag_lookup or any(nl in bn or bn in nl for bn in bag_lookup)
-            if avail_low is not None:
-                return nl in avail_low or in_bag
-            if inv_names is not None and inv_names:
-                return nl in inv_names or in_bag
-            return True
+            # Catalogued items are not proof of possession. Only items confirmed in the
+            # current inventory snapshot or a known carried bag may be attempted.
+            return nl in inv_names or in_bag
 
         # If transitioning from an equipped 2H weapon to a multi-piece 1H+(shield/hold/dual_wield) set
         # whose joint score exceeds the 2H weapon, remove the 2H weapon first so individual pieces equip cleanly.
@@ -4746,14 +4742,11 @@ class EquipmentManager:
                         in_bag_kw = bkw
                         break
 
-            if avail_low is not None:
-                if name_low not in avail_low and in_bag_kw is None:
-                    continue
-            elif inv_names is not None and inv_names and name_low not in inv_names and in_bag_kw is None:
+            if not _is_available(name_low):
                 continue
 
             retrieved_from_bag: Optional[str] = None
-            if in_bag_kw is not None and (inv_names is None or name_low not in inv_names):
+            if in_bag_kw is not None and name_low not in inv_names:
                 ret_res = await self.retrieve_bag_item(info["keyword"], in_bag_kw)
                 if not ret_res.get("retrieved"):
                     skipped.append(
