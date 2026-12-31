@@ -780,6 +780,52 @@ class TestAreaLadderAndKnatSurvey(unittest.TestCase):
         self.assertTrue(self.db.get_kv("knat_shopping_done"))
         self.assertFalse(stack["knat"].needs_knat_shopping())
 
+    def test_knat_shopping_retries_incomplete_attempt_after_cooldown(self) -> None:
+        room_key = self.db.upsert_room(23, "Nestor's Shop", "Knat", visited=True)
+        shop_key = self.db.upsert_shop("Nestor", room_key, 23, "Knat", "list")
+        self.db.upsert_shop_item(
+            shop_key,
+            "a scroll of wehesl",
+            15,
+            "gold",
+            1,
+            "unlimited",
+            "[1 15 gold] a scroll of wehesl",
+        )
+        self.db.set_kv("knat_survey_done", True)
+        self.db.update_character_vitals(
+            char_name="Kaelen",
+            class_name="Warrior",
+            level=10,
+            hp_cur=200,
+            hp_max=200,
+            charisma=14,
+            gold=10,
+            room_vnum=23,
+            room_title="Nestor's Shop",
+            room_area="Knat",
+            room_key=room_key,
+        )
+        stack = self._build_stack(lambda _cmd: ["Ok."])
+
+        async def refuse_purchase(**_kwargs):
+            return {"bought": False, "reason": "insufficient_gold"}
+
+        async def no_bank_funds(*_args, **_kwargs):
+            return {"ok": False, "reason": "no_verified_bank"}
+
+        stack["knat"]._attempt_shop_purchase = refuse_purchase
+        stack["knat"].ensure_bank_funds = no_bank_funds
+
+        self.assertTrue(stack["knat"].needs_knat_shopping())
+        result = asyncio.run(stack["knat"].run_knat_shopping(mapper=stack["mapper"]))
+        self.assertTrue(any(x["category"] == "heal_scroll" for x in result["skipped"]))
+        self.assertFalse(self.db.get_kv("knat_shopping_done"))
+        self.assertFalse(stack["knat"].needs_knat_shopping())
+
+        self.clock.advance(1801)
+        self.assertTrue(stack["knat"].needs_knat_shopping())
+
     def test_knat_blacksmith_does_not_clear_repair_flag_on_unconfirmed_response(self) -> None:
         r_smith = self.db.upsert_room(12, "Knat Armory", "Knat", visited=True)
         self.db.upsert_knat_entity(
