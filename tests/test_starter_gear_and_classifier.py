@@ -182,6 +182,7 @@ class TestStarterChestAndSmithy(unittest.TestCase):
 
         out = asyncio.run(run())
         r1 = out["r1"]
+        r2 = out["r2"]
         self.assertTrue(r1["ok"])
         self.assertEqual(r1["listed_count"], 13)
         self.assertEqual(len(r1["items_taken"]), 13)
