@@ -733,6 +733,52 @@ class TestAreaLadderAndKnatSurvey(unittest.TestCase):
         self.assertEqual(rows[0]["item_name"], "a balanced steel longsword")
         self.assertIn("Borin the Blacksmith", rows[0]["shopkeeper"])
 
+    def test_weaponsmith_only_room_is_catalogued_as_a_shop(self) -> None:
+        room_key = self.db.upsert_room(
+            24,
+            "Thrain the Weaponsmith",
+            "Knat",
+            description="Thrain forges blades and spearheads.",
+            mobs_seen=["Thrain the Weaponsmith stands here."],
+            visited=True,
+        )
+        self.db.update_character_vitals(
+            char_name="Kaelen",
+            class_name="Warrior",
+            level=10,
+            hp_cur=200,
+            hp_max=200,
+            charisma=14,
+            gold=300,
+            room_vnum=24,
+            room_title="Thrain the Weaponsmith",
+            room_area="Knat",
+            room_key=room_key,
+        )
+        commands: list[str] = []
+
+        async def transport(cmd: str) -> list[str]:
+            commands.append(cmd)
+            if cmd == "list":
+                return ["[Lv Price] Item", "[ 7 90 gold] a tempered spear"]
+            return ["Ok."]
+
+        stack = self._build_stack(transport)
+        result = asyncio.run(
+            stack["knat"]._inspect_knat_room(
+                room_key,
+                lines=["Thrain the Weaponsmith stands here.", "Thrain forges blades and spearheads."],
+                start_hp=200,
+            )
+        )
+
+        self.assertIn("list", commands)
+        self.assertTrue(any(str(x).startswith("shop:") for x in result["entities"]))
+        self.assertEqual(
+            self.db.conn.execute("SELECT COUNT(*) FROM shop_items").fetchone()[0],
+            1,
+        )
+
     def test_planner_schedules_knat_shopping_once_after_shop_survey(self) -> None:
         room_key = self.db.upsert_room(22, "Knat Square", "Knat", visited=True)
         shop_key = self.db.upsert_shop("Borin", room_key, 22, "Knat", "list")
