@@ -35,7 +35,7 @@ from dod_bot_pkg.config import BotConfig
 from dod_bot_pkg.db import BotDatabase, utc_now_iso
 from dod_bot_pkg.mapper import STANDARD_DIRS, detect_quest_clerk_info, find_shortest_path, normalize_area_name
 from dod_bot_pkg.parser import IN_BANK_RE, strip_ansi
-from dod_bot_pkg.supplies import normalize_currency_to_copper
+from dod_bot_pkg.supplies import SHOP_BUY_REFUSE_RE, execute_buy_exact, normalize_currency_to_copper
 
 logger = logging.getLogger("dod_ladder")
 
@@ -1586,7 +1586,12 @@ class KnatSurveyManager:
                         return {"bought": False, "reason": "travel_failed"}
 
         try:
-            res = await self.gate.send(f"buy {keyword}", cooldown_key=f"knat:buy:{keyword.lower()}:{refusals}")
+            res, command_used, shop_closed = await execute_buy_exact(
+                self.gate,
+                item_name,
+                keyword,
+                cooldown_key=f"knat:buy:{keyword.lower()}:{refusals}",
+            )
         except FailedActionError as exc:
             self.db.record_knat_budget_entry(
                 item_name=item_name,
@@ -1601,10 +1606,10 @@ class KnatSurveyManager:
             )
             return {"bought": False, "reason": str(exc)}
 
-        joined = "\n".join(strip_ansi(l) for l in res.lines).lower()
+        joined = "\n".join(strip_ansi(l) for l in (res.lines or [])).lower() if res else ""
         refused_phrases = ("cannot afford", "can't afford", "don't sell", "do not sell", "cannot carry", "too heavy", "not enough", "haven't got", "no such item")
-        if res.outcome != "ok" or any(p in joined for p in refused_phrases):
-            why = res.failure_reason or joined.strip() or res.outcome
+        if shop_closed or not res or res.outcome != "ok" or SHOP_BUY_REFUSE_RE.search(joined) or any(p in joined for p in refused_phrases):
+            why = ("shop_closed" if shop_closed else (res.failure_reason or joined.strip() or res.outcome if res else "buy_unconfirmed"))
             self.db.record_knat_budget_entry(
                 item_name=item_name,
                 category=category,
