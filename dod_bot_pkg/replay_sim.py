@@ -2083,8 +2083,8 @@ def _scenario_combat_win_and_damage_verbs(ledger_db: Optional[BotDatabase], seed
         try:
             world.bind_brain(brain)
             _seed_world_graph_into_brain(brain, world, visited_vnums=(3001, 3002, 3004))
-            brain.db.set_kv("active_hunt_target", "A cave goblin")
-            brain.db.set_kv("active_hunt_keyword", "goblin")
+            brain.db.set_class_kv("active_hunt_target", "A cave goblin")
+            brain.db.set_class_kv("active_hunt_keyword", "goblin")
             # Ensure goblin room has verified mob entry
             brain.db.record_mob_spawn("A cave goblin", "3004::Dimly Lit Cavern::Goblin Caves", 3004, "Goblin Caves")
 
@@ -2741,8 +2741,8 @@ def _scenario_seeded_chaos_endurance(ledger_db: Optional[BotDatabase], seed: int
             try:
                 world.bind_brain(brain)
                 _seed_world_graph_into_brain(brain, world, visited_vnums=(3001, 3002, 3004))
-                brain.db.set_kv("active_hunt_target", "A cave goblin")
-                brain.db.set_kv("active_hunt_keyword", "goblin")
+                brain.db.set_class_kv("active_hunt_target", "A cave goblin")
+                brain.db.set_class_kv("active_hunt_keyword", "goblin")
                 brain.db.record_mob_spawn("A cave goblin", "3004::Dimly Lit Cavern::Goblin Caves", 3004, "Goblin Caves")
                 brain.db.upsert_consumable(item_key="a healing potion", item_name="a healing potion", keyword="potion", item_type="potion", role="healing", effects=["heal"], count=1, identified=True)
                 brain.db.upsert_consumable(item_key="a loaf of bread", item_name="a loaf of bread", keyword="bread", item_type="food", role="food", count=1, identified=True)
