@@ -330,6 +330,85 @@ class TestEquipmentManager(unittest.TestCase):
         self.assertTrue(any(s.get("name") == "a level-gated silver breastplate" for s in result["skipped"]))
         self.assertEqual(sent, ["inventory"])
 
+    def test_loot_pickup_requires_positive_server_confirmation(self) -> None:
+        sent: list[str] = []
+
+        async def transport(cmd: str) -> list[str]:
+            sent.append(cmd)
+            if cmd == "get sword":
+                return ["Ok."]
+            return []
+
+        gate = CommandGate(self.db, transport, clock=self.clock)
+        surv = SurvivalPlanner(self.db, gate, clock=self.clock)
+        eq = EquipmentManager(self.db, gate, surv)
+
+        result = asyncio.run(eq.pickup_and_identify_loot("a battered sword", mob_name="goblin"))
+
+        self.assertFalse(result["picked_up"])
+        self.assertFalse(result["identified"])
+        self.assertEqual(result["reason"], "get_failed")
+        self.assertEqual(sent, ["get sword"])
+        self.assertEqual(
+            self.db.conn.execute("SELECT COUNT(*) FROM mob_drops").fetchone()[0],
+            0,
+        )
+
+    def test_corpse_loot_generic_acknowledgement_falls_back_without_false_pickup(self) -> None:
+        sent: list[str] = []
+
+        async def transport(cmd: str) -> list[str]:
+            sent.append(cmd)
+            if cmd == "get sword corpse":
+                return ["Ok."]
+            if cmd == "get sword":
+                return ["You don't see that here."]
+            return []
+
+        gate = CommandGate(self.db, transport, clock=self.clock)
+        surv = SurvivalPlanner(self.db, gate, clock=self.clock)
+        eq = EquipmentManager(self.db, gate, surv)
+
+        result = asyncio.run(
+            eq.pickup_and_identify_loot(
+                "a battered sword",
+                mob_name="goblin",
+                from_corpse=True,
+            )
+        )
+
+        self.assertFalse(result["picked_up"])
+        self.assertEqual(result["reason"], "get_failed")
+        self.assertEqual(sent, ["get sword corpse", "get sword"])
+        self.assertEqual(
+            self.db.conn.execute("SELECT COUNT(*) FROM mob_drops").fetchone()[0],
+            0,
+        )
+
+    def test_loot_pickup_accepts_explicit_get_confirmation(self) -> None:
+        sent: list[str] = []
+
+        async def transport(cmd: str) -> list[str]:
+            sent.append(cmd)
+            if cmd == "get sword":
+                return ["You get a battered sword."]
+            if cmd.startswith("examine ") or cmd.startswith("identify "):
+                return ["You see nothing special."]
+            return []
+
+        gate = CommandGate(self.db, transport, clock=self.clock)
+        surv = SurvivalPlanner(self.db, gate, clock=self.clock)
+        eq = EquipmentManager(self.db, gate, surv)
+
+        result = asyncio.run(eq.pickup_and_identify_loot("a battered sword", mob_name="goblin"))
+
+        self.assertTrue(result["picked_up"])
+        self.assertEqual(sent[0], "get sword")
+        self.assertEqual(
+            self.db.conn.execute("SELECT COUNT(*) FROM mob_drops").fetchone()[0],
+            1,
+        )
+
     def test_individual_repair_requires_positive_confirmation(self) -> None:
         self.db.set_kv(
             "damaged_worn_items",
