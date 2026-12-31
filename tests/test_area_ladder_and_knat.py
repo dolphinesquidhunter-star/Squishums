@@ -691,7 +691,10 @@ class TestAreaLadderAndKnatSurvey(unittest.TestCase):
             description="A small iron chest sits here. Smoke drifts from the Smithy to the northeast.",
             visited=True,
         )
-        stack = self._build_stack()
+        async def transport(_cmd: str) -> list[str]:
+            return ["Ok."]
+
+        stack = self._build_stack(transport)
 
         result = asyncio.run(
             stack["knat"]._inspect_knat_room(
