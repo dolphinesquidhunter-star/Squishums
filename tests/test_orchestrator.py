@@ -332,6 +332,59 @@ class TestOrchestratorAndLogin(unittest.TestCase):
         self.assertFalse(result.get("outcome", {}).get("executed", True))
         self.assertEqual(result.get("outcome", {}).get("outcome"), "no_target")
 
+    def test_new_engagement_fails_closed_when_fresh_target_verifier_is_missing(self) -> None:
+        self.db.update_character_vitals(
+            char_name="Lyra",
+            level=10,
+            hp_cur=100,
+            hp_max=100,
+            room_vnum=1716,
+            room_area="Midgaard",
+            room_key="1716::Temple Square::Midgaard",
+            xp_cur=1000,
+        )
+        self.db.set_kv("active_hunt_target", "a goblin")
+        sent: list[str] = []
+
+        async def transport(cmd: str) -> list[str]:
+            sent.append(cmd)
+            return []
+
+        gate = CommandGate(self.db, transport, clock=self.clock)
+        fake_combat = FakeCombat()
+        orch = BotOrchestrator(
+            db=self.db,
+            gate=gate,
+            survival=FakeSurvival(),
+            combat=fake_combat,
+            skills=FakeSkills(),
+            equipment=FakeEquipment(),
+            mapper=FakeMapper(),
+            catalogue=FakeCatalogue(),
+            planner=FakePlanner([
+                PlannedTask(
+                    task_type="hunting",
+                    category="hunting",
+                    reason="Continue persisted goblin hunt",
+                    target="goblin",
+                    metadata={"mob_name": "a goblin"},
+                )
+            ]),
+            hunting=None,
+            clock=self.clock,
+        )
+        orch.start("#botstart")
+        result = asyncio.run(orch.step_once())
+        self.assertEqual(result["task"], "hunting")
+        self.assertEqual(fake_combat.calls, [])
+        self.assertEqual(sent, [])
+        self.assertEqual(
+            result.get("outcome", {}).get("reason"),
+            "fresh_target_verifier_unavailable",
+        )
+        self.assertFalse(result.get("outcome", {}).get("executed", True))
+        self.assertEqual(result.get("outcome", {}).get("outcome"), "no_target")
+
     def test_botstop_halts_within_one_second_and_sends_nothing_while_stopped(self) -> None:
         sent: list[str] = []
         emitted: list[dict[str, Any]] = []
