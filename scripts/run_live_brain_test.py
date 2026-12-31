@@ -68,17 +68,20 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
         brain.db.update_character_vitals(char_name=research_name)
 
     send_times: list[float] = []
+    send_lock = asyncio.Lock()
     original_send = brain.gate.send
 
     async def paced_gate_send(*call_args: Any, **call_kwargs: Any) -> Any:
-        # Pace ALL CommandGate traffic, including login and inspection commands.
-        now = time.monotonic()
-        if send_times:
-            wait = 2.0 - (now - send_times[-1])
-            if wait > 0:
-                await asyncio.sleep(wait)
-        send_times.append(time.monotonic())
-        return await original_send(*call_args, **call_kwargs)
+        # Serialize ALL CommandGate traffic so concurrent startup/orchestrator
+        # tasks cannot race the two-second minimum interval.
+        async with send_lock:
+            now = time.monotonic()
+            if send_times:
+                wait = 2.0 - (now - send_times[-1])
+                if wait > 0:
+                    await asyncio.sleep(wait)
+            send_times.append(time.monotonic())
+            return await original_send(*call_args, **call_kwargs)
 
     brain.gate.send = paced_gate_send
     report: dict[str, Any] = {
@@ -198,6 +201,8 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
             max_fetches=None,
         )
         report["help_crawl"] = help_crawl
+        report["knowledge_readiness_after_crawl"] = brain.inspect_persistent_knowledge()
+        report["world_intelligence_after_crawl"] = brain.world_intel.get_summary()
 
         # Continue on the SAME authenticated socket: enable the explicitly
         # test-only autonomous path, run BotBrain's normal startup sequence,
@@ -227,6 +232,7 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
             "panel_alert": str(orch.panel_alert or ""),
             "supervisor": orch.supervisor.status_fields() if orch.supervisor is not None else {},
         }
+        report["decision_history"] = list(orch.decision_history)[-100:]
         report["post_autonomy_state"] = brain.db.get_character_state()
         report["equipped_gear_after_autonomy"] = brain.db.get_equipped_gear()
         report["autonomous_evidence"] = {
@@ -313,6 +319,27 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
                 status_task.cancel()
         except Exception:
             pass
+        try:
+            conn = brain.db.conn
+            report["final_database_validation"] = {
+                "integrity_check": conn.execute("PRAGMA integrity_check").fetchone()[0],
+                "foreign_key_violations": len(conn.execute("PRAGMA foreign_key_check").fetchall()),
+                "table_counts": {
+                    table: int(conn.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0])
+                    for table in (
+                        "command_captures", "command_log", "raw_logs", "decision_traces",
+                        "telnet_capture_events", "research_sessions", "research_raw_observations",
+                        "unknown_lines", "knowledge_claims", "verification_ledger",
+                        "hlist_manifest", "help_topics", "rooms", "room_exits",
+                        "equipped_gear", "inventory_items", "combat_logs",
+                    )
+                },
+            }
+            report["final_character_state"] = brain.db.get_character_state()
+            if session is not None:
+                report["research_session_final"] = brain.db.get_research_session(session.session_id)
+        except Exception as exc:
+            report["final_database_validation_error"] = f"{type(exc).__name__}: {str(exc)[:300]}"
         try:
             brain.db.conn.close()
         except Exception:
