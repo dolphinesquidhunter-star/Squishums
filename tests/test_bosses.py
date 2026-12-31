@@ -155,6 +155,10 @@ class TestBossEnginePart2(unittest.TestCase):
             char_name="Kael", class_name="Warrior", level=30, hp_cur=300, hp_max=300
         )
         self.db.record_kill("Ankheg", None, None, "Dragon Spire", xp_gained=700, time_to_kill_sec=12.0)
+        self.db.insert_farm_stat(
+            mob_name="Ankheg", char_class="Warrior", char_level=30, kills=2,
+            xp_gained=1400, duration_sec=60, hp_lost=80, heals_used=1,
+        )
         gate = CommandGate(self.db, transport, clock=self.clock)
         survival = SurvivalPlanner(self.db, gate, clock=self.clock)
         bosses = BossEngine(self.db, gate, survival, clock=self.clock)
@@ -162,6 +166,7 @@ class TestBossEnginePart2(unittest.TestCase):
 
         self.db.update_character_vitals(char_name="Kael", class_name="Ranger", level=30)
         self.assertIsNone(bosses.measure_ankheg_xp_per_kill())
+        self.assertEqual(self.db.get_farm_stats("Ankheg"), [])
 
     def test_combat_history_isolated_by_character_and_class(self) -> None:
         self.db.update_character_vitals(
