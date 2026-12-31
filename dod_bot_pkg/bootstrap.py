@@ -955,6 +955,8 @@ class BootstrapManager:
                     detail={"path_taken": path_taken},
                 )
                 return {"step": "return_to_avatar", "status": "failed", "reason": reason}
+            if self.is_avatar_of_hilorex_room_match(title, text):
+                break
 
         summary = f"Returned to Avatar of Hilorex via {' -> '.join(path_taken)}."
         self.db.upsert_bootstrap_step(
