@@ -855,10 +855,11 @@ def compare_class_race_profiles(
     strategy_rows: list[dict[str, Any]],
 ) -> dict[str, Any]:
     """Compare isolated research characters grouped by class/race combination."""
-    by_char_strats: dict[str, list[dict[str, Any]]] = {}
+    by_char_strats: dict[tuple[str, str], list[dict[str, Any]]] = {}
     for row in strategy_rows:
         ck = str(row.get("char_key") or "").lower()
-        by_char_strats.setdefault(ck, []).append(row)
+        class_race = str(row.get("class_race_key") or "").strip()
+        by_char_strats.setdefault((ck, class_race), []).append(row)
 
     per_character: list[dict[str, Any]] = []
     groups: dict[str, list[dict[str, Any]]] = {}
@@ -872,7 +873,7 @@ def compare_class_race_profiles(
         kills = int(p.get("total_kills") or 0)
         deaths = int(p.get("total_deaths") or 0)
         char_strats = sorted(
-            by_char_strats.get(ck, []),
+            by_char_strats.get((ck, combo), []),
             key=lambda r: (-float(r.get("adaptive_score") or 0.0), -int(r.get("attempts") or 0)),
         )
         entry = {
