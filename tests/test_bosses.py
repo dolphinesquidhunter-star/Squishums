@@ -203,6 +203,37 @@ class TestBossEnginePart2(unittest.TestCase):
         self.db.conn.commit()
         self.assertEqual(self.db.get_boss_fights("a red dragon"), [])
 
+    def test_ankheg_farm_window_and_history_are_character_class_scoped(self) -> None:
+        self.db.update_character_vitals(char_name="Dracul", class_name="Vampire", level=18)
+        gate = CommandGate(self.db, lambda c: asyncio.sleep(0, result=[]), clock=self.clock)
+        survival = SurvivalPlanner(self.db, gate, clock=self.clock)
+        bosses = BossEngine(
+            self.db, gate, survival, clock=self.clock,
+            ankheg_farm_window_min=14, ankheg_farm_window_max=22,
+        )
+        self.db.insert_farm_stat(
+            mob_name="Ankheg", char_class="Vampire", char_level=18,
+            kills=1, xp_gained=0, duration_sec=60, hp_lost=100,
+            heals_used=4, outcome="death", stop_reason="character_died",
+        )
+        self.assertEqual(len(self.db.get_farm_stats("Ankheg")), 1)
+        self.assertEqual(bosses.get_ankheg_farm_window(), (19, 22))
+        self.db.set_class_kv("ankheg_farm_window", {"min_level": 20, "max_level": 21})
+
+        self.db.update_character_vitals(char_name="AltHunter", class_name="Warrior", level=18)
+        self.assertEqual(self.db.get_farm_stats("Ankheg"), [])
+        self.assertEqual(bosses.get_ankheg_farm_window(), (14, 22))
+        self.db.insert_farm_stat(
+            mob_name="Ankheg", char_class="Warrior", char_level=18,
+            kills=3, xp_gained=300, duration_sec=60, hp_lost=20,
+            heals_used=0, outcome="completed",
+        )
+        self.assertEqual(len(self.db.get_farm_stats("Ankheg")), 1)
+
+        self.db.update_character_vitals(char_name="Dracul", class_name="Vampire", level=18)
+        self.assertEqual(self.db.get_farm_stats("Ankheg")[0]["outcome"], "death")
+        self.assertEqual(bosses.get_ankheg_farm_window(), (20, 21))
+
     def test_dynamic_flee_threshold_rises_with_burst_and_heal_before_flee(self) -> None:
         self.assertEqual(BossEngine.compute_dynamic_flee_hp_pct(10, 200), 0.35)
         self.assertEqual(BossEngine.compute_dynamic_flee_hp_pct(55, 200), 0.55)
