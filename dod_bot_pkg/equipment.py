@@ -4356,8 +4356,7 @@ class EquipmentManager:
                         if not (ev.identified and ev.usable and ev.slot and ev.slot.lower() == slot):
                             continue
                         cur_str = str(offer.get("currency") or "gold").lower()
-                        mult = 500 if "plat" in cur_str else (100 if "gold" in cur_str else (10 if "silv" in cur_str else 1))
-                        cost_c = int(offer.get("price") or 0) * mult
+                        cost_c = normalize_currency_to_copper(int(offer.get("price") or 0), cur_str)
                         if cost_c <= eff_copper - est_cost:
                             best_shop_step = {
                                 "slot": slot,
@@ -4898,8 +4897,8 @@ class EquipmentManager:
                 if not supplies.can_afford(price, currency):
                     continue
             else:
-                mult = 500 if "plat" in currency else (100 if "gold" in currency else (10 if "silv" in currency else 1))
-                if price > 0 and eff_copper < price * mult:
+                price_copper = normalize_currency_to_copper(price, currency)
+                if price > 0 and eff_copper < price_copper:
                     continue
 
             matches = self.db.find_items_by_name_or_keyword(row["item_name"])
