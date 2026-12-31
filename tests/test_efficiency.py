@@ -75,6 +75,31 @@ class TestEfficiencyPart1(unittest.TestCase):
         self.assertFalse(by_mob["a crystal stag"]["repeat_penalized"])
         self.assertGreater(by_mob["a crystal stag"]["xp_per_minute"], by_mob["a woodland sprite"]["xp_per_minute"])
 
+    def test_zero_or_unobserved_xp_does_not_create_false_repeat_penalty(self) -> None:
+        room = self.db.upsert_room(4100, "Old Field", "Vale", visited=True)
+        self.db.upsert_area("Vale", "{ 1 20} Author Vale", rec_min_level=1, rec_max_level=20)
+        self.db.update_character_vitals(
+            char_name="Alden",
+            class_name="Warrior",
+            level=10,
+            room_area="Vale",
+            room_key=room,
+        )
+        # One legacy zero/unobserved row must not dilute the positive XP average
+        # or be mistaken for a repeat-kill XP penalty.
+        self.db.record_kill("a delayed rat", room, 4100, "Vale", xp_gained=600, time_to_kill_sec=5.0)
+        self.db.record_kill("a delayed rat", room, 4100, "Vale", xp_gained=0, time_to_kill_sec=5.0)
+        # A mob explicitly observed to yield zero XP at this level is not a target.
+        self.db.record_kill("a noxp wisp", room, 4100, "Vale", xp_gained=0, time_to_kill_sec=2.0)
+        self.db.record_mob_zero_xp("a noxp wisp", 10)
+
+        ranked = LearningEngine(self.db, clock=self.clock).rank_targets_by_xp_per_minute(player_level=10)
+        by_mob = {row["mob_name"]: row for row in ranked}
+        self.assertIn("a delayed rat", by_mob)
+        self.assertEqual(by_mob["a delayed rat"]["raw_avg_xp"], 600.0)
+        self.assertFalse(by_mob["a delayed rat"]["repeat_penalized"])
+        self.assertNotIn("a noxp wisp", by_mob)
+
     def test_no_delay_in_combat_or_prompt_wait_and_stops_score_look_polling(self) -> None:
         cfg = BotConfig(
             db_path=str(Path(self.tmp.name) / "brain_eff.db"),
