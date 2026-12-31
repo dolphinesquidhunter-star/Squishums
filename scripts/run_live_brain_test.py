@@ -220,7 +220,8 @@ async def monitor_until_target_level(
         "max_seconds": max_seconds,
         "max_idle_seconds": max_idle_seconds,
         "max_commands": max_commands,
-        "max_deaths": max_deaths,\n        "death_limit_enabled": max_deaths is not None,
+        "max_deaths": max_deaths,
+        "death_limit_enabled": max_deaths is not None,
         "commands_used": max(0, final_telemetry["command_log_count"] - baseline_command_count),
         "deaths_during_window": max(
             0,
