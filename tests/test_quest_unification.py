@@ -505,5 +505,46 @@ class TestQuestUnification(unittest.TestCase):
         self.assertEqual(row_echo["answer"], "echo")
 
 
+    def test_questmaster_completion_rejects_unrelated_reward_or_congratulations_text(self) -> None:
+        r_town, _ = self._seed_world_and_help()
+        response = ["You receive 25 gold for your bravery."]
+
+        async def transport(cmd: str) -> list[str]:
+            if cmd == "quest request":
+                return [
+                    "Questmaster tells you, 'Slay an elder acolyte within Sunvale.'",
+                    "You may find this foe in the vicinity of Sunken Shrine.",
+                ]
+            if cmd == "quest complete":
+                return list(response)
+            return ["Ok."]
+
+        gate = CommandGate(self.db, transport, clock=self.clock)
+        surv = SurvivalPlanner(self.db, gate, clock=self.clock)
+        qm = QuestManager(self.db, gate, surv, quest_report_path=str(self.report_path))
+        req = asyncio.run(qm.request_questmaster_quest(room_key=r_town))
+        self.assertTrue(req["accepted"])
+        quest_name = req["quest"]
+
+        for weak_reply in (
+            ["You receive 25 gold for your bravery."],
+            ["Questmaster says a reward will be available later."],
+            ["Congratulations on your progress!"],
+        ):
+            with self.subTest(reply=weak_reply):
+                response[:] = weak_reply
+                self.clock.advance(3600.0)
+                result = asyncio.run(qm.complete_questmaster_quest(quest_name=quest_name))
+                self.assertFalse(result["completed"])
+                self.assertEqual(self.db.get_quest(quest_name)["status"], "in_progress")
+
+        response[:] = ["Questmaster congratulates you! You receive 25 quest points and 2000 gold!"]
+        self.clock.advance(3600.0)
+        result = asyncio.run(qm.complete_questmaster_quest(quest_name=quest_name))
+        self.assertTrue(result["completed"])
+        self.assertEqual(self.db.get_quest(quest_name)["status"], "completed")
+
+
+
 if __name__ == "__main__":
     unittest.main()
