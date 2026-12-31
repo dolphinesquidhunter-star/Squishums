@@ -914,7 +914,15 @@ class BotBrain:
             and self._dev_research_telnet.is_connected()
         ):
             raise RuntimeError("simultaneous_transport_forbidden:dev_telnet_active")
-        if getattr(self, "orchestrator", None) is not None and self.orchestrator.running:
+        same_research_session_reconnect = bool(
+            research_session is not None
+            and research_session is self._dev_research_session
+        )
+        if (
+            getattr(self, "orchestrator", None) is not None
+            and self.orchestrator.running
+            and not same_research_session_reconnect
+        ):
             raise RuntimeError("simultaneous_transport_forbidden:autonomous_gameplay_running")
         self._dev_research_telnet = client
         self._dev_research_session = research_session
