@@ -1385,7 +1385,19 @@ class RiddleSolver:
             try:
                 res = await self.gate.send(cmd, cooldown_key=f"riddle:{norm[:40]}:{known_answer.lower()}")
             except FailedActionError as exc:
-                return {"solved": False, "answer": None, "reason": str(exc), "attempts": []}
+                self.db.upsert_riddle(
+                    text=clean_text,
+                    normalized_text=norm,
+                    source=source,
+                    needs_review=True,
+                )
+                return {
+                    "solved": False,
+                    "answer": None,
+                    "needs_review": True,
+                    "reason": str(exc),
+                    "attempts": [known_answer.strip()],
+                }
 
             if res.outcome == "ok" and self.is_success_reply(res.lines):
                 updated = self.db.upsert_riddle(
@@ -1487,12 +1499,12 @@ class RiddleSolver:
             try:
                 res = await self.gate.send(cmd, cooldown_key=f"riddle:{norm[:40]}:{cand}")
             except FailedActionError as exc:
-                failed_lower.add(cand.lower())
+                # A transport failure leaves the answer outcome unknown; do not
+                # poison the failed-answer list or try a different guess.
                 self.db.upsert_riddle(
                     text=clean_text,
                     normalized_text=norm,
                     source=source,
-                    failed_answers=[cand],
                     needs_review=True,
                 )
                 return {
