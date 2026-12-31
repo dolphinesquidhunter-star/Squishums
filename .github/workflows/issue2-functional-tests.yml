@@ -185,7 +185,7 @@ jobs:
           timeout 600s python -m unittest discover -s tests -v > full-suite.log 2>&1
           test_status=$?
           echo "=== Python unittest failure summary ==="
-          grep -E '^(FAIL|ERROR):|^Ran [0-9]+ tests|^FAILED \\(|^OK \\(|^Traceback|^AssertionError|^ImportError|^AttributeError|^TypeError|^sqlite3\\.' full-suite.log | tail -n 300 || true
+          grep -E '^(FAIL|ERROR):|^Ran [0-9]+ tests|^FAILED \(|^OK \(|^Traceback|^AssertionError|^ImportError|^AttributeError|^TypeError|^sqlite3\.' full-suite.log | tail -n 300 || true
           echo "=== Last 120 lines of full suite log ==="
           tail -n 120 full-suite.log || true
           exit "$test_status"
