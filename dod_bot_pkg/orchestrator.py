@@ -1233,15 +1233,8 @@ class BotOrchestrator:
         """Execute the mapped starter chest/smithy routine at its verified room VNUM."""
         if self.equipment is None or self.is_stopped() or player_state.get("in_combat"):
             return None
-        if self.supervisor is not None:
-            if self.supervisor.mode in ("BLOCKED", "RECOVERING"):
-                return None
-            try:
-                recovery = self.supervisor.evaluate_recovery_needed(player_state)
-                if recovery.get("needs_recovery"):
-                    return None
-            except Exception:
-                return None
+        if self.supervisor is not None and self.supervisor.mode in ("BLOCKED", "RECOVERING"):
+            return None
         try:
             level = int(player_state.get("level") or 0)
             room_vnum = int(player_state.get("room_vnum") or 0)
@@ -1517,10 +1510,6 @@ class BotOrchestrator:
             "thirst", "rest", "cast_heal", "alert_prompt_max_hp",
             "supplies_restock",
         }
-        if plan is None or plan.task_type not in survival_priority_tasks:
-            starter_action = await self._run_starter_room_equipment_action(player_state)
-            if starter_action is not None:
-                return starter_action
         if plan is None or plan.task_type == "idle":
             if self.supervisor is not None and self.supervisor.mode == "BLOCKED":
                 cur_area = str(player_state.get("room_area") or "").strip().lower()
@@ -1691,6 +1680,11 @@ class BotOrchestrator:
                 m_mode, m_act = self.supervisor.map_task_to_activity(plan.task_type, plan.metadata)
                 self.supervisor.mode = m_mode
                 self.supervisor.activity = m_act
+
+        if plan.task_type not in survival_priority_tasks:
+            starter_action = await self._run_starter_room_equipment_action(player_state)
+            if starter_action is not None:
+                return starter_action
 
         self.current_task = plan.task_type
         self.current_reason = plan.reason
