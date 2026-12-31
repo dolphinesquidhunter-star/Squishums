@@ -203,6 +203,21 @@ class TestBossEnginePart2(unittest.TestCase):
         self.db.conn.commit()
         self.assertEqual(self.db.get_boss_fights("a red dragon"), [])
 
+        # With no active identity, NULL-provenance legacy rows must remain invisible.
+        self.db.record_mob_encounter(
+            mob_name="a red dragon", outcome="death",
+            attribute_to_current_character=False,
+        )
+        self.db.conn.execute(
+            "UPDATE character_state SET char_name = NULL, class_name = NULL WHERE id = 1"
+        )
+        self.db.conn.commit()
+        self.assertEqual(self.db.get_mob_encounters("a red dragon"), [])
+        self.assertEqual(self.db.get_boss_fights("a red dragon"), [])
+        self.assertIsNone(self.db.get_latest_loss_for_mob("a red dragon"))
+        profile = self.db.get_mob_combat_profile("a red dragon", player_level=30, gear_score=100.0)
+        self.assertFalse(profile["has_encounter_records"])
+
     def test_dynamic_flee_threshold_rises_with_burst_and_heal_before_flee(self) -> None:
         self.assertEqual(BossEngine.compute_dynamic_flee_hp_pct(10, 200), 0.35)
         self.assertEqual(BossEngine.compute_dynamic_flee_hp_pct(55, 200), 0.55)
