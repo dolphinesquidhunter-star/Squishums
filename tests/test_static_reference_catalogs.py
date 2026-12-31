@@ -120,6 +120,40 @@ class TestStaticReferenceCatalogs(unittest.TestCase):
         )
         self.assertEqual(len(self.db.get_riddles()), 1)
 
+    def test_quest_giver_and_active_quest_database_apis_round_trip(self) -> None:
+        room_key = self.db.upsert_room(1716, "Temple Square", "Knat")
+        self.db.upsert_quest_giver(
+            room_key=room_key,
+            mob_name="Knat",
+            area="Knat",
+            trigger_text="quest request",
+            requested_phrase="I seek a quest",
+        )
+        givers = self.db.get_quest_givers("Knat")
+        self.assertEqual(len(givers), 1)
+        self.assertEqual(givers[0]["mob_name"], "Knat")
+        self.assertEqual(self.db.get_quest_giver_by_room(room_key)["mob_name"], "Knat")
+        self.db.mark_quest_giver_used(room_key)
+        self.assertTrue(self.db.get_quest_giver_by_room(room_key)["last_used"])
+
+        self.db.mark_room_quest_hub(room_key, False)
+        self.assertEqual(self.db.get_quest_hub_rooms(), [])
+        self.db.mark_room_quest_hub(room_key, True)
+        self.assertEqual(self.db.get_quest_hub_rooms()[0]["room_key"], room_key)
+
+        now = "2026-12-30T00:00:00+00:00"
+        self.db.conn.executemany(
+            "INSERT INTO quests (name, raw_line, captured_at, status) VALUES (?, ?, ?, ?)",
+            [
+                ("Pending Quest", "pending fixture", now, "pending"),
+                ("Active Quest", "active fixture", now, "in_progress"),
+                ("Completed Quest", "completed fixture", now, "completed"),
+            ],
+        )
+        self.db.conn.commit()
+        active = self.db.get_active_quests()
+        self.assertEqual({q["name"] for q in active}, {"Pending Quest", "Active Quest"})
+
     def test_existing_quest_catalog_links_remain_maintainable_without_help_importers(self) -> None:
         manager = QuestCatalogManager(self.db)
         self.assertEqual(manager.link_all_catalog_quests(), 0)
