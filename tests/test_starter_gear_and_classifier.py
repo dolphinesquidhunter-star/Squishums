@@ -167,6 +167,7 @@ class TestStarterChestAndSmithy(unittest.TestCase):
         self.assertEqual(result["listed_count"], 1)
         self.assertEqual(result["items_taken"], [])
         self.assertNotIn("wear shirt", sent)
+        self.assertEqual(sent.count("get shirt chest"), 1)
         self.assertEqual(self.db.get_equipped_gear(), [])
         lessons = self.db.get_lesson(
             "equipment:Academy of Hilorex:1731::Armor Room::Academy of Hilorex:psionicist:L2",
