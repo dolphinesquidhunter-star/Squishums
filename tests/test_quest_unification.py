@@ -536,7 +536,7 @@ class TestQuestUnification(unittest.TestCase):
                 self.clock.advance(3600.0)
                 result = asyncio.run(qm.complete_questmaster_quest(quest_name=quest_name))
                 self.assertFalse(result["completed"])
-                self.assertEqual(self.db.get_quest(quest_name)["status"], "in_progress")
+                self.assertEqual(self.db.get_quest(quest_name)["status"], "pending")
 
         response[:] = ["Questmaster congratulates you! You receive 25 quest points and 2000 gold!"]
         self.clock.advance(3600.0)
