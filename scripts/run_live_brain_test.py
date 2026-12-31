@@ -20,7 +20,12 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from typing import Any
 
-from dod_bot_pkg.config import BotConfig
+from dod_bot_pkg.config import (
+    ActiveCharacterSession,
+    BotConfig,
+    CharacterCredentials,
+    CharacterProfile,
+)
 from dod_bot_pkg.dev_research import (
     DevTelnetResearchSession,
     check_dev_research_readiness,
@@ -39,6 +44,28 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
         env_file=args.env_file,
     )
     brain = BotBrain(cfg)
+    # BotBrain's normal startup loader intentionally reads local profiles/.env.
+    # The CI runner receives its research credentials as process environment
+    # variables, so explicitly bind that one authorized research identity here.
+    research_name = str(os.environ.get("DOD_RESEARCH_CHAR_NAME") or "").strip()
+    research_password = str(os.environ.get("DOD_RESEARCH_CHAR_PASSWORD") or "")
+    if research_name and research_password:
+        prior_trusted = getattr(brain.session, "trusted_players", frozenset())
+        brain.session = ActiveCharacterSession(
+            profile=CharacterProfile(
+                profile_id="live_test_research",
+                name=research_name,
+            ),
+            credentials=CharacterCredentials(
+                account_or_name=research_name,
+                password=research_password,
+            ),
+            trusted_players=frozenset(prior_trusted),
+        )
+        # This runner always uses an isolated CI database, never a user's
+        # private populated database.
+        brain.db.update_character_vitals(char_name=research_name)
+
     send_times: list[float] = []
     original_send = brain.gate.send
 
