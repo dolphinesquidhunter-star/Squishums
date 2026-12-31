@@ -779,9 +779,30 @@ class TestAreaLadderAndKnatSurvey(unittest.TestCase):
             1,
         )
 
+    def test_shop_upsert_refreshes_area_and_room_metadata(self) -> None:
+        room_key = self.db.upsert_room(26, "Knat Smithy", "Temple of Knat", visited=True)
+        shop_key = self.db.upsert_shop("Borin", room_key, None, None, "old list")
+        self.db.upsert_shop("Borin", room_key, 26, "Temple of Knat", "updated list")
+        row = self.db.conn.execute(
+            "SELECT room_key, room_vnum, area, raw_list_text FROM shops WHERE shop_key = ?",
+            (shop_key,),
+        ).fetchone()
+        self.assertEqual(row["room_key"], room_key)
+        self.assertEqual(row["room_vnum"], 26)
+        self.assertEqual(row["area"], "Temple of Knat")
+        self.assertEqual(row["raw_list_text"], "updated list")
+
     def test_planner_schedules_knat_shopping_once_after_shop_survey(self) -> None:
         room_key = self.db.upsert_room(22, "Knat Square", "Knat", visited=True)
-        shop_key = self.db.upsert_shop("Borin", room_key, 22, "Knat", "list")
+        shop_key = self.db.upsert_shop("Borin", room_key, 22, "Unknown Area", "list")
+        self.db.upsert_knat_entity(
+            entity_key=f"shop::{room_key}::borin",
+            name="Borin",
+            role="shop",
+            room_key=room_key,
+            room_vnum=22,
+            details={"shop_key": shop_key},
+        )
         self.db.upsert_shop_item(
             shop_key,
             "a balanced steel longsword",
