@@ -1855,9 +1855,7 @@ class BotOrchestrator:
             elif action == "knat_service":
                 svc_role = str((plan.metadata or {}).get("role") or "blacksmith")
                 outcome = await self.knat_survey.visit_knat_service(svc_role, mapper=self.mapper)
-                if svc_role == "blacksmith" and outcome.get("ok"):
-                    self.db.set_kv("repair_needed", False)
-                elif svc_role == "bank" and outcome.get("ok") and hasattr(self.knat_survey, "execute_coin_conversion"):
+                if svc_role == "bank" and outcome.get("ok") and hasattr(self.knat_survey, "execute_coin_conversion"):
                     try:
                         from dod_bot_pkg.ladder import plan_coin_conversion
 
