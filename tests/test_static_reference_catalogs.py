@@ -73,6 +73,53 @@ class TestStaticReferenceCatalogs(unittest.TestCase):
         self.assertEqual(self.db.get_gear_sources(), [])
 
 
+    def test_quest_catalog_rating_and_riddle_database_apis_round_trip(self) -> None:
+        self.db.upsert_quest_catalog_entry(
+            title="The Green Valley Trial",
+            keyword="green valley trial",
+            story_text="Find the old watchtower in Green Valley.",
+            suggested_level=5,
+            difficulty="easy",
+            quest_points_rating="Low",
+            mobiles_rating="Low",
+            puzzle_rating=None,
+            puzzle_note=None,
+            overall_rating="Low",
+            equipment_rating=None,
+            equipment_note=None,
+            raw_text="The Green Valley Trial help entry.",
+        )
+        rows = self.db.get_quest_catalog()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["keyword"], "green valley trial")
+        self.db.update_quest_catalog_links(
+            "green valley trial",
+            linked_areas=["Green Valley"],
+            linked_rooms=[],
+            linked_mobs=[],
+            needs_review=False,
+            review_reason=None,
+        )
+        self.assertEqual(self.db.get_quest_catalog()[0]["linked_areas_json"], '["Green Valley"]')
+
+        self.db.upsert_rating_scale(
+            rating_word="Excellent", numeric_rank=5, category="quest_points"
+        )
+        self.assertEqual(self.db.get_rating_rank("excellent"), 5)
+
+        riddle = self.db.upsert_riddle(
+            text="What has roots nobody sees?",
+            normalized_text="what has roots nobody sees",
+            answer="a mountain",
+            source="test_fixture",
+        )
+        self.assertEqual(riddle["answer"], "a mountain")
+        self.assertEqual(
+            self.db.get_riddle("What has roots nobody sees?")["answer"],
+            "a mountain",
+        )
+        self.assertEqual(len(self.db.get_riddles()), 1)
+
     def test_existing_quest_catalog_links_remain_maintainable_without_help_importers(self) -> None:
         manager = QuestCatalogManager(self.db)
         self.assertEqual(manager.link_all_catalog_quests(), 0)
