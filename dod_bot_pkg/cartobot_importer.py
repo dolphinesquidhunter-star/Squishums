@@ -522,7 +522,7 @@ def _build_extracted_records(
     bundle_text: str,
     sections: dict[str, dict[str, Any]],
     *,
-    include_legacy_delta: bool = True,
+    include_legacy_source1_records: bool = True,
 ) -> list[dict[str, Any]]:
     """Build complete, exact, provenance-preserving knowledge records from parsed bundle sections."""
     dod_sec = sections.get("cartobot/dodbot.py", {})
@@ -1073,28 +1073,30 @@ def _build_extracted_records(
         },
     )
 
-    add(
-        "cb_ast_smaug_alignment_pull_inferred",
-        domain="combat_mechanic",
-        subject="alignment pull estimator",
-        predicate="victim_alignment_estimator",
-        knowledge_origin="inferred",
-        source_file="cartobot/dodbot.py",
-        source_lines=_cline("Bot.victim_align", "L2014-2084"),
-        source_text=(
-            "Cartobot inferred SMAUG alignment formula: from pre-kill alignment B (<1000) and observed delta d, "
-            "estimated victim alignment is B - 500 - 20*d (scaled by 1/4 when B < 350). Used by `align_raise` to avoid exceeding align_max=220 (soft target align_soft=150)."
-        ),
-        effects={
-            "formula": "B - 500 - 20 * d",
-            "low_align_threshold": 350,
-            "low_align_scale": 0.25,
-            "align_soft": 150,
-            "align_max": 220,
-        },
-        is_ambiguous=True,
-        ambiguity_reason="inferred_smaug_alignment_formula_requires_live_DoD_verification",
-    )
+    if include_legacy_source1_records:
+        add(
+            "cb_ast_smaug_alignment_pull_inferred",
+            domain="combat_mechanic",
+            subject="alignment pull estimator",
+            predicate="victim_alignment_estimator",
+            knowledge_origin="inferred",
+            source_file="cartobot/dodbot.py",
+            source_lines=_cline("Bot.victim_align", "L2014-2084"),
+            source_text=(
+                "Cartobot inferred SMAUG alignment formula: from pre-kill alignment B (<1000) and observed delta d, "
+                "estimated victim alignment is B - 500 - 20*d (scaled by 1/4 when B < 350). Used by align_raise "
+                "to avoid exceeding align_max=220 (soft target align_soft=150)."
+            ),
+            effects={
+                "formula": "B - 500 - 20 * d",
+                "low_align_threshold": 350,
+                "low_align_scale": 0.25,
+                "align_soft": 150,
+                "align_max": 220,
+            },
+            is_ambiguous=True,
+            ambiguity_reason="inferred_smaug_alignment_formula_requires_live_DoD_verification",
+        )
 
     # ------------------------------------------------------------------
     # 6. Exact World Vnums, Shops, Prices, Transportation, Area Hazards & Mobs
@@ -1238,18 +1240,19 @@ def _build_extracted_records(
         },
     ]
 
-    for wf in world_facts:
-        add(
-            wf["key"],
-            domain=wf["domain"],
-            subject=wf["subject"],
-            predicate=wf["predicate"],
-            knowledge_origin=wf["origin"],
-            source_file="cartobot/README.md",
-            source_lines=wf["lines"],
-            source_text=wf["text"],
-            effects=wf["effects"],
-        )
+    if include_legacy_source1_records:
+        for wf in world_facts:
+            add(
+                wf["key"],
+                domain=wf["domain"],
+                subject=wf["subject"],
+                predicate=wf["predicate"],
+                knowledge_origin=wf["origin"],
+                source_file="cartobot/README.md",
+                source_lines=wf["lines"],
+                source_text=wf["text"],
+                effects=wf["effects"],
+            )
 
     # Named avoid_ranges & lethal hazards from README / Cartobot config history
     avoid_hazards: list[tuple[str, str, int, int, int, str, str]] = [
@@ -1273,24 +1276,25 @@ def _build_extracted_records(
         ("cb_hazard_tunnels_orborlon", "Tunnels under Orborlon (Cave Fisher)", 1000, 1011, 35, "Dark tunnels; cave fisher (#1001/#1006/#1008/#1050/#1051) forced flees at L25/L27/L30 and death.", "README L7998, L8085, L8104"),
         ("cb_hazard_crow_marsh", "Crow Marsh & Northwoods Boar", 21082, 21088, 31, "Shifting exit (#21087->#21084), no-recall, roaming crow caused 6 flees; adjacent #21071/#21072 bristle boar & #21010/#21012 Sarit no-recall.", "README L7421, L8013, L8181"),
     ]
-    for hkey, hsubj, v_lo, v_hi, until_lvl, htext, hlines in avoid_hazards:
-        add(
-            hkey,
-            domain="world_hazard",
-            subject=hsubj,
-            predicate="avoid_range_and_hazard_profile",
-            knowledge_origin="cartobot_tested",
-            source_file="cartobot/README.md",
-            source_lines=hlines,
-            source_text=f"{hsubj} (#{v_lo}-#{v_hi}, avoided through L{until_lvl}): {htext}",
-            effects={
-                "vnum_min": v_lo,
-                "vnum_max": v_hi,
-                "avoid_until_level": until_lvl,
-                "recommended_avoid": True,
-                "effective_reopen_level": until_lvl + int(_cval("REOPEN_MARGIN", 2)),
-            },
-        )
+    if include_legacy_source1_records:
+        for hkey, hsubj, v_lo, v_hi, until_lvl, htext, hlines in avoid_hazards:
+            add(
+                hkey,
+                domain="world_hazard",
+                subject=hsubj,
+                predicate="avoid_range_and_hazard_profile",
+                knowledge_origin="cartobot_tested",
+                source_file="cartobot/README.md",
+                source_lines=hlines,
+                source_text=f"{hsubj} (#{v_lo}-#{v_hi}, avoided through L{until_lvl}): {htext}",
+                effects={
+                    "vnum_min": v_lo,
+                    "vnum_max": v_hi,
+                    "avoid_until_level": until_lvl,
+                    "recommended_avoid": True,
+                    "effective_reopen_level": until_lvl + int(_cval("REOPEN_MARGIN", 2)),
+                },
+            )
 
     # ------------------------------------------------------------------
     # 7. All Named Operational Strategy & Exception Patches in README.md
@@ -1315,36 +1319,37 @@ def _build_extracted_records(
             },
         )
 
-    # Flood guard & explicit unverified bank/syntax note
-    add(
-        "cb_documented_flood_guard",
-        domain="command_format",
-        subject="server flood guard",
-        predicate="command_repeat_throttle",
-        knowledge_origin="documented",
-        source_file="cartobot/README.md",
-        source_lines="L8265-8269",
-        source_text=(
-            "DoD answers command flooding with 'PUT A LID ON IT'; sending the same command >=10 consecutive times requires throttling/lockout."
-        ),
-        effects={"repeat_trigger_count": 10, "server_warning": "PUT A LID ON IT"},
-    )
-    add(
-        "cb_unverified_regional_bank_tax_and_crowmarsh_closure",
-        domain="banking",
-        subject="regional bank syntax and Crow Marsh L36 closure",
-        predicate="unverified_or_proposed_rule",
-        knowledge_origin="unverified",
-        source_file="cartobot/README.md",
-        source_lines="L8182-8183, dodbot.py L5806",
-        source_text=(
-            "Unverified / unconfirmed in Cartobot: exact regional bank deposit/withdraw fee percentages across towns, "
-            "and a proposed Crow Marsh (#21082-#21088) L36 closure that remained pending user approval."
-        ),
-        effects={"requires_live_verification": True, "proposed_crow_marsh_until_level": 36},
-        is_ambiguous=True,
-        ambiguity_reason="unverified_regional_bank_fees_and_unconfirmed_crow_marsh_cap",
-    )
+    # Legacy source1 notes are retained only when explicitly importing that historical bundle.
+    if include_legacy_source1_records:
+        add(
+            "cb_documented_flood_guard",
+            domain="command_format",
+            subject="server flood guard",
+            predicate="command_repeat_throttle",
+            knowledge_origin="documented",
+            source_file="cartobot/README.md",
+            source_lines="L8265-8269",
+            source_text=(
+                "DoD answers command flooding with 'PUT A LID ON IT'; sending the same command >=10 consecutive times requires throttling/lockout."
+            ),
+            effects={"repeat_trigger_count": 10, "server_warning": "PUT A LID ON IT"},
+        )
+        add(
+            "cb_unverified_regional_bank_tax_and_crowmarsh_closure",
+            domain="banking",
+            subject="regional bank syntax and Crow Marsh L36 closure",
+            predicate="unverified_or_proposed_rule",
+            knowledge_origin="unverified",
+            source_file="cartobot/README.md",
+            source_lines="L8182-8183, dodbot.py L5806",
+            source_text=(
+                "Unverified / unconfirmed in Cartobot: exact regional bank deposit/withdraw fee percentages across towns, "
+                "and a proposed Crow Marsh (#21082-#21088) L36 closure that remained pending user approval."
+            ),
+            effects={"requires_live_verification": True, "proposed_crow_marsh_until_level": 36},
+            is_ambiguous=True,
+            ambiguity_reason="unverified_regional_bank_fees_and_unconfirmed_crow_marsh_cap",
+        )
 
     # ------------------------------------------------------------------
     # 8. 2026-12-17 Cartobot Source Delta (cartobot-src.zip / Areas / Combat / Movement)
@@ -1716,7 +1721,7 @@ def _build_extracted_records(
             },
         },
     ]
-    if include_legacy_delta:
+    if include_legacy_source1_records:
         for rec in delta_2026_records:
             add(
                 rec["key"],
@@ -1817,7 +1822,7 @@ def import_cartobot_bundle(
     records = _build_extracted_records(
         bundle_text,
         sections,
-        include_legacy_delta=not source3_active,
+        include_legacy_source1_records=not source3_active,
     )
 
     now_f = km._now_epoch(observed_at_utc)
