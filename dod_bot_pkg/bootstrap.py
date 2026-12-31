@@ -418,6 +418,9 @@ class BootstrapManager:
         exits: set[str] = set()
         if r_key:
             for ex in self.db.get_room_exits(r_key):
+                # Stored movement permissions must be confirmed edges with a known destination.
+                if not bool(ex.get("verified")) or not ex.get("to_room_key"):
+                    continue
                 raw_d = str(ex["direction"]).strip().lower()
                 if raw_d:
                     exits.add(STANDARD_DIRS.get(raw_d, raw_d))
@@ -648,6 +651,10 @@ class BootstrapManager:
 
     async def _step_route_to_chest(self) -> dict[str, Any]:
         lines = await self._look_room_lines()
+        if not lines:
+            reason = "live_room_look_unavailable_before_route_to_chest"
+            self.db.upsert_bootstrap_step("route_to_chest", "failed", reason=reason)
+            return {"step": "route_to_chest", "status": "failed", "reason": reason}
         r_key, title, text, exits = self._current_room_info(lines)
 
         if self.is_chest_room_match(title, text, exits):
@@ -805,19 +812,22 @@ class BootstrapManager:
         return {"step": "starter_chest", "status": "done", "summary": summary, "detail": res}
 
     async def _step_move_to_smithy(self) -> dict[str, Any]:
-        r_key, title, text, exits = self._current_room_info()
+        # Re-synchronize the room immediately before any movement; never route from a stale DB room.
+        lines = await self._look_room_lines()
+        if not lines:
+            reason = "live_room_look_unavailable_before_smithy_move"
+            self.db.upsert_bootstrap_step("move_to_smithy", "failed", reason=reason)
+            return {"step": "move_to_smithy", "status": "failed", "reason": reason}
+        r_key, title, text, exits = self._current_room_info(lines)
         if self.is_smithy_room_match(title, text, exits):
             summary = f"Already in smithy '{title}'."
             self.db.upsert_bootstrap_step("move_to_smithy", "done", reason=summary)
             return {"step": "move_to_smithy", "status": "done", "summary": summary}
 
         if not self.is_chest_room_match(title, text, exits):
-            lines = await self._look_room_lines()
-            r_key, title, text, exits = self._current_room_info(lines)
-            if not self.is_chest_room_match(title, text, exits) and not self.is_smithy_room_match(title, text, exits):
-                reason = f"cannot_move_to_smithy_from:'{title}'"
-                self.db.upsert_bootstrap_step("move_to_smithy", "failed", reason=reason, reply_text=text[:400])
-                return {"step": "move_to_smithy", "status": "failed", "reason": reason}
+            reason = f"cannot_move_to_smithy_from:'{title}'"
+            self.db.upsert_bootstrap_step("move_to_smithy", "failed", reason=reason, reply_text=text[:400])
+            return {"step": "move_to_smithy", "status": "failed", "reason": reason}
 
         if not self.is_smithy_room_match(title, text, exits):
             if "northeast" not in exits:
@@ -959,10 +969,13 @@ class BootstrapManager:
         return Counter(str(item.get("name") or "") for item in snapshot.items if item.get("name"))
 
     async def _step_starter_smithy(self) -> dict[str, Any]:
-        r_key, title, text, exits = self._current_room_info()
-        if not self.is_smithy_room_match(title, text, exits):
-            lines = await self._look_room_lines()
-            r_key, title, text, exits = self._current_room_info(lines)
+        # Confirm the current room immediately before the non-idempotent weapon request.
+        lines = await self._look_room_lines()
+        if not lines:
+            reason = "live_room_look_unavailable_before_weapon_request"
+            self.db.upsert_bootstrap_step("starter_smithy", "failed", reason=reason)
+            return {"step": "starter_smithy", "status": "failed", "reason": reason}
+        r_key, title, text, exits = self._current_room_info(lines)
         if not self.is_smithy_room_match(title, text, exits):
             reason = f"skipped:not_in_smithy (room='{title}')"
             self.db.upsert_bootstrap_step("starter_smithy", "failed", reason=reason)
