@@ -2197,3 +2197,13 @@ The previous purchase guard accepted generic phrases such as "you now have", "ha
 - Changed files: `dod_bot_pkg/supplies.py`, `tests/test_equipment.py`.
 - Remaining confirmed follow-up defects: if the local wallet is below a confirmed purchase cost, the current code leaves the stale balance unchanged without marking it stale; the orchestrator identifies/equips after purchase confirmation without an inventory readback. Both remain open for the next batch.
 - Verification: regression tests added; not yet executed in a completed CI run. The earlier Python CI run was still active when this commit sequence began and may be superseded by these pushes. Check the newest branch run before claiming test success. No live MUD purchase was performed; the narrower response matcher requires validation against a live transcript before treating its compatibility as proven.
+
+
+## Batch 45 — confirmed-purchase wallet reconciliation
+Confirmed accounting defect: when a server-confirmed purchase cost exceeded the cached local copper balance, the purchase was still reported successful but the old balance remained in the database without any stale-state marker. This could cause subsequent affordability decisions to use a known-inconsistent wallet.
+- `dod_bot_pkg/equipment.py`: when the confirmed debit exceeds the cached balance, preserve the numeric balance but set `wallet_reconciliation_required` with the item, confirmed debit, and observed balance. Do not clamp to zero or silently treat the cached balance as current.
+- `dod_bot_pkg/supplies.py`: added `force=True` to `ensure_score_stats()`. A forced refresh bypasses the ordinary score-cache short-circuit and command cooldown; a parsed authoritative `total_copper` clears the stale-wallet marker. If score fails or does not contain a parseable wallet, the marker remains.
+- `dod_bot_pkg/orchestrator.py`: after a confirmed purchase flagged for reconciliation, request a forced score refresh before identification/equipping when the SuppliesManager is available; annotate whether the wallet was reconciled.
+- `tests/test_equipment.py`: added tests for marking a cached wallet stale when confirmed purchase cost exceeds it, and for forcing a score refresh despite cached Intelligence/Charisma.
+- Changed files: `dod_bot_pkg/equipment.py`, `dod_bot_pkg/supplies.py`, `dod_bot_pkg/orchestrator.py`, `tests/test_equipment.py`.
+- Verification: tests added, not yet run in a completed CI job. No live score refresh or shop purchase was performed. If the SuppliesManager is absent or score output omits total copper, the stale marker intentionally remains visible rather than inventing a corrected balance.
