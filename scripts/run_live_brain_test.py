@@ -225,7 +225,7 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
             ],
             "decision_traces": [
                 dict(row) for row in brain.db.conn.execute(
-                    "SELECT * FROM decision_traces ORDER BY id DESC LIMIT 100"
+                    "SELECT * FROM decision_traces ORDER BY seq DESC LIMIT 100"
                 ).fetchall()
             ],
             "combat_log_count": int(brain.db.conn.execute(
@@ -241,7 +241,7 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
             ).fetchone() else 0,
         }
         help_complete = bool(help_crawl.get("is_complete"))
-        autonomous_started = bool(report["autonomous_start"]["running"] or orch.current_task)
+        autonomous_started = bool(report["autonomous_start"]["running"])
         report["status"] = (
             "autonomous_test_completed"
             if help_complete and autonomous_started
