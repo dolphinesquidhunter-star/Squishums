@@ -153,6 +153,7 @@ class RunAnalyzer:
         start_cmd_id = self._max_table_id("command_log")
         start_combat_id = self._max_table_id("combat_logs")
         start_encounter_id = self._max_table_id("mob_encounters")
+        start_combat_event_id = self._max_table_id("combat_events")
         baseline = {
             "start_clock": float(self._clock()),
             "start_copper": int(st.get("total_copper") or 0),
@@ -161,6 +162,7 @@ class RunAnalyzer:
             "start_cmd_id": start_cmd_id,
             "start_combat_id": start_combat_id,
             "start_encounter_id": start_encounter_id,
+            "start_combat_event_id": start_combat_event_id,
             "heals_cast_base": self._heals_cast,
             "consumables_used_base": self._consumables_used,
             "timeouts_base": self._timeouts,
@@ -199,6 +201,37 @@ class RunAnalyzer:
                 self.active_run_id = None
             return None
 
+        current_state = self.db.get_character_state()
+        run_char = str(row.get("char_name") or "").strip().lower()
+        run_class = str(row.get("class_name") or "").strip().lower()
+        current_char = str(current_state.get("char_name") or "").strip().lower()
+        current_class = str(current_state.get("class_name") or "").strip().lower()
+        if not run_char or not run_class or run_char != current_char or run_class != current_class:
+            try:
+                mismatch_summary = json.loads(row.get("summary_json") or "{}")
+                if not isinstance(mismatch_summary, dict):
+                    mismatch_summary = {}
+            except Exception:
+                mismatch_summary = {}
+            mismatch_summary["identity_mismatch"] = {
+                "run_character": run_char or None,
+                "run_class": run_class or None,
+                "current_character": current_char or None,
+                "current_class": current_class or None,
+            }
+            now_iso = utc_now_iso()
+            self.db.update_run(
+                target_id,
+                raw_log_end_id=self._max_table_id("raw_logs"),
+                outcome="identity_changed",
+                analyzed=1,
+                summary_json=mismatch_summary,
+                ended_at=now_iso,
+            )
+            if self.active_run_id == target_id:
+                self.active_run_id = None
+            return self.db.get_run(target_id)
+
         try:
             baseline = json.loads(row.get("summary_json") or "{}")
             if not isinstance(baseline, dict):
@@ -223,17 +256,23 @@ class RunAnalyzer:
         start_encounter_id = int(baseline.get("start_encounter_id") or 0)
         start_cmd_id = int(baseline.get("start_cmd_id") or 0)
 
-        enc_rows = [
-            dict(r)
-            for r in self.db.conn.execute(
-                """
-                SELECT outcome, xp_gained, measurement_confidence, clean_rounds_count, confounded_rounds_count
-                FROM mob_encounters
-                WHERE id > ?
-                """,
-                (start_encounter_id,),
-            ).fetchall()
-        ]
+        encounter_columns = {
+            row["name"] for row in self.db.conn.execute("PRAGMA table_info(mob_encounters)").fetchall()
+        }
+        if {"char_key", "class_key"}.issubset(encounter_columns):
+            enc_rows = [
+                dict(r)
+                for r in self.db.conn.execute(
+                    """
+                    SELECT outcome, xp_gained, measurement_confidence, clean_rounds_count, confounded_rounds_count
+                    FROM mob_encounters
+                    WHERE id > ? AND char_key = ? AND class_key = ?
+                    """,
+                    (start_encounter_id, run_char, run_class),
+                ).fetchall()
+            ]
+        else:
+            enc_rows = []
         clean_encounters = 0
         confounded_encounters = 0
         telemetry_source = "phase2c"
@@ -256,13 +295,19 @@ class RunAnalyzer:
                     confounded_encounters += 1
         else:
             telemetry_source = "legacy_combat_logs"
-            combat_rows = self.db.conn.execute(
-                """
-                SELECT result, xp_gained FROM combat_logs
-                WHERE id > ?
-                """,
-                (start_combat_id,),
-            ).fetchall()
+            combat_columns = {
+                row["name"] for row in self.db.conn.execute("PRAGMA table_info(combat_logs)").fetchall()
+            }
+            if {"char_key", "class_key"}.issubset(combat_columns):
+                combat_rows = self.db.conn.execute(
+                    """
+                    SELECT result, xp_gained FROM combat_logs
+                    WHERE id > ? AND char_key = ? AND class_key = ?
+                    """,
+                    (start_combat_id, run_char, run_class),
+                ).fetchall()
+            else:
+                combat_rows = []
             kills = sum(1 for r in combat_rows if r["result"] == "victory")
             deaths = sum(1 for r in combat_rows if r["result"] == "death")
             flees = sum(1 for r in combat_rows if r["result"] in ("fled", "recalled"))
