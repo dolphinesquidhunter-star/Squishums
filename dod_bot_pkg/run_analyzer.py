@@ -484,6 +484,20 @@ class RunAnalyzer:
         eff_char = st.get("char_name")
         eff_cls = st.get("class_name")
         eff_lvl = st.get("level")
+        run_context: Optional[dict[str, Any]] = None
+        if self.active_run_id is not None and eff_char and eff_cls:
+            run_row = self.db.get_run(self.active_run_id)
+            if (
+                run_row
+                and str(run_row.get("char_name") or "").strip().lower() == str(eff_char).strip().lower()
+                and str(run_row.get("class_name") or "").strip().lower() == str(eff_cls).strip().lower()
+            ):
+                try:
+                    candidate = json.loads(run_row.get("summary_json") or "{}")
+                    if isinstance(candidate, dict):
+                        run_context = candidate
+                except Exception:
+                    run_context = None
         eff_rkey = room_key or st.get("room_key")
         eff_vnum = room_vnum if room_vnum is not None else st.get("room_vnum")
         eff_area = area or st.get("room_area")
@@ -497,23 +511,50 @@ class RunAnalyzer:
         if eff_bp is None and (res_type == "bp" or (eff_cls or "").lower() in ("vampire", "demon")):
             eff_bp = st.get("resource_cur")
 
-        raw_rows = self.db.conn.execute(
-            "SELECT plain_text FROM raw_logs ORDER BY id DESC LIMIT 40"
-        ).fetchall()
-        raw_texts = list(reversed([str(r["plain_text"]) for r in raw_rows]))
+        raw_start_id = run_context.get("start_raw_id") if run_context else None
+        if raw_start_id is not None:
+            raw_rows = self.db.conn.execute(
+                "SELECT plain_text FROM raw_logs WHERE id > ? ORDER BY id DESC LIMIT 40",
+                (int(raw_start_id),),
+            ).fetchall()
+            raw_texts = list(reversed([str(r["plain_text"]) for r in raw_rows]))
+        else:
+            raw_texts = []
         if recent_lines:
             raw_texts.extend(str(x) for x in recent_lines)
         joined_raw = "\n".join(raw_texts)
 
-        cmd_rows = self.db.conn.execute(
-            "SELECT command, outcome, response_excerpt FROM command_log ORDER BY id DESC LIMIT 20"
-        ).fetchall()
-        cmds = [dict(r) for r in cmd_rows]
+        cmd_start_id = run_context.get("start_cmd_id") if run_context else None
+        if cmd_start_id is not None:
+            cmd_rows = self.db.conn.execute(
+                """SELECT command, outcome, response_excerpt FROM command_log
+                   WHERE id > ? ORDER BY id DESC LIMIT 20""",
+                (int(cmd_start_id),),
+            ).fetchall()
+            cmds = [dict(r) for r in cmd_rows]
+        else:
+            cmds = []
 
-        latest_encounter_row = self.db.conn.execute(
-            "SELECT * FROM mob_encounters ORDER BY utc_epoch DESC, id DESC LIMIT 1"
-        ).fetchone()
-        latest_enc = dict(latest_encounter_row) if latest_encounter_row else None
+        char_key = str(eff_char or "").strip().lower()
+        class_key = str(eff_cls or "").strip().lower()
+        latest_enc: Optional[dict[str, Any]] = None
+        if char_key and class_key:
+            enc_columns = {
+                row["name"] for row in self.db.conn.execute("PRAGMA table_info(mob_encounters)").fetchall()
+            }
+            if {"char_key", "class_key"}.issubset(enc_columns):
+                enc_clauses = ["char_key = ?", "class_key = ?"]
+                enc_params: list[Any] = [char_key, class_key]
+                enc_start_id = run_context.get("start_encounter_id") if run_context else None
+                if enc_start_id is not None:
+                    enc_clauses.append("id > ?")
+                    enc_params.append(int(enc_start_id))
+                latest_encounter_row = self.db.conn.execute(
+                    "SELECT * FROM mob_encounters WHERE " + " AND ".join(enc_clauses)
+                    + " ORDER BY utc_epoch DESC, id DESC LIMIT 1",
+                    tuple(enc_params),
+                ).fetchone()
+                latest_enc = dict(latest_encounter_row) if latest_encounter_row else None
 
         latest_combat_d: Optional[dict[str, Any]] = None
         round_events: list[dict[str, Any]] = []
@@ -529,10 +570,24 @@ class RunAnalyzer:
             eff_mob = mob_name or latest_enc.get("mob_name")
             eff_rounds = rounds if rounds is not None else int(latest_enc.get("rounds") or len(enc_rounds) or 0)
         else:
-            latest_combat = self.db.conn.execute(
-                "SELECT * FROM combat_logs ORDER BY id DESC LIMIT 1"
-            ).fetchone()
-            latest_combat_d = dict(latest_combat) if latest_combat else None
+            latest_combat_d = None
+            if char_key and class_key:
+                combat_columns = {
+                    row["name"] for row in self.db.conn.execute("PRAGMA table_info(combat_logs)").fetchall()
+                }
+                if {"char_key", "class_key"}.issubset(combat_columns):
+                    combat_clauses = ["char_key = ?", "class_key = ?"]
+                    combat_params: list[Any] = [char_key, class_key]
+                    combat_start_id = run_context.get("start_combat_id") if run_context else None
+                    if combat_start_id is not None:
+                        combat_clauses.append("id > ?")
+                        combat_params.append(int(combat_start_id))
+                    latest_combat = self.db.conn.execute(
+                        "SELECT * FROM combat_logs WHERE " + " AND ".join(combat_clauses)
+                        + " ORDER BY id DESC LIMIT 1",
+                        tuple(combat_params),
+                    ).fetchone()
+                    latest_combat_d = dict(latest_combat) if latest_combat else None
             eff_mob = mob_name or (latest_combat_d.get("mob_name") if latest_combat_d else None)
             eff_rounds = rounds if rounds is not None else (int(latest_combat_d["rounds"]) if latest_combat_d else 0)
 
@@ -605,15 +660,19 @@ class RunAnalyzer:
                 for op in ops:
                     if op and str(op).strip():
                         incoming_actors.add(str(op).strip().lower())
-        elif latest_enc is None:
-            combat_evts = self.db.conn.execute(
-                "SELECT event_type, actor FROM combat_events ORDER BY id DESC LIMIT 20"
-            ).fetchall()
-            incoming_actors = {
-                str(r["actor"]).strip().lower()
-                for r in combat_evts
-                if r["event_type"] == "incoming" and r["actor"]
-            }
+        elif latest_enc is None and run_context is not None:
+            event_start_id = run_context.get("start_combat_event_id")
+            if event_start_id is not None:
+                combat_evts = self.db.conn.execute(
+                    """SELECT event_type, actor FROM combat_events
+                       WHERE id > ? ORDER BY id DESC LIMIT 20""",
+                    (int(event_start_id),),
+                ).fetchall()
+                incoming_actors = {
+                    str(r["actor"]).strip().lower()
+                    for r in combat_evts
+                    if r["event_type"] == "incoming" and r["actor"]
+                }
         outnumbered = (
             enemy_count >= 2
             or len(incoming_actors) >= 2
