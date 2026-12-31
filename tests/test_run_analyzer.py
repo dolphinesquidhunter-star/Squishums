@@ -84,9 +84,23 @@ class TestRunAnalyzerAndTacticalTuning(unittest.TestCase):
         self.analyzer.record_timeout(1)
 
         self.db.update_character_vitals(
-            xp_cur=1450,
-            gold=8,
-            total_copper=820,
+            char_name="Beryl", class_name="Ranger", level=10,
+            xp_cur=90000, gold=90, total_copper=9000,
+        )
+        self.db.insert_combat_log(
+            mob_name="an orc thief", room_key="1608::Courtyard::Hobgoblin Keep",
+            room_vnum=1608, area="Hobgoblin Keep", actions=["kill orc"],
+            damage_dealt_events=4, damage_taken=1, resource_type="mana",
+            resource_used=1, resource_gained=0, time_to_kill_sec=1.0,
+            rounds=1, xp_gained=50000, result="victory",
+        )
+        self.db.record_mob_encounter(
+            mob_name="an orc thief", outcome="victory",
+            player_level=10, xp_gained=50000, duration_sec=1.0,
+        )
+        self.db.update_character_vitals(
+            char_name="Ayla", class_name="Cleric", level=10,
+            xp_cur=1450, gold=8, total_copper=820,
         )
 
         summary = self.analyzer.finish_run(outcome="completed")
