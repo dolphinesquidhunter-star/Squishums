@@ -8,12 +8,6 @@ on:
         required: true
         type: boolean
         default: true
-  pull_request:
-    branches:
-      - main
-    paths:
-      - scripts/run_live_brain_test.py
-      - .github/workflows/live-botbrain-telnet-test.yml
   push:
     branches:
       - diagnostics/live-telnet-probe-20261230
