@@ -3799,8 +3799,8 @@ class EquipmentManager:
                     pass
 
             def _normalized_gear_name(value: str) -> str:
-                cleaned = re.sub(r"^(?:a|an|the)\\s+", "", str(value or "").strip().lower())
-                return re.sub(r"\\s+", " ", cleaned).strip(" .")
+                cleaned = re.sub(r"^(?:a|an|the)\s+", "", str(value or "").strip().lower())
+                return re.sub(r"\s+", " ", cleaned).strip(" .")
 
             if verified_wield_name:
                 actual_norm = _normalized_gear_name(verified_wield_name)
@@ -3831,7 +3831,7 @@ class EquipmentManager:
                     keyword=self.derive_item_keyword(w_name),
                     score=1.0,
                 )
-            w_type = next((wt for wt in self.WEAPON_TYPES if re.search(rf"\\b{wt}\\b", w_name.lower())), None)
+            w_type = next((wt for wt in self.WEAPON_TYPES if re.search(rf"\b{wt}\b", w_name.lower())), None)
             self.db.record_starter_weapon(
                 char_name=st.get("char_name"),
                 class_name=str(st.get("class_name") or "Unknown"),
