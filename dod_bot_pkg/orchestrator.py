@@ -945,8 +945,8 @@ class BotOrchestrator:
                     if rec_style:
                         await self.combat.set_combat_style(rec_style)
 
-        self.db.set_kv("active_hunt_target", mob_name)
-        self.db.set_kv("active_hunt_keyword", mob_kw)
+        self.db.set_class_kv("active_hunt_target", mob_name)
+        self.db.set_class_kv("active_hunt_keyword", mob_kw)
         try:
             c_res = await self.combat.run_combat_step(
                 mob_kw,
@@ -963,8 +963,8 @@ class BotOrchestrator:
             "roaming_aggro_avoided",
             "target_safety_blocked",
         ):
-            self.db.set_kv("active_hunt_target", None)
-            self.db.set_kv("active_hunt_keyword", None)
+            self.db.set_class_kv("active_hunt_target", None)
+            self.db.set_class_kv("active_hunt_keyword", None)
             why_blk = str(c_res.get("reason") or c_res.get("outcome"))
             self.blocked_reason = why_blk
             return {
@@ -982,8 +982,8 @@ class BotOrchestrator:
             c_res.get("outcome") == "no_action_available"
             or c_res.get("reason") == "no_action_available"
         ):
-            self.db.set_kv("active_hunt_target", None)
-            self.db.set_kv("active_hunt_keyword", None)
+            self.db.set_class_kv("active_hunt_target", None)
+            self.db.set_class_kv("active_hunt_keyword", None)
 
         loot_res = await self.equipment.pickup_and_identify_loot(
             item_name,
@@ -2083,7 +2083,7 @@ class BotOrchestrator:
                 elif " " in af_kw:
                     af_kw = CombatEngine._keyword_from_mob(af_kw)
 
-                hv_kw = str(self.db.get_kv("active_hunt_keyword") or "").strip()
+                hv_kw = str(self.db.get_class_kv("active_hunt_keyword") or "").strip()
                 if hv_kw.lower() == "mob":
                     hv_kw = ""
                 elif " " in hv_kw:
@@ -2093,7 +2093,7 @@ class BotOrchestrator:
                 if raw_target.lower() == "mob":
                     raw_target = ""
                 elif raw_target and " " in raw_target:
-                    hv_full = str(self.db.get_kv("active_hunt_target") or "").strip()
+                    hv_full = str(self.db.get_class_kv("active_hunt_target") or "").strip()
                     if hv_kw and (
                         raw_target.lower() == hv_full.lower()
                         or hv_kw.lower() in raw_target.lower().split()
@@ -2104,7 +2104,7 @@ class BotOrchestrator:
 
                 target_kw = af_kw or raw_target or hv_kw
                 if not target_kw:
-                    hv_full = str(self.db.get_kv("active_hunt_target") or "").strip()
+                    hv_full = str(self.db.get_class_kv("active_hunt_target") or "").strip()
                     if hv_full and hv_full.lower() != "mob":
                         target_kw = CombatEngine._keyword_from_mob(hv_full)
                 if not target_kw and player_state.get("in_combat") and player_state.get("room_key"):
@@ -2132,7 +2132,7 @@ class BotOrchestrator:
                     if action != "pick_and_hunt":
                         requested_mob = str(
                             (plan.metadata or {}).get("mob_name")
-                            or self.db.get_kv("active_hunt_target")
+                            or self.db.get_class_kv("active_hunt_target")
                             or ""
                         ).strip()
                     pick = await self.hunting.pick_target(player_state)
@@ -2159,20 +2159,20 @@ class BotOrchestrator:
                             "pick": pick,
                         }
                         target_kw = ""
-                        self.db.set_kv("active_hunt_target", None)
-                        self.db.set_kv("active_hunt_keyword", None)
+                        self.db.set_class_kv("active_hunt_target", None)
+                        self.db.set_class_kv("active_hunt_keyword", None)
                     else:
                         picked_kw = str(pick.get("keyword") or "").strip()
                         if picked_kw and picked_kw.lower() != "mob":
                             target_kw = CombatEngine._keyword_from_mob(picked_kw) if " " in picked_kw else picked_kw
                         if picked_name:
-                            self.db.set_kv("active_hunt_target", picked_name)
+                            self.db.set_class_kv("active_hunt_target", picked_name)
                         if picked_kw:
-                            self.db.set_kv("active_hunt_keyword", picked_kw)
+                            self.db.set_class_kv("active_hunt_keyword", picked_kw)
                 if target_kw:
                     danger_mob = str(
                         (plan.metadata or {}).get("mob_name")
-                        or self.db.get_kv("active_hunt_target")
+                        or self.db.get_class_kv("active_hunt_target")
                         or target_kw
                     )
                     w_type = (
@@ -2193,8 +2193,8 @@ class BotOrchestrator:
                         if self.survival is not None and hasattr(self.survival, "check_deity_alignment_guard"):
                             guard = self.survival.check_deity_alignment_guard()
                             if guard.get("block_action"):
-                                self.db.set_kv("active_hunt_target", None)
-                                self.db.set_kv("active_hunt_keyword", None)
+                                self.db.set_class_kv("active_hunt_target", None)
+                                self.db.set_class_kv("active_hunt_keyword", None)
                                 outcome = {"hunting": False, "reason": str(guard.get("reason") or "deity_alignment_guard")}
                                 target_kw = ""
                         if target_kw:
@@ -2250,8 +2250,8 @@ class BotOrchestrator:
                         )
                         or outcome.get("reason") == "no_action_available"
                     ):
-                        self.db.set_kv("active_hunt_target", None)
-                        self.db.set_kv("active_hunt_keyword", None)
+                        self.db.set_class_kv("active_hunt_target", None)
+                        self.db.set_class_kv("active_hunt_keyword", None)
                 elif not isinstance(outcome, dict) or not outcome:
                     outcome = {"hunting": False, "reason": "no_target_keyword"}
 
@@ -2504,8 +2504,8 @@ class BotOrchestrator:
                             from dod_bot_pkg.hunting import derive_mob_keywords
 
                             kws_arr = derive_mob_keywords(matched_target_mob)
-                            self.db.set_kv("active_hunt_target", matched_target_mob)
-                            self.db.set_kv("active_hunt_keyword", kws_arr[0] if kws_arr else matched_target_mob)
+                            self.db.set_class_kv("active_hunt_target", matched_target_mob)
+                            self.db.set_class_kv("active_hunt_keyword", kws_arr[0] if kws_arr else matched_target_mob)
                             self.db.record_mob_spawn(
                                 matched_target_mob,
                                 str(cur_rk_after),
