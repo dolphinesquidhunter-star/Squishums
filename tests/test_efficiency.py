@@ -149,14 +149,11 @@ class TestEfficiencyPart1(unittest.TestCase):
             resource_type="m", resource_used=2, resource_gained=0,
             time_to_kill_sec=5.0, rounds=3, xp_gained=900, result="victory",
         )
+        le = LearningEngine(self.db, clock=self.clock)
+        le.refresh_zone_metrics()
         self.db.record_quest_completion_reward(
             quest_name="Alden quest", area="Vale", xp_gained=500, qp_gained=1,
             gold_gained=20, duration_sec=30.0,
-        )
-        self.db.upsert_zone_metrics(
-            area="Vale", kills=3, deaths=0, total_xp=900, total_time_sec=15.0,
-            total_resource_used=6, waste_events=0, xp_per_hour=216000.0,
-            recent_xp_per_hour=216000.0, trend=0.0,
         )
         self.db.upsert_level_xp_curve(
             level=10, xp_needed=10000, observed_xp_per_hour=216000.0,
@@ -178,6 +175,13 @@ class TestEfficiencyPart1(unittest.TestCase):
         self.assertEqual(self.db.get_level_xp_curve(), [])
         self.assertEqual(self.db.get_learning_snapshots(), [])
 
+        self.db.insert_combat_log(
+            mob_name="a test rat", room_key=room, room_vnum=4300, area="Vale",
+            actions=["slash"], damage_dealt_events=1, damage_taken=2,
+            resource_type="m", resource_used=1, resource_gained=0,
+            time_to_kill_sec=10.0, rounds=5, xp_gained=100, result="victory",
+        )
+        le.refresh_zone_metrics()
         self.db.record_quest_completion_reward(
             quest_name="Beryl quest", area="Vale", xp_gained=100, qp_gained=1,
             gold_gained=2, duration_sec=60.0,
@@ -186,6 +190,7 @@ class TestEfficiencyPart1(unittest.TestCase):
         self.assertEqual(len(self.db.get_quest_completion_logs()), 1)
         self.assertEqual(self.db.get_quest_completion_logs()[0]["quest_name"], "Beryl quest")
         self.assertEqual(self.db.get_level_xp_curve()[0]["xp_needed"], 20000)
+        self.assertEqual(self.db.get_zone_metrics()[0]["total_xp"], 100)
 
         self.db.switch_active_character_snapshot("Alden")
         self.assertEqual(len(self.db.get_combat_logs()), 1)
