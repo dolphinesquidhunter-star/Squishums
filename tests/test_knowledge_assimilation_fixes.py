@@ -684,6 +684,7 @@ class KnowledgeAssimilationFixesTests(unittest.TestCase):
             active_claims = cb_imp.query_imported_cartobot_knowledge(brain.knowledge, limit=1000)
             active_keys = {((c.get("metadata") or {}).get("import_key")) for c in active_claims}
             self.assertTrue(legacy_only.isdisjoint(active_keys))
+            self.assertIn("cb_ast_skills_and_training_mechanics", active_keys)
 
             rows = brain.db.conn.execute(
                 "SELECT active, verification_status, metadata_json FROM knowledge_claims "
