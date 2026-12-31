@@ -31,9 +31,9 @@ In Mudlet, keep the character logged in and connected with `#botconnect`. Do not
 Run the normal CI suite first:
 ```bash
 python -m unittest discover -s tests -v
-npm test
-npm run typecheck
-npm run build
+bun test tests/serverOps.test.ts
+bun run lint
+bun run build
 ```
 Then target:
 - `bridge.transport_health`
