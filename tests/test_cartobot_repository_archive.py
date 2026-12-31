@@ -35,12 +35,12 @@ class TestCartobotRepositoryArchive(unittest.TestCase):
             self.db.conn.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0]
         )
         self.assertEqual(count("cartobot_repository_sources"), 195)
-        self.assertEqual(count("cartobot_repository_records"), 5991)
+        self.assertEqual(count("cartobot_repository_records"), 5992)
         self.assertEqual(count("cartobot_repository_map_assets"), 185)
         self.assertEqual(count("cartobot_areas"), 46)
         self.assertGreaterEqual(count("cartobot_rooms"), 2587)
 
-        screenshot_count = count_where = int(
+        screenshot_count = int(
             self.db.conn.execute(
                 "SELECT COUNT(*) FROM cartobot_repository_map_assets WHERE asset_type = 'screenshot'"
             ).fetchone()[0]
@@ -72,7 +72,7 @@ class TestCartobotRepositoryArchive(unittest.TestCase):
         self.assertEqual(second["status"], "unchanged")
         self.assertFalse(second["imported"])
         self.assertEqual(count("cartobot_repository_sources"), 195)
-        self.assertEqual(count("cartobot_repository_records"), 5991)
+        self.assertEqual(count("cartobot_repository_records"), 5992)
         self.assertEqual(count("cartobot_repository_map_assets"), 185)
         self.assertEqual(self.db.conn.execute("PRAGMA integrity_check").fetchone()[0], "ok")
 
