@@ -148,6 +148,10 @@ class KnowledgeAssimilationFixesTests(unittest.TestCase):
             self.assertEqual(cb_ledger.get("cartobot_3_status"), "present_as_extracted_sources")
             self.assertTrue(cb_ledger.get("active_source3_import"))
             self.assertTrue(bool(cb_ledger.get("effective_source_hash")))
+            self.assertEqual(
+                cb_ledger.get("effective_source_hash"),
+                cb_imp.compute_cartobot_effective_source_hash(),
+            )
 
             # Idempotent second call
             summary2 = brain.assimilate_repository_knowledge()
@@ -645,6 +649,10 @@ class KnowledgeAssimilationFixesTests(unittest.TestCase):
                 observed_at_utc=self.wall(),
             )
             self.assertFalse(legacy["active_source3_import"])
+            self.assertEqual(
+                legacy["effective_source_hash"],
+                cb_imp.compute_cartobot_effective_source_hash(cb_imp.DEFAULT_CARTOBOT_BUNDLE_PATH),
+            )
             legacy_claims = cb_imp.query_imported_cartobot_knowledge(brain.knowledge, limit=1000)
             legacy_keys = {((c.get("metadata") or {}).get("import_key")) for c in legacy_claims}
             legacy_only = {
@@ -667,6 +675,10 @@ class KnowledgeAssimilationFixesTests(unittest.TestCase):
             self.assertTrue(current["active_source3_import"])
             self.assertEqual(current["cartobot_3_status"], "present_as_extracted_sources")
             self.assertEqual(current["importer_version"], cb_imp.CARTOBOT_IMPORTER_VERSION)
+            self.assertEqual(
+                current["effective_source_hash"],
+                cb_imp.compute_cartobot_effective_source_hash(),
+            )
             self.assertGreater(current["claims_deactivated_missing_from_source3"], 0)
 
             active_claims = cb_imp.query_imported_cartobot_knowledge(brain.knowledge, limit=1000)
