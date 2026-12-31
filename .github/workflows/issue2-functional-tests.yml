@@ -5,6 +5,7 @@ on:
     branches:
       - chatgpt/issue2-functional-work-2026-12-30
       - chatgpt/cartobot-index-runtime-bridge-pr11-20261230
+      - chatgpt/quest-kill-attribution-20261230
     paths:
       - src/components/GoogleDriveDbImporter.tsx
       - src/lib/driveImport.ts
@@ -56,10 +57,13 @@ on:
       - project_knowledge/INDEPENDENT_WORKSTREAM_REGISTER.md
       - scripts/validate_issue2_criterion_ledger.py
       - .github/workflows/issue2-functional-tests.yml
+      - dod_bot_pkg/quests.py
+      - tests/test_quest_solver.py
   pull_request:
     branches:
       - main
       - chatgpt/issue2-functional-work-2026-12-30
+      - chatgpt/cartobot-index-runtime-bridge-pr11-20261230
     paths:
       - src/components/GoogleDriveDbImporter.tsx
       - src/lib/driveImport.ts
@@ -95,6 +99,8 @@ on:
       - scripts/validate_issue2_criterion_ledger.py
       - .github/workflows/issue2-functional-tests.yml
 
+      - dod_bot_pkg/quests.py
+      - tests/test_quest_solver.py
 permissions:
   contents: read
 
