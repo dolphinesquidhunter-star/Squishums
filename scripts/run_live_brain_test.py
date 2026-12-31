@@ -88,9 +88,10 @@ async def monitor_until_target_level(
             "command_log_count": _safe_progress_count(brain.db, "command_log"),
             "decision_trace_count": _safe_progress_count(brain.db, "decision_traces"),
             "combat_log_count": _safe_progress_count(brain.db, "combat_logs"),
-            "death_count": int(brain.db.conn.execute(
+            "combat_death_count": int(brain.db.conn.execute(
                 "SELECT COUNT(*) FROM combat_logs WHERE LOWER(COALESCE(result, '')) = 'death'"
             ).fetchone()[0]),
+            "death_analysis_count": _safe_progress_count(brain.db, "death_analyses"),
             "level_up_events": _safe_progress_count(brain.db, "level_up_events"),
         }
         return state, telemetry
@@ -103,10 +104,12 @@ async def monitor_until_target_level(
         telemetry["command_log_count"],
         telemetry["decision_trace_count"],
         telemetry["combat_log_count"],
-        telemetry["death_count"],
+        telemetry["combat_death_count"],
+        telemetry["death_analysis_count"],
     )
     baseline_command_count = telemetry["command_log_count"]
-    baseline_death_count = telemetry["death_count"]
+    baseline_combat_deaths = telemetry["combat_death_count"]
+    baseline_death_analyses = telemetry["death_analysis_count"]
 
     def stop_for_limit(reason: str) -> None:
         try:
@@ -169,7 +172,8 @@ async def monitor_until_target_level(
                 telemetry["command_log_count"],
                 telemetry["decision_trace_count"],
                 telemetry["combat_log_count"],
-                telemetry["death_count"],
+                telemetry["combat_death_count"],
+                telemetry["death_analysis_count"],
             )
             activity_changed = activity_signature != last_activity_signature
             if activity_changed:
@@ -180,7 +184,11 @@ async def monitor_until_target_level(
             if activity_changed or elapsed - last_snapshot_at >= snapshot_interval:
                 record_snapshot(elapsed, state, telemetry)
             commands_used = max(0, telemetry["command_log_count"] - baseline_command_count)
-            deaths_during_window = max(0, telemetry["death_count"] - baseline_death_count)
+            deaths_during_window = max(
+                0,
+                telemetry["combat_death_count"] - baseline_combat_deaths,
+                telemetry["death_analysis_count"] - baseline_death_analyses,
+            )
             if deaths_during_window > max_deaths:
                 stop_reason = "death_limit_reached"
                 stop_for_limit("live_test_death_limit")
@@ -214,7 +222,11 @@ async def monitor_until_target_level(
         "max_commands": max_commands,
         "max_deaths": max_deaths,
         "commands_used": max(0, final_telemetry["command_log_count"] - baseline_command_count),
-        "deaths_during_window": max(0, final_telemetry["death_count"] - baseline_death_count),
+        "deaths_during_window": max(
+            0,
+            final_telemetry["combat_death_count"] - baseline_combat_deaths,
+            final_telemetry["death_analysis_count"] - baseline_death_analyses,
+        ),
         "poll_interval_seconds": poll_interval,
         "orchestrator_running_at_end": bool(getattr(orchestrator, "running", False)),
         "paused_stuck_at_end": bool(getattr(orchestrator, "paused_stuck", False)),
