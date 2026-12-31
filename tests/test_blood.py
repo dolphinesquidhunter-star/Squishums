@@ -192,6 +192,39 @@ class TestBloodManagement(unittest.TestCase):
         self.assertEqual(choice["mob_name"], "a plump rabbit")
         self.assertEqual(choice["keyword"], "rabbit")
 
+    def test_unknown_level_safe_weak_gate_ignores_other_characters_victories(self) -> None:
+        async def noop(_cmd: str) -> list[str]:
+            return []
+
+        _, _, blood, _, _, _, _, _ = self._make_stack(noop)
+        self.db.update_character_vitals(
+            char_name="Other", class_name="Warrior", level=60,
+        )
+        self.db.insert_combat_log(
+            mob_name="unknown cave beast",
+            room_key=self.r_start,
+            room_vnum=100,
+            area="Shadow Vault",
+            actions=["kill beast"],
+            damage_dealt_events=1,
+            damage_taken=1,
+            resource_type="bp",
+            resource_used=1,
+            resource_gained=0,
+            time_to_kill_sec=2.0,
+            rounds=1,
+            xp_gained=100,
+            result="victory",
+        )
+        self.db.update_character_vitals(
+            char_name="Dracul", class_name="Vampire", level=60,
+        )
+        safe, reason = blood.is_safe_weak_mob(
+            "unknown cave beast", char_level=60, mob_level=None, consider_text=None
+        )
+        self.assertFalse(safe)
+        self.assertEqual(reason, "level_and_consider_unverified")
+
     def test_bp_delta_parsed_after_success_text_and_logged_to_blood_stats(self) -> None:
         async def transport(cmd: str) -> list[str]:
             if cmd.startswith("taedium"):
