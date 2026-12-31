@@ -103,9 +103,15 @@ class TestStarterChestAndSmithy(unittest.TestCase):
             'the eye of hilorex': ('light', 1, 0, {'save_vs_spell': -1}),
         }
         for name, (slot, weight, armor, stats) in facts.items():
-            key = self.db.upsert_item(name=name, keywords=name, source='newbie chest')
+            # Seed deliberately contradictory earlier observations for one
+            # canonical item; the supplied identify facts must replace them.
+            prior_stats = [('armor class', '99'), ('constitution', '-4')] if name == 'a leather belt' else None
+            key = self.db.upsert_item(name=name, keywords=name, source='newbie chest', stats=prior_stats)
             self.assertTrue(persist_starter_identify_facts(self.db, key, name))
             row = self.db.get_item_with_stats(key)
+            if name == 'a leather belt':
+                self.assertNotIn(('armor class', '99'), row['stats'])
+                self.assertNotIn(('constitution', '-4'), row['stats'])
             self.assertEqual(row['wear_location'], slot)
             self.assertEqual(row['weight'], weight)
             self.assertEqual(row['level'], 1)
