@@ -166,10 +166,32 @@ def import_cartobot_repository_archive(
     screenshot_paths = sorted((archive / "maps" / "screenshots").rglob("*.png")) if (archive / "maps" / "screenshots").is_dir() else []
     manifest = _read_json(archive / "maps/screenshots/manifest.json") if (archive / "maps/screenshots/manifest.json").is_file() else {}
     manifest_assets: dict[str, dict[str, Any]] = {}
-    for item in manifest.get("screenshots") or []:
-        rel = item.get("file")
-        if rel:
-            manifest_assets[f"{ARCHIVE_REL_DIR.as_posix()}/maps/screenshots/{rel}"] = item
+    archive_prefix = ARCHIVE_REL_DIR.as_posix()
+    screenshot_prefix = f"{archive_prefix}/maps/screenshots/"
+    # The capture manifest nests screenshots under areas[].screenshots and stores
+    # repository-relative paths. Normalize those paths to the exact archive keys.
+    for area in manifest.get("areas") or []:
+        if not isinstance(area, dict):
+            continue
+        area_slug = str(area.get("area_slug") or "").strip() or None
+        for item in area.get("screenshots") or []:
+            if not isinstance(item, dict):
+                continue
+            raw_file = str(item.get("file") or "").replace("\\\\", "/").strip()
+            if not raw_file:
+                continue
+            normalized = raw_file.lstrip("./")
+            if normalized.startswith(screenshot_prefix):
+                rel = normalized
+            elif normalized.startswith("maps/screenshots/"):
+                rel = f"{archive_prefix}/{normalized}"
+            else:
+                rel = f"{screenshot_prefix}{normalized.lstrip('/')}"
+            manifest_assets[rel] = {
+                **item,
+                "area_slug": item.get("area_slug") or area_slug,
+                "source_url": item.get("source_url") or area.get("source_url"),
+            }
 
     all_source_paths = sorted(
         {archive / rel for rel in REQUIRED_ARCHIVE_FILES + JSONL_FILES}
