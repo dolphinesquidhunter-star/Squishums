@@ -2415,3 +2415,26 @@ Workflow run 52883072873 corresponds to PR #52 head d4cfcff01c5385712788d37223b3
 **Why they remain:** The codebase appears to have retained the old source-to-SQLite ingestion/migration pipeline while adding a local read-only runtime repository. The local runtime layer does not itself require the importer modules once all required information is populated and validated in the local DB. Their continued presence and callable API are legacy ingestion capability, not proof that all game knowledge is already local or complete.
 
 **Required reconciliation:** Inventory all knowledge sources and their destination tables/row counts/provenance; verify the local DB contains the complete required help, all-class SLIST, Cartobot world/shop/mob/item/map knowledge, and quest data. Only after that evidence exists, remove importer modules and their wrappers/tests/CLI entry points (or quarantine them outside runtime package if the user permits). Remove startup/manual assimilation hooks and Cartobot web sync from the bot's decision path. Keep runtime consumers read-only through `KnowledgeRepository` and native DB parsers. Do not delete importers before proving the DB is complete; doing so could permanently lose source knowledge. No DB contents were inspected or modified in this audit batch.
+
+
+## Batch 51 — December 31, 2026: branch contamination reintroduces retired importers; exact-head CI failures
+
+### F-051-01 — Later repair PRs are based on the stale importer-containing branch
+
+**Severity:** S1 Critical integration risk | **Evidence:** GitHub recursive tree comparison across exact branch refs.
+
+The current `chatgpt/critical-safety-repairs-20261230` branch (which is an ancestor/base for PR #30) does not contain `dod_bot_pkg/egg_importer.py`, `dod_bot_pkg/cartobot_importer.py`, or `dod_bot_pkg/db_import_verify.py`; its `brain.py` also lacks `assimilate_repository_knowledge` and the importer calls. PR #30's exact-head CI run 52880611180 passed the explicit `Enforce zero-importer contract` step and the complete Python test suite.
+
+However, PR #49 (`chatgpt/fix-unconfirmed-shop-purchases-20261230`) and PR #52 (`chatgpt/fix-wandering-knat-shopkeeper-discovery-20261230`) are based on the older `dawn-of-demise-world-knowledge` history. Their recursive trees contain all three retired importer files. PR #36 is based on `chatgpt/require-fresh-target-consider-20261230`, itself created from the stale lineage; PR #45 is explicitly based on `dawn-of-demise-world-knowledge`. Thus the current later PR heads can reintroduce the importer files and old ingestion hooks if merged into the zero-importer line. This happened because I created follow-on branches from a stale reference instead of stacking them on the current critical-safety branch. Confirmed process error; do not merge these PR heads as-is.
+
+**Required repair:** Rebase/recreate each useful later change on top of `chatgpt/critical-safety-repairs-20261230` (or its current successor), applying only its intended file-level patch. Re-run the zero-importer contract and complete test suite on every rebuilt head. Do not simply change PR base: that would make the stale importer files appear as additions. Audit all stacked branches/PRs (#36, #45, #49, #52) for reintroduction before merging.
+
+### F-051-02 — PR #49 current Python suite fails two regressions
+
+Exact current PR #49 head `038b8d723936105230d61698867248f8d54dd14f` run 52883214302: Python compilation passed; 566 tests ran; two failed. `test_knat_shopping_priority_gold_floor_refusal_cap_and_report` expected three keyword fallback refusals but observed zero `buy trinket` commands because its fixture does not model the new exact-name-first command. This is a fixture/behavior contract mismatch requiring explicit fallback test coverage. `test_07_electrum_in_bank_slicing_type_skip_and_night_shop_cooldown` failed because the revised `execute_buy_exact` returns `shop_closed=False` for closed-shop text, so the caller does not set the five-minute shop-closed cooldown. The helper must detect closed-shop messages before the generic refusal branch and return `shop_closed=True`. TypeScript tests, typecheck and production build passed.
+
+### F-051-03 — PR #52 current Python suite fails one Knat hub regression
+
+Exact PR #52 head `d4cfcff01c5385712788d37223b37d72872b5c79` run 52883072873: Python compilation passed; 565 tests ran; one failure: `test_knat_hub_services_via_orchestrator_and_brain` expected `repair all`, but the observed command list was `['score', 'look', 'east', 'look', 'score', 'list']`. This is not yet isolated to the new Theodore/survey changes; inspect why the hub repair action is bypassed or delayed under the new survey path. TypeScript tests, typecheck and production build passed.
+
+**Integration status:** PR #30 remains the only one in this group with the zero-importer contract and full Python suite passing. PR #36/#45/#49/#52 are unmerged and must be rebuilt on the correct branch lineage before they are eligible for review. No live MUD verification is claimed.
