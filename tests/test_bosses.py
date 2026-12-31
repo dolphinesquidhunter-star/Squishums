@@ -163,10 +163,16 @@ class TestBossEnginePart2(unittest.TestCase):
         survival = SurvivalPlanner(self.db, gate, clock=self.clock)
         bosses = BossEngine(self.db, gate, survival, clock=self.clock)
         self.assertEqual(bosses.measure_ankheg_xp_per_kill(), 700.0)
+        self.db.set_class_kv("ankheg_farm_window", {"min_level": 32, "max_level": 38})
+        self.assertEqual(bosses.get_ankheg_farm_window(), (32, 38))
 
         self.db.update_character_vitals(char_name="Kael", class_name="Ranger", level=30)
         self.assertIsNone(bosses.measure_ankheg_xp_per_kill())
         self.assertEqual(self.db.get_farm_stats("Ankheg"), [])
+        self.assertEqual(
+            bosses.get_ankheg_farm_window(),
+            (bosses.ankheg_farm_window_min, bosses.ankheg_farm_window_max),
+        )
 
     def test_combat_history_isolated_by_character_and_class(self) -> None:
         self.db.update_character_vitals(
