@@ -1099,6 +1099,8 @@ class BotBrain:
     def _dev_telnet_autonomous_test_allowed(self) -> bool:
         if not self._allow_dev_telnet_autonomous_test:
             return False
+        if self.active_transport_mode() != "dev_telnet_research":
+            return False
         if os.environ.get("CI", "").strip().lower() != "true":
             return False
         if os.environ.get("DOD_ALLOW_DEV_TELNET_AUTONOMOUS_TEST", "").strip() != "1":
