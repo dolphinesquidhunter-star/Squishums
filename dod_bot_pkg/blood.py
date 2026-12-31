@@ -490,14 +490,11 @@ class BloodManager:
             safe_consider = bool(
                 eff_consider and any(s in eff_consider.lower() for s in SAFE_CONSIDER_LABELS)
             )
-            prior_safe = self.db.conn.execute(
-                """
-                SELECT 1 FROM combat_logs
-                WHERE LOWER(mob_name) = LOWER(?) AND result = 'victory' AND damage_taken <= 25
-                LIMIT 1
-                """,
-                (clean,),
-            ).fetchone()
+            prior_safe = any(
+                str(row.get("result") or "").strip().lower() == "victory"
+                and int(row.get("damage_taken") or 0) <= 25
+                for row in self.db.get_combat_logs(mob_name=clean)
+            )
             prior_blood = self.db.conn.execute(
                 "SELECT 1 FROM blood_stats WHERE LOWER(mob) = LOWER(?) AND bp_gain > 0 LIMIT 1",
                 (clean,),
