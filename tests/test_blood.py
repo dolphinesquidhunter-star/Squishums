@@ -197,6 +197,8 @@ class TestBloodManagement(unittest.TestCase):
             return []
         _, _, blood, _, _, _, _, _ = self._make_stack(noop)
         self.db.update_character_vitals(char_name="Other", class_name="Warrior", level=60)
+        self.db.record_blood_stat(skill="taedium vitae", mob="unknown cave beast", bp_gain=25,
+            area="Shadow Vault", room_key=self.r_start)
         self.db.insert_combat_log(mob_name="unknown cave beast", room_key=self.r_start,
             room_vnum=100, area="Shadow Vault", actions=["kill beast"], damage_dealt_events=1,
             damage_taken=1, resource_type="bp", resource_used=1, resource_gained=0,
@@ -204,6 +206,8 @@ class TestBloodManagement(unittest.TestCase):
         self.db.update_character_vitals(char_name="Dracul", class_name="Vampire", level=60)
         safe, reason = blood.is_safe_weak_mob("unknown cave beast", char_level=60,
             mob_level=None, consider_text=None)
+        self.assertEqual(self.db.get_blood_stats(), [])
+        self.assertEqual(self.db.get_best_blood_sources(), [])
         self.assertFalse(safe)
         self.assertEqual(reason, "level_and_consider_unverified")
 
