@@ -2119,6 +2119,23 @@ class BotOrchestrator:
                             if cand_kw and cand_kw.lower() != "mob":
                                 target_kw = cand_kw
 
+                # Fail closed when the fresh-consider service is unavailable.
+                # A persisted target or room sighting must never become attack
+                # permission merely because the verifier was not wired in.
+                if (
+                    target_kw
+                    and self.hunting is None
+                    and not player_state.get("in_combat")
+                    and getattr(self.combat, "active_fight", None) is None
+                ):
+                    outcome = {
+                        "hunting": False,
+                        "executed": False,
+                        "outcome": "no_target",
+                        "reason": "fresh_target_verifier_unavailable",
+                    }
+                    target_kw = ""
+
                 # Every new engagement must pass the same fresh consider gate.
                 # Persisted active targets / room sightings are hints, not permission
                 # to attack. Do not silently substitute a different mob when a
