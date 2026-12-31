@@ -2556,3 +2556,34 @@ In `SurvivalPlanner.resupply_remote_needs()`, the shop-water path accepted an ex
 - PR #45 head `2756f58e`: Python regression suite and TypeScript tests/typecheck/build passed on exact head (run `52881983397`).
 - PR #52 head `0d2a4366`: Python regression suite and TypeScript tests/typecheck/build passed on exact head (run `52884791410`).
 - These branches remain unmerged. None of these offline results is live MUD verification. No level-100 or remort result is claimed.
+
+
+## Batch 54 — December 30, 2026: character/class telemetry fail-closed and sibling-branch reconciliation
+
+### F-054-01 — Missing character/class identity still reads shared unassigned combat history
+
+**Severity:** S1 Critical | **Status:** Fix present on sibling PR #55 branch; integration and exact-head verification outstanding.
+
+The character/class-scoped readiness branch (PR #40, head `cc23e701096c06d328d0a78ff5b53c4487a4bcb1`) routes area-readiness damage/resource fallbacks through `BotDatabase.get_combat_logs()`. Independent inspection of that accessor at the PR #40 head shows that missing character or class is still converted to the literal `__unassigned__` key. Consequently, an unidentified session can read legacy or imported rows carrying that shared key as if they were personal combat evidence. This is inconsistent with the otherwise fail-closed behavior expected of personal readiness and safety telemetry.
+
+**Existing repair found:** PR #55 (`chatgpt/fail-closed-unassigned-combat-history-v3-20261230`, head `eb668b6fc995834b4aa7a6ea0396a5448079b216`) returns no personal combat logs when either identity component is missing, and applies the same rule to mob encounters, boss fights, and latest-loss lookup. It adds a regression inserting NULL-provenance and `__unassigned__` rows, proving personal accessors return none while explicit `include_other_characters=True` inspection remains available.
+
+**Integration caveat:** PR #40 and PR #55 are sibling branches, both based on `chatgpt/isolate-progression-by-character-class-20261230`; PR #55 is not stacked on PR #40. PR #40's area-readiness accessor change and PR #55's accessor guard must both be retained when reconciling the branch. PR #55's description states that no automated tests were executed, and no exact-head CI run was visible during this audit. Do not mark this issue verified or integrated yet.
+
+### F-054-02 — In-memory session XP counters survive character switches
+
+**Severity:** S2 High | **Status:** Fix present on sibling PR #55 branch; exact-head verification outstanding.
+
+PR #26's persistent telemetry isolation does not by itself isolate the orchestrator's in-memory session counters. Static inspection of `BotOrchestrator.reset_transient_state()` at the PR #55 base showed it reset task/progress timers but omitted `_session_start_ts`, `_session_start_xp`, `_session_xp_accumulated`, and `_last_xp_seen`. A character switch could therefore contaminate the next character's XP/hour and session dashboard with the previous character's accumulated XP/time, despite the database rows being scoped.
+
+**Existing repair found:** PR #55 resets those four counters during transient-state reset and adds a regression that switches from one character with substantial XP/death telemetry to another, then verifies the dashboard is not contaminated and stale session XP state is cleared. This is an appropriate minimal fix, but it remains unverified until exact-head Python CI passes.
+
+### Current exact-head CI snapshot
+
+- PR #16 head `6739c439bf68413c49f25a23b5beb35072562eb1`: offline-integration job in progress, run `52887692463`.
+- PR #49 head `94f74d5bacd874c306cdf0ba64591b0e16ed88de`: TypeScript tests/typecheck/build passed; Python regression suite still in progress, run `52887939260`.
+- PR #45 head `2756f58eeba97299caffeb4b4b0d8fee7570a508`: Python and TypeScript checks passed on exact head, run `52881983397`.
+- PR #52 head `0d2a4366e77a690d9182bab227ea15031fb6b769`: Python and TypeScript checks passed on exact head, run `52884791410`.
+- PR #40 and PR #55 have no exact-head checks visible in the inspected branch run lists.
+
+All of the above remain offline-only evidence. No live MUD progression, level-100 checkpoint, or remort completion is established.
