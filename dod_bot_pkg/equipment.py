@@ -3650,7 +3650,14 @@ class EquipmentManager:
                         success=False,
                     )
                     continue
-                if "you get " in joined_low or gres.outcome == "ok":
+                # A generic SMAUG "Ok." is not proof that the chest transferred
+                # this item. Require an explicit pickup line naming the requested
+                # keyword; otherwise leave it unacquired rather than wearing or
+                # recording an item that may still be inside the container.
+                pickup_confirmed = bool(PICKUP_CONFIRM_RE.search("\\n".join(plain_lines))) and (
+                    kw.lower() in joined_low
+                )
+                if pickup_confirmed:
                     got_kw = kw
                     self.db.record_lesson_outcome(
                         context_key=ctx_key,
@@ -3659,6 +3666,13 @@ class EquipmentManager:
                         success=True,
                     )
                     break
+                failed_kws.add(kw)
+                self.db.record_lesson_outcome(
+                    context_key=ctx_key,
+                    action=f"kw:{item_name.lower()}:{kw}",
+                    outcome="unconfirmed_pickup",
+                    success=False,
+                )
 
             if not got_kw:
                 continue
