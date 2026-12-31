@@ -1,0 +1,67 @@
+name: Live Dawn of Demise smoke test
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - dawn-of-demise-world-knowledge
+    paths:
+      - ".github/workflows/live-mud-smoke.yml"
+      - "dod_bot_pkg/**"
+      - "tests/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dod-live-mud-test-character
+  cancel-in-progress: false
+
+jobs:
+  live-readonly-smoke:
+    name: Authenticate and inspect dedicated live test character
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      DOD_MUD_HOST: tdod.org
+      DOD_MUD_PORT: "4000"
+      DOD_CHAR_NAME: ${{ secrets.DOD_CHAR_NAME }}
+      DOD_CHAR_PASSWORD: ${{ secrets.DOD_CHAR_PASSWORD }}
+      DOD_DB_PATH: /tmp/dod-live-smoke.sqlite3
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Verify required secrets are available without printing them
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "${DOD_CHAR_NAME:-}" || -z "${DOD_CHAR_PASSWORD:-}" ]]; then
+            echo "::error::Required repository secrets DOD_CHAR_NAME and/or DOD_CHAR_PASSWORD are unavailable."
+            exit 1
+          fi
+          echo "Dedicated test-character credentials are present (values withheld)."
+      - name: Authenticate and run bounded read-only live observations
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The runner uses a fresh isolated DB; no repository or production DB is touched.
+          # --inspect-readonly issues only score, look, where, and quests through CommandGate.
+          timeout --signal=INT --kill-after=10s 180s \
+            python -m dod_bot_pkg.dev_research \
+              --db /tmp/dod-live-smoke.sqlite3 \
+              --profiles /tmp/dod-empty-profiles.json \
+              --credentials /tmp/dod-empty-credentials.json \
+              --env-file /tmp/dod-empty.env \
+              --character active \
+              --inspect-readonly | tee /tmp/dod-live-smoke-output.json
+      - name: Upload sanitized live observation
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dod-live-smoke-${{ github.run_id }}
+          path: /tmp/dod-live-smoke-output.json
+          if-no-files-found: warn
+          retention-days: 7
