@@ -330,6 +330,45 @@ class TestEquipmentManager(unittest.TestCase):
         self.assertTrue(any(s.get("name") == "a level-gated silver breastplate" for s in result["skipped"]))
         self.assertEqual(sent, ["inventory"])
 
+    def test_individual_repair_requires_positive_confirmation(self) -> None:
+        self.db.set_kv(
+            "damaged_worn_items",
+            [{
+                "slot": "wield",
+                "base_slot": "wield",
+                "item_name": "a battered sword",
+                "keyword": "sword",
+                "condition": "damaged",
+                "severe": False,
+            }],
+        )
+        self.db.set_kv("worn_item_copies", {"a battered sword": 1})
+        self.db.set_kv("repair_needed", True)
+
+        sent: list[str] = []
+
+        async def transport(cmd: str) -> list[str]:
+            sent.append(cmd)
+            if cmd == "remove sword":
+                return ["You stop using a battered sword."]
+            if cmd == "repair sword":
+                return ["Ok."]
+            if cmd == "wield sword":
+                return ["You wield a battered sword."]
+            return []
+
+        gate = CommandGate(self.db, transport, clock=self.clock)
+        surv = SurvivalPlanner(self.db, gate, clock=self.clock)
+        eq = EquipmentManager(self.db, gate, surv)
+
+        result = asyncio.run(eq.repair_damaged_gear(room_key=self.room_key))
+
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["mended"], 0)
+        self.assertEqual(len(result["still_damaged"]), 1)
+        self.assertTrue(self.db.get_kv("repair_needed"))
+        self.assertEqual(sent, ["remove sword", "repair sword", "wield sword"])
+
     def test_unidentified_items_flagged_not_guessed_and_respects_resources(self) -> None:
         # Mage has `identify`, but mana is 10 < 20 reserve -> must NOT cast identify, must use fallback & flag!
         self.db.update_character_vitals(
