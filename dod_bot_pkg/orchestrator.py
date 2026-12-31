@@ -2387,7 +2387,7 @@ class BotOrchestrator:
                             now_utc=self._now_utc(),
                             exclude_edges=excluded_edges,
                             allow_cartobot=allow_cb_flag,
-                                include_unverified=allow_cb_flag,
+                            include_unverified=allow_cb_flag,
                             repository_death_room_penalty=100,
                         )
                     elif goal_rk_opt and now_rk == goal_rk_opt:
@@ -2469,7 +2469,7 @@ class BotOrchestrator:
                             char_level=char_lvl,
                             now_utc=now_utc,
                             allow_cartobot=allow_cb_flag,
-                                include_unverified=allow_cb_flag,
+                            include_unverified=allow_cb_flag,
                             repository_death_room_penalty=100,
                         )
                         if p:
