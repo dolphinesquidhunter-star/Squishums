@@ -826,6 +826,59 @@ class TestAreaLadderAndKnatSurvey(unittest.TestCase):
         self.assertTrue(self.db.get_kv("knat_shopping_done"))
         self.assertFalse(stack["knat"].needs_knat_shopping())
 
+    def test_missing_heal_shop_does_not_block_known_weapon_upgrade(self) -> None:
+        room_key = self.db.upsert_room(25, "Borin's Forge", "Knat", visited=True)
+        shop_key = self.db.upsert_shop("Borin", room_key, 25, "Knat", "list")
+        self.db.upsert_shop_item(
+            shop_key,
+            "a balanced steel longsword",
+            90,
+            "gold",
+            7,
+            "unlimited",
+            "[7 90 gold] a balanced steel longsword",
+        )
+        self.db.set_kv("knat_survey_done", True)
+        self.db.update_character_vitals(
+            char_name="Kaelen",
+            class_name="Warrior",
+            level=10,
+            hp_cur=200,
+            hp_max=200,
+            charisma=14,
+            gold=300,
+            room_vnum=25,
+            room_title="Borin's Forge",
+            room_area="Knat",
+            room_key=room_key,
+        )
+        stack = self._build_stack(lambda _cmd: ["Ok."])
+        stack["eq"].best_known_loadout = lambda *_args, **_kwargs: {
+            "wield": {
+                "item_key": "balanced_steel_longsword",
+                "name": "a balanced steel longsword",
+                "score": 10.0,
+            }
+        }
+
+        async def confirm_purchase(**_kwargs):
+            return {"bought": True, "reason": "ok"}
+
+        async def identify(*_args, **_kwargs):
+            return {"identified": True}
+
+        async def equip(*_args, **_kwargs):
+            return {"equipped": True}
+
+        stack["knat"]._attempt_shop_purchase = confirm_purchase
+        stack["eq"].identify_item = identify
+        stack["eq"].equip_if_upgrade = equip
+
+        result = asyncio.run(stack["knat"].run_knat_shopping(mapper=stack["mapper"]))
+        self.assertTrue(any(x["category"] == "loadout" for x in result["purchased"]))
+        self.assertTrue(result["purchased"][0]["equipped"])
+        self.assertEqual(result["heal_stock"], 0)
+
     def test_knat_shopping_retries_incomplete_attempt_after_cooldown(self) -> None:
         room_key = self.db.upsert_room(23, "Nestor's Shop", "Knat", visited=True)
         shop_key = self.db.upsert_shop("Nestor", room_key, 23, "Knat", "list")
