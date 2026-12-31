@@ -106,9 +106,9 @@ class TestBootstrapAndDataGates(unittest.TestCase):
         self.assertIn("Gurg for a weapon", guides[0]["raw_text"])
         self.assertTrue(bool(self.db.get_kv("hilorex_say_no_done")))
 
-    def test_hilorex_bootstrap_does_not_activate_on_vnum_collision_in_other_area(self) -> None:
-        # Vnum 1729 is also used by the Training Room in Hobgoblin Keep.
-        # The Academy bootstrap must be scoped by area/room identity, not vnum.
+    def test_unmapped_room_with_starter_vnum_does_not_activate_bootstrap(self) -> None:
+        # A starter-looking vnum alone is insufficient; the mapped corridor must
+        # identify this as the actual starter area before bootstrap is activated.
         room_key = self.db.upsert_room(
             1729,
             "Training Room",
@@ -341,6 +341,40 @@ class TestBootstrapAndDataGates(unittest.TestCase):
         self.assertEqual(result["status"], "failed")
         self.assertIn("mapped_route_exit_not_live_verified", result["reason"])
         self.assertEqual(sent, ["look"])
+
+    def test_look_area_hint_uses_cartobot_area_instead_of_hardcoded_hilorex(self) -> None:
+        self.db.upsert_cartobot_room(
+            vnum=1729,
+            name="Training Room",
+            area="Hobgoblin Keep",
+            area_slug="hobgoblin_keep",
+        )
+        self.db.update_character_vitals(
+            char_name="Testi",
+            class_name="Angel",
+            level=2,
+            room_vnum=1729,
+            room_title="Training Room",
+            room_area="Unknown Area",
+        )
+        seen_areas: list[str] = []
+
+        class FakeMapper:
+            async def sync_current_room(self, current_area: str = "Unknown Area"):
+                seen_areas.append(current_area)
+                return None
+
+        async def transport(command: str) -> list[str]:
+            return ["Training Room", "Exits: east"] if command == "look" else []
+
+        gate = CommandGate(self.db, transport, clock=self._clock)
+        boot = BootstrapManager(
+            self.db, gate, FakeMapper(), None, None, None, clock=self._clock
+        )
+        lines = asyncio.run(boot._look_room_lines())
+
+        self.assertIn("Training Room", lines)
+        self.assertEqual(seen_areas, ["Hobgoblin Keep"])
 
     def test_bootstrap_runs_for_partially_equipped_novice_missing_weapon(self) -> None:
         room_key = self.db.upsert_room(
