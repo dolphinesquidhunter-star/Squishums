@@ -3832,13 +3832,16 @@ class EquipmentManager:
                 )
             return False, "unidentified_non_seeded_source"
 
-        inspected_text = "\n".join(
+        live_inspection = "\n".join(
             [strip_ansi(l) for l in (examine_lines or [])]
             + [strip_ansi(l) for l in (compare_lines or [])]
+        ).strip()
+        if not live_inspection:
+            return False, "live_examine_or_compare_required"
+        inspected_text = "\n".join(
+            [live_inspection]
             + ([str(item.get("raw_identify_text") or "")] if item.get("raw_identify_text") else [])
         ).strip()
-        if not inspected_text:
-            return False, "examine_or_compare_required"
 
         low = inspected_text.lower()
         if re.search(r"\b(cursed|curse|nodrop|no[-_ ]drop|noremove|no[-_ ]remove|locked)\b", low):
@@ -3853,6 +3856,11 @@ class EquipmentManager:
         # Check restrictions via examine/compare text
         temp_item = dict(item)
         temp_item["raw_identify_text"] = inspected_text
+        # Historical repository records are intentionally marked needs_review.
+        # Only this temporary decision copy may bypass that flag after a live
+        # examine/compare, seeded-source check, and all parsed restrictions pass.
+        temp_item["needs_review"] = 0
+        temp_item["review_reason"] = None
         ok_r, why_r = self.check_item_restrictions(temp_item)
         if not ok_r:
             return False, str(why_r)
@@ -4951,7 +4959,27 @@ class EquipmentManager:
         if not self._is_starter_or_seeded_item(item_full):
             return {"equipped": False, "reason": "not_seeded_source"}
 
-        ok_pre, why_pre = self.can_wear_before_identify(item_full, help_body=help_body)
+        examine_lines: list[str] = []
+        if not self.is_item_identified(item_full):
+            try:
+                examine = await self.gate.send(
+                    f"look {item_keyword}",
+                    cooldown_key=f"equipment:preid_examine:{item_keyword}",
+                    respect_cooldown=False,
+                )
+                if examine.outcome != "ok" or not examine.lines:
+                    return {
+                        "equipped": False,
+                        "reason": examine.failure_reason or "live_examine_failed",
+                    }
+                examine_lines = [strip_ansi(line) for line in examine.lines]
+            except FailedActionError as exc:
+                return {"equipped": False, "reason": str(exc)}
+        ok_pre, why_pre = self.can_wear_before_identify(
+            item_full,
+            examine_lines=examine_lines,
+            help_body=help_body,
+        )
         if not ok_pre and why_pre.startswith("weapon_skill_help_missing:"):
             w_type = why_pre.split(":", 1)[1]
             for topic in (w_type, f"{w_type}s", "weapons"):
@@ -4971,7 +4999,11 @@ class EquipmentManager:
                                 body_raw_ansi="\n".join(hres.lines),
                                 body_plain=plain,
                             )
-                            ok_pre, why_pre = self.can_wear_before_identify(item_full, help_body=plain)
+                            ok_pre, why_pre = self.can_wear_before_identify(
+                                item_full,
+                                examine_lines=examine_lines,
+                                help_body=plain,
+                            )
                             if ok_pre:
                                 break
                 except FailedActionError:
