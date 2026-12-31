@@ -1233,7 +1233,7 @@ class HuntingManager:
 
         recheck_eligible: list[str] = []
         rows = self.db.conn.execute(
-            "SELECT name, mob_level, kill_level FROM mobs WHERE COALESCE(kill_level, mob_level) IS NOT NULL"
+            "SELECT name, mob_level FROM mobs WHERE mob_level IS NOT NULL"
         ).fetchall()
         for r in rows:
             mname = str(r["name"])
@@ -1244,7 +1244,7 @@ class HuntingManager:
             eff_kl = (
                 self.bosses.compute_effective_mob_kill_level(mname, player_state={**st, "level": eff_lvl})
                 if (self.bosses is not None and hasattr(self.bosses, "compute_effective_mob_kill_level"))
-                else (r["kill_level"] if r["kill_level"] is not None else r["mob_level"])
+                else r["mob_level"]
             )
             if eff_kl is not None and (int(eff_kl) <= eff_lvl + 1 or self.is_consider_stale(mname)):
                 recheck_eligible.append(mname)
