@@ -266,6 +266,8 @@ class TestSystemIntegration(unittest.TestCase):
         kills = self.brain.db.conn.execute("SELECT xp_gained FROM kill_history").fetchall()
         self.assertEqual(len(kills), 1)
         self.assertEqual(int(kills[0]["xp_gained"]), 45)
+        # One completed encounter must produce exactly one repeat-kill ring increment.
+        self.assertEqual(self.brain.hunting.get_repeat_kill_count("A small cellar rat"), 1)
 
     def test_02_shared_character_state_and_prompt_room_propagation(self) -> None:
         self._seed_room_pair()
