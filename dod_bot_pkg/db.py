@@ -12945,16 +12945,41 @@ class BotDatabase:
         return dict(row) if row else None
 
     def get_active_runs(self) -> list[dict[str, Any]]:
+        state = self.get_character_state()
+        char_key = str(state.get("char_name") or "").strip().lower()
+        class_key = str(state.get("class_name") or "").strip().lower()
+        if not char_key or not class_key:
+            return []
         rows = self.conn.execute(
-            "SELECT * FROM runs WHERE outcome = 'running' OR analyzed = 0 ORDER BY id ASC"
+            """SELECT * FROM runs
+               WHERE (outcome = 'running' OR analyzed = 0)
+                 AND LOWER(COALESCE(char_name, '')) = ?
+                 AND LOWER(COALESCE(class_name, '')) = ?
+               ORDER BY id ASC""",
+            (char_key, class_key),
         ).fetchall()
         return [dict(r) for r in rows]
 
-    def get_recent_runs(self, limit: int = 20) -> list[dict[str, Any]]:
-        rows = self.conn.execute(
-            "SELECT * FROM runs ORDER BY id DESC LIMIT ?",
-            (int(limit),),
-        ).fetchall()
+    def get_recent_runs(
+        self, limit: int = 20, *, include_other_characters: bool = False
+    ) -> list[dict[str, Any]]:
+        if include_other_characters:
+            rows = self.conn.execute(
+                "SELECT * FROM runs ORDER BY id DESC LIMIT ?", (int(limit),)
+            ).fetchall()
+        else:
+            state = self.get_character_state()
+            char_key = str(state.get("char_name") or "").strip().lower()
+            class_key = str(state.get("class_name") or "").strip().lower()
+            if not char_key or not class_key:
+                return []
+            rows = self.conn.execute(
+                """SELECT * FROM runs
+                   WHERE LOWER(COALESCE(char_name, '')) = ?
+                     AND LOWER(COALESCE(class_name, '')) = ?
+                   ORDER BY id DESC LIMIT ?""",
+                (char_key, class_key, int(limit)),
+            ).fetchall()
         return [dict(r) for r in rows]
 
     def insert_death_analysis(
