@@ -552,23 +552,25 @@ class LearningEngine:
         st = self.db.get_character_state()
         char_name = str(st.get("char_name") or "").strip()
         char_key = char_name.lower() if char_name else "__unassigned__"
+        class_name = str(st.get("class_name") or "").strip()
+        class_key = class_name.lower() if class_name else "__unassigned__"
         effective_level = int(player_level if player_level is not None else (st.get("level") or 1))
         columns = {
             row["name"]
             for row in self.db.conn.execute("PRAGMA table_info(kill_history)").fetchall()
         }
         baseline_table = self.db.conn.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='mob_xp_baselines_by_character'"
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='mob_xp_baselines_by_character_class'"
         ).fetchone()
-        if not {"char_key", "player_level"}.issubset(columns) or not baseline_table:
+        if not {"char_key", "player_level", "class_key"}.issubset(columns) or not baseline_table:
             return []
         kills = self.db.conn.execute(
             """
             SELECT * FROM kill_history
-            WHERE char_key = ? AND player_level = ? AND xp_gained > 0
+            WHERE char_key = ? AND class_key = ? AND player_level = ? AND xp_gained > 0
             ORDER BY id ASC
             """,
-            (char_key, effective_level),
+            (char_key, class_key, effective_level),
         ).fetchall()
         if not kills:
             return []
