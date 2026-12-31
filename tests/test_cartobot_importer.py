@@ -16,6 +16,7 @@ from dod_bot_pkg.area_readiness import AreaReadinessManager
 from dod_bot_pkg.bosses import BossEngine
 from dod_bot_pkg.cartobot_importer import (
     CARTOBOT_IMPORTER_VERSION,
+    compute_cartobot_effective_source_hash,
     EXCLUDED_SCAFFOLDING_FILES,
     extract_dodbot_ast_facts,
     get_cartobot_avoid_advisory_for_vnum,
@@ -149,6 +150,12 @@ class TestCartobotSourceBundleImporter(unittest.TestCase):
         self.assertGreaterEqual(imp1["records_extracted"], 55)
         self.assertGreaterEqual(imp1["claims_created"], 55)
         self.assertEqual(imp1["claims_unchanged"], 0)
+        manifest_hash = hashlib.sha256(self.bundle_path.read_bytes()).hexdigest()
+        self.assertEqual(imp1["bundle_hash"], manifest_hash)
+        self.assertEqual(
+            imp1["effective_source_hash"],
+            compute_cartobot_effective_source_hash(self.bundle_path, manifest_hash),
+        )
 
         # Verify expected domains populated
         for expected_cat in (
@@ -201,6 +208,7 @@ class TestCartobotSourceBundleImporter(unittest.TestCase):
             self.assertEqual(c["source_table"], "cartobot_source_bundle")
             meta = c.get("metadata") or {}
             self.assertFalse(bool(meta.get("verified_locally")))
+            self.assertEqual(meta.get("effective_source_hash"), imp1["effective_source_hash"])
             self.assertIn(meta.get("knowledge_origin"), ("cartobot_tested", "documented", "inferred", "unverified"))
 
         # Check reconciled currency claim + inferred / unverified records
