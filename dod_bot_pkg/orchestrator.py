@@ -1245,7 +1245,11 @@ class BotOrchestrator:
 
         task = ""
         outcome: dict[str, Any] = {}
-        if room_vnum == 1731 and not bool(self.db.get_kv("starter_chest_empty_verified")):
+        # The starter chest is renewable; it must not become empty before progression.
+        starter_chest_processed = bool(self.db.get_kv("starter_chest_processed"))
+        starter_chest_empty_verified = bool(self.db.get_kv("starter_chest_empty_verified"))
+        starter_gear_ready_to_advance = starter_chest_processed or starter_chest_empty_verified
+        if room_vnum == 1731 and not starter_gear_ready_to_advance:
             runner = getattr(self.equipment, "run_starter_chest_step", None)
             if runner is None:
                 return None
@@ -1257,9 +1261,9 @@ class BotOrchestrator:
             reason = (
                 f"Starter chest inspection: took {len(result.get('items_taken') or [])} item(s)"
                 if result.get("items_taken")
-                else "Starter chest inspected; empty state/contents recorded"
+                else "Starter chest inspected; contents recorded"
             )
-        elif room_vnum == 1732 and bool(self.db.get_kv("starter_chest_empty_verified")):
+        elif room_vnum == 1732 and starter_gear_ready_to_advance:
             runner = getattr(self.equipment, "run_starter_smithy_step", None)
             if runner is None:
                 return None
