@@ -9909,11 +9909,16 @@ class BotDatabase:
         if mob_name:
             clauses.append("mob_name = ?")
             params.append(mob_name)
-        sql = "SELECT * FROM combat_logs WHERE " + " AND ".join(clauses) + " ORDER BY id ASC"
+        sql = "SELECT * FROM combat_logs WHERE " + " AND ".join(clauses)
         if limit is not None:
-            sql += " LIMIT ?"
+            # Fetch the newest N rows, then restore chronological order for consumers.
+            sql += " ORDER BY id DESC LIMIT ?"
             params.append(int(limit))
-        rows = self.conn.execute(sql, tuple(params)).fetchall()
+            rows = list(self.conn.execute(sql, tuple(params)).fetchall())
+            rows.reverse()
+        else:
+            sql += " ORDER BY id ASC"
+            rows = self.conn.execute(sql, tuple(params)).fetchall()
         return [dict(row) for row in rows]
 
     def record_variety_cycle(
