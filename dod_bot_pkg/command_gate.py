@@ -219,7 +219,7 @@ class CommandGate:
         self._cooldowns: dict[str, tuple[int, float]] = {}
         # A command whose transport returned no capture or raised after dispatch is uncertain.
         # Block that exact command at the same state fingerprint until state changes.
-        self._unconfirmed_fingerprints: dict[str, tuple[Any, ...]] = {}
+        self._unconfirmed_fingerprints: dict[tuple[str, str], tuple[Any, ...]] = {}
         # Global 5-minute lockout on >20 consecutive command warning
         self._lockout_until: float = 0.0
         # Total actual wire transmissions attempted via _transport_send
@@ -474,11 +474,12 @@ class CommandGate:
         reason: str,
     ) -> None:
         cd_sec = self._apply_failure_cooldown(cd_key, self._clock())
-        self._unconfirmed_fingerprints[cmd_norm] = fp
-        pending = self.db.get_kv(self._unconfirmed_store_key(), {})
+        store_key = self._unconfirmed_store_key()
+        self._unconfirmed_fingerprints[(store_key, cmd_norm)] = fp
+        pending = self.db.get_kv(store_key, {})
         pending_map = dict(pending) if isinstance(pending, dict) else {}
         pending_map[cmd_norm] = list(fp)
-        self.db.set_kv(self._unconfirmed_store_key(), pending_map)
+        self.db.set_kv(store_key, pending_map)
         self.db.log_command_outcome(
             display_cmd,
             fp,
@@ -534,10 +535,12 @@ class CommandGate:
             )
             raise FailedActionError("failed_action: kill switch active")
 
-        pending_store = self.db.get_kv(self._unconfirmed_store_key(), {})
+        store_key = self._unconfirmed_store_key()
+        pending_store = self.db.get_kv(store_key, {})
         pending_map = dict(pending_store) if isinstance(pending_store, dict) else {}
         pending_raw = pending_map.get(cmd_norm)
-        pending_unconfirmed_fp = self._unconfirmed_fingerprints.get(cmd_norm)
+        memory_key = (store_key, cmd_norm)
+        pending_unconfirmed_fp = self._unconfirmed_fingerprints.get(memory_key)
         if pending_unconfirmed_fp is None and isinstance(pending_raw, (list, tuple)):
             pending_unconfirmed_fp = tuple(pending_raw)
         if pending_unconfirmed_fp is not None:
@@ -552,9 +555,9 @@ class CommandGate:
                     raw_seq_start=raw_seq_start,
                 )
                 raise FailedActionError(f"failed_action: {msg}")
-            self._unconfirmed_fingerprints.pop(cmd_norm, None)
+            self._unconfirmed_fingerprints.pop(memory_key, None)
             pending_map.pop(cmd_norm, None)
-            self.db.set_kv(self._unconfirmed_store_key(), pending_map)
+            self.db.set_kv(store_key, pending_map)
 
         if self.is_locked_out():
             rem = round(self._lockout_until - now, 1)
