@@ -9210,6 +9210,9 @@ class BotDatabase:
             INSERT INTO shops (shop_key, shopkeeper, room_key, room_vnum, area, raw_list_text, updated_at)
             VALUES (?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(shop_key) DO UPDATE SET
+                room_key = COALESCE(excluded.room_key, shops.room_key),
+                room_vnum = COALESCE(excluded.room_vnum, shops.room_vnum),
+                area = COALESCE(excluded.area, shops.area),
                 raw_list_text = excluded.raw_list_text,
                 updated_at = excluded.updated_at
             """,
