@@ -219,6 +219,12 @@ class RunAnalyzer:
                 duration_sec = 0.0
 
         st = self.db.get_character_state()
+        run_char_key = str(row.get("char_name") or "").strip().lower()
+        run_class_key = str(row.get("class_name") or "").strip().lower()
+        same_run_character = (
+            str(st.get("char_name") or "").strip().lower() == run_char_key
+            and str(st.get("class_name") or "").strip().lower() == run_class_key
+        )
         start_combat_id = int(baseline.get("start_combat_id") or 0)
         start_encounter_id = int(baseline.get("start_encounter_id") or 0)
         start_cmd_id = int(baseline.get("start_cmd_id") or 0)
@@ -277,9 +283,9 @@ class RunAnalyzer:
             combat_xp = sum(int(r["xp_gained"] or 0) for r in combat_rows if r["result"] == "victory")
 
         start_xp = row.get("start_xp")
-        end_xp = st.get("xp_cur")
+        end_xp = st.get("xp_cur") if same_run_character else None
         start_lvl = row.get("start_level")
-        end_lvl = st.get("level")
+        end_lvl = st.get("level") if same_run_character else None
         state_xp_delta = 0
         if start_xp is not None and end_xp is not None:
             if (end_lvl is None or start_lvl is None or int(end_lvl) == int(start_lvl)) and int(end_xp) >= int(start_xp):
@@ -287,11 +293,11 @@ class RunAnalyzer:
         xp_gained = max(combat_xp, state_xp_delta, 0)
 
         start_copper = int(baseline.get("start_copper") or 0)
-        end_copper = int(st.get("total_copper") or 0)
+        end_copper = int(st.get("total_copper") or 0) if same_run_character else start_copper
         copper_delta = max(0, end_copper - start_copper)
 
         start_gold = int(baseline.get("start_gold") or 0)
-        end_gold = int(st.get("gold") or 0)
+        end_gold = int(st.get("gold") or 0) if same_run_character else start_gold
         gold_delta = max(0, end_gold - start_gold)
 
         if copper_delta == 0 and gold_delta > 0:
@@ -304,16 +310,20 @@ class RunAnalyzer:
             copper_gained = copper_delta
             gold_gained = gold_delta
 
-        cmd_row = self.db.conn.execute(
-            """
-            SELECT
-                COUNT(*) AS total,
-                COALESCE(SUM(CASE WHEN outcome != 'ok' THEN 1 ELSE 0 END), 0) AS fails
-            FROM command_log
-            WHERE id > ?
-            """,
-            (start_cmd_id,),
-        ).fetchone()
+        command_columns = {
+            c["name"] for c in self.db.conn.execute("PRAGMA table_info(command_log)").fetchall()
+        }
+        cmd_row = None
+        if run_char_key and run_class_key and {"char_key", "class_key"}.issubset(command_columns):
+            cmd_row = self.db.conn.execute(
+                """
+                SELECT COUNT(*) AS total,
+                       COALESCE(SUM(CASE WHEN outcome != 'ok' THEN 1 ELSE 0 END), 0) AS fails
+                FROM command_log
+                WHERE id > ? AND char_key = ? AND class_key = ?
+                """,
+                (start_cmd_id, run_char_key, run_class_key),
+            ).fetchone()
         commands_sent = int(cmd_row["total"]) if cmd_row else 0
         command_failures = int(cmd_row["fails"]) if cmd_row else 0
         failure_rate = round(float(command_failures) / float(commands_sent), 4) if commands_sent > 0 else 0.0
@@ -477,9 +487,18 @@ class RunAnalyzer:
             raw_texts.extend(str(x) for x in recent_lines)
         joined_raw = "\n".join(raw_texts)
 
-        cmd_rows = self.db.conn.execute(
-            "SELECT command, outcome, response_excerpt FROM command_log ORDER BY id DESC LIMIT 20"
-        ).fetchall()
+        command_columns = {
+            c["name"] for c in self.db.conn.execute("PRAGMA table_info(command_log)").fetchall()
+        }
+        cmd_rows = []
+        if char_key and class_key and {"char_key", "class_key"}.issubset(command_columns):
+            cmd_rows = self.db.conn.execute(
+                """
+                SELECT command, outcome, response_excerpt FROM command_log
+                WHERE char_key = ? AND class_key = ? ORDER BY id DESC LIMIT 20
+                """,
+                (char_key, class_key),
+            ).fetchall()
         cmds = [dict(r) for r in cmd_rows]
 
         char_key = str(eff_char or "").strip().lower()
