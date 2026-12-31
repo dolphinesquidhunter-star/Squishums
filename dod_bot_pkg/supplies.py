@@ -203,12 +203,12 @@ def response_confirms_item_handoff(
 ) -> bool:
     """Require an explicit action verb whose direct object matches the requested item."""
     if action == "buy":
-        verbs = r"(?:you\\s+buy|you\\s+now\\s+have|hands\\s+you|gives\\s+you|you\\s+receive)"
+        verbs = r"(?:you\s+buy|you\s+now\s+have|hands\s+you|gives\s+you|you\s+receive)"
     elif action == "get":
-        verbs = r"(?:you\\s+get|you\\s+pick\\s+up|you\\s+take|you\\s+retrieve)"
+        verbs = r"(?:you\s+get|you\s+pick\s+up|you\s+take|you\s+retrieve)"
     else:
         raise ValueError(f"Unsupported item handoff action: {action!r}")
-    handoff_re = re.compile(r"\\b" + verbs + r"\\s+(?P<object>[^.!?\\r\\n]+)", re.IGNORECASE)
+    handoff_re = re.compile(r"\b" + verbs + r"\s+(?P<object>[^.!?\r\n]+)", re.IGNORECASE)
     item_tokens = [
         token for token in re.findall(r"[a-z0-9]+", str(item_name or "").lower())
         if token not in {"a", "an", "the", "some", "of", "and"}
