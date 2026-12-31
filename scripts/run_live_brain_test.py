@@ -36,6 +36,117 @@ from dod_bot_pkg.mapper import parse_where_area
 from scripts.build_master_db import build_master_database
 
 
+def _safe_progress_count(db: Any, table: str) -> int:
+    """Return a small telemetry count without making a missing optional table fatal."""
+    try:
+        exists = db.conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+            (table,),
+        ).fetchone()
+        if not exists:
+            return 0
+        return int(db.conn.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0])
+    except Exception:
+        return 0
+
+
+async def monitor_until_target_level(
+    brain: Any,
+    orchestrator: Any,
+    *,
+    target_level: int = 5,
+    max_seconds: float = 18_000.0,
+    poll_interval: float = 5.0,
+    snapshot_interval: float = 30.0,
+    clock: Any = time.monotonic,
+    sleep: Any = asyncio.sleep,
+) -> dict[str, Any]:
+    """Keep the same autonomous session running until target level or hard cap.
+
+    This intentionally does not perform HLIST/HELP crawling during progression.
+    It samples the BotBrain's persisted live state and decision/command telemetry
+    while the production orchestrator owns all gameplay commands.
+    """
+    target_level = max(1, int(target_level))
+    max_seconds = max(0.0, float(max_seconds))
+    poll_interval = max(0.25, float(poll_interval))
+    snapshot_interval = max(poll_interval, float(snapshot_interval))
+    started = float(clock())
+    last_snapshot_at = started - snapshot_interval
+    snapshots: list[dict[str, Any]] = []
+    previous_signature: tuple[Any, ...] | None = None
+
+    def capture() -> tuple[dict[str, Any], dict[str, Any]]:
+        state = brain.db.get_character_state()
+        telemetry = {
+            "command_log_count": _safe_progress_count(brain.db, "command_log"),
+            "decision_trace_count": _safe_progress_count(brain.db, "decision_traces"),
+            "combat_log_count": _safe_progress_count(brain.db, "combat_logs"),
+            "level_up_events": _safe_progress_count(brain.db, "level_up_events"),
+        }
+        return state, telemetry
+
+    state, telemetry = capture()
+    reached = int(state.get("level") or 0) >= target_level
+    while bool(getattr(orchestrator, "running", False)) and not reached:
+        elapsed = max(0.0, float(clock()) - started)
+        remaining = max_seconds - elapsed
+        if remaining <= 0:
+            break
+        await sleep(min(poll_interval, remaining))
+        state, telemetry = capture()
+        elapsed = max(0.0, float(clock()) - started)
+        level = int(state.get("level") or 0)
+        xp = state.get("xp_cur")
+        room = state.get("room_title") or state.get("room_vnum")
+        signature = (level, xp, room, telemetry["level_up_events"])
+        if signature != previous_signature or elapsed - last_snapshot_at >= snapshot_interval:
+            snap = {
+                "elapsed_seconds": round(elapsed, 1),
+                "level": level,
+                "xp_cur": xp,
+                "room": room,
+                "room_vnum": state.get("room_vnum"),
+                "task": str(getattr(orchestrator, "current_task", "")),
+                "reason": str(getattr(orchestrator, "current_reason", "")),
+                "paused_stuck": bool(getattr(orchestrator, "paused_stuck", False)),
+                **telemetry,
+            }
+            snapshots.append(snap)
+            previous_signature = signature
+            last_snapshot_at = elapsed
+            print(
+                "LIVE_PROGRESS: "
+                f"elapsed={snap['elapsed_seconds']:.0f}s level={level} xp={xp} "
+                f"room={room} task={snap['task']} kills={snap['combat_log_count']}",
+                flush=True,
+            )
+        reached = level >= target_level
+
+    final_state, final_telemetry = capture()
+    elapsed = max(0.0, float(clock()) - started)
+    reached = int(final_state.get("level") or 0) >= target_level
+    result = {
+        "target_level": target_level,
+        "target_reached": reached,
+        "elapsed_seconds": round(elapsed, 1),
+        "max_seconds": max_seconds,
+        "poll_interval_seconds": poll_interval,
+        "orchestrator_running_at_end": bool(getattr(orchestrator, "running", False)),
+        "paused_stuck_at_end": bool(getattr(orchestrator, "paused_stuck", False)),
+        "final_state": final_state,
+        "final_telemetry": final_telemetry,
+        "snapshots": snapshots,
+    }
+    print(
+        "LIVE_PROGRESS: "
+        f"target_level={target_level} reached={reached} "
+        f"final_level={final_state.get('level')} elapsed={elapsed:.0f}s",
+        flush=True,
+    )
+    return result
+
+
 async def run(args: argparse.Namespace) -> dict[str, Any]:
     db_path = Path(args.db).resolve()
     db_path.parent.mkdir(parents=True, exist_ok=True)
