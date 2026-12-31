@@ -2900,7 +2900,7 @@ CREATE TABLE IF NOT EXISTS research_strategy_stats (
     last_lesson TEXT NOT NULL DEFAULT '',
     cooldown_until_iso TEXT,
     updated_at TEXT NOT NULL,
-    UNIQUE(char_key, level_band, strategy_key)
+    UNIQUE(char_key, class_race_key, level_band, strategy_key)
 );
 CREATE INDEX IF NOT EXISTS idx_res_strat_char_band ON research_strategy_stats(char_key, level_band, adaptive_score DESC);
 
@@ -3629,6 +3629,7 @@ class BotDatabase:
             self._migrate_character_xp_metrics()
             self._migrate_character_progression_metrics()
             self._migrate_character_combat_history()
+            self._migrate_research_strategy_class_scope()
             self._migrate_knowledge_tables()
             self._migrate_discovery_tables()
             self._ensure_search_fts()
@@ -4347,6 +4348,81 @@ class BotDatabase:
             ("learning_snapshots", "idx_learning_snapshots_character"),
         ):
             self.conn.execute(f"CREATE INDEX IF NOT EXISTS {index} ON {table}(char_key, id)")
+
+    def _migrate_research_strategy_class_scope(self) -> None:
+        """Make adaptive strategy history unique per character, class/race, level band and strategy."""
+        indexes = self.conn.execute("PRAGMA index_list(research_strategy_stats)").fetchall()
+        unique_sets: list[tuple[str, ...]] = []
+        for index in indexes:
+            if not int(index["unique"] or 0):
+                continue
+            index_name = '"' + str(index["name"]).replace('"', '""') + '"'
+            cols = self.conn.execute(f"PRAGMA index_info({index_name})").fetchall()
+            unique_sets.append(tuple(str(col["name"]) for col in cols))
+        desired = ("char_key", "class_race_key", "level_band", "strategy_key")
+        if desired in unique_sets:
+            return
+        legacy = ("char_key", "level_band", "strategy_key")
+        if legacy not in unique_sets:
+            raise sqlite3.DatabaseError(
+                "research_strategy_stats has an unexpected uniqueness constraint; refusing unsafe migration"
+            )
+        self.conn.execute("SAVEPOINT migrate_research_strategy_class_scope")
+        try:
+            self.conn.execute(
+                """
+                CREATE TABLE research_strategy_stats__class_scope_new (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    char_key TEXT NOT NULL REFERENCES research_characters(char_key) ON DELETE CASCADE,
+                    class_race_key TEXT NOT NULL DEFAULT '',
+                    level_band TEXT NOT NULL DEFAULT '1-5',
+                    strategy_key TEXT NOT NULL,
+                    objective_kind TEXT NOT NULL,
+                    attempts INTEGER NOT NULL DEFAULT 0,
+                    successes INTEGER NOT NULL DEFAULT 0,
+                    failures INTEGER NOT NULL DEFAULT 0,
+                    deaths INTEGER NOT NULL DEFAULT 0,
+                    total_xp_gained INTEGER NOT NULL DEFAULT 0,
+                    total_duration_sec REAL NOT NULL DEFAULT 0.0,
+                    avg_xp_per_min REAL NOT NULL DEFAULT 0.0,
+                    success_rate REAL NOT NULL DEFAULT 0.0,
+                    adaptive_score REAL NOT NULL DEFAULT 0.5,
+                    last_outcome TEXT NOT NULL DEFAULT '',
+                    last_lesson TEXT NOT NULL DEFAULT '',
+                    cooldown_until_iso TEXT,
+                    updated_at TEXT NOT NULL,
+                    UNIQUE(char_key, class_race_key, level_band, strategy_key)
+                )
+                """
+            )
+            self.conn.execute(
+                """
+                INSERT INTO research_strategy_stats__class_scope_new (
+                    id, char_key, class_race_key, level_band, strategy_key, objective_kind,
+                    attempts, successes, failures, deaths, total_xp_gained, total_duration_sec,
+                    avg_xp_per_min, success_rate, adaptive_score, last_outcome, last_lesson,
+                    cooldown_until_iso, updated_at
+                )
+                SELECT id, char_key, COALESCE(class_race_key, ''), level_band, strategy_key,
+                    objective_kind, attempts, successes, failures, deaths, total_xp_gained,
+                    total_duration_sec, avg_xp_per_min, success_rate, adaptive_score,
+                    last_outcome, last_lesson, cooldown_until_iso, updated_at
+                FROM research_strategy_stats
+                """
+            )
+            self.conn.execute("DROP TABLE research_strategy_stats")
+            self.conn.execute(
+                "ALTER TABLE research_strategy_stats__class_scope_new RENAME TO research_strategy_stats"
+            )
+            self.conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_res_strat_char_band "
+                "ON research_strategy_stats(char_key, level_band, adaptive_score DESC)"
+            )
+            self.conn.execute("RELEASE SAVEPOINT migrate_research_strategy_class_scope")
+        except Exception:
+            self.conn.execute("ROLLBACK TO SAVEPOINT migrate_research_strategy_class_scope")
+            self.conn.execute("RELEASE SAVEPOINT migrate_research_strategy_class_scope")
+            raise
 
     def _migrate_character_combat_history(self) -> None:
         """Tag encounter/boss history with the character and class that produced it."""
@@ -18978,7 +19054,7 @@ class BotDatabase:
                 total_duration_sec, avg_xp_per_min, success_rate, adaptive_score,
                 last_outcome, last_lesson, cooldown_until_iso, updated_at
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(char_key, level_band, strategy_key) DO UPDATE SET
+            ON CONFLICT(char_key, class_race_key, level_band, strategy_key) DO UPDATE SET
                 class_race_key = excluded.class_race_key,
                 objective_kind = excluded.objective_kind,
                 attempts = excluded.attempts,
@@ -19004,8 +19080,8 @@ class BotDatabase:
         )
         self.conn.commit()
         row = self.conn.execute(
-            "SELECT * FROM research_strategy_stats WHERE char_key = ? AND level_band = ? AND strategy_key = ?",
-            (char_key, str(level_band), str(strategy_key)),
+            "SELECT * FROM research_strategy_stats WHERE char_key = ? AND class_race_key = ? AND level_band = ? AND strategy_key = ?",
+            (char_key, str(class_race_key), str(level_band), str(strategy_key)),
         ).fetchone()
         return dict(row) if row else {}
 
@@ -19013,6 +19089,7 @@ class BotDatabase:
         self,
         *,
         char_key: Optional[str] = None,
+        class_race_key: Optional[str] = None,
         level_band: Optional[str] = None,
         limit: int = 200,
     ) -> list[dict[str, Any]]:
@@ -19021,6 +19098,9 @@ class BotDatabase:
         if char_key is not None:
             clauses.append("char_key = ?")
             params.append(char_key.strip().lower())
+        if class_race_key is not None:
+            clauses.append("class_race_key = ?")
+            params.append(str(class_race_key))
         if level_band is not None:
             clauses.append("level_band = ?")
             params.append(str(level_band))

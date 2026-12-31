@@ -297,6 +297,81 @@ def _write_char_files(td: Path, char_id: str, char_name: str, password: str) -> 
 
 
 class ResearchProgressionTests(unittest.TestCase):
+    def test_research_strategy_stats_are_isolated_by_class_race(self) -> None:
+        db = BotDatabase(":memory:")
+        try:
+            db.upsert_research_character("Remort", class_name="Warrior", race="Human", level=100)
+            db.conn.execute("DROP TABLE research_strategy_stats")
+            db.conn.execute(
+                """
+                CREATE TABLE research_strategy_stats (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    char_key TEXT NOT NULL,
+                    class_race_key TEXT NOT NULL DEFAULT '',
+                    level_band TEXT NOT NULL DEFAULT '1-5',
+                    strategy_key TEXT NOT NULL,
+                    objective_kind TEXT NOT NULL,
+                    attempts INTEGER NOT NULL DEFAULT 0,
+                    successes INTEGER NOT NULL DEFAULT 0,
+                    failures INTEGER NOT NULL DEFAULT 0,
+                    deaths INTEGER NOT NULL DEFAULT 0,
+                    total_xp_gained INTEGER NOT NULL DEFAULT 0,
+                    total_duration_sec REAL NOT NULL DEFAULT 0.0,
+                    avg_xp_per_min REAL NOT NULL DEFAULT 0.0,
+                    success_rate REAL NOT NULL DEFAULT 0.0,
+                    adaptive_score REAL NOT NULL DEFAULT 0.5,
+                    last_outcome TEXT NOT NULL DEFAULT '',
+                    last_lesson TEXT NOT NULL DEFAULT '',
+                    cooldown_until_iso TEXT,
+                    updated_at TEXT NOT NULL,
+                    UNIQUE(char_key, level_band, strategy_key)
+                )
+                """
+            )
+            db.conn.execute(
+                """INSERT INTO research_strategy_stats
+                   (char_key, class_race_key, level_band, strategy_key, objective_kind,
+                    attempts, successes, failures, deaths, total_xp_gained, total_duration_sec,
+                    avg_xp_per_min, success_rate, adaptive_score, last_outcome, updated_at)
+                   VALUES ('remort', 'Human / Warrior', '91-100', 'hunt:dragon', 'hunt',
+                           5, 4, 1, 0, 5000, 300, 1000, 0.8, 0.9, 'succeeded', '2026-12-31')"""
+            )
+            db._migrate_research_strategy_class_scope()
+            migrated = db.list_research_strategy_stats(
+                char_key="remort", class_race_key="Human / Warrior", level_band="91-100"
+            )
+            self.assertEqual(len(migrated), 1)
+            self.assertEqual(migrated[0]["attempts"], 5)
+            warrior = db.upsert_research_strategy_stat(
+                "Remort", class_race_key="Human / Warrior", level_band="91-100",
+                strategy_key="hunt:dragon", objective_kind="hunt",
+                attempts=6, successes=5, failures=1, deaths=0,
+                total_xp_gained=6000, total_duration_sec=360,
+                avg_xp_per_min=1000, success_rate=5/6, adaptive_score=0.9,
+                last_outcome="succeeded",
+            )
+            ranger = db.upsert_research_strategy_stat(
+                "Remort", class_race_key="Human / Ranger", level_band="91-100",
+                strategy_key="hunt:dragon", objective_kind="hunt",
+                attempts=1, successes=0, failures=1, deaths=1,
+                total_xp_gained=0, total_duration_sec=120,
+                avg_xp_per_min=0, success_rate=0.0, adaptive_score=0.1,
+                last_outcome="failed",
+            )
+            self.assertEqual(warrior["attempts"], 6)
+            self.assertEqual(ranger["attempts"], 1)
+            self.assertEqual(len(db.list_research_strategy_stats(
+                char_key="remort", class_race_key="Human / Warrior", level_band="91-100"
+            )), 1)
+            self.assertEqual(len(db.list_research_strategy_stats(
+                char_key="remort", class_race_key="Human / Ranger", level_band="91-100"
+            )), 1)
+            self.assertEqual(len(db.list_research_strategy_stats(
+                char_key="remort", level_band="91-100"
+            )), 2)
+        finally:
+            db.conn.close()
+
     def test_evidence_tier_and_provenance_guards(self) -> None:
         self.assertEqual(level_band_for(1), "1-5")
         self.assertEqual(level_band_for(6), "6-10")
