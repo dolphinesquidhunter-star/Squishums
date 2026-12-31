@@ -1640,11 +1640,11 @@ class MasteryCoordinator:
             xp_cur=0,
         )
         # Clear stale Class 1 hunt/gear/training transient markers so Class 2 bootstraps cleanly
-        self.db.set_kv("active_hunt_target", None)
-        self.db.set_kv("active_hunt_keyword", None)
+        self.db.set_class_kv("active_hunt_target", None)
+        self.db.set_class_kv("active_hunt_keyword", None)
         self.db.set_kv("best_known_loadout", None)
         self.db.set_kv("loadout_reeval_needed", True)
-        self.db.set_kv("last_outleveled_recheck_level", 0)
+        self.db.set_class_kv("last_outleveled_recheck_level", 0)
         try:
             self.db.conn.execute("DELETE FROM equipped_gear")
             self.db.conn.commit()
