@@ -221,7 +221,7 @@ class UnifiedKnowledgeAndRemortTests(unittest.TestCase):
                 room_vnum=5001,
                 room_key="5001::Cobble Path::Quiet Road",
             )
-            brain.db.set_kv("active_hunt_target", "acid slime")
+            brain.db.set_class_kv("active_hunt_target", "acid slime")
             brain.db.upsert_discovery_fact(
                 "fct_hazard_slime",
                 entity_type="mob",
