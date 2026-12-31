@@ -2664,3 +2664,45 @@ PR #55 (`chatgpt/fail-closed-unassigned-combat-history-v3-20261230`) changed `do
 - PR #40 remains without exact-head CI visible and remains diverged from current PR #26.
 
 All test status claims are tied to the exact commit SHA shown. No offline check substitutes for live game evidence.
+
+
+## Batch 58 — December 30, 2026: repair character-isolation persistence and session-switch fail-open
+
+### F-058-01 — `record_mob_encounter()` has one extra SQL placeholder
+
+**Severity:** S1 Critical | **Status:** Fixed on PR #55 branch; exact-head CI pending.
+
+The PR #55 offline run on its earlier head `445f51b0148a16ecd1e59ac5d4b1a8643ebbddf9` failed in `test_personal_mob_guidance_is_scoped_to_active_character_and_class`. The traceback was `sqlite3.OperationalError: 45 values for 44 columns` in `BotDatabase.record_mob_encounter()`.
+
+Independent count of the exact SQL showed 44 named columns but 45 placeholders. Comparison confirmed:
+- Current `main`: 42 columns / 42 placeholders; no character/class columns.
+- PR #26 head: 44 columns / 45 placeholders.
+- PR #40 head: 44 columns / 45 placeholders.
+- PR #55 before repair: 44 columns / 45 placeholders.
+
+The mismatch was introduced with the character/class-scoping extension and prevented encounter persistence on those branches.
+
+**Repair:** Removed the extra placeholder so the INSERT has exactly 44 placeholders for 44 columns. The existing failing personal-mob-guidance test exercises the persistence call that exposed the defect.
+
+**Commit:** `38235c954d9fc75d0e63d4f5f8112702c428b425` on PR #55. A new exact-head offline-integration run `52888689134` was queued at the time of this update. PR #40 still contains the mismatch and must carry this correction during its required rebase/reconciliation; do not merge its stale head unchanged. This defect is present on the unmerged progression branches, not on the inspected `main` snapshot.
+
+### F-058-02 — Character-session activation swallowed snapshot-switch failures
+
+**Severity:** S1 Critical | **Status:** Fixed on PR #55 branch; exact-head CI pending.
+
+In `BotBrain.use_character_session()`, the previous implementation caught every exception from `switch_active_character_snapshot()` and silently continued to assign `self.session` to the new character. If the DB snapshot switch failed, the live session could then identify one character while singleton HP, inventory, equipment, progression, and safety state still belonged to another.
+
+**Repair:** Require a non-empty profile name for non-null sessions, require the DB snapshot switch method to exist, propagate snapshot-switch failures, and verify the active DB `char_name` matches the requested profile before assigning the new in-memory session. Added tests proving a DB exception leaves the old session/parser untouched and a blank profile name is rejected.
+
+**Commit:** `e9d961820b44b8c6cc5e1421b9799897f6b90fe4` on PR #55; included in the current branch head `38235c954d9fc75d0e63d4f5f8112702c428b425`. Exact-head run `52888689134` covers the current combined branch state once it starts. No test pass is claimed yet.
+
+### PR #55 current verification state
+
+- Current head: `38235c954d9fc75d0e63d4f5f8112702c428b425`.
+- Base: current PR #26 head `ced8c4d419d86929c633caf1ff171dec8660f3f3`.
+- Workflow branch filter now includes PR #55.
+- Exact-head offline-integration run `52888689134`: queued at last poll.
+- Previous run `52888448657` on the earlier head failed in the persistent-knowledge suite due to F-058-01; its earlier passing steps do not establish a passing suite.
+- PR #40 remains a stale, diverged sibling and contains the same placeholder mismatch. It also needs the fail-closed identity accessors and session-XP reset from PR #55 when reconciled.
+
+No live MUD execution was performed.
