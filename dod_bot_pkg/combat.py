@@ -3223,7 +3223,7 @@ class CombatEngine:
             str(
                 mob_name
                 or (self.active_fight.mob_name if self.active_fight else "")
-                or (self.db.get_kv("active_hunt_target") or "")
+                or (self.db.get_class_kv("active_hunt_target") or "")
                 or target_keyword
             )
         ).strip()
@@ -3646,8 +3646,8 @@ class CombatEngine:
                     if self.active_fight is not None:
                         self._finalize_fight("interrupted", notes="no_combat_room")
                     self.db.update_character_vitals(in_combat=0)
-                    self.db.set_kv("active_hunt_target", None)
-                    self.db.set_kv("active_hunt_keyword", None)
+                    self.db.set_class_kv("active_hunt_target", None)
+                    self.db.set_class_kv("active_hunt_keyword", None)
                     return {
                         "action": cmd,
                         "outcome": "safe_room_blocked",
@@ -3712,8 +3712,8 @@ class CombatEngine:
                     if self.active_fight is not None:
                         self._finalize_fight("interrupted", notes="target_not_here")
                     self.db.update_character_vitals(in_combat=0)
-                    self.db.set_kv("active_hunt_target", None)
-                    self.db.set_kv("active_hunt_keyword", None)
+                    self.db.set_class_kv("active_hunt_target", None)
+                    self.db.set_class_kv("active_hunt_keyword", None)
                     return {
                         "action": cmd,
                         "outcome": "target_not_here",
@@ -3790,8 +3790,8 @@ class CombatEngine:
                             if self._target_refusal_counts[tkey] >= 2:
                                 if hasattr(self.db, "record_mob_permanent_avoid"):
                                     self.db.record_mob_permanent_avoid(eff_mob_name, joined_res.strip()[:120])
-                                self.db.set_kv("active_hunt_target", None)
-                                self.db.set_kv("active_hunt_keyword", None)
+                                self.db.set_class_kv("active_hunt_target", None)
+                                self.db.set_class_kv("active_hunt_keyword", None)
                                 return {
                                     "action": cmd,
                                     "outcome": "target_refused_avoided",
