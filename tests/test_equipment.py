@@ -407,6 +407,70 @@ class TestEquipmentManager(unittest.TestCase):
         self.assertEqual(candidate["currency"], "electrum")
         self.assertEqual(candidate["price"], 1)
 
+    def test_two_handed_weapon_is_not_removed_for_shield_only_loadout(self) -> None:
+        sword_key = self.db.upsert_item(
+            name="a great two-handed sword",
+            keywords="great sword",
+            item_type="weapon",
+            wear_location="wield",
+            weight=15,
+            value=1000,
+            level=18,
+            special_properties="two-handed",
+            stats=[("Damage average", "30")],
+        )
+        shield_key = self.db.upsert_item(
+            name="a radiant tower shield",
+            keywords="tower shield",
+            item_type="armor",
+            wear_location="shield",
+            weight=9,
+            value=1200,
+            level=18,
+            stats=[("Armor class", "20"), ("Affects hp", "25")],
+        )
+        self.db.upsert_equipped_gear(
+            slot="wield",
+            item_key=sword_key,
+            item_name="a great two-handed sword",
+            keyword="great sword",
+            score=50.0,
+        )
+
+        sent: list[str] = []
+
+        async def transport(cmd: str) -> list[str]:
+            sent.append(cmd)
+            return []
+
+        gate = CommandGate(self.db, transport, clock=self.clock)
+        surv = SurvivalPlanner(self.db, gate, clock=self.clock)
+        eq = EquipmentManager(self.db, gate, surv)
+        eq._is_equipped_slot_two_handed = lambda gear: True
+        eq.best_known_loadout = lambda **kwargs: {
+            "shield": {
+                "name": "a radiant tower shield",
+                "keyword": "tower shield",
+                "item_key": shield_key,
+                "score": 80.0,
+            }
+        }
+
+        async def fake_equip(keyword: str, item_key: str, **kwargs) -> dict:
+            return {"equipped": True, "slot": "shield"}
+
+        eq.equip_if_upgrade = fake_equip
+        result = asyncio.run(
+            eq.apply_best_known_loadout(
+                available_item_names={"a radiant tower shield"},
+                inspect_bags=False,
+            )
+        )
+
+        self.assertEqual(result["equipped"][0]["slot"], "shield")
+        self.assertNotIn("remove great sword", sent)
+        self.assertEqual(self.db.get_equipped_gear("wield")[0]["item_name"], "a great two-handed sword")
+
     def test_unidentified_items_flagged_not_guessed_and_respects_resources(self) -> None:
         # Mage has `identify`, but mana is 10 < 20 reserve -> must NOT cast identify, must use fallback & flag!
         self.db.update_character_vitals(
