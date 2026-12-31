@@ -15002,11 +15002,13 @@ class BotDatabase:
             # Re-importing an identical Cartobot claim must refresh its source
             # fingerprint and importer metadata. Older rows may predate the
             # effective-source hash, even though their claim identity is equal.
-            # The source table is the provenance boundary. Legacy imports may
-            # have a different source_type after importer normalization changed;
-            # refresh only the import metadata/doc fingerprint, never the claim's
-            # source_type or evidence from another source table.
-            if source_table and str(existing["source_table"] or "") == str(source_table):
+            # Restrict this refresh to the same source table and source type so
+            # an import cannot overwrite stronger evidence from another source.
+            if (
+                source_table
+                and str(existing["source_table"] or "") == str(source_table)
+                and clean_src_type == str(existing["source_type"] or "").strip().lower()
+            ):
                 old_meta = self._json_load_obj(existing["metadata_json"], {})
                 merged_meta = dict(old_meta) if isinstance(old_meta, dict) else {}
                 if isinstance(metadata, dict):
