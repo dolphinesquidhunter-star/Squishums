@@ -1,0 +1,177 @@
+#!/usr/bin/env python3
+"""Run a controlled live BotBrain/Telnet diagnostic and write a secret-free report.
+
+Authentication is optional for the first network preflight. For authenticated
+inspection, configure DOD_RESEARCH_CHAR_NAME and DOD_RESEARCH_CHAR_PASSWORD as
+GitHub Actions secrets. No credentials are written to the report or artifact.
+"""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import os
+import time
+import traceback
+from pathlib import Path
+from typing import Any
+
+from dod_bot_pkg.config import BotConfig
+from dod_bot_pkg.dev_research import (
+    DevTelnetResearchSession,
+    check_dev_research_readiness,
+    probe_tcp_endpoint,
+)
+from dod_bot_pkg.brain import BotBrain
+
+
+async def run(args: argparse.Namespace) -> dict[str, Any]:
+    db_path = Path(args.db).resolve()
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    cfg = BotConfig(
+        db_path=str(db_path),
+        profiles_path=args.profiles,
+        credentials_path=args.credentials,
+        env_file=args.env_file,
+    )
+    brain = BotBrain(cfg)
+    send_times: list[float] = []
+    original_send = brain.gate.send
+
+    async def paced_gate_send(*call_args: Any, **call_kwargs: Any) -> Any:
+        # Pace ALL CommandGate traffic, including login and inspection commands.
+        now = time.monotonic()
+        if send_times:
+            wait = 2.0 - (now - send_times[-1])
+            if wait > 0:
+                await asyncio.sleep(wait)
+        send_times.append(time.monotonic())
+        return await original_send(*call_args, **call_kwargs)
+
+    brain.gate.send = paced_gate_send
+    report: dict[str, Any] = {
+        "started_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "target": "tdod.org:4000",
+        "runner": "GitHub Actions",
+        "brain_loaded": True,
+        "transport": "repository DevTelnetResearchSession + TelnetLineClient",
+        "command_path": "BotBrain CommandGate",
+        "minimum_command_interval_seconds": 2.0,
+        "credentials_present": bool(
+            os.environ.get("DOD_RESEARCH_CHAR_NAME")
+            and os.environ.get("DOD_RESEARCH_CHAR_PASSWORD")
+        ),
+        "commands_sent": 0,
+        "command_intervals_seconds": [],
+    }
+    session: DevTelnetResearchSession | None = None
+    try:
+        tcp = await probe_tcp_endpoint(args.host, args.port, timeout_sec=args.connect_timeout)
+        report["tcp_probe"] = tcp
+        readiness = check_dev_research_readiness(brain, env=os.environ)
+        report["readiness"] = {
+            "ready": bool(readiness.get("ready")),
+            "reason": readiness.get("reason"),
+            "character_name": readiness.get("character_name"),
+            "has_credentials": bool(readiness.get("has_credentials")),
+            "mudlet_gameplay_locked": bool(readiness.get("mudlet_gameplay_locked")),
+        }
+        if not tcp.get("reachable"):
+            report["status"] = "network_unreachable"
+            report["error"] = tcp.get("error")
+            return report
+        if not readiness.get("ready"):
+            report["status"] = "tcp_reachable_credentials_or_profile_required"
+            report["authenticated"] = False
+            return report
+
+        session = DevTelnetResearchSession(
+            brain,
+            host=args.host,
+            port=args.port,
+            auto_reconnect=False,
+            connect_timeout_sec=args.connect_timeout,
+            login_timeout_sec=args.login_timeout,
+        )
+        auth = await session.connect_and_authenticate(login_timeout_sec=args.login_timeout)
+        report["authenticated"] = bool(auth.get("authenticated"))
+        report["login_status"] = auth.get("status")
+        report["session_id"] = auth.get("session_id")
+        if not auth.get("authenticated"):
+            report["status"] = "authentication_failed"
+            report["error"] = auth.get("error")
+            return report
+
+        # Read-only commands only: no movement, combat, purchases, or character changes.
+        inspection = await session.inspect_world(
+            commands=("score", "look", "where", "quests", "exits"),
+            index_after=False,
+        )
+        report["status"] = "inspection_completed"
+        report["inspection"] = [
+            {
+                "command": item.get("command"),
+                "outcome": item.get("outcome"),
+                "provenance": item.get("provenance"),
+                "plain_lines": list(item.get("plain_lines") or [])[:60],
+            }
+            for item in inspection.get("results", [])
+        ]
+        report["character_state"] = {
+            key: brain.db.get_character_state().get(key)
+            for key in (
+                "char_name", "level", "class_name", "race", "hp_cur", "hp_max",
+                "mv_cur", "mv_max", "room_vnum", "room_title", "room_area",
+            )
+        }
+        report["research_session"] = brain.db.get_research_session(session.session_id)
+        return report
+    except Exception as exc:
+        report["status"] = "runner_error"
+        report["error_type"] = type(exc).__name__
+        report["error"] = str(exc)[:1000]
+        report["traceback"] = traceback.format_exc(limit=8)[-5000:]
+        return report
+    finally:
+        report["commands_sent"] = len(send_times)
+        report["command_intervals_seconds"] = [
+            round(send_times[i] - send_times[i - 1], 3)
+            for i in range(1, len(send_times))
+        ]
+        report["minimum_observed_interval_seconds"] = (
+            min(report["command_intervals_seconds"])
+            if report["command_intervals_seconds"] else None
+        )
+        report["ended_utc"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        if session is not None:
+            try:
+                await session.close(reason="github_live_test_complete", send_quit=True)
+            except Exception:
+                pass
+        try:
+            brain.db.conn.close()
+        except Exception:
+            pass
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--host", default=os.environ.get("DOD_MUD_HOST", "tdod.org"))
+    parser.add_argument("--port", type=int, default=int(os.environ.get("DOD_MUD_PORT", "4000")))
+    parser.add_argument("--db", default="artifacts/dod_master.db")
+    parser.add_argument("--profiles", default="dod_profiles.json")
+    parser.add_argument("--credentials", default="dod_local_credentials.json")
+    parser.add_argument("--env-file", default=None)
+    parser.add_argument("--connect-timeout", type=float, default=10.0)
+    parser.add_argument("--login-timeout", type=float, default=45.0)
+    args = parser.parse_args()
+    report = asyncio.run(run(args))
+    out = Path("artifacts/live-botbrain-test-report.json")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(report, indent=2, default=str) + "\n", encoding="utf-8")
+    print(json.dumps(report, indent=2, default=str))
+    return 1 if report.get("status") == "runner_error" else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
