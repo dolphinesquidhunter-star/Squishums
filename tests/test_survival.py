@@ -112,13 +112,14 @@ class TestSurvivalPlanner(unittest.TestCase):
         self.db.set_kv("favor_farming", True)
         self.db.set_kv("currency_breakdown", {"gold": 12})
         self.db.set_kv("last_fled_from_room_key", "1716::Temple Square::Midgaard")
+        self.db.set_kv("ankheg_accept_corpse_risk", False)
 
         self.db.switch_active_character_snapshot("AltSurvivor")
         for key in (
             "stomach_state", "blind_food_skip_until", "tend_mind_start_utc",
             "tend_mind_backoff_until", "last_tend_mind_resupply_utc",
             "last_tend_mind_score_utc", "favor_farming", "currency_breakdown",
-            "last_fled_from_room_key",
+            "last_fled_from_room_key", "ankheg_accept_corpse_risk",
         ):
             self.assertIsNone(self.db.get_kv(key), key)
 
@@ -133,6 +134,7 @@ class TestSurvivalPlanner(unittest.TestCase):
         self.assertTrue(self.db.get_kv("favor_farming"))
         self.assertEqual(self.db.get_kv("currency_breakdown"), {"gold": 12})
         self.assertEqual(self.db.get_kv("last_fled_from_room_key"), "1716::Temple Square::Midgaard")
+        self.assertFalse(self.db.get_kv("ankheg_accept_corpse_risk"))
 
     def test_seeded_food_items_present(self) -> None:
         foods = {r["name"]: r["eat_keyword"] for r in self.db.get_food_items()}
