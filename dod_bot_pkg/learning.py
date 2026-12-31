@@ -572,7 +572,7 @@ class LearningEngine:
         kills = self.db.conn.execute(
             """
             SELECT * FROM kill_history
-            WHERE char_key = ? AND class_key = ? AND player_level = ? AND xp_gained > 0
+            WHERE char_key = ? AND class_key = ? AND player_level = ?
             ORDER BY id ASC
             """,
             (char_key, class_key, effective_level),
@@ -587,8 +587,6 @@ class LearningEngine:
             item = dict(row)
             area = str(item.get("area") or "Unknown Area").strip() or "Unknown Area"
             mob = str(item.get("mob_name") or "unknown").strip()
-            if self.db.is_mob_zero_xp(mob, effective_level):
-                continue
             by_area.setdefault(area, []).append(item)
             by_area_mob.setdefault(area, {}).setdefault(mob, []).append(item)
 
@@ -622,6 +620,9 @@ class LearningEngine:
 
             raw_avg_xp = raw_xp_sum / n_kills
             eff_avg_xp = eff_xp_sum / n_kills
+            # Zero-XP and XP-unattributed kills still consume combat time in
+            # this zone. Count their TTK in the denominator, while XP numerator
+            # remains limited to positive observations above.
             ttk_vals = [
                 float(item["time_to_kill_sec"])
                 for item in rows if item.get("time_to_kill_sec") is not None
