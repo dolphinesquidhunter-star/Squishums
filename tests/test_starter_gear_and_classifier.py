@@ -79,7 +79,7 @@ class TestStarterChestAndSmithy(unittest.TestCase):
                 chest_look_count += 1
                 if chest_look_count == 1:
                     return list(CHEST_1731_OUTPUT)
-                return ["The chest is empty."]
+                return list(CHEST_1731_OUTPUT)  # renewable chest restocks with four of each item
             if cmd.startswith("get "):
                 parts = cmd.split()
                 item_kw = parts[1] if len(parts) > 1 else ""
@@ -123,10 +123,11 @@ class TestStarterChestAndSmithy(unittest.TestCase):
         self.assertTrue(r1["ok"])
         self.assertEqual(r1["listed_count"], 13)
         self.assertEqual(len(r1["items_taken"]), 13)
-        self.assertTrue(r1["chest_empty_verified"])
-        self.assertEqual(r1["remaining_items"], [])
-        self.assertEqual(r2["listed_count"], 0)
-        self.assertTrue(self.db.get_kv("starter_chest_empty_verified"))
+        self.assertTrue(r1["chest_processed"])
+        self.assertEqual(r1["stock_count"], 52)
+        self.assertEqual(len(r1["remaining_items"]), 13)
+        self.assertEqual(r2["listed_count"], 13)
+        self.assertTrue(self.db.get_kv("starter_chest_processed"))
         # Dual slots tracked separately
         self.assertIn("neck", r1["items_equipped"])
         self.assertIn("neck_2", r1["items_equipped"])
