@@ -2466,12 +2466,13 @@ class BotOrchestrator:
                             avoid_dangerous=True,
                             char_level=char_lvl,
                             now_utc=now_utc,
+                            allow_cartobot=allow_cb_flag,
                             repository_death_room_penalty=100,
                         )
                         if p:
                             steps, move_failed = await _walk_path_with_recovery(
                                 p,
-                                str(tr["room_key"]),
+                                target_room_key,
                                 goal_area_opt=str(plan.target),
                             )
                             break
