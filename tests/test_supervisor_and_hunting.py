@@ -54,17 +54,23 @@ class TestSupervisorAndHunting(unittest.TestCase):
         hm.record_consider_timestamp("a cave rat", now_utc=now)
         self.db.set_class_kv("active_hunt_target", "a cave rat")
         self.db.set_class_kv("active_hunt_keyword", "rat")
+        self.db.set_class_kv("active_buffs", ["stoneskin"])
+        self.db.set_class_kv("active_debuffs", ["blind"])
+        self.db.set_class_kv("active_affect_timestamps", {"stoneskin": {"started_utc": now}})
         self.assertFalse(hm.is_consider_stale("a cave rat", max_age_sec=3600))
 
         self.db.update_character_vitals(char_name="Ayla", class_name="Ranger", level=1)
         self.assertTrue(hm.is_consider_stale("a cave rat", max_age_sec=3600))
-        self.assertIsNone(self.db.get_class_kv("active_hunt_target"))
-        self.assertIsNone(self.db.get_class_kv("active_hunt_keyword"))
+        for key in ("active_hunt_target", "active_hunt_keyword", "active_buffs", "active_debuffs", "active_affect_timestamps"):
+            self.assertIsNone(self.db.get_class_kv(key))
 
         self.db.update_character_vitals(char_name="Ayla", class_name="Warrior", level=10)
         self.assertFalse(hm.is_consider_stale("a cave rat", max_age_sec=3600))
         self.assertEqual(self.db.get_class_kv("active_hunt_target"), "a cave rat")
         self.assertEqual(self.db.get_class_kv("active_hunt_keyword"), "rat")
+        self.assertEqual(self.db.get_class_kv("active_buffs"), ["stoneskin"])
+        self.assertEqual(self.db.get_class_kv("active_debuffs"), ["blind"])
+        self.assertEqual(self.db.get_class_kv("active_affect_timestamps")["stoneskin"]["started_utc"], now)
 
     def test_hunting_pick_target_exclusions_xp_ranking_and_keep_wings(self) -> None:
         r_start = self.db.upsert_room(1600, "Keep Entry Hall", "Hobgoblin Keep", visited=True)
