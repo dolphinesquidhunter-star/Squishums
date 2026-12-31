@@ -2200,3 +2200,22 @@ Audit scope: static inspection only; no production changes or tests executed in 
 - The tests described above are offline regression fixtures. They do not prove a live server session, level 1–100 progression, remort, or real-world route/combat correctness.
 - No production database or live character state was accessed or modified by these two changes.
 - Keep each subsequent audit batch in this register with a unique ID, source paths/lines or commit/PR, severity, evidence class, fix status, test status, and remaining limitation. Preserve historical batch notes; append rather than silently rewriting old claims.
+
+
+## Batch 42 — December 30, 2026: quest completion evidence audit
+
+### F-042-01 — Questmaster completion can be falsely certified from generic reward language
+
+**Severity:** S2 High | **Evidence:** Static source trace + regression added; execution pending.
+
+**Source:** dod_bot_pkg/quests.py, QuestManager.complete_questmaster_quest and QUEST_COMPLETE_RE.
+
+**Confirmed behavior:** After a successful CommandGate send and after checking a small list of negative phrases, the method treated any occurrence of 'congratulations', 'you receive', 'quest points', or 'reward' anywhere in the response as completion. On that signal it calls _complete_quest, which sets the quest status to completed, marks all existing steps done (or builds all steps as done), updates quest-sample outcome, increments solved quest-pattern counts, logs reward items, and records quest completion/reward learning. Thus a generic reward message unrelated to completing the current quest could permanently poison quest state and learning data. This is a code-path defect; whether the exact weak wording occurs in live DoD responses remains unverified.
+
+**Repair:** PR #45 narrows success to explicit completion phrases, preserving the current synthetic Questmaster success example ('Questmaster congratulates you! You receive ... quest points ...') while removing broad substring fallbacks. It adds a regression covering unrelated gold, a generic future reward statement, and generic congratulations, asserting status remains in_progress; then it checks the explicit completion phrase still completes the quest.
+
+**Status:** Fix committed on chatgpt/fix-questmaster-false-completion-20261230; draft PR #45 open, unmerged. Head SHA fa380cd348486f04061b1cf10e0066d7a43a29b9. Test added but not executed in this environment; exact-head CI pending/unverified. No live quest turn-in verified.
+
+### Continuing quest lifecycle audit
+
+Next trace: quest execution's other completion paths (kill/fetch/visit/speak/collect/riddle/turn-in), whether each requires server-confirmed objective evidence, whether completion of an intermediate action can mark the whole quest complete, and whether XP/reward deltas are reconciled with server state before learning is updated. Keep command-sent, local-objective-complete, questmaster-accepted, and server-confirmed-completed as distinct states.
