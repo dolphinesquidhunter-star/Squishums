@@ -116,5 +116,40 @@ class TestWorldMapper(unittest.TestCase):
         self.assertEqual(recovered, "999::Dusty Study::Old Tower")
 
 
+    def test_sync_current_room_reuses_observed_look_without_second_command(self) -> None:
+        sent: list[str] = []
+
+        async def transport(cmd: str) -> list[str]:
+            sent.append(cmd)
+            return []
+
+        gate = CommandGate(self.db, transport)
+        mapper = WorldMapper(self.db, gate, is_stopped=lambda: False, mirror_to_mudlet=False)
+        self.db.update_character_vitals(room_vnum=1730)
+        observed = [
+            "Magical Room",
+            "This small room appears to be a simple man-made cave. It is quite cramped.",
+            "The walls, floors, and ceiling are made of rough rock.",
+            "Exits: northeast",
+        ]
+
+        room_key = asyncio.run(
+            mapper.sync_current_room(
+                current_area="Hobgoblin Keep",
+                observed_lines=observed,
+            )
+        )
+
+        self.assertEqual(sent, [])
+        self.assertEqual(room_key, "1730::Magical Room::Hobgoblin Keep")
+        state = self.db.get_character_state()
+        self.assertEqual(state["room_vnum"], 1730)
+        self.assertEqual(state["room_title"], "Magical Room")
+        self.assertEqual(state["room_area"], "Hobgoblin Keep")
+        room = self.db.get_room(room_key)
+        self.assertIsNotNone(room)
+        self.assertTrue(room["visited"])
+
+
 if __name__ == "__main__":
     unittest.main()
