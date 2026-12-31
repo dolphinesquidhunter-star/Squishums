@@ -219,10 +219,14 @@ class RunAnalyzer:
                 duration_sec = 0.0
 
         st = self.db.get_character_state()
-        run_char_key = str(row.get("char_name") or "").strip().lower() or "__unassigned__"
-        run_class_key = str(row.get("class_name") or "").strip().lower() or "__unassigned__"
-        same_run_character = (
-            str(st.get("char_name") or "").strip().lower() == run_char_key
+        run_char_name = str(row.get("char_name") or "").strip()
+        run_class_name = str(row.get("class_name") or "").strip()
+        has_run_identity = bool(run_char_name and run_class_name)
+        run_char_key = run_char_name.lower() if has_run_identity else None
+        run_class_key = run_class_name.lower() if has_run_identity else None
+        same_run_character = bool(
+            has_run_identity
+            and str(st.get("char_name") or "").strip().lower() == run_char_key
             and str(st.get("class_name") or "").strip().lower() == run_class_key
         )
         start_combat_id = int(baseline.get("start_combat_id") or 0)
@@ -232,7 +236,7 @@ class RunAnalyzer:
             c["name"] for c in self.db.conn.execute("PRAGMA table_info(mob_encounters)").fetchall()
         }
         enc_rows = []
-        if {"char_key", "class_key"}.issubset(encounter_columns):
+        if has_run_identity and {"char_key", "class_key"}.issubset(encounter_columns):
             enc_rows = [
                 dict(r)
                 for r in self.db.conn.execute(
@@ -270,7 +274,7 @@ class RunAnalyzer:
                 c["name"] for c in self.db.conn.execute("PRAGMA table_info(combat_logs)").fetchall()
             }
             combat_rows = []
-            if {"char_key", "class_key"}.issubset(combat_columns):
+            if has_run_identity and {"char_key", "class_key"}.issubset(combat_columns):
                 combat_rows = self.db.conn.execute(
                     """
                     SELECT result, xp_gained FROM combat_logs
@@ -311,16 +315,18 @@ class RunAnalyzer:
             copper_gained = copper_delta
             gold_gained = gold_delta
 
-        cmd_row = self.db.conn.execute(
-            """
-            SELECT
-                COUNT(*) AS total,
-                COALESCE(SUM(CASE WHEN outcome != 'ok' THEN 1 ELSE 0 END), 0) AS fails
-            FROM command_log
-            WHERE id > ?
-            """,
-            (start_cmd_id,),
-        ).fetchone()
+        cmd_row = None
+        if has_run_identity:
+            cmd_row = self.db.conn.execute(
+                """
+                SELECT
+                    COUNT(*) AS total,
+                    COALESCE(SUM(CASE WHEN outcome != 'ok' THEN 1 ELSE 0 END), 0) AS fails
+                FROM command_log
+                WHERE id > ? AND char_key = ? AND class_key = ?
+                """,
+                (start_cmd_id, run_char_key, run_class_key),
+            ).fetchone()
         commands_sent = int(cmd_row["total"]) if cmd_row else 0
         command_failures = int(cmd_row["fails"]) if cmd_row else 0
         failure_rate = round(float(command_failures) / float(commands_sent), 4) if commands_sent > 0 else 0.0
@@ -475,22 +481,21 @@ class RunAnalyzer:
             raw_texts.extend(str(x) for x in recent_lines)
         joined_raw = "\n".join(raw_texts)
 
-        cmd_rows = self.db.conn.execute(
-            "SELECT command, outcome, response_excerpt FROM command_log ORDER BY id DESC LIMIT 20"
-        ).fetchall()
-        cmds = [dict(r) for r in cmd_rows]
+        cmds = self.db.get_command_logs(limit=20, newest_first=True)
 
         active_state = self.db.get_character_state()
-        active_char_key = str(active_state.get("char_name") or "").strip().lower() or "__unassigned__"
-        active_class_key = str(active_state.get("class_name") or "").strip().lower() or "__unassigned__"
-        latest_encounter_row = self.db.conn.execute(
-            """
-            SELECT * FROM mob_encounters
-            WHERE char_key = ? AND class_key = ?
-            ORDER BY utc_epoch DESC, id DESC LIMIT 1
-            """,
-            (active_char_key, active_class_key),
-        ).fetchone()
+        active_char_name = str(active_state.get("char_name") or "").strip()
+        active_class_name = str(active_state.get("class_name") or "").strip()
+        latest_encounter_row = None
+        if active_char_name and active_class_name:
+            latest_encounter_row = self.db.conn.execute(
+                """
+                SELECT * FROM mob_encounters
+                WHERE char_key = ? AND class_key = ?
+                ORDER BY utc_epoch DESC, id DESC LIMIT 1
+                """,
+                (active_char_name.lower(), active_class_name.lower()),
+            ).fetchone()
         latest_enc = dict(latest_encounter_row) if latest_encounter_row else None
 
         latest_combat_d: Optional[dict[str, Any]] = None
@@ -507,15 +512,8 @@ class RunAnalyzer:
             eff_mob = mob_name or latest_enc.get("mob_name")
             eff_rounds = rounds if rounds is not None else int(latest_enc.get("rounds") or len(enc_rounds) or 0)
         else:
-            latest_combat = self.db.conn.execute(
-                """
-                SELECT * FROM combat_logs
-                WHERE char_key = ? AND class_key = ?
-                ORDER BY id DESC LIMIT 1
-                """,
-                (active_char_key, active_class_key),
-            ).fetchone()
-            latest_combat_d = dict(latest_combat) if latest_combat else None
+            latest_combat_rows = self.db.get_combat_logs(limit=1, newest_first=True)
+            latest_combat_d = latest_combat_rows[0] if latest_combat_rows else None
             eff_mob = mob_name or (latest_combat_d.get("mob_name") if latest_combat_d else None)
             eff_rounds = rounds if rounds is not None else (int(latest_combat_d["rounds"]) if latest_combat_d else 0)
 
