@@ -3620,6 +3620,7 @@ class BotBrain:
                         allow_state_changing=bool(opts.get("allow_state_changing", True)),
                         allow_combat=bool(opts.get("allow_combat", True)),
                         max_duration_sec=min(900.0, max(10.0, float(opts.get("max_duration_sec", 300.0)))),
+                        test_ids=opts.get("test_ids"),
                     )
                     await self._write_http_json(
                         writer,
