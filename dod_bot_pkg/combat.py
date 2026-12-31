@@ -1845,7 +1845,7 @@ class CombatEngine:
         if not clean_hint:
             return []
         hint_tokens = {t for t in re.split(r"[^a-z0-9]+", clean_hint) if len(t) >= 3}
-        buffs = list(self.db.get_kv("active_buffs", []) or [])
+        buffs = list(self.db.get_class_kv("active_buffs", []) or [])
         if not buffs:
             return []
         kept: list[Any] = []
@@ -1859,20 +1859,20 @@ class CombatEngine:
             else:
                 kept.append(b)
         if removed:
-            self.db.set_kv("active_buffs", kept)
+            self.db.set_class_kv("active_buffs", kept)
         return removed
 
     def _record_debuff(self, debuff: str) -> None:
-        debuffs = list(self.db.get_kv("active_debuffs", []) or [])
+        debuffs = list(self.db.get_class_kv("active_debuffs", []) or [])
         if debuff not in debuffs:
             debuffs.append(debuff)
-            self.db.set_kv("active_debuffs", debuffs)
+            self.db.set_class_kv("active_debuffs", debuffs)
 
     def _clear_debuff(self, debuff: str) -> None:
-        debuffs = list(self.db.get_kv("active_debuffs", []) or [])
+        debuffs = list(self.db.get_class_kv("active_debuffs", []) or [])
         if debuff in debuffs:
             debuffs = [d for d in debuffs if d != debuff]
-            self.db.set_kv("active_debuffs", debuffs)
+            self.db.set_class_kv("active_debuffs", debuffs)
 
     def _track_affect_duration(
         self,
@@ -1885,10 +1885,10 @@ class CombatEngine:
         if not norm:
             return None
         now_utc = self._now_utc()
-        ts_map = dict(self.db.get_kv("active_affect_timestamps", {}) or {})
+        ts_map = dict(self.db.get_class_kv("active_affect_timestamps", {}) or {})
         if phase == "applied":
             ts_map[norm] = {"started_utc": float(now_utc), "polarity": str(polarity or "buff")}
-            self.db.set_kv("active_affect_timestamps", ts_map)
+            self.db.set_class_kv("active_affect_timestamps", ts_map)
             return None
         if phase == "removed":
             entry = None
@@ -1907,7 +1907,7 @@ class CombatEngine:
             if matched_key is None or not isinstance(entry, dict):
                 return None
             ts_map.pop(matched_key, None)
-            self.db.set_kv("active_affect_timestamps", ts_map)
+            self.db.set_class_kv("active_affect_timestamps", ts_map)
             started = valid_utc_epoch(entry.get("started_utc"))
             if started is None:
                 return None
@@ -2093,8 +2093,8 @@ class CombatEngine:
         st_snapshot: dict[str, Any],
         fight_snapshot: Optional[ActiveFightState],
     ) -> Optional[dict[str, Any]]:
-        self.db.set_kv("active_buffs", [])
-        self.db.set_kv("active_debuffs", [])
+        self.db.set_class_kv("active_buffs", [])
+        self.db.set_class_kv("active_debuffs", [])
         self.db.set_kv("sleep_blocked_by_fever", False)
         self.db.set_kv("sleep_blocked_by_fever_until", None)
         death_area = (fight_snapshot.area if fight_snapshot else None) or st_snapshot.get("room_area")
@@ -3232,7 +3232,7 @@ class CombatEngine:
             str(
                 mob_name
                 or (self.active_fight.mob_name if self.active_fight else "")
-                or (self.db.get_kv("active_hunt_target") or "")
+                or (self.db.get_class_kv("active_hunt_target") or "")
                 or target_keyword
             )
         ).strip()
@@ -3655,8 +3655,8 @@ class CombatEngine:
                     if self.active_fight is not None:
                         self._finalize_fight("interrupted", notes="no_combat_room")
                     self.db.update_character_vitals(in_combat=0)
-                    self.db.set_kv("active_hunt_target", None)
-                    self.db.set_kv("active_hunt_keyword", None)
+                    self.db.set_class_kv("active_hunt_target", None)
+                    self.db.set_class_kv("active_hunt_keyword", None)
                     return {
                         "action": cmd,
                         "outcome": "safe_room_blocked",
@@ -3721,8 +3721,8 @@ class CombatEngine:
                     if self.active_fight is not None:
                         self._finalize_fight("interrupted", notes="target_not_here")
                     self.db.update_character_vitals(in_combat=0)
-                    self.db.set_kv("active_hunt_target", None)
-                    self.db.set_kv("active_hunt_keyword", None)
+                    self.db.set_class_kv("active_hunt_target", None)
+                    self.db.set_class_kv("active_hunt_keyword", None)
                     return {
                         "action": cmd,
                         "outcome": "target_not_here",
@@ -3799,8 +3799,8 @@ class CombatEngine:
                             if self._target_refusal_counts[tkey] >= 2:
                                 if hasattr(self.db, "record_mob_permanent_avoid"):
                                     self.db.record_mob_permanent_avoid(eff_mob_name, joined_res.strip()[:120])
-                                self.db.set_kv("active_hunt_target", None)
-                                self.db.set_kv("active_hunt_keyword", None)
+                                self.db.set_class_kv("active_hunt_target", None)
+                                self.db.set_class_kv("active_hunt_keyword", None)
                                 return {
                                     "action": cmd,
                                     "outcome": "target_refused_avoided",
@@ -4039,7 +4039,7 @@ class CombatEngine:
 
     async def cure_debuffs_if_possible(self) -> dict[str, Any]:
         """Cast unlocked cure spells (cure poison, cure blindness, remove curse) strictly via CommandGate."""
-        debuffs = list(self.db.get_kv("active_debuffs", []) or [])
+        debuffs = list(self.db.get_class_kv("active_debuffs", []) or [])
         if not debuffs:
             return {"cured": [], "commands": [], "remaining": []}
         st = self.db.get_character_state()
@@ -4078,7 +4078,7 @@ class CombatEngine:
                 cured.append(debuff)
                 commands.append(cmd)
                 break  # one spell cast per combat step
-        remaining = list(self.db.get_kv("active_debuffs", []) or [])
+        remaining = list(self.db.get_class_kv("active_debuffs", []) or [])
         return {"cured": cured, "commands": commands, "remaining": remaining}
 
     # ------------------------------------------------------------------
@@ -4190,8 +4190,8 @@ class CombatEngine:
             )
 
         if reconcile and (buffs or debuffs or saw_no_affects):
-            self.db.set_kv("active_buffs", buffs)
-            self.db.set_kv("active_debuffs", debuffs)
+            self.db.set_class_kv("active_buffs", buffs)
+            self.db.set_class_kv("active_debuffs", debuffs)
 
         return {
             "buffs": buffs,
