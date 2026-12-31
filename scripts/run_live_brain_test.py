@@ -281,6 +281,13 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
         # Serialize ALL CommandGate traffic so concurrent startup/orchestrator
         # tasks cannot race the two-second minimum interval.
         async with send_lock:
+            if len(send_times) >= max(1, int(args.max_total_commands)):
+                brain.kill_switch_active = True
+                try:
+                    brain.orchestrator.stop("live_test_total_command_limit", kill_switch=True)
+                except Exception:
+                    pass
+                raise RuntimeError("live_test_total_command_limit")
             now = time.monotonic()
             if send_times:
                 wait = 2.0 - (now - send_times[-1])
@@ -739,6 +746,7 @@ def main() -> int:
     parser.add_argument("--max-level-seconds", type=float, default=14_400.0)
     parser.add_argument("--max-idle-seconds", type=float, default=900.0)
     parser.add_argument("--max-commands", type=int, default=180)
+    parser.add_argument("--max-total-commands", type=int, default=240)
     parser.add_argument("--max-deaths", type=int, default=0)
     parser.add_argument("--crawl-after-target", action="store_true")
     args = parser.parse_args()
