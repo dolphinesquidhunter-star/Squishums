@@ -32,6 +32,7 @@ from dod_bot_pkg.dev_research import (
     probe_tcp_endpoint,
 )
 from dod_bot_pkg.brain import BotBrain
+from dod_bot_pkg.mapper import parse_where_area
 
 
 async def run(args: argparse.Namespace) -> dict[str, Any]:
@@ -138,7 +139,6 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
             commands=("score", "look", "where", "quests", "exits", "affected", "commands", "areas", "inventory", "equipment", "worth", "time", "weather", "slist", "statreport", "who", "balance", "group", "deities"),
             index_after=False,
         )
-        report["status"] = "inspection_completed"
         report["inspection"] = [
             {
                 "command": item.get("command"),
@@ -155,6 +155,35 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
                 "mv_cur", "mv_max", "room_vnum", "room_title", "room_area",
             )
         }
+        where_result = next(
+            (item for item in inspection.get("results", []) if item.get("command") == "where"),
+            {},
+        )
+        observed_area = parse_where_area(list(where_result.get("plain_lines") or []), brain.db) or "Unknown Area"
+        room_key = await brain.mapper.sync_current_room(current_area=observed_area)
+        report["room_mapping"] = {
+            "room_key": room_key,
+            "area_from_where": observed_area,
+            "character_state_after_mapping": {
+                key: brain.db.get_character_state().get(key)
+                for key in ("room_vnum", "room_title", "room_area", "room_key")
+            },
+            "room_record": brain.db.get_room(room_key) if room_key else None,
+        }
+        # Acquire the complete server-advertised help corpus, not just a small
+        # hand-picked sample. HLIST is level-ranged; 115 is the game's top
+        # mortal/immortal catalogue ceiling used by this project's crawler.
+        help_crawl = await session.run_hlist_crawl(
+            max_level=115,
+            refresh_hlist=False,
+            max_fetches=None,
+        )
+        report["help_crawl"] = help_crawl
+        report["status"] = (
+            "inspection_and_help_completed"
+            if help_crawl.get("is_complete")
+            else "inspection_completed_help_incomplete"
+        )
         report["research_session"] = brain.db.get_research_session(session.session_id)
         conn = brain.db.conn
         report["database_validation"] = {
@@ -223,7 +252,7 @@ def main() -> int:
     # Python exception returned nonzero, so a rejected login was reported green.
     # Individual MUD command responses are retained as findings; unsupported
     # commands do not invalidate the capture if the authenticated inspection ran.
-    return 0 if report.get("status") == "inspection_completed" else 1
+    return 0 if report.get("status") == "inspection_and_help_completed" else 1
 
 
 if __name__ == "__main__":
