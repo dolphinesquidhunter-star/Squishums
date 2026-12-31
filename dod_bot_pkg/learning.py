@@ -288,6 +288,8 @@ class LearningEngine:
         state = self.db.get_character_state()
         char_name = str(state.get("char_name") or "").strip()
         char_key = char_name.lower() if char_name else "__unassigned__"
+        class_name = str(state.get("class_name") or "").strip()
+        class_key = class_name.lower() if class_name else "__unassigned__"
         columns = {
             row["name"]
             for row in self.db.conn.execute("PRAGMA table_info(perf_metrics)").fetchall()
@@ -299,10 +301,10 @@ class LearningEngine:
             SELECT metric_type, COALESCE(area, 'Unknown Area') AS area_name,
                    SUM(duration_sec) AS total_sec
             FROM perf_metrics
-            WHERE metric_type IN ('travel', 'rest') AND char_key = ?
+            WHERE metric_type IN ('travel', 'rest') AND char_key = ? AND class_key = ?
             GROUP BY metric_type, COALESCE(area, 'Unknown Area')
             """,
-            (char_key,),
+            (char_key, class_key),
         ).fetchall():
             aname = str(row["area_name"]).strip().lower()
             if row["metric_type"] == "travel":
@@ -313,7 +315,7 @@ class LearningEngine:
 
     def _repeat_kill_penalty_factor(
         self, mob_name: str, recent_kills: list[dict[str, Any]], *,
-        char_key: str, player_level: int,
+        char_key: str, class_key: str, player_level: int,
     ) -> tuple[float, bool]:
         # Zero XP may be a legitimate no-XP kill or an older unobserved-XP record.
         # It is not evidence of a repeat-XP penalty; use the latest positive sample.
@@ -325,10 +327,10 @@ class LearningEngine:
             return 1.0, False
         row = self.db.conn.execute(
             """
-            SELECT avg_xp, samples FROM mob_xp_baselines_by_character
-            WHERE LOWER(mob_name) = LOWER(?) AND char_key = ? AND player_level = ?
+            SELECT avg_xp, samples FROM mob_xp_baselines_by_character_class
+            WHERE LOWER(mob_name) = LOWER(?) AND char_key = ? AND class_key = ? AND player_level = ?
             """,
-            (mob_name.strip(), char_key, player_level),
+            (mob_name.strip(), char_key, class_key, player_level),
         ).fetchone()
         latest_xp = int(positive_kills[-1].get("xp_gained") or 0)
         pen_target = self.db.get_kv("variety_cycle_recommended_for")
@@ -349,23 +351,25 @@ class LearningEngine:
         st_now = self.db.get_character_state()
         char_name = str(st_now.get("char_name") or "").strip()
         char_key = char_name.lower() if char_name else "__unassigned__"
+        class_name = str(st_now.get("class_name") or "").strip()
+        class_key = class_name.lower() if class_name else "__unassigned__"
         effective_level = int(player_level if player_level is not None else (st_now.get("level") or 1))
         columns = {
             row["name"]
             for row in self.db.conn.execute("PRAGMA table_info(kill_history)").fetchall()
         }
         baseline_table = self.db.conn.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='mob_xp_baselines_by_character'"
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='mob_xp_baselines_by_character_class'"
         ).fetchone()
-        if not {"char_key", "player_level"}.issubset(columns) or not baseline_table:
+        if not {"char_key", "player_level", "class_key"}.issubset(columns) or not baseline_table:
             return []
         kills = self.db.conn.execute(
             """
             SELECT * FROM kill_history
-            WHERE char_key = ? AND player_level = ?
+            WHERE char_key = ? AND class_key = ? AND player_level = ?
             ORDER BY id ASC
             """,
-            (char_key, effective_level),
+            (char_key, class_key, effective_level),
         ).fetchall()
         if not kills:
             return []
@@ -429,7 +433,7 @@ class LearningEngine:
             # XP values dilute the positive XP average or create a false repeat penalty.
             raw_avg_xp = sum(int(x.get("xp_gained") or 0) for x in xp_rows) / len(xp_rows)
             pen_factor, penalized = self._repeat_kill_penalty_factor(
-                mob, xp_rows, char_key=char_key, player_level=effective_level
+                mob, xp_rows, char_key=char_key, class_key=class_key, player_level=effective_level
             )
             eff_avg_xp = raw_avg_xp * pen_factor
 
@@ -602,7 +606,7 @@ class LearningEngine:
                 if not xp_rows:
                     continue
                 pen_factor, penalized = self._repeat_kill_penalty_factor(
-                    m_name, xp_rows, char_key=char_key, player_level=effective_level
+                    m_name, xp_rows, char_key=char_key, class_key=class_key, player_level=effective_level
                 )
                 any_penalized = any_penalized or penalized
                 m_sum = sum(int(item.get("xp_gained") or 0) for item in xp_rows)
