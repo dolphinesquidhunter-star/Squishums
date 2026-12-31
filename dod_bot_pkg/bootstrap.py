@@ -14,8 +14,13 @@ Runs automatically before normal planning for level 1-2 characters with no gear
    strictly by inventory delta (not fixed wording), retry max 2 times >= 30s apart,
    wield & verify via `equipment`, link weapon type to weapon skill ONLY if
    confirmed in `help`, and persist in `starter_weapons`.
-5. Recall: record command selecting `"1 -- Hilorex"` when offered.
-6. Practice unlocked skills, mark `bootstrap_done`, and write `docs/bootstrap_report.txt`.
+5. After Gurg grants and the weapon is verified wielded, backtrack southwest
+   from the Smithy to the renewable chest, then southwest again to the named
+   Avatar of Hilorex. Verify the actual room after each move.
+6. Set recall to `"1 -- Hilorex"` when offered, then practice unlocked skills.
+7. Finalize bootstrap only while the character is confirmed at the Avatar; then
+   let the planner follow the Avatar's observed upward/north exit and westward
+   room graph to search for suitable mobs. Never fight in the safe Avatar room.
 """
 
 from __future__ import annotations
