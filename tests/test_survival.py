@@ -6,6 +6,7 @@ from pathlib import Path
 from dod_bot_pkg.command_gate import CommandGate, FailedActionError
 from dod_bot_pkg.db import BotDatabase, SEED_FOOD_ITEMS
 from dod_bot_pkg.survival import SurvivalPlanner
+from dod_bot_pkg.supplies import execute_buy_exact
 
 
 class FakeClock:
@@ -317,6 +318,52 @@ class TestSurvivalPlanner(unittest.TestCase):
         planner_prod = SurvivalPlanner(self.db, gate2, clock=_time.monotonic)
         prod_dl = planner_prod.start_corpse_timer(room_vnum=1716)
         self.assertGreaterEqual(prod_dl, 1_000_000_000.0)
+
+
+    def test_buy_exact_does_not_accept_ambiguous_ok_response_as_purchase(self) -> None:
+        sent: list[str] = []
+
+        async def transport(cmd: str) -> list[str]:
+            sent.append(cmd)
+            return ["Ok."]
+
+        gate = CommandGate(self.db, transport, clock=self.clock)
+        result, command, shop_closed = asyncio.run(
+            execute_buy_exact(
+                gate,
+                "crusty loaf",
+                "loaf",
+                cooldown_key="test:buy:loaf",
+            )
+        )
+        self.assertIsNone(result)
+        self.assertEqual(command, "buy loaf")
+        self.assertFalse(shop_closed)
+        self.assertEqual(sent, ["buy 'crusty loaf'", "buy loaf"])
+
+    def test_buy_exact_accepts_explicit_purchase_confirmation(self) -> None:
+        sent: list[str] = []
+
+        async def transport(cmd: str) -> list[str]:
+            sent.append(cmd)
+            if cmd == "buy 'crusty loaf'":
+                return ["Ok."]
+            return ["You buy a crusty loaf."]
+
+        gate = CommandGate(self.db, transport, clock=self.clock)
+        result, command, shop_closed = asyncio.run(
+            execute_buy_exact(
+                gate,
+                "crusty loaf",
+                "loaf",
+                cooldown_key="test:buy:confirmed-loaf",
+            )
+        )
+        self.assertIsNotNone(result)
+        self.assertEqual(command, "buy loaf")
+        self.assertFalse(shop_closed)
+        self.assertEqual(sent, ["buy 'crusty loaf'", "buy loaf"])
+
 
 
 if __name__ == "__main__":
