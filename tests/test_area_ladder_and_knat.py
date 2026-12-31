@@ -886,7 +886,9 @@ class TestAreaLadderAndKnatSurvey(unittest.TestCase):
 
                 async def wrong_walk(_goal: str, **_kwargs):
                     calls.append("walk")
-                    return {"arrived": True, "room_key": wrong}
+                    # A stale/misreported navigation result must not override
+                    # the current room identity observed in the database.
+                    return {"arrived": True, "room_key": "exact-target"}
 
                 async def wrong_portal(_command: str):
                     calls.append("portal")
