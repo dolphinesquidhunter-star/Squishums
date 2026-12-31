@@ -530,7 +530,7 @@ class TestAutonomousVerification(unittest.TestCase):
 
             run_entries = [
                 row for row in brain.db.get_verification_ledger()
-                if row.get("run_id") == result["run_id"]
+                if row.get("last_run_id") == result["run_id"]
             ]
             self.assertEqual([row["test_id"] for row in run_entries], ["perception.score_stats"])
             # With no Mudlet connection, the live test must be BLOCKED, never falsely PASS.
