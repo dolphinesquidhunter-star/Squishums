@@ -57,6 +57,8 @@ on:
       - tests/test_equipment.py
       - tests/test_command_gate.py
       - tests/test_nestor_books_and_commands.py
+      - tests/test_gear_bank_survival_upgrades.py
+      - tests/test_system_integration.py
       - project_knowledge/ISSUE_2_CRITERION_EVIDENCE_LEDGER.md
       - project_knowledge/INDEPENDENT_WORKSTREAM_REGISTER.md
       - scripts/validate_issue2_criterion_ledger.py
@@ -97,6 +99,8 @@ on:
       - tests/test_equipment.py
       - tests/test_command_gate.py
       - tests/test_nestor_books_and_commands.py
+      - tests/test_gear_bank_survival_upgrades.py
+      - tests/test_system_integration.py
       - project_knowledge/ISSUE_2_CRITERION_EVIDENCE_LEDGER.md
       - project_knowledge/INDEPENDENT_WORKSTREAM_REGISTER.md
       - scripts/validate_issue2_criterion_ledger.py
