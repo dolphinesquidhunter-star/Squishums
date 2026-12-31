@@ -286,6 +286,7 @@ class BotBrain:
         require_existing_db: bool = False,
         verify_db_integrity: bool = False,
         require_populated_knowledge: bool = False,
+        allow_dev_telnet_autonomous_test: bool = False,
     ) -> None:
         self.config = config or BotConfig()
         self._clock = clock or time.monotonic
@@ -296,6 +297,9 @@ class BotBrain:
         self._require_existing_db: bool = bool(require_existing_db)
         self._verify_db_integrity: bool = bool(verify_db_integrity)
         self._require_populated_knowledge: bool = bool(require_populated_knowledge)
+        # Explicit test-only request; environment, character, host, port, and
+        # gameplay-lock guards are rechecked immediately before startup.
+        self._allow_dev_telnet_autonomous_test: bool = bool(allow_dev_telnet_autonomous_test)
         self._shutdown_event: Optional[asyncio.Event] = None
         self.db = BotDatabase(
             self.config.db_path,
@@ -1092,6 +1096,30 @@ class BotBrain:
             return "bot_stopped"
         return "running"
 
+    def _dev_telnet_autonomous_test_allowed(self) -> bool:
+        if not self._allow_dev_telnet_autonomous_test:
+            return False
+        if self.active_transport_mode() != "dev_telnet_research":
+            return False
+        if os.environ.get("CI", "").strip().lower() != "true":
+            return False
+        if os.environ.get("DOD_ALLOW_DEV_TELNET_AUTONOMOUS_TEST", "").strip() != "1":
+            return False
+        if os.environ.get("DOD_RESEARCH_CHAR_NAME", "").strip().casefold() != "testi":
+            return False
+        profile = getattr(getattr(self, "session", None), "profile", None)
+        if str(getattr(profile, "name", "")).strip().casefold() != "testi":
+            return False
+        conn = getattr(self, "_conn_config", {}) or {}
+        if str(conn.get("mud_host", "")).strip().lower() != "tdod.org":
+            return False
+        try:
+            if int(conn.get("mud_port", 0)) != 4000:
+                return False
+        except (TypeError, ValueError):
+            return False
+        return not self.is_mudlet_gameplay_locked()
+
     def current_operating_mode(self) -> str:
         """Return active operating mode identifier without exposing secrets."""
         if self._simulation_isolated:
@@ -1099,6 +1127,8 @@ class BotBrain:
         if getattr(self, "verifier", None) is not None and self.verifier.is_running():
             return "autonomous_verification"
         if self.runtime_phase == "dev_research" and not self.is_mudlet_gameplay_locked():
+            if self._dev_telnet_autonomous_test_allowed():
+                return "dev_telnet_autonomous_test"
             return "dev_research"
         return "mudlet_gameplay"
 
@@ -2049,8 +2079,14 @@ class BotBrain:
         if self.kill_switch_active or not self.is_bridge_connected():
             return
         if self.active_transport_mode() == "dev_telnet_research" or self.runtime_phase == "dev_research":
-            logger.warning("Blocked autonomous gameplay start during development-only direct Telnet research phase.")
-            return
+            if not self._dev_telnet_autonomous_test_allowed():
+                logger.warning(
+                    "Blocked autonomous gameplay start during development-only direct Telnet research phase."
+                )
+                return
+            logger.warning(
+                "CI-only autonomous Telnet test mode enabled for dedicated character Testi."
+            )
         self.startup_knowledge_summary = self.inspect_persistent_knowledge()
         enforce_readiness = bool(
             self._require_populated_knowledge
