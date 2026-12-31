@@ -754,6 +754,14 @@ def extract_lore_clue_candidates(
     }
 
     lore_docs = db.get_area_lore_texts(area=area, room_key=room_key, keywords=riddle_tokens[:8])
+    if not area and not room_key:
+        # Without a current area/room, do not reuse unrelated plaques/books from
+        # another visit as an answer to a different riddle. Only globally indexed
+        # help-topic lore may be considered in this context.
+        lore_docs = [
+            doc for doc in lore_docs
+            if "help" in str(doc.get("source_type") or "").lower()
+        ]
     if not lore_docs:
         return []
 
