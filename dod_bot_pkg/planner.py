@@ -1121,18 +1121,7 @@ class TaskPlanner:
                         },
                     },
                 )
-        train_pts = int(player_state.get("train_points") or 0)
-        if train_pts > 0 and not (
-            hasattr(self.skills, "is_stat_training_backed_off")
-            and self.skills.is_stat_training_backed_off()
-        ):
-            return PlannedTask(
-                task_type="training",
-                category="training",
-                reason=f"{train_pts} stat training session(s) available",
-                target="train_stats",
-                metadata={"action": "train_stats", "train_points": train_pts},
-            )
+        # TRAIN stat sessions are obsolete in Dawn of Demise; do not schedule them.
 
         needs = self.assess_needs(player_state)
 
