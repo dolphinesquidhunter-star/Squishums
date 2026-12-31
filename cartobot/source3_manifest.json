@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "source": "Cartobot (3)",
+  "source_archive_name": "cartobot-src (3).zip",
+  "archive_status": "not_retained; canonical files extracted",
+  "source_commits": {
+    "cartobot/dodbot.py": "f7aa2c84380105d1343e905db727de35e8c659b1",
+    "cartobot/README.md": "bc3816f3559040fd185f502fce38d6acf071fc0f"
+  },
+  "files": [
+    {
+      "path": "cartobot/dodbot.py",
+      "git_blob_sha1": "ae791e51b304982c8836403e2d80d828b8f2cd88",
+      "bytes": 457969,
+      "lines": 8378
+    },
+    {
+      "path": "cartobot/README.md",
+      "git_blob_sha1": "5f24e89d0a39f78aa6b5ba76229d64b72c5e79d9",
+      "bytes": 215357,
+      "lines": 1638
+    }
+  ],
+  "provenance_note": "These two extracted files are the canonical Cartobot (3) gameplay source and README. The embedded cartobot_source_bundle_1__4dd07eea.txt and cartobot-src (1) archives are older-source provenance/fallback material only and must not override these verified files."
+}
