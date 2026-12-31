@@ -17,8 +17,10 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import tempfile
 import unittest
+from types import SimpleNamespace
 from pathlib import Path
 from typing import Optional
 
@@ -229,7 +231,7 @@ class DevResearchAndPhaseTransitionTests(unittest.TestCase):
     def tearDown(self) -> None:
         self._tmp.cleanup()
 
-    def _make_brain(self, mud_port: int) -> BotBrain:
+    def _make_brain(self, mud_port: int, **brain_kwargs: object) -> BotBrain:
         cfg = BotConfig(
             db_path=str(self.db_path),
             profiles_path=str(self.profiles_path),
@@ -239,10 +241,47 @@ class DevResearchAndPhaseTransitionTests(unittest.TestCase):
             non_combat_min_delay=0.0,
             non_combat_max_delay=0.0,
         )
-        brain = BotBrain(cfg)
+        brain = BotBrain(cfg, **brain_kwargs)
         brain.capture_idle_timeout = 1.5
         brain.capture_post_line_idle_timeout = 0.2
         return brain
+
+    def test_ci_telnet_autonomous_test_override_is_strictly_scoped(self) -> None:
+        brain = self._make_brain(4000, allow_dev_telnet_autonomous_test=True)
+        try:
+            brain._conn_config = {"host": "tdod.org", "port": 4000}
+            brain.session = SimpleNamespace(profile=SimpleNamespace(name="Testi"))
+            brain.is_mudlet_gameplay_locked = lambda: False
+
+            required_env = {
+                "CI": "true",
+                "DOD_ALLOW_DEV_TELNET_AUTONOMOUS_TEST": "1",
+                "DOD_RESEARCH_CHAR_NAME": "Testi",
+            }
+            with unittest.mock.patch.dict(os.environ, required_env, clear=False):
+                self.assertTrue(brain._dev_telnet_autonomous_test_allowed())
+                brain.session.profile.name = "OtherCharacter"
+                self.assertFalse(brain._dev_telnet_autonomous_test_allowed())
+                brain.session.profile.name = "Testi"
+
+                brain._conn_config = {"host": "example.org", "port": 4000}
+                self.assertFalse(brain._dev_telnet_autonomous_test_allowed())
+                brain._conn_config = {"host": "tdod.org", "port": 4001}
+                self.assertFalse(brain._dev_telnet_autonomous_test_allowed())
+                brain._conn_config = {"host": "tdod.org", "port": 4000}
+
+                brain.is_mudlet_gameplay_locked = lambda: True
+                self.assertFalse(brain._dev_telnet_autonomous_test_allowed())
+
+            with unittest.mock.patch.dict(os.environ, {"CI": "false"}, clear=False):
+                brain.is_mudlet_gameplay_locked = lambda: False
+                self.assertFalse(brain._dev_telnet_autonomous_test_allowed())
+
+            brain._allow_dev_telnet_autonomous_test = False
+            with unittest.mock.patch.dict(os.environ, required_env, clear=False):
+                self.assertFalse(brain._dev_telnet_autonomous_test_allowed())
+        finally:
+            brain.db.close()
 
     def test_full_phase1_research_reconnect_crawl_experiment_and_phase2_lockout(self) -> None:
         async def scenario() -> None:
