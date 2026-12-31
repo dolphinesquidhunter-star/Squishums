@@ -946,13 +946,22 @@ class BotBrain:
     def use_character_session(self, session: Optional[Any]) -> None:
         """Explicitly switch BotBrain's in-memory session (e.g. Loriska <-> Vaelorik) with full transient reset."""
         next_name: Optional[str] = None
-        if session is not None and getattr(session, "profile", None) is not None:
-            next_name = getattr(session.profile, "name", None)
-            if next_name and hasattr(self.db, "switch_active_character_snapshot"):
-                try:
-                    self.db.switch_active_character_snapshot(str(next_name))
-                except Exception:
-                    pass
+        if session is not None:
+            profile = getattr(session, "profile", None)
+            next_name = str(getattr(profile, "name", "") or "").strip()
+            if not next_name:
+                raise ValueError("Cannot activate a character session without a non-empty profile name.")
+            switch_snapshot = getattr(self.db, "switch_active_character_snapshot", None)
+            if not callable(switch_snapshot):
+                raise RuntimeError("Character snapshot switching is unavailable; refusing to activate the session.")
+            # Do not swallow DB failures: the in-memory session must never change
+            # while singleton character state still belongs to the previous player.
+            switch_snapshot(next_name)
+            active_name = str(self.db.get_character_state().get("char_name") or "").strip()
+            if active_name.lower() != next_name.lower():
+                raise RuntimeError(
+                    f"Character snapshot switch did not activate {next_name!r}; active DB character is {active_name!r}."
+                )
         self.session = session
         trusted = set(x.lower() for x in self.config.trusted_players)
         if session is not None:

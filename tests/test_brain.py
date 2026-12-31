@@ -35,6 +35,38 @@ class TestBotBrain(unittest.TestCase):
         self.brain.db.close()
         self.tmp.cleanup()
 
+    def test_character_session_switch_fails_closed_when_snapshot_save_fails(self) -> None:
+        from types import SimpleNamespace
+
+        previous_session = self.brain.session
+        previous_parser = self.brain.parser
+
+        def fail_snapshot(_name: str):
+            raise RuntimeError("snapshot database unavailable")
+
+        self.brain.db.switch_active_character_snapshot = fail_snapshot  # type: ignore[method-assign]
+        next_session = SimpleNamespace(
+            profile=SimpleNamespace(name="NextCharacter"),
+            trusted_players=(),
+        )
+        with self.assertRaisesRegex(RuntimeError, "snapshot database unavailable"):
+            self.brain.use_character_session(next_session)
+
+        self.assertIs(self.brain.session, previous_session)
+        self.assertIs(self.brain.parser, previous_parser)
+
+    def test_character_session_switch_rejects_missing_profile_name(self) -> None:
+        from types import SimpleNamespace
+
+        previous_session = self.brain.session
+        next_session = SimpleNamespace(
+            profile=SimpleNamespace(name="   "),
+            trusted_players=(),
+        )
+        with self.assertRaisesRegex(ValueError, "non-empty profile name"):
+            self.brain.use_character_session(next_session)
+        self.assertIs(self.brain.session, previous_session)
+
     def test_rule7_trusted_follow_no_pvp_no_public_chat(self) -> None:
         self.assertTrue(self.brain.can_follow_player("AllyOne"))
         self.assertFalse(self.brain.can_follow_player("RandomStranger"))
