@@ -81,6 +81,22 @@ class FakeCombat:
         return {"ok": True}
 
 
+class FakeHunting:
+    def __init__(self, result: dict[str, Any]) -> None:
+        self.result = result
+        self.calls: list[dict[str, Any]] = []
+
+    async def pick_target(self, player_state: dict[str, Any]) -> dict[str, Any]:
+        self.calls.append(dict(player_state))
+        return dict(self.result)
+
+    @staticmethod
+    def _mob_matches_target(candidate: str, target: str) -> bool:
+        def norm(value: str) -> str:
+            return value.strip().lower().removeprefix("a ").removeprefix("an ").removeprefix("the ")
+        return norm(candidate) == norm(target)
+
+
 class FakeSkills:
     def __init__(self) -> None:
         self.calls: list[str] = []
@@ -248,6 +264,7 @@ class TestOrchestratorAndLogin(unittest.TestCase):
             mapper=fake_map,
             catalogue=fake_cat,
             planner=fake_plan,
+            hunting=FakeHunting({"found": True, "mob_name": "a goblin", "keyword": "goblin"}),
             clock=self.clock,
         )
         orch.start("#botstart")
@@ -259,6 +276,61 @@ class TestOrchestratorAndLogin(unittest.TestCase):
         r2 = asyncio.run(orch.step_once())
         self.assertEqual(r2["task"], "hunting")
         self.assertEqual(fake_comb.calls, ["combat:goblin"])
+
+    def test_stale_requested_target_is_not_replaced_by_another_mob(self) -> None:
+        self.db.update_character_vitals(
+            char_name="Lyra",
+            level=10,
+            hp_cur=100,
+            hp_max=100,
+            room_vnum=1716,
+            room_area="Midgaard",
+            room_key="1716::Temple Square::Midgaard",
+            xp_cur=1000,
+        )
+        self.db.set_kv("active_hunt_target", "a goblin")
+        sent: list[str] = []
+
+        async def transport(cmd: str) -> list[str]:
+            sent.append(cmd)
+            return []
+
+        gate = CommandGate(self.db, transport, clock=self.clock)
+        fake_combat = FakeCombat()
+        fake_hunting = FakeHunting({
+            "found": True,
+            "mob_name": "a swamp eel",
+            "keyword": "eel",
+        })
+        orch = BotOrchestrator(
+            db=self.db,
+            gate=gate,
+            survival=FakeSurvival(),
+            combat=fake_combat,
+            skills=FakeSkills(),
+            equipment=FakeEquipment(),
+            mapper=FakeMapper(),
+            catalogue=FakeCatalogue(),
+            planner=FakePlanner([
+                PlannedTask(
+                    task_type="hunting",
+                    category="hunting",
+                    reason="Continue selected goblin hunt",
+                    target="goblin",
+                    metadata={"mob_name": "a goblin"},
+                )
+            ]),
+            hunting=fake_hunting,
+            clock=self.clock,
+        )
+        orch.start("#botstart")
+        result = asyncio.run(orch.step_once())
+        self.assertEqual(result["task"], "hunting")
+        self.assertEqual(fake_combat.calls, [])
+        self.assertEqual(sent, [])
+        self.assertEqual(result.get("outcome", {}).get("reason"), "requested_target_not_freshly_verified")
+        self.assertFalse(result.get("outcome", {}).get("executed", True))
+        self.assertEqual(result.get("outcome", {}).get("outcome"), "no_target")
 
     def test_botstop_halts_within_one_second_and_sends_nothing_while_stopped(self) -> None:
         sent: list[str] = []

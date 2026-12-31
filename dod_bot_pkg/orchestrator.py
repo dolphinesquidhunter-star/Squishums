@@ -2119,15 +2119,56 @@ class BotOrchestrator:
                             if cand_kw and cand_kw.lower() != "mob":
                                 target_kw = cand_kw
 
-                if action == "pick_and_hunt" and self.hunting is not None:
+                # Every new engagement must pass the same fresh consider gate.
+                # Persisted active targets / room sightings are hints, not permission
+                # to attack. Do not silently substitute a different mob when a
+                # planner task names a specific target.
+                if (
+                    self.hunting is not None
+                    and not player_state.get("in_combat")
+                    and getattr(self.combat, "active_fight", None) is None
+                ):
+                    requested_mob = ""
+                    if action != "pick_and_hunt":
+                        requested_mob = str(
+                            (plan.metadata or {}).get("mob_name")
+                            or self.db.get_kv("active_hunt_target")
+                            or ""
+                        ).strip()
                     pick = await self.hunting.pick_target(player_state)
-                    if pick.get("found"):
+                    picked_name = str(pick.get("mob_name") or "").strip()
+                    if not pick.get("found"):
+                        outcome = {
+                            "hunting": False,
+                            "executed": False,
+                            "outcome": "no_target",
+                            "reason": pick.get("reason", "no_fresh_target"),
+                            "pick": pick,
+                        }
+                        target_kw = ""
+                    elif requested_mob and not self.hunting._mob_matches_target(
+                        picked_name, requested_mob
+                    ):
+                        outcome = {
+                            "hunting": False,
+                            "executed": False,
+                            "outcome": "no_target",
+                            "reason": "requested_target_not_freshly_verified",
+                            "requested_mob": requested_mob,
+                            "verified_mob": picked_name,
+                            "pick": pick,
+                        }
+                        target_kw = ""
+                        self.db.set_kv("active_hunt_target", None)
+                        self.db.set_kv("active_hunt_keyword", None)
+                    else:
                         picked_kw = str(pick.get("keyword") or "").strip()
                         if picked_kw and picked_kw.lower() != "mob":
                             target_kw = CombatEngine._keyword_from_mob(picked_kw) if " " in picked_kw else picked_kw
-                    else:
-                        outcome = {"hunting": False, "reason": pick.get("reason", "no_target"), "pick": pick}
-                        target_kw = ""
+                        if picked_name:
+                            self.db.set_kv("active_hunt_target", picked_name)
+                        if picked_kw:
+                            self.db.set_kv("active_hunt_keyword", picked_kw)
                 if target_kw:
                     danger_mob = str(
                         (plan.metadata or {}).get("mob_name")
