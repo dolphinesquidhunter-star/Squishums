@@ -750,5 +750,66 @@ class TestAreaLadderAndKnatSurvey(unittest.TestCase):
         self.assertFalse(bool(self.db.get_kv("repair_needed")))
 
 
+    def test_theodore_alone_is_catalogued_as_a_mobile_shopkeeper(self) -> None:
+        room_key = self.db.upsert_room(
+            21,
+            "Knat Side Street",
+            "Knat",
+            description="A quiet cobbled street.",
+            mobs_seen=["Theodore Dobbins is standing here."],
+            visited=True,
+        )
+        self.db.update_character_vitals(
+            char_name="Kaelen",
+            class_name="Warrior",
+            level=10,
+            hp_cur=100,
+            hp_max=100,
+            charisma=14,
+            gold=100,
+            room_vnum=21,
+            room_title="Knat Side Street",
+            room_area="Knat",
+            room_key=room_key,
+            last_prompt="[100/100hp 100/100mana 100/100mv Room: <#21> ] >",
+        )
+
+        async def transport(cmd: str) -> list[str]:
+            if cmd == "list":
+                return ["[Lv Price] Item", "[ 1 1 copper] a meat pie"]
+            return ["Ok."]
+
+        stack = self._build_stack(transport)
+        result = asyncio.run(
+            stack["knat"]._inspect_knat_room(
+                room_key,
+                lines=["Theodore Dobbins is standing here."],
+                start_hp=100,
+            )
+        )
+        self.assertFalse(result.get("stopped"))
+        shop = self.db.conn.execute(
+            "SELECT * FROM shops WHERE shopkeeper = 'Theodore Dobbins' AND room_key = ?",
+            (room_key,),
+        ).fetchone()
+        self.assertIsNotNone(shop)
+        item = self.db.conn.execute(
+            "SELECT * FROM shop_items WHERE shop_key = ? AND item_name = 'a meat pie'",
+            (shop["shop_key"],),
+        ).fetchone()
+        self.assertIsNotNone(item)
+
+    def test_knat_survey_refreshes_after_mobile_seller_ttl(self) -> None:
+        self.db.update_character_vitals(room_area="Knat")
+        stack = self._build_stack(lambda cmd: ["Ok."])
+        knat = stack["knat"]
+        self.db.set_kv("knat_survey_done", True)
+        self.db.set_kv("knat_survey_last_completed_ts", self.clock() - 16 * 60)
+        self.assertTrue(knat.needs_survey(self.db.get_character_state()))
+        self.db.set_kv("knat_survey_last_completed_ts", self.clock())
+        self.assertFalse(knat.needs_survey(self.db.get_character_state()))
+
+
+
 if __name__ == "__main__":
     unittest.main()
