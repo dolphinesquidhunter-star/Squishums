@@ -1318,24 +1318,27 @@ class CatalogueManager:
             # recommended minimum first, then a verified area-ladder minimum
             # when the help-derived range is unavailable.
             area_meta = self.db.get_area(a_name) or {}
-            min_level = area_meta.get("rec_min_level")
+            min_levels: list[int] = []
             try:
-                min_level = int(min_level) if min_level is not None else None
+                if area_meta.get("rec_min_level") is not None:
+                    min_levels.append(int(area_meta["rec_min_level"]))
             except (TypeError, ValueError):
-                min_level = None
-            if min_level is None and hasattr(self.db, "get_area_ladder"):
+                pass
+            if hasattr(self.db, "get_area_ladder"):
                 ladder_rows = self.db.get_area_ladder(a_name)
-                verified_ranges = [
-                    int(r["min_level"])
-                    for r in ladder_rows
-                    if bool(r.get("verified")) and r.get("min_level") is not None
-                ]
-                if verified_ranges:
-                    min_level = max(verified_ranges)
+                for ladder_row in ladder_rows:
+                    if bool(ladder_row.get("verified")) and ladder_row.get("min_level") is not None:
+                        try:
+                            min_levels.append(int(ladder_row["min_level"]))
+                        except (TypeError, ValueError):
+                            pass
+            min_level = max(min_levels) if min_levels else None
             if min_level is not None and min_level > lvl + 2:
                 continue
             unreachable_key = f"planner:unreachable_zone:{a_name.strip().lower()}"
             if self.gate is not None and self.gate.is_on_cooldown(unreachable_key):
+                continue
+            if exclude_danger and (a_name.lower() in danger_areas or "ankheg" in a_name.lower()):
                 continue
             if current_room_key:
                 # Do not "sweep" the room we are already standing in. The
@@ -1387,8 +1390,6 @@ class CatalogueManager:
                     continue
             else:
                 route = None
-            if exclude_danger and (a_name.lower() in danger_areas or "ankheg" in a_name.lower()):
-                continue
             # Also skip areas with rooms flagged dangerous ONLY (if all known rooms in area are dangerous)
             if exclude_danger:
                 non_danger_rows = self.db.conn.execute(
