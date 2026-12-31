@@ -280,7 +280,7 @@ class DynamicNeedsAssessmentTests(unittest.TestCase):
             return_row = self.db.get_bootstrap_step("return_to_avatar")
             self.assertEqual(return_row["status"], "done")
             self.assertIn("southwest -> southwest", return_row["reason"])
-            weapon_idx = cmds_sent.index("wield steel longsword")
+            weapon_idx = cmds_sent.index("wield longsword")
             backtrack_indices = [
                 i for i, cmd in enumerate(cmds_sent)
                 if i > weapon_idx and cmd == "southwest"
