@@ -11187,6 +11187,100 @@ class BotDatabase:
         )
         self.conn.commit()
 
+    def get_quest_catalog_entry(self, keyword_or_title: str) -> Optional[dict[str, Any]]:
+        q = keyword_or_title.strip()
+        row = self.conn.execute(
+            """
+            SELECT * FROM quest_catalog
+            WHERE LOWER(keyword) = LOWER(?) OR LOWER(title) = LOWER(?)
+            LIMIT 1
+            """,
+            (q, q),
+        ).fetchone()
+        return dict(row) if row else None
+
+    def get_quest_givers(self, area: Optional[str] = None) -> list[dict[str, Any]]:
+        if area is not None:
+            rows = self.conn.execute(
+                "SELECT * FROM quest_givers WHERE LOWER(area) = LOWER(?) ORDER BY room_key ASC",
+                (area.strip(),),
+            ).fetchall()
+        else:
+            rows = self.conn.execute(
+                "SELECT * FROM quest_givers ORDER BY area ASC, room_key ASC"
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def upsert_quest_giver(
+        self,
+        *,
+        room_key: str,
+        mob_name: str,
+        area: str,
+        trigger_text: str,
+        requested_phrase: Optional[str] = None,
+        last_used: Optional[str] = None,
+    ) -> None:
+        now = utc_now_iso()
+        self.conn.execute(
+            """
+            INSERT INTO quest_givers (
+                room_key, mob_name, area, trigger_text, requested_phrase, last_used, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(room_key) DO UPDATE SET
+                mob_name = excluded.mob_name,
+                area = excluded.area,
+                trigger_text = excluded.trigger_text,
+                requested_phrase = COALESCE(excluded.requested_phrase, quest_givers.requested_phrase),
+                last_used = COALESCE(excluded.last_used, quest_givers.last_used),
+                updated_at = excluded.updated_at
+            """,
+            (room_key, mob_name.strip(), area.strip(), trigger_text, requested_phrase, last_used, now),
+        )
+        self.conn.execute(
+            "UPDATE rooms SET is_quest_hub = 1 WHERE room_key = ?",
+            (room_key,),
+        )
+        self.conn.commit()
+
+    def mark_room_quest_hub(self, room_key: str, is_hub: bool = True) -> None:
+        self.conn.execute(
+            "UPDATE rooms SET is_quest_hub = ? WHERE room_key = ?",
+            (1 if is_hub else 0, room_key),
+        )
+        self.conn.commit()
+
+    def get_quest_hub_rooms(self) -> list[dict[str, Any]]:
+        rows = self.conn.execute(
+            "SELECT * FROM rooms WHERE is_quest_hub = 1 AND dangerous = 0 ORDER BY vnum ASC"
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+    def get_quest_giver_by_room(self, room_key: str) -> Optional[dict[str, Any]]:
+        row = self.conn.execute(
+            "SELECT * FROM quest_givers WHERE room_key = ?", (room_key,)
+        ).fetchone()
+        return dict(row) if row else None
+
+    def mark_quest_giver_used(self, room_key: str) -> None:
+        now = utc_now_iso()
+        self.conn.execute(
+            "UPDATE quest_givers SET last_used = ?, updated_at = ? WHERE room_key = ?",
+            (now, now, room_key),
+        )
+        self.conn.commit()
+
+    def get_active_quests(self) -> list[dict[str, Any]]:
+        """Return pending and in-progress quests for planner/status consumers."""
+        rows = self.conn.execute(
+            """
+            SELECT * FROM quests
+            WHERE LOWER(status) IN ('pending', 'in_progress')
+            ORDER BY captured_at ASC, name ASC
+            """
+        ).fetchall()
+        return [dict(r) for r in rows]
+
     def get_quest_samples(
         self,
         *,
