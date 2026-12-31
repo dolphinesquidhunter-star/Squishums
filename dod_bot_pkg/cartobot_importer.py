@@ -150,7 +150,11 @@ EXCLUDED_SCAFFOLDING_FILES: tuple[dict[str, str], ...] = (
 )
 
 
-def resolve_cartobot_bundle_path(bundle_path: Optional[str | Path] = None) -> Path:
+def resolve_cartobot_bundle_path(
+    bundle_path: Optional[str | Path] = None,
+    *,
+    allow_legacy_fallback: bool = False,
+) -> Path:
     if bundle_path is not None:
         return Path(bundle_path)
     root_dir = Path(__file__).resolve().parent.parent
@@ -172,6 +176,11 @@ def resolve_cartobot_bundle_path(bundle_path: Optional[str | Path] = None) -> Pa
                 "refusing to silently import a legacy source bundle"
             )
         return manifest_path
+    if not allow_legacy_fallback:
+        raise FileNotFoundError(
+            "Verified Cartobot (3) sources are unavailable; legacy source (1) bundles "
+            "are provenance only. Pass an explicit bundle_path to import historical material."
+        )
     if DEFAULT_CARTOBOT_BUNDLE_PATH.exists():
         return DEFAULT_CARTOBOT_BUNDLE_PATH
     alt = Path("public/assets/aistudio/cartobot_source_bundle_1__4dd07eea.txt")
@@ -234,8 +243,8 @@ def cartobot_3_source_status() -> dict[str, Any]:
     return {
         "cartobot_3_present": False,
         "cartobot_3_path": None,
-        "cartobot_3_status": "absent_on_disk_using_fallback",
-        "source_mode": "legacy_fallback",
+        "cartobot_3_status": "absent_legacy_available_not_active",
+        "source_mode": "legacy_available_not_active",
         "fallback_sources": fallbacks,
     }
 
