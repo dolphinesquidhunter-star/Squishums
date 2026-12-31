@@ -2800,3 +2800,69 @@ PR #57 was based on PR #55's earlier head `eb668b6fc995834b4aa7a6ea0396a5448079b
 - PR #49, #52, #54 and #56 had successful runs on their then-current exact heads as separately queried; those successes do not validate their integration with other branches.
 - No live MUD session, real purchase, live transport uncertainty, level 1–100 progression, or remort completion is established by these offline checks.
 
+
+
+## Batch 60 — December 30–31, 2026: quest persistence, XP learning, supply proof and HP readiness audit
+
+### F-060-01 — Character-isolation branch omitted quest-giver persistence methods used by QuestManager
+
+**Severity:** S2 High | **Evidence:** Runtime integration test failure + schema/source trace.
+
+The quest_givers table existed in dod_bot_pkg/db.py, and QuestManager called upsert_quest_giver, get_quest_giver_by_room, get_quest_givers, and mark_quest_giver_used; quest-hub planning also called get_quest_hub_rooms. Those methods were absent from the PR #55 branch, so clerk observations and quest acceptance could not work on that lineage.
+
+**Repair:** Restored all five APIs in dod_bot_pkg/db.py on PR #55's isolated branch. Upserts preserve the previous last_used timestamp; exact-room lookup returns one record; list/hub methods return deterministic rows; marking use updates both timestamps. Commit: 47043baabbae0e6ac81610d14a6b2f52dc009499.
+
+**Verification:** The subsequent exact-head run 52889407757 passed the targeted unified-knowledge/remort checks and Cartobot capability/assimilation checks before entering the full Python suite. The complete suite remains in progress; tests/test_quest_givers.py has not yet been separately confirmed by a completed run. No live clerk interaction verified.
+
+### F-060-02 — LearningEngine called dict.get on sqlite3.Row during alignment-aware target ranking
+
+**Severity:** S2 High | **Evidence:** Exact CI traceback + source fix + targeted regression.
+
+PR #55's full Cartobot assimilation check failed in LearningEngine.rank_targets_by_xp_per_minute(): rows fetched directly from SQLite were used with .get(), which sqlite3.Row does not implement. The preceding grouping pass correctly converted its rows to dictionaries, but the later alignment-lowering pass reused the raw rows.
+
+**Repair:** Convert each kill-history row to a dictionary before optional-field lookup and use the normalized mob name. Commit: 9c0f082fa57a4d1e718dd0395c04c5934d8830bc.
+
+**Verification:** The updated PR #55 exact-head run 52889407757 passed the entire Cartobot capability/assimilation regression step, including the previously failing race-trouble alignment test. Full Python suite remains in progress.
+
+### F-060-03 — Purchase-proof changes made older supply test fixtures incomplete
+
+**Severity:** S2 High (test/verification regression, not a reason to weaken purchase safety) | **Evidence:** Exact full-suite failures + caller/source trace.
+
+The earlier PR #59 full-suite run 52888358635 found three failures:
+- test_score_currency_formats_replace_stale_balances_and_breakdown called _has_hilorex_copper_or_unobserved() on SuppliesManager, although the helper belongs to SurvivalPlanner.
+- The multi-currency restock fixture did not return a live score, a parseable current list, or a verified inventory delta, and did not inject an EquipmentManager; the production restock path correctly refused to count an unverified purchase.
+- The remote resupply fixture did not implement live shop list responses; the production code correctly refused to buy from cached stock alone.
+
+**Repair:** Updated the first test to call the helper on SurvivalPlanner. Updated the restock fixture to provide a dynamic live wallet, a parseable current shop list, before/after inventory snapshots, and an EquipmentManager. Updated the remote-resupply fixture to return current item/price lines from the correct shop room. Expanded workflow path filters so these tests trigger the functional workflow. Commits: 21b8792cf4a907ea9149f488f57cd4038aa6d0f5, 14727a30389b6a11216fa571e31fa71147fdc4e1, 05b267e1c745563b70e3c7a8e0e4ab9f55cfcfed.
+
+**Verification:** PR #59 exact-head run 52889343276 passed the targeted integration groups and is executing the complete Python suite. The three corrected tests have not yet been confirmed by a completed full-suite result. Do not weaken live-list, wallet, or inventory-delta checks to satisfy the old fixtures.
+
+### F-060-04 — Unknown HP gate semantics checked; no defect found in the area-safety distinction
+
+**Evidence:** Source trace across area_readiness.py, planner.py, and orchestrator.py, plus PR #59 regression.
+
+The readiness model intentionally distinguishes an area's hazard rating from the character's current readiness. With missing current HP, missing maximum HP, or non-positive maximum HP, evaluate_area_for_mapping() leaves safe to represent the area's hazard status, but sets resources_ok=False, ready=False, adds hp_unknown, and recommends alert_prompt_max_hp. The planner converts that result into an alert task; the orchestrator excludes it from supervisor recovery and stops with an explicit prompt-configuration alert. Continuous leveling independently applies a hard hp_unknown gate even when combat telemetry exists. Thus safe=True does not authorize entry: ready=False blocks it. The PR #59 tests assert this distinction for missing current HP and missing/invalid maximum HP.
+
+**Status:** No defect identified in this specific gate. Offline code path only; live prompt-format behavior remains unverified. Separate stale-HP telemetry risk should still be checked if a later prompt omits max HP after a previous value was stored.
+
+### F-060-05 — PR #53 unconfirmed-command guard still clears on unrelated fingerprint changes
+
+**Severity:** S1 Critical | **Evidence:** Direct source inspection of current PR #53 head 9fa2cd410d7af06faa873ceca4a53403b0c18c97.
+
+The guard persists the generic fingerprint (room_vnum, room_key, hp_cur, resource_cur, inventory_count, last_prompt). On a later attempt of the same command, it blocks only if the entire fingerprint is identical; any unrelated change removes the pending record and permits retransmission. A routine HP tick, resource change, room change, or refreshed prompt therefore can unblock a mutating command without proving whether the prior purchase/cast/movement/consumption executed.
+
+**Status:** Open and unresolved. Workflow branch/path coverage was repaired, and exact-head push/pull_request runs 52889512441 and 52889496700 are in progress, but passing CI would not close this safety finding. Required repair remains action-specific authoritative reconciliation, with separate confirmed-executed and confirmed-not-executed outcomes; generic fingerprint change must not authorize retry. Keep PR #53 unmerged until this is addressed.
+
+### Other exact-head CI status refresh
+
+- PR #16 critical skill/navigation/combat safety: head 6739c439bf68413c49f25a23b5beb35072562eb1, run 52887692463 succeeded.
+- PR #30 exact destination confirmation: head 695388cdf7e47c91ea69f1a315afee746bd89762, run 52880611180 succeeded.
+- PR #49 explicit shop-purchase confirmation: head 94f74d5bacd874c306cdf0ba64591b0e16ed88de, run 52887939260 succeeded.
+- PR #52 Theodore Dobbins fresh-presence detection and Knat survey refresh: head 0d2a4366e77a690d9182bab227ea15031fb6b769, run 52884791410 succeeded.
+- PR #54 multi-opponent XP/fight finalization: head 3a325c94c191f478938fc6f5b559cd0a39592008, run 52883506884 succeeded.
+- PR #56 latest remaining-XP tracking: head 940ccf100bd197717774367e9fd03d021fe956fb, run 52883850378 succeeded.
+- PR #55 current head ef78cd572d6113e39dcd0a3094dd2d70ef38c8b3, run 52889407757: targeted groups succeeded; full Python suite in progress.
+- PR #59 current head 05b267e1c745563b70e3c7a8e0e4ab9f55cfcfed, run 52889343276: targeted groups succeeded; full Python suite in progress.
+- PR #53 current workflow head 9fa2cd410d7af06faa873ceca4a53403b0c18c97, runs 52889512441 and 52889496700: full Python suites in progress; the action-reconciliation safety finding remains open regardless of CI.
+
+All listed PRs remain branch-level work unless separately merged; green offline checks do not establish live MUD behavior. No level-100 checkpoint or remort completion is claimed.
