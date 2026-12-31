@@ -222,9 +222,9 @@ class TestBossEnginePart2(unittest.TestCase):
         )
         self.db.conn.execute(
             """INSERT INTO combat_logs
-               (ts, mob_name, result, char_key, class_key)
-               VALUES (?, ?, ?, ?, ?)""",
-            ("2026-12-30T00:00:00+00:00", "a red dragon", "death",
+               (ts, mob_name, actions_json, result, char_key, class_key)
+               VALUES (?, ?, ?, ?, ?, ?)""",
+            ("2026-12-30T00:00:00+00:00", "a red dragon", "[]", "death",
              "__unassigned__", "__unassigned__"),
         )
         self.db.conn.commit()
@@ -240,6 +240,9 @@ class TestBossEnginePart2(unittest.TestCase):
         )
         self.assertEqual(
             len(self.db.get_mob_encounters("a red dragon", include_other_characters=True)), 1
+        )
+        self.assertEqual(
+            len(self.db.get_boss_fights("a red dragon", include_other_characters=True)), 1
         )
 
     def test_dynamic_flee_threshold_rises_with_burst_and_heal_before_flee(self) -> None:
