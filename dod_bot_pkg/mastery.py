@@ -471,7 +471,7 @@ class MasteryCoordinator:
     def record_snapshot(self) -> dict[str, Any]:
         metrics = self.compute_mastery_metrics()
         snap_id = self.db.insert_mastery_snapshot(metrics)
-        self.db.set_kv("mastery_metrics", metrics)
+        self.db.set_class_kv("mastery_metrics", metrics)
         return {"snapshot_id": snap_id, "metrics": metrics}
 
     def build_mastery_report_text(self) -> str:
