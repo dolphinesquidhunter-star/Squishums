@@ -2267,9 +2267,14 @@ class EquipmentManager:
             fresh_item_lines.append(low)
 
         def matches(line: str) -> bool:
-            if len(target_tokens) >= 2:
-                return all(re.search(rf"\b{re.escape(token)}\b", line) for token in target_tokens)
-            return bool(keyword and re.search(rf"\b{re.escape(keyword)}\b", line))
+            # Catalogue descriptions can be more verbose than live inventory
+            # names. Accept either the complete significant name or the
+            # derived keyword, but only in a fresh inventory line.
+            name_match = bool(target_tokens) and all(
+                re.search(rf"\b{re.escape(token)}\b", line) for token in target_tokens
+            )
+            keyword_match = bool(keyword and re.search(rf"\b{re.escape(keyword)}\b", line))
+            return name_match or keyword_match
 
         found = any(matches(line) for line in fresh_item_lines)
         return {
@@ -2515,12 +2520,12 @@ class EquipmentManager:
         sale_price = 0
         sale_cur = "copper"
         m_coin = re.search(
-            r"for\s+(\d+)\s+(copper|silver|electrum|gold|platinum)",
+            r"for\s+([\d,]+)\s+(copper|silver|electrum|gold|platinum)",
             joined,
             re.IGNORECASE,
         )
         if m_coin:
-            sale_price = int(m_coin.group(1))
+            sale_price = int(m_coin.group(1).replace(",", ""))
             sale_cur = m_coin.group(2).lower()
             copper_gained = normalize_currency_to_copper(sale_price, sale_cur)
             cur_c = int(self.db.get_character_state().get("total_copper") or 0)
@@ -2564,6 +2569,14 @@ class EquipmentManager:
         cooldown_key: Optional[str] = None,
     ) -> dict[str, Any]:
         """Buy using `buy_exact`, handle CHA-shifted `can't afford` via `list` refresh, and confirm purchase."""
+        stale_wallet = self.db.get_kv("wallet_reconciliation_required")
+        if stale_wallet:
+            return {
+                "bought": False,
+                "reason": "wallet_reconciliation_required",
+                "item_name": item_name,
+                "wallet_reconciliation": stale_wallet,
+            }
         mstate = self._get_merchant_state(shop_key)
         refused = mstate.get("refused_offers") or {}
         norm = self._normalize_item_tag(item_name)
@@ -2683,12 +2696,12 @@ class EquipmentManager:
 
         paid_copper = 0
         m_paid = re.search(
-            r"for\s+(\d+)\s+(copper|silver|electrum|gold|platinum)",
+            r"for\s+([\d,]+)\s+(copper|silver|electrum|gold|platinum)",
             joined,
             re.IGNORECASE,
         )
         if m_paid:
-            p_amt = int(m_paid.group(1))
+            p_amt = int(m_paid.group(1).replace(",", ""))
             p_cur = m_paid.group(2).lower()
             paid_copper = normalize_currency_to_copper(p_amt, p_cur)
             self.record_shop_price_quote(shop_key, item_name, p_amt, p_cur, price_kind="buy")
@@ -2697,7 +2710,19 @@ class EquipmentManager:
             self.record_shop_price_quote(shop_key, item_name, int(expected_price), currency, price_kind="buy")
 
         wallet_reconciliation_required = False
-        if paid_copper > 0:
+        if paid_copper <= 0:
+            # The handoff is confirmed, but without a usable debit we cannot
+            # safely keep the cached wallet authoritative.
+            wallet_reconciliation_required = True
+            self.db.set_kv(
+                "wallet_reconciliation_required",
+                {
+                    "reason": "purchase_price_unavailable",
+                    "item_name": item_name,
+                    "observed_balance": int(self.db.get_character_state().get("total_copper") or 0),
+                },
+            )
+        else:
             cur_c = int(self.db.get_character_state().get("total_copper") or 0)
             if cur_c >= paid_copper:
                 self.db.update_character_vitals(total_copper=cur_c - paid_copper)
