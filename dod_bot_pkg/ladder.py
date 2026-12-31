@@ -1994,6 +1994,9 @@ class KnatSurveyManager:
             for e in ents:
                 if e.get("room_key") and not self._is_pre_smithy_landmark_room(str(e["room_key"])):
                     return str(e["room_key"])
+            # A role-specific lookup must never fall back to an arbitrary Knat
+            # room; doing so can route repairs/sales to the chest landmark.
+            return None
         rm = self.db.conn.execute(
             "SELECT room_key FROM rooms WHERE LOWER(area) = 'knat' AND dangerous = 0 ORDER BY is_quest_hub DESC, vnum ASC LIMIT 1"
         ).fetchone()
