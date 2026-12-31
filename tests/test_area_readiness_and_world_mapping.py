@@ -326,6 +326,31 @@ class TestAreaReadinessGatesAndFrontiers(unittest.TestCase):
         self.assertFalse(low_mana_res["continue"])
         self.assertEqual(low_mana_res["recommended_action"], "rest")
 
+    def test_area_readiness_ignores_other_character_combat_telemetry(self) -> None:
+        self.db.update_character_vitals(
+            char_name="Beryl", class_name="Warrior", level=50,
+            hp_cur=100, hp_max=100, mv_cur=100, mv_max=100,
+            resource_type="rage", resource_cur=100, resource_max=100,
+        )
+        self.db.record_mob_encounter(
+            mob_name="a red dragon", outcome="death", area="Green Valley",
+            player_level=50, player_max_hp=100, rounds=1,
+            damage_taken=95, max_burst=95, clean_damage_taken=95,
+            clean_max_burst=95, measurement_confidence="clean",
+        )
+        self.db.insert_combat_log(
+            mob_name="a red dragon", room_key=None, room_vnum=None, area="Green Valley",
+            actions=["slash"], damage_dealt_events=1, damage_taken=95,
+            resource_type="rage", resource_used=90, resource_gained=0,
+            time_to_kill_sec=1.0, rounds=1, xp_gained=0, result="death",
+        )
+
+        self._setup_equipped_lv12_cleric()
+        readiness = self.mgr.evaluate_resources_to_continue_leveling("Green Valley")
+        self.assertEqual(readiness["telemetry_source"], "none")
+        self.assertTrue(readiness["continue"])
+        self.assertEqual(readiness["clean_damage_samples"], 0)
+
     def test_pick_next_area_frontier_skips_unready_areas(self) -> None:
         self._setup_equipped_lv12_cleric()
         self.db.upsert_area("Hilorex", "Hilorex 1-5", rec_min_level=1, rec_max_level=5, avg_mob_level=2)
