@@ -2385,16 +2385,23 @@ class SkillsManager:
         agg: dict[str, dict[str, float]] = {}
 
         # Prefer Phase 2C combat_rounds + combat_round_events + mob_encounters, excluding confounded rounds
-        round_rows = self.db.conn.execute(
-            """
-            SELECT cr.id AS round_id, cr.encounter_id, cr.round_num, cr.res_delta,
-                   cr.explicit_outgoing_dmg, cr.confounded, cr.duration_sec, cr.event_counts_json,
-                   me.outcome AS encounter_outcome, me.duration_sec AS encounter_duration_sec
-            FROM combat_rounds cr
-            LEFT JOIN mob_encounters me ON me.id = cr.encounter_id
-            ORDER BY cr.id DESC LIMIT 500
-            """
-        ).fetchall()
+        scoped_encounters = self.db.get_mob_encounters(include_partial=True, limit=500)
+        encounter_ids = [int(row["id"]) for row in scoped_encounters if row.get("id") is not None]
+        round_rows = []
+        if encounter_ids:
+            placeholders = ",".join("?" for _ in encounter_ids)
+            round_rows = self.db.conn.execute(
+                f"""
+                SELECT cr.id AS round_id, cr.encounter_id, cr.round_num, cr.res_delta,
+                       cr.explicit_outgoing_dmg, cr.confounded, cr.duration_sec, cr.event_counts_json,
+                       me.outcome AS encounter_outcome, me.duration_sec AS encounter_duration_sec
+                FROM combat_rounds cr
+                INNER JOIN mob_encounters me ON me.id = cr.encounter_id
+                WHERE cr.encounter_id IN ({placeholders})
+                ORDER BY cr.id DESC LIMIT 500
+                """,
+                tuple(encounter_ids),
+            ).fetchall()
 
         if round_rows:
             round_ids = [int(r["round_id"]) for r in round_rows]
