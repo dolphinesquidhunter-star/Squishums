@@ -505,6 +505,42 @@ class TestAutonomousVerification(unittest.TestCase):
         finally:
             brain.db.close()
 
+    def test_targeted_verification_selection_and_invalid_ids(self) -> None:
+        brain = self._make_brain()
+
+        async def scenario() -> None:
+            invalid = brain.verifier.start_run(test_ids=["not.a.registered.test"])
+            self.assertTrue(invalid["blocked"])
+            self.assertEqual(invalid["reason"], "unknown_test_ids:not.a.registered.test")
+            empty = brain.verifier.start_run(test_ids=[])
+            self.assertTrue(empty["blocked"])
+            self.assertEqual(empty["reason"], "test_ids_must_not_be_empty")
+
+            result = await brain.verifier.run_verification_suite(
+                resume=False,
+                force=True,
+                allow_state_changing=False,
+                allow_combat=False,
+                test_ids=["perception.score_stats"],
+                report_dir=self.tmp_path / "targeted_reports",
+            )
+            self.assertEqual(result["status"], "completed")
+            self.assertEqual(result["executed_count"], 1)
+            self.assertEqual(result["selected_test_ids"], ["perception.score_stats"])
+
+            run_entries = [
+                row for row in brain.db.get_verification_ledger()
+                if row.get("run_id") == result["run_id"]
+            ]
+            self.assertEqual([row["test_id"] for row in run_entries], ["perception.score_stats"])
+            # With no Mudlet connection, the live test must be BLOCKED, never falsely PASS.
+            self.assertEqual(run_entries[0]["status"], "BLOCKED")
+
+        try:
+            asyncio.run(scenario())
+        finally:
+            brain.db.close()
+
     def test_verify_http_auth_nonloopback_guard_and_no_shell_endpoints(self) -> None:
         token = "TopSecretVerifyTok_9911"
         brain = self._make_brain(bridge_token=token)
