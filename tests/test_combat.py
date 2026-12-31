@@ -50,6 +50,22 @@ class TestCombatEngine(unittest.TestCase):
         self.db.close()
         self.tmp.cleanup()
 
+    def test_repeat_xp_penalty_baseline_is_character_class_and_level_scoped(self) -> None:
+        gate = CommandGate(self.db, lambda c: asyncio.sleep(0, result=[]), clock=self.clock)
+        surv = SurvivalPlanner(self.db, gate, clock=self.clock)
+        engine = CombatEngine(self.db, gate, surv, clock=self.clock)
+        self.db.record_kill("a swamp eel", self.room_key, 2100, "Sunken Fen", xp_gained=1000)
+        self.db.record_kill("a swamp eel", self.room_key, 2100, "Sunken Fen", xp_gained=1000)
+        penalized, baseline = engine.detect_xp_penalty("a swamp eel", 300)
+        self.assertTrue(penalized)
+        self.assertEqual(baseline, 1000.0)
+
+        # Same character, different remort class: no first-class penalty history.
+        self.db.update_character_vitals(class_name="Warrior", level=30)
+        penalized, baseline = engine.detect_xp_penalty("a swamp eel", 300)
+        self.assertFalse(penalized)
+        self.assertEqual(baseline, 300.0)
+
     def test_replay_20_kills_no_death_and_full_combat_logs(self) -> None:
         gate = CommandGate(self.db, lambda c: asyncio.sleep(0, result=[]), clock=self.clock)
         surv = SurvivalPlanner(self.db, gate, clock=self.clock, bp_safety_buffer=15)
