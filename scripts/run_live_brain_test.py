@@ -55,26 +55,28 @@ async def monitor_until_target_level(
     orchestrator: Any,
     *,
     target_level: int = 5,
-    max_seconds: float = 18_000.0,
+    max_seconds: float = 14_400.0,
+    max_idle_seconds: float = 900.0,
     poll_interval: float = 5.0,
     snapshot_interval: float = 30.0,
     clock: Any = time.monotonic,
     sleep: Any = asyncio.sleep,
 ) -> dict[str, Any]:
-    """Keep the same autonomous session running until target level or hard cap.
+    """Monitor BotBrain-owned gameplay until level target, inactivity, or hard cap.
 
-    This intentionally does not perform HLIST/HELP crawling during progression.
-    It samples the BotBrain's persisted live state and decision/command telemetry
-    while the production orchestrator owns all gameplay commands.
+    The monitor never sends gameplay commands itself. The production
+    orchestrator remains the sole controller of the authenticated MUD session.
     """
     target_level = max(1, int(target_level))
     max_seconds = max(0.0, float(max_seconds))
+    max_idle_seconds = max(0.0, float(max_idle_seconds))
     poll_interval = max(0.25, float(poll_interval))
     snapshot_interval = max(poll_interval, float(snapshot_interval))
     started = float(clock())
+    last_activity_at = started
     last_snapshot_at = started - snapshot_interval
     snapshots: list[dict[str, Any]] = []
-    previous_signature: tuple[Any, ...] | None = None
+    stop_reason = "unknown"
 
     def capture() -> tuple[dict[str, Any], dict[str, Any]]:
         state = brain.db.get_character_state()
@@ -87,50 +89,96 @@ async def monitor_until_target_level(
         return state, telemetry
 
     state, telemetry = capture()
+    last_activity_signature = (
+        int(state.get("level") or 0),
+        state.get("xp_cur"),
+        state.get("room_title") or state.get("room_vnum"),
+        telemetry["command_log_count"],
+        telemetry["decision_trace_count"],
+        telemetry["combat_log_count"],
+    )
+
+    def record_snapshot(elapsed: float, current: dict[str, Any], metrics: dict[str, Any]) -> None:
+        nonlocal last_snapshot_at
+        snap = {
+            "elapsed_seconds": round(elapsed, 1),
+            "level": int(current.get("level") or 0),
+            "xp_cur": current.get("xp_cur"),
+            "room": current.get("room_title") or current.get("room_vnum"),
+            "room_vnum": current.get("room_vnum"),
+            "task": str(getattr(orchestrator, "current_task", "")),
+            "reason": str(getattr(orchestrator, "current_reason", "")),
+            "paused_stuck": bool(getattr(orchestrator, "paused_stuck", False)),
+            **metrics,
+        }
+        snapshots.append(snap)
+        last_snapshot_at = elapsed
+        print(
+            "LIVE_PROGRESS: "
+            f"elapsed={elapsed:.0f}s level={snap['level']} xp={snap['xp_cur']} "
+            f"room={snap['room']} task={snap['task']} "
+            f"commands={snap['command_log_count']} kills={snap['combat_log_count']}",
+            flush=True,
+        )
+
+    record_snapshot(0.0, state, telemetry)
     reached = int(state.get("level") or 0) >= target_level
-    while bool(getattr(orchestrator, "running", False)) and not reached:
-        elapsed = max(0.0, float(clock()) - started)
-        remaining = max_seconds - elapsed
-        if remaining <= 0:
-            break
-        await sleep(min(poll_interval, remaining))
-        state, telemetry = capture()
-        elapsed = max(0.0, float(clock()) - started)
-        level = int(state.get("level") or 0)
-        xp = state.get("xp_cur")
-        room = state.get("room_title") or state.get("room_vnum")
-        signature = (level, xp, room, telemetry["level_up_events"])
-        if signature != previous_signature or elapsed - last_snapshot_at >= snapshot_interval:
-            snap = {
-                "elapsed_seconds": round(elapsed, 1),
-                "level": level,
-                "xp_cur": xp,
-                "room": room,
-                "room_vnum": state.get("room_vnum"),
-                "task": str(getattr(orchestrator, "current_task", "")),
-                "reason": str(getattr(orchestrator, "current_reason", "")),
-                "paused_stuck": bool(getattr(orchestrator, "paused_stuck", False)),
-                **telemetry,
-            }
-            snapshots.append(snap)
-            previous_signature = signature
-            last_snapshot_at = elapsed
-            print(
-                "LIVE_PROGRESS: "
-                f"elapsed={snap['elapsed_seconds']:.0f}s level={level} xp={xp} "
-                f"room={room} task={snap['task']} kills={snap['combat_log_count']}",
-                flush=True,
+    if reached:
+        stop_reason = "target_level_already_reached"
+    else:
+        while bool(getattr(orchestrator, "running", False)):
+            elapsed = max(0.0, float(clock()) - started)
+            remaining = max_seconds - elapsed
+            if remaining <= 0:
+                stop_reason = "maximum_duration_reached"
+                break
+            idle_for = max(0.0, float(clock()) - last_activity_at)
+            if idle_for >= max_idle_seconds:
+                stop_reason = "no_autonomous_activity_timeout"
+                break
+            await sleep(min(poll_interval, remaining, max(0.25, max_idle_seconds - idle_for)))
+            state, telemetry = capture()
+            elapsed = max(0.0, float(clock()) - started)
+            level = int(state.get("level") or 0)
+            activity_signature = (
+                level,
+                state.get("xp_cur"),
+                state.get("room_title") or state.get("room_vnum"),
+                telemetry["command_log_count"],
+                telemetry["decision_trace_count"],
+                telemetry["combat_log_count"],
             )
-        reached = level >= target_level
+            if activity_signature != last_activity_signature:
+                last_activity_signature = activity_signature
+                last_activity_at = float(clock())
+            if activity_signature != last_activity_signature or elapsed - last_snapshot_at >= snapshot_interval:
+                record_snapshot(elapsed, state, telemetry)
+            # Always take a periodic sample, even when the character state is
+            # unchanged, so an idle loop is visible in the artifact.
+            elif elapsed - last_snapshot_at >= snapshot_interval:
+                record_snapshot(elapsed, state, telemetry)
+            reached = level >= target_level
+            if reached:
+                stop_reason = "target_level_reached"
+                break
+            if not bool(getattr(orchestrator, "running", False)):
+                stop_reason = "orchestrator_stopped_before_target"
+                break
+        else:
+            stop_reason = "orchestrator_stopped_before_target"
 
     final_state, final_telemetry = capture()
     elapsed = max(0.0, float(clock()) - started)
     reached = int(final_state.get("level") or 0) >= target_level
+    if reached:
+        stop_reason = "target_level_reached"
     result = {
         "target_level": target_level,
         "target_reached": reached,
+        "stop_reason": stop_reason,
         "elapsed_seconds": round(elapsed, 1),
         "max_seconds": max_seconds,
+        "max_idle_seconds": max_idle_seconds,
         "poll_interval_seconds": poll_interval,
         "orchestrator_running_at_end": bool(getattr(orchestrator, "running", False)),
         "paused_stuck_at_end": bool(getattr(orchestrator, "paused_stuck", False)),
@@ -141,7 +189,8 @@ async def monitor_until_target_level(
     print(
         "LIVE_PROGRESS: "
         f"target_level={target_level} reached={reached} "
-        f"final_level={final_state.get('level')} elapsed={elapsed:.0f}s",
+        f"stop_reason={stop_reason} final_level={final_state.get('level')} "
+        f"elapsed={elapsed:.0f}s",
         flush=True,
     )
     return result
@@ -396,8 +445,41 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
             "equipped_gear": brain.db.get_equipped_gear(),
         }
         if orch.running:
-            report["autonomous_window_seconds"] = args.autonomous_seconds
-            await asyncio.sleep(max(0.0, float(args.autonomous_seconds)))
+            report["autonomous_window_seconds"] = args.max_level_seconds
+            report["level_progression"] = await monitor_until_target_level(
+                brain,
+                orch,
+                target_level=args.target_level,
+                max_seconds=args.max_level_seconds,
+                max_idle_seconds=args.max_idle_seconds,
+            )
+        else:
+            report["level_progression"] = {
+                "target_level": args.target_level,
+                "target_reached": False,
+                "stop_reason": "autonomous_start_blocked",
+                "elapsed_seconds": 0.0,
+                "final_state": brain.db.get_character_state(),
+                "final_telemetry": {},
+                "snapshots": [],
+            }
+
+        # Do not accept a prompt-derived level transition alone. Refresh SCORE
+        # on the same authenticated socket and require that independent server
+        # response to confirm the requested level.
+        score_ok = False
+        score_updates = None
+        if report["level_progression"].get("target_reached"):
+            score_ok, score_updates = await brain._inspect_score_step()
+        authoritative_state = brain.db.get_character_state()
+        level_target_verified = bool(
+            score_ok and int(authoritative_state.get("level") or 0) >= int(args.target_level)
+        )
+        report["level_progression"]["score_refresh_ok"] = bool(score_ok)
+        report["level_progression"]["score_updates"] = score_updates
+        report["level_progression"]["authoritative_state"] = authoritative_state
+        report["level_progression"]["target_level_verified"] = level_target_verified
+
         report["autonomous_end"] = {
             "running": bool(orch.running),
             "task": str(orch.current_task),
@@ -422,19 +504,32 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
             f"equipped_slots={[x.get('slot') for x in report['equipped_gear_after_autonomy']]}",
             flush=True,
         )
-        # Bulk HLIST ingestion is deliberately deferred until after the live
-        # gameplay window, so it cannot starve starter equipment/progression.
-        print("LIVE_TEST: beginning deferred HLIST crawl after autonomous gameplay", flush=True)
-        help_crawl = await session.run_hlist_crawl(
-            max_level=115,
-            refresh_hlist=True,
-            max_fetches=None,
-        )
-        report["help_crawl"] = help_crawl
-        report["knowledge_readiness_after_crawl"] = brain.inspect_persistent_knowledge()
-        report["world_intelligence_after_crawl"] = brain.world_intel.get_summary()
-        post_command_count = int(brain.db.conn.execute("SELECT COUNT(*) FROM command_log").fetchone()[0])
-        post_decision_count = int(brain.db.conn.execute("SELECT COUNT(*) FROM decision_traces").fetchone()[0])
+        # Do not let bulk help ingestion consume the session before the
+        # level-5 acceptance gate is reached. Run it only after authoritative
+        # SCORE confirmation; otherwise preserve the failure transcript/DB.
+        if level_target_verified:
+            print("LIVE_TEST: level target verified; beginning deferred HLIST crawl", flush=True)
+            try:
+                help_crawl = await session.run_hlist_crawl(
+                    max_level=115,
+                    refresh_hlist=True,
+                    max_fetches=None,
+                )
+                report["help_crawl"] = help_crawl
+                report["knowledge_readiness_after_crawl"] = brain.inspect_persistent_knowledge()
+                report["world_intelligence_after_crawl"] = brain.world_intel.get_summary()
+            except Exception as crawl_exc:
+                report["help_crawl"] = {
+                    "is_complete": False,
+                    "error": f"{type(crawl_exc).__name__}: {str(crawl_exc)[:500]}",
+                }
+        else:
+            help_crawl = {
+                "is_complete": False,
+                "deferred": True,
+                "reason": "level_5_acceptance_not_reached",
+            }
+            report["help_crawl"] = help_crawl
         baseline_state = report["autonomous_baseline"]["character_state"]
         final_state = report["post_autonomy_state"]
         report["progression_delta"] = {
@@ -449,8 +544,17 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
             "inventory_count_before": baseline_state.get("inventory_count"),
             "inventory_count_after": final_state.get("inventory_count"),
         }
-        commands_during_window = max(0, post_command_count - int(report["autonomous_baseline"]["command_log_count"]))
-        decisions_during_window = max(0, post_decision_count - int(report["autonomous_baseline"]["decision_trace_count"]))
+        progression_telemetry = report["level_progression"].get("final_telemetry") or {}
+        commands_during_window = max(
+            0,
+            int(progression_telemetry.get("command_log_count") or 0)
+            - int(report["autonomous_baseline"]["command_log_count"]),
+        )
+        decisions_during_window = max(
+            0,
+            int(progression_telemetry.get("decision_trace_count") or 0)
+            - int(report["autonomous_baseline"]["decision_trace_count"]),
+        )
         report["autonomous_evidence"] = {
             "commands_during_window": commands_during_window,
             "decision_traces_during_window": decisions_during_window,
@@ -464,43 +568,30 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
                     "SELECT * FROM decision_traces ORDER BY seq DESC LIMIT 100"
                 ).fetchall()
             ],
-            "combat_log_count": int(brain.db.conn.execute(
-                "SELECT COUNT(*) FROM combat_logs"
-            ).fetchone()[0]),
+            "combat_log_count": int(progression_telemetry.get("combat_log_count") or 0),
             "combat_deaths": int(brain.db.conn.execute(
                 "SELECT COUNT(*) FROM combat_logs WHERE result = 'death'"
             ).fetchone()[0]),
-            "level_up_events": int(brain.db.conn.execute(
-                "SELECT COUNT(*) FROM level_up_events"
-            ).fetchone()[0]) if brain.db.conn.execute(
-                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='level_up_events'"
-            ).fetchone() else 0,
+            "level_up_events": int(progression_telemetry.get("level_up_events") or 0),
         }
-        help_complete = bool(help_crawl.get("is_complete"))
         autonomous_started = bool(report["autonomous_start"]["running"])
-        autonomous_completed = bool(
+        autonomous_actions_observed = bool(commands_during_window > 0 and decisions_during_window > 0)
+        report["autonomous_actions_observed"] = autonomous_actions_observed
+        report["level_target_verified"] = level_target_verified
+        report["autonomous_completed_full_window"] = bool(
             autonomous_started
             and report["autonomous_end"]["running"]
             and not report["autonomous_end"]["paused_stuck"]
             and report["autonomous_end"]["transport_connected"]
             and report["autonomous_end"]["authenticated"]
-            and commands_during_window > 0
-            and decisions_during_window > 0
+            and autonomous_actions_observed
         )
-        report["autonomous_completed_full_window"] = autonomous_completed
         report["status"] = (
-            "autonomous_test_completed"
-            if help_complete and autonomous_completed
-            else "autonomous_test_completed_help_incomplete"
-            if autonomous_completed
-            else "autonomous_no_observed_actions"
-            if autonomous_started
-            and report["autonomous_end"]["running"]
-            and report["autonomous_end"]["transport_connected"]
-            and report["autonomous_end"]["authenticated"]
-            else "autonomous_stopped_or_disconnected_during_window"
-            if autonomous_started
-            else "autonomous_start_blocked"
+            "level_target_reached"
+            if level_target_verified and report["autonomous_completed_full_window"]
+            else "level_target_reached_but_autonomy_health_failed"
+            if level_target_verified
+            else "level_target_not_reached"
         )
         report["research_session"] = brain.db.get_research_session(session.session_id)
         conn = brain.db.conn
@@ -592,7 +683,9 @@ def main() -> int:
     parser.add_argument("--connect-timeout", type=float, default=10.0)
     parser.add_argument("--login-timeout", type=float, default=45.0)
     parser.add_argument("--startup-timeout", type=float, default=300.0)
-    parser.add_argument("--autonomous-seconds", type=float, default=900.0)
+    parser.add_argument("--target-level", type=int, default=5)
+    parser.add_argument("--max-level-seconds", type=float, default=14_400.0)
+    parser.add_argument("--max-idle-seconds", type=float, default=900.0)
     args = parser.parse_args()
     report = asyncio.run(run(args))
     out = Path("artifacts/live-botbrain-test-report.json")
@@ -603,7 +696,7 @@ def main() -> int:
     # Python exception returned nonzero, so a rejected login was reported green.
     # Individual MUD command responses are retained as findings; unsupported
     # commands do not invalidate the capture if the authenticated inspection ran.
-    return 0 if report.get("status") == "autonomous_test_completed" else 1
+    return 0 if report.get("status") == "level_target_reached" else 1
 
 
 if __name__ == "__main__":

@@ -16,8 +16,9 @@ on:
 # requests: PR validation must never compete with the single live MUD session.
 concurrency:
   group: squishums-single-live-game-session
-  # Never cancel an in-progress character session; queue the next repaired head.
-  cancel-in-progress: false
+  # The current live run is on stale code and blocked in the old fixed-window
+  # runner. Replace it with the level-targeted repaired runner for this branch.
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -25,7 +26,7 @@ permissions:
 jobs:
   live-botbrain-test:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 360
     env:
       PYTHONUNBUFFERED: "1"
       DOD_MUD_HOST: tdod.org
@@ -43,7 +44,7 @@ jobs:
 
       - name: Run BotBrain Telnet live diagnostic
         run: |
-          python scripts/run_live_brain_test.py --db artifacts/dod_master.db --autonomous-seconds 900
+          python scripts/run_live_brain_test.py --db artifacts/dod_master.db --target-level 5 --max-level-seconds 14400 --max-idle-seconds 900
 
       - name: Upload live test report and SQLite evidence
         if: always()

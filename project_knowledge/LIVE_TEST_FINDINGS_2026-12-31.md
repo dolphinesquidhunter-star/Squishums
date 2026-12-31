@@ -210,3 +210,19 @@ The latest exhaustive validation run on the main diagnostic branch (#93 / `52912
 - Run #97 / `52913417132` is testing the pre-Avatar-return repair head `6408e1de`; it must complete to establish whether the Gurg guard and archive assertion work.
 - Run #102 / `52913860742` is queued behind #97 and validates the return-to-Avatar route implementation and the two-observation assertion.
 - Do not call the route test or any of these repairs validated until the corresponding full-suite output has completed successfully.
+
+
+## LIVE-020 — Level-5 autonomous acceptance runner
+
+The fixed 15-minute run was not a level-progression test: it could expire or move into the HLIST crawl without reaching the requested level. The live runner now monitors the persisted character state until one of three explicit outcomes: the target level is observed, autonomous commands/decisions remain inactive for 15 minutes, or the four-hour hard cap is reached. It captures periodic room/level/XP/command/decision/combat snapshots. It does not send gameplay commands; the real BotBrain orchestrator remains the sole command producer.
+
+When the runner observes level 5, it issues one independent `score` refresh on the same authenticated session and requires the parsed server SCORE response to confirm level 5. Only then is the test marked `level_target_reached`. HLIST crawling is deferred until after that acceptance gate, so it cannot consume the character's progression window. Failure to reach level 5 produces `level_target_not_reached` and uploads the diagnostic report/database instead of passing because the loop merely ran.
+
+The live Actions job timeout is raised to six hours (four-hour monitored progression window plus startup and post-target crawl headroom). The previous stale run on `8bee052` is superseded by the new target-level run; the workflow remains serialized to one MUD character session. Exhaustive validation also cancels stale test runs so the latest repair head receives the full suite.
+
+New deterministic monitor coverage:
+- Reaches the requested target only after the fake live state advances.
+- Reports the hard duration cap without inventing progression.
+- Identifies an autonomous no-command/no-decision idle loop after the configured idle timeout.
+
+The current live acceptance run must show all of the following from a real Testi session: starter armor in the equipment listing; Gurg's weapon in inventory and then the wield slot; verified southwest/southwest return to the Avatar; the observed upward exit followed by westward travel into the mob area; safe target discovery/consideration; combat/kill and positive XP evidence; and finally an independent SCORE response at level 5. A simulated fixture, planner target, command acknowledgement, or level field without SCORE verification does not pass this gate.
