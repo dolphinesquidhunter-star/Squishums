@@ -73,6 +73,30 @@ class TestSurvivalPlanner(unittest.TestCase):
         self.assertEqual(result["target_hp"], 40)
         self.assertFalse(result["needs_rest"])
 
+    def test_rest_threshold_ignores_other_class_area_combat_logs(self) -> None:
+        gate = CommandGate(self.db, lambda c: asyncio.sleep(0, result=[]), clock=self.clock)
+        planner = SurvivalPlanner(self.db, gate, clock=self.clock)
+        self.db.update_character_vitals(
+            char_name="TestBot", class_name="Ranger", level=1,
+            room_area="Midgaard", hp_cur=80, hp_max=100,
+            resource_cur=80, resource_max=120, resource_type="mana",
+        )
+        self.db.insert_combat_log(
+            mob_name="ranger dummy", room_key="r", room_vnum=1, area="Midgaard",
+            actions=["kill"], damage_dealt_events=1, damage_taken=95,
+            resource_type="mana", resource_used=110, resource_gained=0,
+            time_to_kill_sec=5.0, rounds=2, xp_gained=10, result="victory",
+        )
+        self.db.update_character_vitals(
+            char_name="TestBot", class_name="Cleric", level=20,
+            room_area="Midgaard", hp_cur=80, hp_max=100,
+            resource_cur=80, resource_max=120, resource_type="mana",
+        )
+        result = planner.compute_rest_threshold()
+        self.assertEqual(result["target_hp"], 55)
+        self.assertEqual(result["target_res"], 42)
+        self.assertFalse(result["needs_rest"])
+
     def test_seeded_food_items_present(self) -> None:
         foods = {r["name"]: r["eat_keyword"] for r in self.db.get_food_items()}
         for name, kw, _ in SEED_FOOD_ITEMS:
