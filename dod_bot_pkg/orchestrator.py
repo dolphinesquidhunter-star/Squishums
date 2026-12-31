@@ -1790,7 +1790,13 @@ class BotOrchestrator:
 
         elif t == "training":
             if (plan.metadata or {}).get("action") == "train_stats":
-                outcome = await self.skills.train_stats_at_trainer(mapper=self.mapper)
+                state = self.db.get_character_state()
+                outcome = {
+                    "trained": [],
+                    "train_points": int(state.get("train_points") or 0),
+                    "disabled": True,
+                    "reason": "train_command_disabled_by_game",
+                }
             else:
                 outcome = await self.skills.train_unlocked_skills(mapper=self.mapper)
 
