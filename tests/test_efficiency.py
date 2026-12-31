@@ -103,6 +103,37 @@ class TestEfficiencyPart1(unittest.TestCase):
         self.assertEqual(by_mob["a delayed rat"]["travel_share_sec"], 30.0)
         self.assertNotIn("a noxp wisp", by_mob)
 
+    def test_remort_learning_state_does_not_inherit_killtrack_or_zero_xp(self) -> None:
+        async def transport(_cmd: str) -> list[str]:
+            return []
+        self.db.update_character_vitals(char_name="Alden", class_name="Warrior", level=10)
+        manager = HuntingManager(self.db, CommandGate(self.db, transport, clock=self.clock))
+        self.db.record_mob_zero_xp("a test wisp", 10)
+        for _ in range(16):
+            manager.record_kill_in_ring("a test rat", level=10, xp_gained=100)
+        self.assertTrue(self.db.is_mob_zero_xp("a test wisp", 10))
+        self.assertTrue(manager.is_mob_killtrack_exhausted("a test rat"))
+        self.db.update_character_vitals(char_name="Alden", class_name="Ranger", level=10)
+        self.assertFalse(self.db.is_mob_zero_xp("a test wisp", 10))
+        self.assertEqual(manager.get_repeat_kill_count("a test rat"), 0)
+        self.assertFalse(manager.is_mob_killtrack_exhausted("a test rat"))
+        self.db.record_mob_zero_xp("a ranger-only wisp", 10)
+        manager.record_kill_in_ring("a test rat", level=10, xp_gained=100)
+        self.db.update_character_vitals(char_name="Alden", class_name="Warrior", level=10)
+        self.assertTrue(self.db.is_mob_zero_xp("a test wisp", 10))
+        self.assertFalse(self.db.is_mob_zero_xp("a ranger-only wisp", 10))
+        self.assertTrue(manager.is_mob_killtrack_exhausted("a test rat"))
+        self.db.set_class_kv("bottleneck_levels", [10, 11])
+        self.db.set_class_kv("recommended_hunting_area", "Warrior Vale")
+        self.db.set_class_kv("top_time_sinks_actions", [{"action": "travel"}])
+        self.db.update_character_vitals(char_name="Alden", class_name="Ranger", level=10)
+        self.assertIsNone(self.db.get_class_kv("bottleneck_levels"))
+        self.assertIsNone(self.db.get_class_kv("recommended_hunting_area"))
+        self.assertIsNone(self.db.get_class_kv("top_time_sinks_actions"))
+        self.db.set_class_kv("bottleneck_levels", [1])
+        self.db.update_character_vitals(char_name="Alden", class_name="Warrior", level=10)
+        self.assertEqual(self.db.get_class_kv("bottleneck_levels"), [10, 11])
+
     def test_hunting_xp_evaluation_uses_only_active_character_class_and_level(self) -> None:
         async def transport(_cmd: str) -> list[str]:
             return []
