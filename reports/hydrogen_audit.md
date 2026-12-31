@@ -2515,3 +2515,44 @@ The user's explicit architecture requirement is that all game knowledge be retai
 5. Complete runtime local-only audit: importer modules (`egg_importer.py`, `cartobot_importer.py`, `knowledge.py` wrappers), `brain.assimilate_repository_knowledge`, SLIST import hooks, `cartobot_web` sync and all callers. Demonstrate they are unreachable from runtime; separate/offload build tooling and delete runtime paths only after DB completeness/reproducibility evidence.
 6. Continue autonomous progression audit: target identity and kill attribution, XP/level reconciliation, class-appropriate trainer/spell/skill unlocks, equipment upgrades, supplies, room/area movement and death/recovery. Use 1–100 offline simulations only as deterministic tests, never as live progression proof.
 7. Prepare a gated live test plan for when credentials and Mudlet 5.0.2 become available: one isolated test character/profile and DB, explicit operator start/stop, CommandGate only, stop-on-death/unknown state/repeated failures, checkpoint evidence at levels 10/25/50/75/80/90/100 and remort. Do not attempt now or request/store secrets in repo.
+
+
+## Batch 53 — December 30, 2026: HP recovery and remote-shop transaction audit
+
+### F-053-01 — Unknown HP blocks area entry but previously recommended the wrong recovery action
+
+**Severity:** S2 High | **Status:** Fixed on PR #16 branch; exact-head CI pending.
+
+`AreaReadinessManager.evaluate_area_for_mapping()` already made `resources_ok=False` when current HP or maximum HP was missing, so the area was not considered ready and the frontier picker skipped it. However, the recovery action fell through to generic `rest`, even though resting cannot recover missing telemetry. The separate two-pull readiness method already returned `alert_prompt_max_hp` for the same condition.
+
+**Repair:** On `chatgpt/critical-safety-repairs-20261230`, added an explicit `alert_prompt_max_hp` branch for missing/invalid HP telemetry and corrected a misleading fallback comment. Added `test_area_entry_readiness_requests_missing_hp_telemetry` for both absent current HP and invalid/missing maximum HP. The test asserts that area safety remains true, resources/readiness remain false, `hp_unknown` is retained, and the recovery action requests the missing prompt data.
+
+**Commit:** `6739c439bf68413c49f25a23b5beb35072562eb1` (PR #16). Exact-head workflow run `52887692463` was in progress at the time of this update; do not claim a test pass yet. `main` and production DBs were not modified.
+
+### F-053-02 — Confirmed shop water purchase was not debited from tracked currency
+
+**Severity:** S2 High | **Status:** Fixed on PR #49 branch; exact-head CI pending.
+
+In `SurvivalPlanner.resupply_remote_needs()`, the shop-water path accepted an explicit purchase confirmation and proceeded to `drink`, but unlike the food and healing-shop paths it did not call `_debit_resupply_purchase()`. Repeated water purchases could therefore leave the tracked balance unchanged and permit overspending based on stale funds.
+
+**Repair:** Debit immediately after the explicit buy confirmation and before attempting to drink. This records the purchase even if the subsequent drink fails. Added `test_remote_water_shop_purchase_debits_only_after_explicit_confirmation`.
+
+**Commit:** `2c7e6695436912566461b001f4910c7493a2e2a6` (PR #49). Workflow run `52887854329` was still running on this intermediate head; the branch was subsequently advanced, so this run cannot certify the latest branch head.
+
+### F-053-03 — Remote resupply discarded the explicit shop-closed result
+
+**Severity:** S2 High | **Status:** Fixed on PR #49 branch; exact-head CI pending.
+
+`execute_buy_exact()` returns a separate `shop_closed` flag for responses including `Come back later.`. `SHOP_BUY_REFUSE_RE` does not include that standalone phrase. Four remote resupply paths (water, food, healing, and light) discarded the returned flag and relied on the refusal regex plus `CommandGate.outcome == 'ok'`. A closed-shop response could consequently be misclassified as a successful purchase, followed by drink/eat/stock/equipment actions and, for some categories, a false currency debit.
+
+**Repair:** Preserve and check `shop_closed` at all four call sites; stop the resupply attempt with `failed[need] = 'shop_closed'` before consuming, adding stock, equipping, or debiting. Added `test_remote_resupply_stops_on_shop_closed_without_debit_or_consuming` using the standalone `Come back later.` response across all four categories.
+
+**Commit:** `94f74d5bacd874c306cdf0ba64591b0e16ed88de` (PR #49). The branch head and PR head were verified at this SHA. No exact-head workflow run was visible at the time of this update; the earlier successful run on `8569d485` and the in-progress run on `2c7e6695` do not verify this later commit.
+
+### Exact-head verification snapshot
+
+- PR #16 current head `6739c439bf68413c49f25a23b5beb35072562eb1`: `offline-integration` in progress (run `52887692463`).
+- PR #49 current head `94f74d5bacd874c306cdf0ba64591b0e16ed88de`: no exact-head check run visible yet. Earlier head `8569d485` completed Python and TypeScript checks successfully; intermediate head `2c7e6695` had an in-progress run when inspected.
+- PR #45 head `2756f58e`: Python regression suite and TypeScript tests/typecheck/build passed on exact head (run `52881983397`).
+- PR #52 head `0d2a4366`: Python regression suite and TypeScript tests/typecheck/build passed on exact head (run `52884791410`).
+- These branches remain unmerged. None of these offline results is live MUD verification. No level-100 or remort result is claimed.
