@@ -3120,3 +3120,24 @@ PR #53 current head: `1c5febfcd3c7ff870ca216ab2ef1837334c39f3f`. Exact-head push
 - **PR #59:** Exact-head offline integration passed.
 - No live-game or remort proof is available from these offline checks.
 
+
+
+## Batch 66 — December 30, 2026: recent combat-log window correctness
+
+### F-066-01 — Limited combat-log retrieval returned the oldest rows, not the newest
+
+**Severity:** S2 High progression/learning staleness | **Status:** Corrected on PR #55 branch; exact-head CI queued.
+
+A final review of the canonical `BotDatabase.get_combat_logs(limit=N)` accessor found that it ordered by `id ASC` and then applied `LIMIT N`. Callers such as combat-rotation fallback requested a limited window expecting recent encounters, but received the oldest rows instead. On long-running characters this could make learned rotations and any bounded analysis increasingly stale.
+
+**Repair:** When a limit is supplied, query `ORDER BY id DESC LIMIT N`, then reverse the fetched rows so the API still returns the selected recent window in chronological order. Calls without a limit continue returning the full history in chronological order. Added a regression with 20 combat logs proving `limit=5` returns XP records 416–420, not 401–405.
+
+Commits: `2e5d6ea12404914c7b898647e58a46222a01f04f` and `2aecf51c5d6fbcd41eaa9a5978d5857835fefb63`.
+
+### Updated exact-head status
+
+- **PR #55:** Current head `2aecf51c5d6fbcd41eaa9a5978d5857835fefb63`; push run `52893847341` was queued and run `52893827844` (immediately preceding source commit) was in progress. Earlier head `92cfd46` run `52893125625` remained in progress. No current-head full-suite pass is claimed.
+- **PR #53:** Current head `1c5febfcd3c7ff870ca216ab2ef1837334c39f3f`; exact-head push/pull_request runs `52893645971` and `52893641407` were in progress. The focused CommandGate regression step passed on that head; complete suite pending.
+- **PR #60/#61:** Both push and pull_request checks passed at their recorded exact heads.
+- **PR #59:** Exact-head offline integration passed.
+
