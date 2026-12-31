@@ -1298,6 +1298,115 @@ def _build_extracted_records(
                 },
             )
 
+    # Current source (3) facts replace the older source1 world/hazard claims.
+    # These use fresh import keys and current source3 line references so the
+    # historical claims remain inactive while current facts stay searchable.
+    if not include_legacy_source1_records:
+        add(
+            "cb3_world_blackmoor_mystic_scribe_scrolls",
+            domain="shop",
+            subject="Blackmoor Mystic Scribe (#17013)",
+            predicate="scroll_shop_inventory_and_prices",
+            knowledge_origin="cartobot_tested",
+            source_file="cartobot/README.md",
+            source_lines="L133-140",
+            source_text=(
+                "The Mystic Scribe at #17013 sells scroll of identify for 20 cp, "
+                "scroll of return for 23 cp, and scroll of flying for 16 cp."
+            ),
+            effects={
+                "vnum": 17013,
+                "vnum_min": 17013,
+                "vnum_max": 17013,
+                "shops": {"17013": {"name": "Mystic Scribe", "items": {
+                    "scroll of identify": 20, "scroll of return": 23, "scroll of flying": 16
+                }}},
+            },
+        )
+        add(
+            "cb3_world_hilorex_food_and_water",
+            domain="service",
+            subject="Avatar of Hilorex (#1716)",
+            predicate="home_isle_food_water_and_healing",
+            knowledge_origin="cartobot_tested",
+            source_file="cartobot/README.md",
+            source_lines="L440-442, L844",
+            source_text=(
+                "Hilorex at #1716 provides food for 1 cp, water, and healing; Cartobot "
+                "uses this room to refill before travel and long hunts."
+            ),
+            effects={"vnum": 1716, "food_cost_cp": 1, "provides_water": True, "healer": True},
+        )
+        source3_hazards = [
+            ("cb3_hazard_sanctuary_lake_water_rooms", "Sanctuary Lake water rooms", 9733, 9768, 999, 1001, "L375-376, L411-416", "Deep water in #9742/#9743 caused drowning; the water rooms are shut for good."),
+            ("cb3_hazard_scotia_paladin_school", "Scotia Paladin School", 30000, 30079, 50, 53, "L1584", "The paladin school stays closed through L50 and reopens at L53; the separate airdock remains the travel destination."),
+            ("cb3_hazard_fields_of_jihad", "Fields of the Jihad", 5629, 5660, 99, 101, "L1588", "The L93 shade in the Garden makes the Fields of the Jihad unsafe; the area is shut to L99."),
+            ("cb3_hazard_garden_knoll_to_jihad", "Garden grassy knoll to the Fields of the Jihad", 5512, 5512, 99, 101, "L1251, L1588", "The winds-of-change knoll #5512 drops characters into the closed Fields of the Jihad and is shut with that range."),
+            ("cb3_hazard_tunnel_shore_underground_lake", "Tunnel shore and underground lake", 1087, 1089, 99, 101, "L1588", "The shore and underground lake are a dead end with no mobs; a drowning death led to the range being shut to L99."),
+            ("cb3_hazard_dr aywin", "Draywin / Misty Grove", 7000, 7199, 99, 101, "L1303", "Draywin was reopened too early; its adjacent areas are now shut until L99 after repeated deaths."),
+            ("cb3_hazard_becklineon_castle", "Becklineon Castle", 70100, 70199, 99, 101, "L1303", "Becklineon Castle guards mauled Cartobot at L51; the castle is shut until L99."),
+            ("cb3_hazard_old_citadel", "Old Citadel Ruins", 1197, 1299, 99, 101, "L1303", "Old Citadel is one of the adjacent high-level areas now shut until L99."),
+            ("cb3_hazard_valley_of_rose", "Valley of the Rose", 4968, 5082, 99, 101, "L1303", "The Valley of the Rose is one of the adjacent high-level areas now shut until L99."),
+            ("cb3_hazard_perawindale", "Perawindale and Tamwich camp", 14100, 14148, 99, 101, "L1303", "Perawindale and the Tamwich camp are shut until L99 after repeated dangerous encounters."),
+            ("cb3_hazard_high_magus_checkpoint", "High Magus Tower checkpoint", 18072, 18094, 99, 101, "L1596", "The checkpoint sentinels disarm, blind, and can kill in one round; the tower range is shut to L99."),
+            ("cb3_hazard_crow_marsh", "Crow Marsh shuffled no-recall rooms", 21082, 21088, 999, 1001, "L1259", "Crow Marsh is a shuffled maze with no-recall rooms; every reset changes its exits, so the range is shut for good."),
+            ("cb3_hazard_sands_of_fire_before_l46", "Sands of Fire before L46", 6300, 6499, 45, 46, "L1578", "The Sands of Fire become viable at L46; aggressive trolls and lamia caused repeated flees before the hp and entry-gate fixes."),
+            ("cb3_hazard_orc_holdings_until_l35", "Orc Holdings until L35", 3100, 3198, 35, 37, "L1051", "Orc Holdings was closed until L35 because its rooms paid no experience and included dangerous ogre and smith encounters."),
+        ]
+        for hkey, hsubj, v_lo, v_hi, until_lvl, reopen_lvl, hlines, htext in source3_hazards:
+            add(
+                hkey,
+                domain="world_hazard",
+                subject=hsubj,
+                predicate="current_source3_avoid_range_and_hazard_profile",
+                knowledge_origin="cartobot_tested",
+                source_file="cartobot/README.md",
+                source_lines=hlines,
+                source_text=f"{hsubj} (#{v_lo}-#{v_hi}, avoid through L{until_lvl}): {htext}",
+                effects={
+                    "vnum_min": v_lo,
+                    "vnum_max": v_hi,
+                    "avoid_until_level": until_lvl,
+                    "recommended_avoid": True,
+                    "effective_reopen_level": reopen_lvl,
+                    "source_generation": 3,
+                },
+            )
+        add(
+            "cb3_documented_flood_guard",
+            domain="command_format",
+            subject="server flood guard",
+            predicate="repeat_command_throttle",
+            knowledge_origin="documented",
+            source_file="cartobot/README.md",
+            source_lines="L1634-1637",
+            source_text=(
+                "The server warns 'PUT A LID ON IT' after the same command is repeated 10 times; "
+                "Cartobot throttles identical commands to one every 5 seconds."
+            ),
+            effects={"repeat_trigger_count": 10, "repeat_delay_seconds": 5, "server_warning": "PUT A LID ON IT"},
+        )
+        add(
+            "cb3_documented_victim_alignment_estimator",
+            domain="combat_mechanic",
+            subject="victim alignment estimator",
+            predicate="median_alignment_estimate_from_kill_history",
+            knowledge_origin="documented",
+            source_file="cartobot/dodbot.py",
+            source_lines=_cline("Bot.victim_align", "L2668-2683"),
+            source_text=(
+                "victim_align estimates a mob's alignment from recorded alignment-change events: "
+                "median(at + divisor * change), using divisor 4 when |at| <= 350 and 20 otherwise; "
+                "estimates clipped at +/-1000 are excluded."
+            ),
+            effects={
+                "estimator": "median(at + divisor * change)",
+                "divisor_when_abs_at_most_350": 4,
+                "divisor_when_abs_at_greater_350": 20,
+                "exclude_clipped_estimates_at_abs_1000": True,
+            },
+        )
+
     # ------------------------------------------------------------------
     # 7. All Named Operational Strategy & Exception Patches in README.md
     # ------------------------------------------------------------------
