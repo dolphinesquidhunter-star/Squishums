@@ -1264,6 +1264,8 @@ class CatalogueManager:
         }
 
     def get_bracket_phase(self, level: Optional[int] = None) -> str:
+        if int(limit) <= 0:
+            return []
         st = self.db.get_character_state()
         lvl = int(level if level is not None else (st.get("level") or 1))
         bracket = self.level_to_bracket(lvl)
