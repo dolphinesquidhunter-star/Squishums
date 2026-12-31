@@ -113,8 +113,10 @@ class TestCommandGate(unittest.IsolatedAsyncioTestCase):
             gate = CommandGate(db, transport)
             with self.assertRaises(FailedActionError):
                 await gate.send("cast 'cure serious'", respect_cooldown=False)
+            # A fresh gate instance must still refuse the blind retry after restart.
+            restarted_gate = CommandGate(db, transport)
             with self.assertRaises(FailedActionError):
-                await gate.send("cast 'cure serious'", respect_cooldown=False)
+                await restarted_gate.send("cast 'cure serious'", respect_cooldown=False)
             self.assertEqual(sent, ["cast 'cure serious'"])
             outcomes = [row["outcome"] for row in db.conn.execute(
                 "SELECT outcome FROM command_log ORDER BY id"
@@ -135,8 +137,9 @@ class TestCommandGate(unittest.IsolatedAsyncioTestCase):
             gate = CommandGate(db, transport)
             with self.assertRaises(FailedActionError):
                 await gate.send("buy bread", respect_cooldown=False)
+            restarted_gate = CommandGate(db, transport)
             with self.assertRaises(FailedActionError):
-                await gate.send("buy bread", respect_cooldown=False)
+                await restarted_gate.send("buy bread", respect_cooldown=False)
             self.assertEqual(sent, ["buy bread"])
             outcomes = [row["outcome"] for row in db.conn.execute(
                 "SELECT outcome FROM command_log ORDER BY id"
