@@ -1912,6 +1912,8 @@ class TaskPlanner:
                         "area": best_area["area"],
                         "kills_logged": best_area["kills_logged"],
                         "items_known": best_area["items_known"],
+                        "path": list(best_area.get("path") or []),
+                        "uses_cartobot": bool(best_area.get("uses_cartobot")),
                     },
                 )
 
