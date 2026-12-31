@@ -5,6 +5,7 @@ on:
     branches:
       - chatgpt/issue2-functional-work-2026-12-30
       - chatgpt/cartobot-index-runtime-bridge-pr11-20261230
+      - chatgpt/fail-closed-unconfirmed-command-transport-20261231
     paths:
       - src/components/GoogleDriveDbImporter.tsx
       - src/lib/driveImport.ts
@@ -51,6 +52,7 @@ on:
       - tests/test_cartobot_integration_note_line_references.py
       - project_knowledge/CARTOBOT_INTEGRATION_NOTES.md
       - tests/test_equipment.py
+      - dod_bot_pkg/command_gate.py
       - tests/test_command_gate.py
       - project_knowledge/ISSUE_2_CRITERION_EVIDENCE_LEDGER.md
       - project_knowledge/INDEPENDENT_WORKSTREAM_REGISTER.md
@@ -60,6 +62,7 @@ on:
     branches:
       - main
       - chatgpt/issue2-functional-work-2026-12-30
+      - chatgpt/cartobot-index-runtime-bridge-pr11-20261230
     paths:
       - src/components/GoogleDriveDbImporter.tsx
       - src/lib/driveImport.ts
