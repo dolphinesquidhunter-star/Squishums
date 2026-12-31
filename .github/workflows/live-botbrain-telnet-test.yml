@@ -21,6 +21,10 @@ on:
       - scripts/run_live_brain_test.py
       - .github/workflows/live-botbrain-telnet-test.yml
 
+concurrency:
+  group: squishums-single-live-game-session
+  cancel-in-progress: false
+
 permissions:
   contents: read
 
