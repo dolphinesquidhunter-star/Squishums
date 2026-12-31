@@ -2755,3 +2755,48 @@ PR #26's `area_readiness.py` retained the same incorrect generic-rest recommenda
 - PR #45 and PR #52 retain successful exact-head Python and TypeScript checks.
 
 No live MUD test, level-100 checkpoint, or remort completion is claimed.
+
+
+## Batch 59 — December 30, 2026: command-transport uncertainty, CI coverage and stacked-branch audit
+
+### F-059-01 — PR #53 command-transport safety repair was not receiving exact-head CI
+
+**Severity:** S1 Critical verification gap | **Evidence:** Exact branch/workflow inspection.
+
+PR #53 (`chatgpt/fail-closed-unconfirmed-command-transport-20261231`) modifies `dod_bot_pkg/command_gate.py` and `tests/test_command_gate.py`. Its base branch is `chatgpt/cartobot-index-runtime-bridge-pr11-20261230`. The base workflow's push branch filter did not include the PR #53 feature branch, and the pull_request base filter did not include the Cartobot runtime bridge branch. The push path filter included the test file but omitted the production source file `dod_bot_pkg/command_gate.py`. Therefore the original PR #53 head `2eb0031f8d64391b8092fb03675bb4c4968fb588` had no workflow run discoverable for either push or pull_request.
+
+**Repair applied directly to the isolated PR #53 branch:** Added the PR #53 branch to push filters, added the runtime-bridge base branch to pull_request filters, and added `dod_bot_pkg/command_gate.py` to both push and pull_request path filters. The repair was committed in two sequential workflow-only commits:
+- `a909e0f9e988c8714c6e9d1e51d703b09370108c` — branch filters and push source path.
+- `9fa2cd410d7af06faa873ceca4a53403b0c18c97` — pull_request source path.
+Exact-head push run `52889512441` was queued at the latest check; pull_request run `52889496700` was in progress on the preceding workflow-only head. These runs are pending, not passing. No code behavior was changed by this CI repair.
+
+### F-059-02 — Unconfirmed transport guard can clear on unrelated state changes
+
+**Severity:** S1 Critical safety concern | **Evidence:** Static source trace of PR #53 head `2eb0031f8d64391b8092fb03675bb4c4968fb588`; no regression yet.
+
+**Sources:** `dod_bot_pkg/command_gate.py`, `CommandGate.current_fingerprint()`, `_record_unconfirmed_transport()`, and the unconfirmed-command pre-dispatch guard in `send()`.
+
+The unconfirmed-command record stores the generic current fingerprint. That fingerprint is `(room_vnum, room_key, hp_cur, resource_cur, inventory_count, last_prompt)`. On a later send of the same normalized command, the guard blocks only when the entire fingerprint is identical. If any field differs, it immediately removes the pending unconfirmed record and permits retransmission. This is weaker than the code's stated requirement to reconcile live state before retry: a routine HP tick, unrelated resource change, room change, or merely refreshed prompt can clear the guard even when the command's own effect was never checked. For example, an unconfirmed purchase could be retried after an unrelated HP/prompt change without checking inventory or currency; a cast could be retried without checking the spell effect or relevant resource delta.
+
+The current tests prove that an unchanged fingerprint blocks a retry and that the pending record is isolated by character. They do not prove that unrelated state changes keep the pending action blocked.
+
+**Required repair:** Do not automatically clear an unconfirmed action because the generic fingerprint changed. Add command/action-specific authoritative reconciliation (e.g. purchase inventory plus currency, cast resource plus observed effect, movement exact room transition, consumption inventory plus hunger/thirst) and distinguish confirmed-executed from confirmed-not-executed. A confirmed-executed result must prevent the planner from repeating the action; only a confirmed-not-executed result may authorize retry. Add regressions for HP-only, last_prompt-only, unrelated resource, and unrelated room changes; then add positive/negative reconciliation tests for purchase, spell, movement and consumable actions. Until this is implemented, keep PR #53 unmerged and do not treat its current guard as a complete exactly-once safety guarantee.
+
+### F-059-03 — PR #55 latest head corrected the sqlite3.Row regression; exact-head rerun pending
+
+The exact-head push workflow for PR #55 head `47043baabbae0e6ac81610d14a6b2f52dc009499` failed in `test_11_learning_race_trouble_align_lowering_targets`: `LearningEngine.rank_targets_by_xp_per_minute()` called `.get()` directly on a `sqlite3.Row`, raising `AttributeError`. The latest PR #55 head subsequently advanced to `ef78cd572d6113e39dcd0a3094dd2d70ef38c8b3`; the current source now normalizes each row with `dict(kr)` before optional-field `.get()` access. Exact-head run `52889407757` was in progress at the latest check. The earlier failed run remains a failure; do not mark the corrected head passing until its own run completes.
+
+### F-059-04 — PR #57 and PR #58 are stale/diverged from the current PR #55 head
+
+**Severity:** S1 Critical integration risk | **Evidence:** GitHub compare of exact branch heads.
+
+PR #57 was based on PR #55's earlier head `eb668b6fc995834b4aa7a6ea0396a5448079b216`; PR #58 was then stacked on PR #57. PR #55 has since advanced to `ef78cd572d6113e39dcd0a3094dd2d70ef38c8b3`, including the latest fail-closed history/session reset and restored quest-giver persistence API. Exact compare of PR #57 head `0adcb089bebfde4d5c498237c1365d3eebddea4a` against current PR #55 reports diverged (10 commits ahead, 2 behind); PR #58 head `8a59505b2bcebe2b72f210bd53a10628066597d3` against current PR #55 reports diverged (10 ahead, 3 behind). PR #57 currently reports mergeable=false. Do not merge either stale head as-is. Reconcile the survival-history and self-improvement changes onto the current PR #55 lineage, preserving the fail-closed identity and quest-giver API fixes, then run exact-head full CI.
+
+### Exact-head verification snapshot
+
+- PR #53 latest workflow-only head `9fa2cd410d7af06faa873ceca4a53403b0c18c97`: push run `52889512441` queued; pull_request run `52889496700` in progress on preceding head `a909e0f9e988c8714c6e9d1e51d703b09370108c`.
+- PR #55 head `ef78cd572d6113e39dcd0a3094dd2d70ef38c8b3`: exact-head push run `52889407757` in progress. Prior head `47043ba` failed one Cartobot assimilation regression due to sqlite3.Row.get; latest source fixes that specific defect.
+- PR #59 head `05b267e1c745563b70e3c7a8e0e4ab9f55cfcfed`: exact-head push run `52889343276` in progress.
+- PR #49, #52, #54 and #56 had successful runs on their then-current exact heads as separately queried; those successes do not validate their integration with other branches.
+- No live MUD session, real purchase, live transport uncertainty, level 1–100 progression, or remort completion is established by these offline checks.
+
