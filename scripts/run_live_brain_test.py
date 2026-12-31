@@ -208,17 +208,10 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
                 "mv_cur", "mv_max", "room_vnum", "room_title", "room_area",
             )
         }
-        # Acquire the complete server-advertised help corpus, not just a small
-        # hand-picked sample. HLIST is level-ranged; 115 is the game's top
-        # mortal/immortal catalogue ceiling used by this project's crawler.
-        help_crawl = await session.run_hlist_crawl(
-            max_level=115,
-            refresh_hlist=True,
-            max_fetches=None,
-        )
-        report["help_crawl"] = help_crawl
-        report["knowledge_readiness_after_crawl"] = brain.inspect_persistent_knowledge()
-        report["world_intelligence_after_crawl"] = brain.world_intel.get_summary()
+        # Live character progression has priority over bulk help ingestion.
+        # Do not spend the authenticated game session crawling hundreds of
+        # help entries before BotBrain can move, gear, and level the character.
+        print("LIVE_TEST: authenticated inspection complete; starting BotBrain before HLIST crawl", flush=True)
         # Snapshot the exact first decision and its attached knowledge context
         # before starting the loop, so the report proves what guidance the
         # planner had available when choosing training/equipment/leveling.
@@ -235,6 +228,7 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
         # test-only autonomous path, run BotBrain's normal startup sequence,
         # then let the production orchestrator plan and execute a sustained batch.
         report["pre_autonomy_state"] = brain.db.get_character_state()
+        print("LIVE_TEST: starting BotBrain autonomous gameplay now", flush=True)
         brain.start_autonomous_if_ready()
         startup_task = getattr(brain, "_startup_task", None)
         if startup_task is not None:
@@ -272,6 +266,26 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
         report["decision_history"] = list(orch.decision_history)[-100:]
         report["post_autonomy_state"] = brain.db.get_character_state()
         report["equipped_gear_after_autonomy"] = brain.db.get_equipped_gear()
+
+        print(
+            "LIVE_TEST: autonomous gameplay finished; "
+            f"level={report['post_autonomy_state'].get('level')} "
+            f"room={report['post_autonomy_state'].get('room_vnum')} "
+            f"inventory={report['post_autonomy_state'].get('inventory_count')} "
+            f"equipped_slots={[x.get('slot') for x in report['equipped_gear_after_autonomy']]}",
+            flush=True,
+        )
+        # Bulk HLIST ingestion is deliberately deferred until after the live
+        # gameplay window, so it cannot starve starter equipment/progression.
+        print("LIVE_TEST: beginning deferred HLIST crawl after autonomous gameplay", flush=True)
+        help_crawl = await session.run_hlist_crawl(
+            max_level=115,
+            refresh_hlist=True,
+            max_fetches=None,
+        )
+        report["help_crawl"] = help_crawl
+        report["knowledge_readiness_after_crawl"] = brain.inspect_persistent_knowledge()
+        report["world_intelligence_after_crawl"] = brain.world_intel.get_summary()
         post_command_count = int(brain.db.conn.execute("SELECT COUNT(*) FROM command_log").fetchone()[0])
         post_decision_count = int(brain.db.conn.execute("SELECT COUNT(*) FROM decision_traces").fetchone()[0])
         baseline_state = report["autonomous_baseline"]["character_state"]
