@@ -2625,12 +2625,12 @@ class EquipmentManager:
                         cha = self.db.get_character_state().get("charisma")
                         for ln in lres.lines:
                             pm = re.search(
-                                r"(\d+)\s+(copper|silver|electrum|gold|platinum)",
+                                r"([\d,]+)\s+(copper|silver|electrum|gold|platinum)",
                                 strip_ansi(ln),
                                 re.IGNORECASE,
                             )
                             if pm and (norm in ln.lower() or item_keyword.lower() in ln.lower()):
-                                new_p = int(pm.group(1))
+                                new_p = int(pm.group(1).replace(",", ""))
                                 new_c = pm.group(2).lower()
                                 self.db.upsert_shop_item(
                                     shop_key,
@@ -2676,16 +2676,35 @@ class EquipmentManager:
             token for token in re.findall(r"[a-z0-9]+", item_name.lower())
             if token not in {"a", "an", "the", "some", "of", "and"}
         ]
-        confirmed_item_line = any(
-            (
-                bool(item_tag and re.search(rf"\b{re.escape(item_tag)}\b", line.lower()))
-                or (
-                    len(item_name_tokens) >= 2
-                    and all(re.search(rf"\b{re.escape(token)}\b", line.lower()) for token in item_name_tokens)
-                )
-            )
-            for line in confirmation_lines
+        # Match the requested item as the direct object of the buy/handoff
+        # verb. A later mention (e.g. "hands you a receipt for a backpack")
+        # is not evidence that the backpack itself was delivered.
+        handoff_prefix_re = re.compile(
+            r"\b(?:you\s+buy|you\s+now\s+have|hands\s+you|gives\s+you|you\s+receive)\s+"
+            r"(?P<object>[^.!?\r\n]+)",
+            re.IGNORECASE,
         )
+        non_item_handoff = {"receipt", "bill", "note", "paper", "change", "coin", "coins", "gold", "silver", "copper", "electrum", "platinum", "token"}
+        confirmed_item_line = False
+        for line in confirmation_lines:
+            match = handoff_prefix_re.search(line)
+            if not match:
+                continue
+            object_text = re.sub(
+                r"\s+for\s+[\d,]+\s+(?:copper|silver|electrum|gold|platinum|coins?)\b.*$",
+                "",
+                match.group("object"),
+                flags=re.IGNORECASE,
+            ).strip(" ,;:")
+            object_text = re.sub(r"^(?:a|an|the|some)\s+", "", object_text, flags=re.IGNORECASE)
+            object_tokens = re.findall(r"[a-z0-9]+", object_text.lower())
+            if not object_tokens or object_tokens[0] in non_item_handoff:
+                continue
+            keyword_match = bool(item_tag and item_tag in object_tokens)
+            name_match = len(item_name_tokens) >= 2 and all(token in object_tokens for token in item_name_tokens)
+            if keyword_match or name_match:
+                confirmed_item_line = True
+                break
         if not confirmed_item_line:
             return {
                 "bought": False,
