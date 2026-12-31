@@ -1335,7 +1335,7 @@ def _build_extracted_records(
                 "Hilorex at #1716 provides food for 1 cp, water, and healing; Cartobot "
                 "uses this room to refill before travel and long hunts."
             ),
-            effects={"vnum": 1716, "food_cost_cp": 1, "provides_water": True, "healer": True},
+            effects={"vnum": 1716, "vnum_min": 1716, "vnum_max": 1716, "food_cost_cp": 1, "provides_water": True, "healer": True},
         )
         source3_hazards = [
             ("cb3_hazard_sanctuary_lake_water_rooms", "Sanctuary Lake water rooms", 9733, 9768, 999, 1001, "L375-376, L411-416", "Deep water in #9742/#9743 caused drowning; the water rooms are shut for good."),
