@@ -419,7 +419,9 @@ class TestCompletionistMastery(unittest.TestCase):
         ra.prune_transient_logs()
         after_snaps = self.db.get_mastery_snapshots(limit=50)
         self.assertEqual(len(after_snaps), len(before_snaps))
-        self.assertIsNotNone(self.db.get_kv("mastery_metrics"))
+        self.assertIsNotNone(self.db.get_class_kv("mastery_metrics"))
+        self.db.update_character_vitals(class_name="Ranger", level=1)
+        self.assertIsNone(self.db.get_class_kv("mastery_metrics"))
 
         # A remort class starts with no first-class personal kill-coverage credit.
         self.db.update_character_vitals(class_name="Ranger", level=1)
