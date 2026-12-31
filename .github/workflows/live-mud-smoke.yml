@@ -25,7 +25,7 @@ jobs:
     env:
       DOD_MUD_HOST: tdod.org
       DOD_MUD_PORT: "4000"
-      DOD_CHAR_NAME: ${{ secrets.DOD_CHAR_NAME }}
+      DOD_CHAR_NAME: Testi
       DOD_CHAR_PASSWORD: ${{ secrets.DOD_CHAR_PASSWORD }}
       DOD_DB_PATH: /tmp/dod-live-smoke.sqlite3
       PYTHONUNBUFFERED: "1"
@@ -38,11 +38,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [[ -z "${DOD_CHAR_NAME:-}" || -z "${DOD_CHAR_PASSWORD:-}" ]]; then
-            echo "::error::Required repository secrets DOD_CHAR_NAME and/or DOD_CHAR_PASSWORD are unavailable."
+          if [[ -z "${DOD_CHAR_PASSWORD:-}" ]]; then
+            echo "::error::The password secret configured as DOD_CHAR_PASSWORD is unavailable."
             exit 1
           fi
-          echo "Dedicated test-character credentials are present (values withheld)."
+          echo "Dedicated test character Testi selected; password credential is present (value withheld)."
       - name: Authenticate and run bounded read-only live observations
         shell: bash
         run: |
