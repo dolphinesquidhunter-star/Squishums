@@ -328,6 +328,22 @@ class TestCombatEngine(unittest.TestCase):
         self.assertEqual(int(baseline["samples"]), 1)
         self.assertEqual(float(baseline["avg_xp"]), 45.0)
 
+        # If XP never arrives, the following out-of-combat prompt must still
+        # flush the unresolved kill instead of retaining it indefinitely.
+        engine.replay_lines([
+            "Your slash MUTILATES a bog rat!",
+            "a bog rat is DEAD!!",
+            "[1000/1000hp 100/100bp 500/500mv Room: <#2100> ] >",
+        ])
+        self.assertIsNotNone(catalogue._pending_kill)
+        engine.replay_lines(["[1000/1000hp 100/100bp 500/500mv Room: <#2100> ] >"])
+        self.assertIsNone(catalogue._pending_kill)
+        unresolved = self.db.conn.execute(
+            "SELECT xp_gained FROM kill_history WHERE LOWER(mob_name) LIKE '%bog rat%'"
+        ).fetchall()
+        self.assertEqual(len(unresolved), 1)
+        self.assertEqual(int(unresolved[0]["xp_gained"]), 0)
+
     def test_variety_cycle_fails_closed_without_room_verified_target_pipeline(self) -> None:
         sent: list[str] = []
 
