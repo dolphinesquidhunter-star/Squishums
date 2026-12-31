@@ -750,5 +750,51 @@ class TestAreaLadderAndKnatSurvey(unittest.TestCase):
         self.assertFalse(bool(self.db.get_kv("repair_needed")))
 
 
+    def test_knat_purchase_requires_explicit_confirmation_before_debit(self) -> None:
+        r_shop = self.db.upsert_room(21, "Knat Provisioner", "Knat", visited=True)
+        self.db.update_character_vitals(
+            char_name="Kaelen",
+            class_name="Warrior",
+            level=10,
+            gold=100,
+            total_copper=10000,
+            charisma=14,
+            room_vnum=21,
+            room_title="Knat Provisioner",
+            room_area="Knat",
+            room_key=r_shop,
+            last_prompt="[200/200hp 100/100mana 100/100mv Room: <#21> ] >",
+        )
+        sent: list[str] = []
+
+        async def transport(cmd: str) -> list[str]:
+            sent.append(cmd)
+            return ["Ok."]
+
+        stack = self._build_stack(transport)
+        before = int(self.db.get_character_state().get("total_copper") or 0)
+        result = asyncio.run(
+            stack["knat"]._attempt_shop_purchase(
+                item_name="a loaf of bread",
+                keyword="bread",
+                price=5,
+                currency="gold",
+                category="food",
+                shop_room_key=r_shop,
+                gold_floor=0,
+                max_refused=3,
+                mapper=stack["mapper"],
+            )
+        )
+        self.assertFalse(result["bought"])
+        self.assertEqual(result["reason"], "buy_unconfirmed")
+        self.assertEqual(int(self.db.get_character_state().get("total_copper") or 0), before)
+        self.assertEqual(sent, ["buy 'loaf of bread'", "buy bread"])
+        logs = self.db.get_knat_budget_logs()
+        self.assertTrue(logs)
+        self.assertEqual(logs[-1]["status"], "refused")
+
+
+
 if __name__ == "__main__":
     unittest.main()
