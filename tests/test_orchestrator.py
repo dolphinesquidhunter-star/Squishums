@@ -130,6 +130,10 @@ class FakeMapper:
         self.calls.append(f"explore:{max_steps}")
         return 1
 
+    async def step_move(self, direction: str, expected_to_key: str | None = None) -> tuple[bool, str]:
+        self.calls.append(f"step_move:{direction}")
+        return True, "verified"
+
 
 class FakeCatalogue:
     def __init__(self) -> None:
@@ -263,6 +267,66 @@ class TestOrchestratorAndLogin(unittest.TestCase):
         self.assertEqual(plan.metadata.get("action"), "starter_gear")
         self.assertEqual(plan.metadata.get("starter_goal"), "starter chest")
         self.assertEqual(plan.metadata.get("path"), [("northeast", chest_key)])
+
+    def test_orchestrator_executes_starter_gear_travel_path(self) -> None:
+        start_key = self.db.upsert_room(1730, "Magical Room", "Hobgoblin Keep")
+        chest_key = self.db.upsert_room(1731, "Underground Hideout", "Hobgoblin Keep")
+        self.db.upsert_room_exit(start_key, "northeast", to_room_key=chest_key, verified=True)
+        self.db.update_character_vitals(
+            char_name="Testi",
+            level=2,
+            class_name="Angel",
+            room_vnum=1730,
+            room_area="Hobgoblin Keep",
+            room_key=start_key,
+            hp_cur=38,
+            hp_max=38,
+            resource_cur=106,
+            resource_max=106,
+            mv_cur=110,
+            mv_max=110,
+        )
+        sent: list[str] = []
+
+        async def transport(cmd: str) -> list[str]:
+            sent.append(cmd)
+            return []
+
+        gate = CommandGate(self.db, transport, clock=self.clock)
+        fake_map = FakeMapper()
+        fake_plan = FakePlanner(
+            [
+                PlannedTask(
+                    task_type="travel",
+                    category="equipment",
+                    reason="Starter gear bootstrap",
+                    target=chest_key,
+                    metadata={
+                        "action": "starter_gear",
+                        "dest": {"room_key": chest_key, "path": [("northeast", chest_key)]},
+                        "path": [("northeast", chest_key)],
+                    },
+                )
+            ]
+        )
+        orch = BotOrchestrator(
+            db=self.db,
+            gate=gate,
+            survival=FakeSurvival(),
+            combat=FakeCombat(),
+            skills=FakeSkills(),
+            equipment=FakeEquipment(),
+            mapper=fake_map,
+            catalogue=FakeCatalogue(),
+            planner=fake_plan,
+            clock=self.clock,
+        )
+        orch.start("#botstart")
+
+        result = asyncio.run(orch.step_once())
+
+        self.assertEqual(result["task"], "travel")
+        self.assertIn("step_move:northeast", fake_map.calls)
 
     def test_planner_and_orchestrator_priority_survival_before_hunting(self) -> None:
         # Both active hunt target AND survival corpse/bp/hunger exist -> survival must win
