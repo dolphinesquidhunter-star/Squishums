@@ -2272,3 +2272,17 @@ Repairs committed:
 - `tests/test_gear_knowledge.py`: the direct corpse-fallback test now explicitly supplies `from_corpse=True`; `mob_name` remains provenance only.
 - `tests/test_master_reconciliation_regressions.py`: corrected an internally contradictory source3 test. It had asserted both that source1 disk supplements were disabled and that source1-only `cb_disk_*` claims were imported. It now asserts those legacy keys are absent while the independent poison/warmup behavior checks remain.
 Verification: fixes are committed to `dawn-of-demise-world-knowledge`; the next CI run is required. No live MUD combat, corpse looting, blacksmith repair, or Cartobot sync was performed. The 590-test run's five failures are not being represented as passing; this batch addresses their identified causes but remains unverified until CI completes.
+
+
+## Batch 52 — Blacksmith shop discovery and planner invocation
+Confirmed integration defects:
+- KnatSurveyManager._inspect_knat_room() used SHOP_HINT_RE to decide whether to issue `list` and catalogue a room's stock. The pattern recognized `armory` and `weapon shop`, but did not recognize the standalone terms `blacksmith` or `weaponsmith`. A room whose only shop clue was "Borin the Blacksmith" could be recorded as a blacksmith service without its inventory ever being listed or imported into shops / shop_items.
+- TaskPlanner had no code path that emitted metadata action `knat_shopping`, even though BotOrchestrator.step_once() already had a dispatch branch for that action and KnatSurveyManager.run_knat_shopping() already implemented the purchase workflow. The workflow was therefore orphaned from normal autonomous planning; discovering a shop did not schedule the stock/loadout pass.
+
+Repairs committed to dawn-of-demise-world-knowledge:
+- dod_bot_pkg/ladder.py: expanded shop discovery to explicitly recognize blacksmith, weaponsmith, weapon smith, smithy and forge terms. Added needs_knat_shopping(), which only schedules shopping after the Knat survey is complete and catalogued Knat shop stock exists. A newly catalogued shop invalidates a previous completion flag.
+- dod_bot_pkg/planner.py: wired the existing knat_shopping task into the planner after higher-priority supplies and blacksmith repair service decisions, so it now reaches the existing orchestrator dispatch path without bypassing survival, carry, training, gear-run or repair priorities.
+- dod_bot_pkg/ladder.py: records the shopping attempt time; incomplete purchase attempts become eligible for retry after a 30-minute cooldown, while a completed pass is not repeated every planner tick. A loadout deferral caused solely by insufficient heal-scroll stock is not treated as a failed transaction.
+- tests/test_area_ladder_and_knat.py: added regressions proving a blacksmith-only room triggers list and stores weapon stock, the planner schedules knat_shopping after survey completion, and an incomplete shop pass becomes retryable only after the cooldown. Existing generic-Ok repair confirmation tests remain in place.
+
+Verification status: GitHub Actions run 52907019901 was still running when this report entry was prepared. The new regressions and Python/TypeScript CI are therefore pending verification. No live MUD shop command, purchase, weapon equip, or repair was executed by ChatGPT in this batch. Live behavior still requires a report from the user's connected instance.
