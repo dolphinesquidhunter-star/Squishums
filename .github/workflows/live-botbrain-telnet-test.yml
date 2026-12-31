@@ -11,12 +11,13 @@ on:
   push:
     branches:
       - diagnostics/live-telnet-probe-20261230
+      - diagnostics/chest-timeout-repair-20261231
 # This workflow owns a real character session. Do not start it for pull
 # requests: PR validation must never compete with the single live MUD session.
 concurrency:
   group: squishums-single-live-game-session
-  # The newest push replaces stale live sessions and receives the sole lock.
-  cancel-in-progress: true
+  # Never cancel an in-progress character session; queue the next repaired head.
+  cancel-in-progress: false
 
 permissions:
   contents: read
