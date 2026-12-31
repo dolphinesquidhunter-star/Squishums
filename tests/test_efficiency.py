@@ -551,6 +551,7 @@ class TestEfficiencyPart1(unittest.TestCase):
 
         le = LearningEngine(self.db, clock=self.clock)
         self.assertEqual(self.db.get_top_time_sinks(), [])
+        self.assertEqual(self.db.get_perf_metrics(), [])
         self.assertEqual(self.db.get_zone_metrics(), [])
         self.assertEqual(self.db.get_learning_snapshots(), [])
         self.assertEqual(self.db.get_level_xp_curve(), [])
