@@ -2188,3 +2188,12 @@ Inspected `execute_buy_exact()` in `dod_bot_pkg/supplies.py` and its caller `Equ
 Changed files: `dod_bot_pkg/supplies.py`, `tests/test_equipment.py`.
 Commits: `c2600a2ee264b23ff366d2eb263fc5c5211d97e4` (tests), `427397bf53afd75a43b275be7cebaf2dc015269f` (fix).
 Verification: targeted tests have been added but not yet executed. A preceding CI run was still running its Python regression job; the new commits supersede that run. Await the latest branch CI before reporting test success. No live shop transaction was performed. Inventory readback/reconciliation after ambiguous purchases remains the next required improvement; the current helper now fails safe by not repeating the transaction.
+
+
+## Batch 44 — strict shop purchase confirmation
+The previous purchase guard accepted generic phrases such as "you now have", "hands you", "gives you", and "you receive" as evidence that a shop purchase succeeded. Those phrases do not uniquely identify a purchase. The only concrete purchase-success wording found in the repository fixture is "You buy ... for 50 gold".
+- `dod_bot_pkg/supplies.py`: narrowed `SHOP_BUY_CONFIRM_RE` to an explicit line-starting "You buy" response; corrected the stale `execute_buy_exact()` docstring to describe its one-command, no-retry behavior.
+- `tests/test_equipment.py`: added coverage that generic transfer/possession wording is rejected without deducting currency, and that an explicit purchase line uses the actual paid denomination (2 electrum = 100 copper) rather than the stale expected quote.
+- Changed files: `dod_bot_pkg/supplies.py`, `tests/test_equipment.py`.
+- Remaining confirmed follow-up defects: if the local wallet is below a confirmed purchase cost, the current code leaves the stale balance unchanged without marking it stale; the orchestrator identifies/equips after purchase confirmation without an inventory readback. Both remain open for the next batch.
+- Verification: regression tests added; not yet executed in a completed CI run. The earlier Python CI run was still active when this commit sequence began and may be superseded by these pushes. Check the newest branch run before claiming test success. No live MUD purchase was performed; the narrower response matcher requires validation against a live transcript before treating its compatibility as proven.
