@@ -2580,7 +2580,7 @@ class WorldMapper:
 
         dir_low = direction.strip().lower()
         back_dir = OPPOSITE_DIR.get(dir_low)
-        self.db.set_kv(
+        self.db.set_class_kv(
             "last_room_entry",
             {
                 "room_key": new_key,
