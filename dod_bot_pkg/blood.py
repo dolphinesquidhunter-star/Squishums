@@ -490,18 +490,16 @@ class BloodManager:
             safe_consider = bool(
                 eff_consider and any(s in eff_consider.lower() for s in SAFE_CONSIDER_LABELS)
             )
-            prior_safe = self.db.conn.execute(
-                """
-                SELECT 1 FROM combat_logs
-                WHERE LOWER(mob_name) = LOWER(?) AND result = 'victory' AND damage_taken <= 25
-                LIMIT 1
-                """,
-                (clean,),
-            ).fetchone()
-            prior_blood = self.db.conn.execute(
-                "SELECT 1 FROM blood_stats WHERE LOWER(mob) = LOWER(?) AND bp_gain > 0 LIMIT 1",
-                (clean,),
-            ).fetchone()
+            prior_safe = any(
+                str(row.get("result") or "").strip().lower() == "victory"
+                and int(row.get("damage_taken") or 0) <= 25
+                for row in self.db.get_combat_logs(mob_name=clean)
+            )
+            prior_blood = any(
+                str(row.get("mob") or "").strip().lower() == clean.lower()
+                and int(row.get("bp_gain") or 0) > 0
+                for row in self.db.get_blood_stats(limit=10000)
+            )
             if not (safe_consider or prior_safe or prior_blood):
                 return False, "level_and_consider_unverified"
 
@@ -868,15 +866,7 @@ class BloodManager:
 
         sources = self.db.get_best_blood_sources(limit=30)
         incidents = self.db.get_blood_near_buffer_incidents(limit=25)
-        skill_rows = self.db.conn.execute(
-            """
-            SELECT skill, COUNT(*) AS samples, AVG(bp_gain) AS avg_gain, MAX(bp_gain) AS max_gain
-            FROM blood_stats
-            WHERE skill != 'buffer_guard'
-            GROUP BY skill
-            ORDER BY avg_gain DESC
-            """
-        ).fetchall()
+        skill_rows = self.db.get_blood_skill_summary()
 
         lines: list[str] = [
             "Dawn of Demise — Blood Management Report",
