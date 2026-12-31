@@ -108,7 +108,7 @@ class TestCommandGate(unittest.IsolatedAsyncioTestCase):
 
             async def transport(cmd: str) -> list[str]:
                 sent.append(cmd)
-                return []
+                return ["", "   "]
 
             gate = CommandGate(db, transport)
             with self.assertRaises(FailedActionError):
