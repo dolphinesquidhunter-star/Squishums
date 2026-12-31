@@ -251,32 +251,17 @@ async def execute_buy_exact(
                 respect_cooldown=respect_cooldown,
             )
         except FailedActionError:
-            if has_fallback:
-                continue
-            raise
-        last_res = res
-        last_cmd = cmd
-        joined = "\n".join(strip_ansi(l) for l in (res.lines or []))
-        low = joined.lower()
-        if any(
-            tok in low
-            for tok in (
-                "shop is closed",
-                "sorry, we are closed",
-                "come back later",
-                "we are closed",
-                "closed for the night",
-            )
-        ):
-            return res, cmd, True
-        if has_fallback:
             if SHOP_BUY_CONFIRM_RE.search(joined):
-                return res, cmd, False
-            if SHOP_BUY_REFUSE_RE.search(joined):
-                return res, cmd, False
-            # Unrecognized response (e.g. "They don't have that." or generic mock "Ok."/[]) -> fallback
+            return res, cmd, False
+        if SHOP_BUY_REFUSE_RE.search(joined):
+            return res, cmd, False
+        if has_fallback:
+            # An unrecognized exact-name response may be a parser mismatch; try the keyword.
             continue
-        return res, cmd, False
+        # Do not let CommandGate outcome="ok" turn an ambiguous reply ("Ok.", empty,
+        # or unrelated text) into a purchase. Callers only debit/update stock for a
+        # returned, explicitly confirmed purchase response.
+        return None, cmd, False
     return last_res, last_cmd, False
 
 
