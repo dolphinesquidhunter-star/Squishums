@@ -4,25 +4,19 @@ on:
   workflow_dispatch:
     inputs:
       run_readonly_inspection:
-        description: "Authenticate once, inspect/map, crawl HLIST/HELP through level 115, then run 15 minutes of BotBrain autonomous gameplay on the same socket"
+        description: "Authenticate once, inspect/map, run 15 minutes of BotBrain autonomous gameplay first, then crawl HLIST/HELP on the same socket"
         required: true
         type: boolean
         default: true
   push:
     branches:
       - diagnostics/live-telnet-probe-20261230
-  pull_request:
-    branches:
-      - main
-    paths:
-      - dod_bot_pkg/**
-      - tests/**
-      - scripts/run_live_brain_test.py
-      - .github/workflows/live-botbrain-telnet-test.yml
-
+# This workflow owns a real character session. Do not start it for pull
+# requests: PR validation must never compete with the single live MUD session.
 concurrency:
   group: squishums-single-live-game-session
-  cancel-in-progress: false
+  # The newest push replaces stale live sessions and receives the sole lock.
+  cancel-in-progress: true
 
 permissions:
   contents: read
