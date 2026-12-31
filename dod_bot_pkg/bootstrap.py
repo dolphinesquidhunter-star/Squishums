@@ -218,15 +218,14 @@ class BootstrapManager:
         return self.is_in_or_near_hilorex(st)
 
     def should_run(self, player_state: Optional[dict[str, Any]] = None) -> bool:
+        # Validate a persisted "done" marker before honoring it. Older runs could
+        # mark bootstrap complete even though the weapon was never actually wielded.
         if bool(self.db.get_kv("bootstrap_done")):
-            return False
-        fin_row = self.db.get_bootstrap_step("finalize")
-        if (
-            fin_row
-            and str(fin_row.get("status") or "").lower() == "blocked"
-            and self.next_pending_step() is None
-        ):
-            return False
+            pending = self.next_pending_step()
+            if pending is None:
+                return False
+            self.db.set_kv("bootstrap_done", False)
+
         st = player_state or self.db.get_character_state()
         if bool(st.get("in_combat")):
             return False
@@ -243,18 +242,10 @@ class BootstrapManager:
                     return True
             return False
 
-        if bool(self.db.get_kv("bootstrap_started")):
-            return True
-
-        say_no_done = bool(self.db.get_kv("hilorex_say_no_done")) or bool(
-            self.db.get_kv("hilorex_new_char_prompt_seen")
-        )
-        if say_no_done:
-            return True
-
-        if lvl is not None and int(lvl) <= 2 and len(self.db.get_equipped_gear()) == 0:
-            return True
-        return False
+        # A partially equipped novice still needs the chest/weapon bootstrap.
+        # Requiring an entirely empty equipment table silently skipped characters
+        # who spawned with clothes or one starter armor item but no weapon.
+        return True
 
     def is_fresh_character(self, player_state: Optional[dict[str, Any]] = None) -> bool:
         if bool(self.db.get_kv("bootstrap_done")):
