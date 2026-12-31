@@ -165,6 +165,44 @@ class TestBloodManagement(unittest.TestCase):
         self.assertEqual(res["action"], "taedium rabbit")
         self.assertFalse(any("hellfire" in c for c in sent))
 
+    def test_unknown_mob_safety_uses_only_active_character_victories(self) -> None:
+        async def noop(_cmd: str) -> list[str]:
+            return []
+
+        self.db.update_character_vitals(char_name="Vera", class_name="Cleric", level=12)
+        _, _, blood, _, _, _, _, _ = self._make_stack(noop)
+        # Global blood-yield history is not proof that Vera can safely fight it.
+        self.db.record_blood_stat(
+            skill="taedium", mob="a mysterious brute", bp_gain=10, incident_flag=False
+        )
+
+        self.db.switch_active_character_snapshot("Other")
+        self.db.update_character_vitals(char_name="Other", class_name="Mage", level=30)
+        self.db.insert_combat_log(
+            mob_name="a mysterious brute", room_key=None, room_vnum=None, area="Unknown",
+            actions=["kill brute"], damage_dealt_events=1, damage_taken=5,
+            resource_type="mana", resource_used=2, resource_gained=0,
+            time_to_kill_sec=4.0, rounds=2, xp_gained=100, result="victory",
+        )
+
+        self.db.switch_active_character_snapshot("Vera")
+        self.db.update_character_vitals(char_name="Vera", class_name="Cleric", level=12)
+        safe, reason = blood.is_mob_safe_for_blood("a mysterious brute", char_level=12)
+        self.assertFalse(safe)
+        self.assertEqual(reason, "level_and_consider_unverified")
+
+        # The same evidence becomes usable only after Vera herself has a
+        # low-damage victory recorded for this mob.
+        self.db.insert_combat_log(
+            mob_name="a mysterious brute", room_key=None, room_vnum=None, area="Unknown",
+            actions=["kill brute"], damage_dealt_events=1, damage_taken=5,
+            resource_type="mana", resource_used=2, resource_gained=0,
+            time_to_kill_sec=4.0, rounds=2, xp_gained=100, result="victory",
+        )
+        safe, reason = blood.is_mob_safe_for_blood("a mysterious brute", char_level=12)
+        self.assertTrue(safe)
+        self.assertEqual(reason, "safe_weak")
+
     def test_safe_weak_mob_chosen_over_dangerous_and_protected(self) -> None:
         async def noop(_cmd: str) -> list[str]:
             return []
