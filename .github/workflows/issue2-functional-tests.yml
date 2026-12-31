@@ -25,6 +25,8 @@ on:
       - tests/test_db_verify.py
       - tests/test_zero_importer_contract.py
       - tests/test_static_reference_catalogs.py
+      - tests/test_nestor_books_and_commands.py
+      - tests/test_gear_bank_survival_upgrades.py
       - scripts/build_evidence_inventory.py
       - tests/test_evidence_inventory.py
       - tests/test_player_claim_submission.py
@@ -68,6 +70,8 @@ on:
       - src/lib/driveAuth.ts
       - tests/test_zero_importer_contract.py
       - tests/test_static_reference_catalogs.py
+      - tests/test_nestor_books_and_commands.py
+      - tests/test_gear_bank_survival_upgrades.py
       - dod_bot_pkg/knowledge.py
       - dod_bot_pkg/cartobot_web.py
       - dod_bot_pkg/skills.py
