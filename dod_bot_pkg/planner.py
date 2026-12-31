@@ -1586,7 +1586,40 @@ class TaskPlanner:
                                 },
                             )
 
-        # 5. HUNTING & TRAVEL (informed by LearningEngine zone choice & bottleneck bypass)
+        # 5. HUNTING & TRAVEL. In the level-1-to-5 Academy/Keep starter
+        # corridor, discover nearby western exits before generic zone ranking
+        # can relocate the character away from its intended first hunting area.
+        current_area_low = str(player_state.get("room_area") or "").strip().lower()
+        try:
+            current_vnum = int(player_state.get("room_vnum") or 0)
+        except (TypeError, ValueError):
+            current_vnum = 0
+        local_starter_area = (
+            current_area_low.startswith("academy of hilorex")
+            or current_area_low.startswith("hobgoblin keep")
+            or current_vnum in (1729, 1730, 1731, 1732)
+        )
+        if self.hunting is not None and 1 <= level <= 5 and local_starter_area:
+            local_mobs = self.hunting._mobs_in_current_room(player_state)
+            safe_local_mob = any(
+                not self.hunting.is_excluded_mob(
+                    mob_name, player_state, room_key=player_state.get("room_key")
+                )[0]
+                for mob_name in local_mobs
+            )
+            known_mob_destination = self.hunting.find_mob_room_destination(player_state)
+            if (
+                not safe_local_mob
+                and known_mob_destination is None
+                and self._has_reachable_safe_unexplored_exit(player_state)
+            ):
+                return PlannedTask(
+                    task_type="travel",
+                    category="hunting",
+                    reason="Discover the nearby low-level Hobgoblin Keep hunting corridor before changing zones",
+                    metadata={"action": "explore", "local_starter_corridor": True},
+                )
+
         if bottleneck_active and self.learning is not None:
             if hasattr(self.learning, "estimate_time_to_level_by_zone"):
                 zone_ests = self.learning.estimate_time_to_level_by_zone(level)

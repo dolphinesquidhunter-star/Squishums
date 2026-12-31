@@ -567,5 +567,55 @@ class TestBootstrapAndDataGates(unittest.TestCase):
         _ = k_ring
 
 
+    def test_failed_bootstrap_step_retries_bounded_times_before_advancing(self) -> None:
+        boot = BootstrapManager(
+            self.db,
+            gate=None,
+            mapper=None,
+            equipment=None,
+            skills=None,
+            survival=None,
+            clock=self._clock,
+            report_path=self.report_path,
+        )
+        self.db.upsert_bootstrap_step("starter_guide", "failed", reason="temporary_transport_timeout")
+        self.db.set_kv("bootstrap_step_attempts", {"starter_guide": 1})
+        self.assertEqual(boot.next_pending_step(), "starter_guide")
+        self.db.set_kv("bootstrap_step_attempts", {"starter_guide": 2})
+        self.assertEqual(boot.next_pending_step(), "starter_guide")
+        self.db.set_kv("bootstrap_step_attempts", {"starter_guide": 3})
+        self.assertEqual(boot.next_pending_step(), "route_to_chest")
+
+    def test_run_next_step_records_retry_attempt_and_recovers_after_transient_failure(self) -> None:
+        boot = BootstrapManager(
+            self.db,
+            gate=None,
+            mapper=None,
+            equipment=None,
+            skills=None,
+            survival=None,
+            clock=self._clock,
+            report_path=self.report_path,
+        )
+        calls = [0]
+
+        async def dispatch(step: str) -> dict[str, Any]:
+            calls[0] += 1
+            if calls[0] == 1:
+                self.db.upsert_bootstrap_step(step, "failed", reason="temporary_room_parse_timeout")
+                return {"step": step, "status": "failed"}
+            self.db.upsert_bootstrap_step(step, "done", reason="recovered_on_retry")
+            return {"step": step, "status": "done"}
+
+        boot._dispatch_step = dispatch  # type: ignore[method-assign]
+        first = asyncio.run(boot.run_next_step())
+        second = asyncio.run(boot.run_next_step())
+        self.assertEqual(first["status"], "failed")
+        self.assertEqual(second["status"], "done")
+        self.assertEqual(calls[0], 2)
+        self.assertEqual(self.db.get_kv("bootstrap_step_attempts", {}).get("starter_guide"), 2)
+
+
+
 if __name__ == "__main__":
     unittest.main()

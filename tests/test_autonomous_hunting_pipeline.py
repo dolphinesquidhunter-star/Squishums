@@ -896,5 +896,68 @@ class TestAutonomousHuntingPipeline(unittest.TestCase):
         self.assertFalse(step_res["executed"])
 
 
+    def test_11_low_level_keep_frontier_precedes_remote_zone_relocation(self) -> None:
+        """At the Avatar with no known spawn, discover the north/west Keep corridor first."""
+        r_avatar = self.db.upsert_room(
+            1730, "Avatar of Hilorex", "Academy of Hilorex",
+            description="The Avatar watches over the sanctuary.", visited=True
+        )
+        r_outer = self.db.upsert_room(
+            1607, "Outer Courtyard", "Hobgoblin Keep",
+            description="Cracked flagstones surround the keep.", visited=True
+        )
+        self.db.upsert_room_exit(
+            from_room_key=r_avatar, direction="north",
+            to_room_key=r_outer, to_vnum=1607, verified=True,
+        )
+        self.db.upsert_room_exit(
+            from_room_key=r_outer, direction="west",
+            to_room_key=None, to_vnum=None, verified=False,
+        )
+        stack = _build_stack(
+            self.db,
+            lambda _command: asyncio.sleep(0, result=[]),
+            self.clock,
+        )
+        self.db.upsert_equipped_gear(slot="wield", item_key="sword", item_name="a steel longsword", keyword="sword", score=20.0)
+        self.db.upsert_equipped_gear(slot="body", item_key="armor", item_name="an iron breastplate", keyword="breastplate", score=10.0)
+        self.db.upsert_equipped_gear(slot="legs", item_key="leggings", item_name="leather leggings", keyword="leggings", score=5.0)
+        self.db.set_kv("bootstrap_done", True)
+        self.db.set_kv("starter_chest_processed", True)
+        self.db.update_character_vitals(
+            char_name="Testi",
+            class_name="Warrior",
+            level=2,
+            hp_cur=50,
+            hp_max=50,
+            resource_type="mana",
+            resource_cur=50,
+            resource_max=50,
+            mv_cur=100,
+            mv_max=100,
+            room_key=r_avatar,
+            room_vnum=1730,
+            room_title="Avatar of Hilorex",
+            room_area="Academy of Hilorex",
+            inventory_count=0,
+            carrying_max=50,
+            practice_points=0,
+            train_points=0,
+            prompt_verified=1,
+            prompt_has_vnum=1,
+        )
+        stack["supplies"].needs_restock = lambda: None
+        stack["hunting"].find_best_hunting_zone_or_room = lambda _state: {
+            "action": "relocate_zone",
+            "area": "Remote High-XP Field",
+            "path": [],
+        }
+        planned = stack["planner"].plan_next_task(self.db.get_character_state())
+        self.assertEqual(planned.task_type, "travel", planned)
+        self.assertEqual((planned.metadata or {}).get("action"), "explore", planned)
+        self.assertTrue((planned.metadata or {}).get("local_starter_corridor"))
+
+
+
 if __name__ == "__main__":
     unittest.main()

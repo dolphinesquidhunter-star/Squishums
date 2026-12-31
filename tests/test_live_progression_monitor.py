@@ -144,5 +144,114 @@ class ProgressMonitorTests(unittest.TestCase):
         db.conn.close()
 
 
+    def test_command_flood_does_not_reset_progress_idle_timeout(self) -> None:
+        clock = FakeClock()
+        db = FakeDatabase()
+        brain = FakeBrain(db)
+        orch = FakeOrchestrator()
+
+        async def command_flood_without_progress(seconds: float) -> None:
+            await clock.sleep(seconds)
+            db.add_activity()  # Commands/decisions increase, but XP/room/kill do not.
+
+        result = asyncio.run(
+            monitor_until_target_level(
+                brain,
+                orch,
+                target_level=5,
+                max_seconds=100,
+                max_idle_seconds=10,
+                poll_interval=5,
+                snapshot_interval=5,
+                clock=clock,
+                sleep=command_flood_without_progress,
+            )
+        )
+        self.assertFalse(result["target_reached"])
+        self.assertEqual(result["stop_reason"], "no_autonomous_activity_timeout")
+        self.assertEqual(result["elapsed_seconds"], 10)
+        self.assertGreater(result["final_telemetry"]["command_log_count"], 0)
+        db.conn.close()
+
+
+
+    def test_command_flood_does_not_reset_progress_idle_timeout(self) -> None:
+        clock = FakeClock()
+        db = FakeDatabase()
+        brain = FakeBrain(db)
+        orch = FakeOrchestrator()
+
+        async def command_flood_without_progress(seconds: float) -> None:
+            await clock.sleep(seconds)
+            db.add_activity()  # Commands/decisions increase, but XP/room/kill do not.
+
+        result = asyncio.run(
+            monitor_until_target_level(
+                brain,
+                orch,
+                target_level=5,
+                max_seconds=100,
+                max_idle_seconds=10,
+                poll_interval=5,
+                snapshot_interval=5,
+                clock=clock,
+                sleep=command_flood_without_progress,
+            )
+        )
+        self.assertFalse(result["target_reached"])
+        self.assertEqual(result["stop_reason"], "no_autonomous_activity_timeout")
+        self.assertEqual(result["elapsed_seconds"], 10)
+        self.assertGreater(result["final_telemetry"]["command_log_count"], 0)
+        db.conn.close()
+
+
+    def test_level5_acceptance_requires_complete_avatar_route_and_verified_kill(self) -> None:
+        command_rows = [
+            {"command": "say I need a weapon", "response_excerpt": "Gurg hands you a steel longsword."},
+            {"command": "inventory", "response_excerpt": "a steel longsword"},
+            {"command": "wield longsword", "response_excerpt": "You wield a steel longsword."},
+            {"command": "equipment", "response_excerpt": "<wielded> a steel longsword"},
+            {"command": "southwest", "response_excerpt": "Plain Underground Room, before the Smithy"},
+            {"command": "southwest", "response_excerpt": "Avatar of Hilorex"},
+            {"command": "north", "response_excerpt": "Outer Courtyard"},
+            {"command": "west", "response_excerpt": "Northern Outer Courtyard - West Wing. An orc thief is sneaking around here."},
+            {"command": "consider thief", "response_excerpt": "The orc thief is an easy match."},
+            {"command": "kill thief", "response_excerpt": "The orc thief is DEAD!!"},
+        ]
+        result = evaluate_level5_acceptance(
+            target_level_verified=True,
+            return_to_avatar_step={
+                "status": "done",
+                "detail_json": json.dumps({
+                    "title": "Avatar of Hilorex",
+                    "path": ["southwest", "southwest"],
+                }),
+            },
+            equipped_gear=[
+                {"slot": "wield", "item_name": "a steel longsword"},
+                {"slot": "body", "item_name": "an iron breastplate"},
+                {"slot": "legs", "item_name": "leather leggings"},
+            ],
+            commands=command_rows,
+            kill_count_delta=1,
+            kill_xp_delta=100,
+        )
+        self.assertTrue(result["passed"], result["failed_checks"])
+
+    def test_level5_acceptance_rejects_level_only_without_route_or_kill(self) -> None:
+        result = evaluate_level5_acceptance(
+            target_level_verified=True,
+            return_to_avatar_step={"status": "failed", "detail_json": "{}"},
+            equipped_gear=[{"slot": "body", "item_name": "an iron breastplate"}],
+            commands=[{"command": "score", "response_excerpt": "Level 5"}],
+            kill_count_delta=0,
+            kill_xp_delta=0,
+        )
+        self.assertFalse(result["passed"])
+        self.assertIn("southwest_southwest_return_to_avatar", result["failed_checks"])
+        self.assertIn("kill_after_westward_entry", result["failed_checks"])
+
+
+
 if __name__ == "__main__":
     unittest.main()

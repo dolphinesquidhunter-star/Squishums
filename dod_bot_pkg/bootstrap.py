@@ -122,6 +122,7 @@ class BootstrapManager:
     """Resumable SQLite-checkpointed starter bootstrap pipeline."""
 
     ORDERED_STEPS = ORDERED_BOOTSTRAP_STEPS
+    MAX_STEP_ATTEMPTS = 3
 
     def __init__(
         self,
@@ -396,7 +397,16 @@ class BootstrapManager:
                     continue
                 return name
             if st_val == "failed":
-                # Allow finalize to record blocked status rather than returning None on unmet failures
+                # A transient timeout/transport mismatch must not permanently
+                # strand bootstrap. Retry the same idempotent step at most three
+                # total attempts, then let finalize record a hard blocker.
+                attempts = self.db.get_kv("bootstrap_step_attempts", {}) or {}
+                try:
+                    used = int(attempts.get(name, 1))
+                except (TypeError, ValueError):
+                    used = 1
+                if used < self.MAX_STEP_ATTEMPTS:
+                    return name
                 continue
             return name
         return None
@@ -579,6 +589,13 @@ class BootstrapManager:
         step = self.next_pending_step()
         if step is None:
             return await self._step_finalize()
+
+        attempts = dict(self.db.get_kv("bootstrap_step_attempts", {}) or {})
+        try:
+            attempts[step] = int(attempts.get(step, 0)) + 1
+        except (TypeError, ValueError):
+            attempts[step] = 1
+        self.db.set_kv("bootstrap_step_attempts", attempts)
 
         self.step_active = True
         self.active_step = step

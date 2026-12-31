@@ -93,9 +93,8 @@ async def monitor_until_target_level(
         int(state.get("level") or 0),
         state.get("xp_cur"),
         state.get("room_title") or state.get("room_vnum"),
-        telemetry["command_log_count"],
-        telemetry["decision_trace_count"],
         telemetry["combat_log_count"],
+        telemetry["level_up_events"],
     )
 
     def record_snapshot(elapsed: float, current: dict[str, Any], metrics: dict[str, Any]) -> None:
@@ -144,9 +143,8 @@ async def monitor_until_target_level(
                 level,
                 state.get("xp_cur"),
                 state.get("room_title") or state.get("room_vnum"),
-                telemetry["command_log_count"],
-                telemetry["decision_trace_count"],
                 telemetry["combat_log_count"],
+                telemetry["level_up_events"],
             )
             activity_changed = activity_signature != last_activity_signature
             if activity_changed:
@@ -193,6 +191,114 @@ async def monitor_until_target_level(
         flush=True,
     )
     return result
+
+
+def evaluate_level5_acceptance(
+    *,
+    target_level_verified: bool,
+    return_to_avatar_step: dict[str, Any] | None,
+    equipped_gear: list[dict[str, Any]],
+    commands: list[dict[str, Any]],
+    kill_count_delta: int,
+    kill_xp_delta: int,
+) -> dict[str, Any]:
+    """Require the requested starter route and a real kill/XP delta before PASS."""
+    normalized = [
+        {
+            "index": index,
+            "command": str(row.get("command") or "").strip().lower(),
+            "outcome": str(row.get("outcome") or "").strip().lower(),
+            "response": str(row.get("response_excerpt") or "").lower(),
+        }
+        for index, row in enumerate(commands)
+    ]
+
+    def find_after(start: int, predicate: Any) -> int | None:
+        for row in normalized:
+            if row["index"] > start and predicate(row):
+                return int(row["index"])
+        return None
+
+    request_idx = next(
+        (r["index"] for r in normalized if r["command"] in ("say i need a weapon", 'say "i need a weapon"')),
+        None,
+    )
+    wield_idx = (
+        find_after(request_idx, lambda r: r["command"].startswith("wield "))
+        if request_idx is not None else None
+    )
+    southwest_indices = (
+        [r["index"] for r in normalized if r["index"] > wield_idx and r["command"] in ("southwest", "sw")]
+        if wield_idx is not None else []
+    )
+    return_step = return_to_avatar_step or {}
+    try:
+        return_detail = json.loads(return_step.get("detail_json") or "{}")
+    except Exception:
+        return_detail = {}
+    return_path = [str(x).strip().lower() for x in (return_detail.get("path") or [])]
+    avatar_confirmed = (
+        str(return_step.get("status") or "").lower() == "done"
+        and "avatar of hilorex" in str(return_detail.get("title") or return_step.get("reply_text") or "").lower()
+        and sum(1 for x in return_path if x in ("southwest", "sw")) >= 2
+        and len(southwest_indices) >= 2
+    )
+    last_backtrack_idx = southwest_indices[-1] if len(southwest_indices) >= 2 else -1
+    up_idx = find_after(last_backtrack_idx, lambda r: r["command"] in ("north", "up", "u"))
+    west_idx = find_after(up_idx, lambda r: r["command"] in ("west", "w")) if up_idx is not None else None
+    kill_idx = (
+        find_after(west_idx, lambda r: r["command"].startswith("kill "))
+        if west_idx is not None else None
+    )
+    north_response = normalized[up_idx]["response"] if up_idx is not None else ""
+    west_response = normalized[west_idx]["response"] if west_idx is not None else ""
+    north_room_confirmed = any(x in north_response for x in ("courtyard", "outer"))
+    west_room_confirmed = any(x in west_response for x in ("west wing", "west courtyard", "western"))
+    west_mob_seen = any(
+        x in west_response
+        for x in ("orc thief", "hobgoblin", "goblin", "is sneaking", "is standing", "stands here", "is here")
+    )
+    slot_names = {str(x.get("slot") or "").strip().lower() for x in equipped_gear}
+    weapon_wielded = bool(slot_names & {"wield", "wielded", "main_hand", "weapon", "dual_wield"})
+    armor_slots = sorted(
+        x for x in slot_names
+        if x not in {"wield", "wielded", "main_hand", "weapon", "dual_wield", "light"}
+    )
+    checks = {
+        "weapon_request_seen": request_idx is not None,
+        "weapon_wield_command_after_request": wield_idx is not None,
+        "weapon_verified_in_wield_slot": weapon_wielded,
+        "starter_armor_verified": len(armor_slots) >= 2,
+        "southwest_southwest_return_to_avatar": avatar_confirmed,
+        "upward_exit_after_avatar": up_idx is not None and north_room_confirmed,
+        "westward_mob_area_confirmed": west_idx is not None and west_room_confirmed and west_mob_seen,
+        "kill_after_westward_entry": kill_idx is not None and int(kill_count_delta) > 0,
+        "positive_kill_xp": int(kill_xp_delta) > 0,
+        "server_score_confirms_level_5": bool(target_level_verified),
+    }
+    failed = [name for name, passed in checks.items() if not passed]
+    return {
+        "passed": not failed,
+        "checks": checks,
+        "failed_checks": failed,
+        "route_command_indices": {
+            "weapon_request": request_idx,
+            "wield": wield_idx,
+            "southwest_moves": southwest_indices,
+            "avatar_upward_exit": up_idx,
+            "west": west_idx,
+            "first_kill_after_west": kill_idx,
+        },
+        "return_to_avatar": {
+            "status": return_step.get("status"),
+            "title": return_detail.get("title"),
+            "path": return_path,
+        },
+        "equipped_slots": sorted(slot_names),
+        "armor_slots": armor_slots,
+        "kill_count_delta": int(kill_count_delta),
+        "kill_xp_delta": int(kill_xp_delta),
+    }
 
 
 async def run(args: argparse.Namespace) -> dict[str, Any]:
@@ -439,7 +545,10 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
         }
         report["autonomous_baseline"] = {
             "command_log_count": int(brain.db.conn.execute("SELECT COUNT(*) FROM command_log").fetchone()[0]),
+            "command_log_max_id": int(brain.db.conn.execute("SELECT COALESCE(MAX(id), 0) FROM command_log").fetchone()[0]),
             "decision_trace_count": int(brain.db.conn.execute("SELECT COUNT(*) FROM decision_traces").fetchone()[0]),
+            "kill_history_count": int(brain.db.conn.execute("SELECT COUNT(*) FROM kill_history").fetchone()[0]),
+            "kill_history_xp": int(brain.db.conn.execute("SELECT COALESCE(SUM(xp_gained), 0) FROM kill_history").fetchone()[0]),
             "character_state": brain.db.get_character_state(),
             "equipped_gear": brain.db.get_equipped_gear(),
         }
@@ -521,11 +630,38 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
             f"equipped_slots={[x.get('slot') for x in report['equipped_gear_after_autonomy']]}",
             flush=True,
         )
-        # Do not let bulk help ingestion consume the session before the
-        # level-5 acceptance gate is reached. Run it only after authoritative
-        # SCORE confirmation; otherwise preserve the failure transcript/DB.
+        # Prove the user-specified starter route and the first real kill/XP
+        # before treating level five as autonomous acceptance or using the
+        # connection for the independent post-progression knowledge crawl.
         if level_target_verified:
-            print("LIVE_TEST: level target verified; beginning deferred HLIST crawl", flush=True)
+            baseline_for_audit = report["autonomous_baseline"]
+            command_rows_for_audit = [
+                dict(row) for row in brain.db.conn.execute(
+                    """
+                    SELECT id, ts, command, outcome, response_excerpt
+                    FROM command_log WHERE id > ? ORDER BY id ASC LIMIT 12000
+                    """,
+                    (int(baseline_for_audit.get("command_log_max_id") or 0),),
+                ).fetchall()
+            ]
+            kill_now = int(brain.db.conn.execute("SELECT COUNT(*) FROM kill_history").fetchone()[0])
+            kill_xp_now = int(brain.db.conn.execute("SELECT COALESCE(SUM(xp_gained), 0) FROM kill_history").fetchone()[0])
+            report["level5_acceptance"] = evaluate_level5_acceptance(
+                target_level_verified=level_target_verified,
+                return_to_avatar_step=brain.db.get_bootstrap_step("return_to_avatar"),
+                equipped_gear=brain.db.get_equipped_gear(),
+                commands=command_rows_for_audit,
+                kill_count_delta=kill_now - int(baseline_for_audit.get("kill_history_count") or 0),
+                kill_xp_delta=kill_xp_now - int(baseline_for_audit.get("kill_history_xp") or 0),
+            )
+        else:
+            report["level5_acceptance"] = {
+                "passed": False,
+                "checks": {},
+                "failed_checks": ["server_score_did_not_confirm_level_5"],
+            }
+        if level_target_verified and report["level5_acceptance"].get("passed"):
+            print("LIVE_TEST: level five and complete starter route verified; beginning deferred HLIST crawl", flush=True)
             try:
                 help_crawl = await session.run_hlist_crawl(
                     max_level=115,
@@ -544,7 +680,11 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
             help_crawl = {
                 "is_complete": False,
                 "deferred": True,
-                "reason": "level_5_acceptance_not_reached",
+                "reason": (
+                    "level_5_acceptance_not_reached"
+                    if not level_target_verified
+                    else "starter_route_or_kill_acceptance_incomplete"
+                ),
             }
             report["help_crawl"] = help_crawl
         baseline_state = report["autonomous_baseline"]["character_state"]
@@ -603,10 +743,11 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
             and report["autonomous_end"]["authenticated"]
             and autonomous_actions_observed
         )
+        route_acceptance_passed = bool(report.get("level5_acceptance", {}).get("passed"))
         report["status"] = (
             "level_target_reached"
-            if level_target_verified and report["autonomous_progression_completed"]
-            else "level_target_reached_but_autonomy_health_failed"
+            if level_target_verified and route_acceptance_passed and report["autonomous_progression_completed"]
+            else "level_target_reached_but_route_or_autonomy_health_failed"
             if level_target_verified
             else "level_target_not_reached"
         )
