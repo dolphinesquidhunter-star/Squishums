@@ -473,10 +473,8 @@ class RunAnalyzer:
         if eff_bp is None and (res_type == "bp" or (eff_cls or "").lower() in ("vampire", "demon")):
             eff_bp = st.get("resource_cur")
 
-        raw_rows = self.db.conn.execute(
-            "SELECT plain_text FROM raw_logs ORDER BY id DESC LIMIT 40"
-        ).fetchall()
-        raw_texts = list(reversed([str(r["plain_text"]) for r in raw_rows]))
+        raw_rows = self.db.get_raw_logs(limit=40, newest_first=True)
+        raw_texts = list(reversed([str(row.get("plain_text") or "") for row in raw_rows]))
         if recent_lines:
             raw_texts.extend(str(x) for x in recent_lines)
         joined_raw = "\n".join(raw_texts)
