@@ -465,6 +465,7 @@ class TestOrchestratorAndLogin(unittest.TestCase):
         self.db.upsert_room(1716, "Temple Square", "Midgaard")
         self.db.update_character_vitals(
             char_name="Lyra",
+            class_name="Mage",
             hp_cur=145,
             hp_max=200,
             resource_type="m",
@@ -509,6 +510,32 @@ class TestOrchestratorAndLogin(unittest.TestCase):
             xp_gained=0,
             result="death",
         )
+        # Another character's XP and deaths must not leak into Lyra's dashboard.
+        self.db.switch_active_character_snapshot("Other")
+        self.db.update_character_vitals(char_name="Other", class_name="Warrior", level=30)
+        self.db.insert_combat_log(
+            mob_name="a giant", room_key="1716::Temple Square::Midgaard",
+            room_vnum=1716, area="Midgaard", actions=["kill giant"],
+            damage_dealt_events=1, damage_taken=0, resource_type="m",
+            resource_used=0, resource_gained=0, time_to_kill_sec=1.0,
+            rounds=1, xp_gained=9000, result="victory",
+        )
+        self.db.insert_combat_log(
+            mob_name="a second dragon", room_key="1716::Temple Square::Midgaard",
+            room_vnum=1716, area="Midgaard", actions=["die"],
+            damage_dealt_events=0, damage_taken=300, resource_type="m",
+            resource_used=0, resource_gained=0, time_to_kill_sec=1.0,
+            rounds=1, xp_gained=0, result="death",
+        )
+        self.db.insert_combat_log(
+            mob_name="a third dragon", room_key="1716::Temple Square::Midgaard",
+            room_vnum=1716, area="Midgaard", actions=["die"],
+            damage_dealt_events=0, damage_taken=300, resource_type="m",
+            resource_used=0, resource_gained=0, time_to_kill_sec=1.0,
+            rounds=1, xp_gained=0, result="death",
+        )
+        self.db.switch_active_character_snapshot("Lyra")
+        self.db.update_character_vitals(char_name="Lyra", class_name="Mage", level=10)
         self.db.log_command_outcome("kill rat", (1716, 145, 90, 2, ""), "ok")
         self.db.log_unknown_line("Weird mud line", "Weird mud line", "normal", 1716, False)
 
@@ -525,6 +552,13 @@ class TestOrchestratorAndLogin(unittest.TestCase):
             planner=FakePlanner([]),
             clock=self.clock,
         )
+
+        # Simulate accumulated telemetry from the previous character; the
+        # character-switch reset must clear it before this dashboard is built.
+        orch._session_start_xp = 100
+        orch._session_xp_accumulated = 9000
+        orch._last_xp_seen = 9100
+        orch.reset_transient_state()
 
         # Initially stopped -> kill switch banner present
         st_stopped = orch.build_status_payload()
@@ -565,6 +599,10 @@ class TestOrchestratorAndLogin(unittest.TestCase):
         self.assertEqual(st_running["state"], "RUNNING")
         self.assertFalse(st_running["kill_switch"])
         self.assertEqual(st_running["banner"], "")
+
+
+
+
 
     def test_existing_character_login_replay_scrubs_ip_and_password(self) -> None:
         secret_pw = "UltraSecretPass99"
