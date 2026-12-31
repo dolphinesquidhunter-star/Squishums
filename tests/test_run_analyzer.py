@@ -546,6 +546,62 @@ class TestRunAnalyzerAndTacticalTuning(unittest.TestCase):
         self.assertEqual(runs[0]["analyzed"], 1)
         self.assertEqual(runs[0]["kills"], 1)
 
+    def test_run_evidence_and_command_failures_are_character_scoped(self) -> None:
+        self.db.update_character_vitals(
+            char_name="Ayla", class_name="Cleric", level=10,
+            xp_cur=1000, gold=5, total_copper=520,
+        )
+        run_id = self.analyzer.start_run("hunting", target="orc", area="Hobgoblin Keep")
+        self.db.log_command_outcome("kill orc", ("kill",), "failed", error_detail="Ayla failure")
+        self.db.record_mob_encounter(
+            mob_name="an orc", outcome="victory", player_level=10,
+            xp_gained=50, duration_sec=5.0,
+        )
+
+        self.db.update_character_vitals(
+            char_name="Beryl", class_name="Ranger", level=10,
+            xp_cur=90000, gold=90, total_copper=9000,
+        )
+        self.db.log_command_outcome("cast wrong spell", ("cast",), "failed", error_detail="Beryl failure")
+        self.db.record_mob_encounter(
+            mob_name="an orc", outcome="death", player_level=10,
+            xp_gained=0, duration_sec=5.0,
+        )
+        self.db.update_character_vitals(
+            char_name="Ayla", class_name="Cleric", level=10,
+            xp_cur=1050, gold=5, total_copper=520,
+        )
+        self.db.log_command_outcome("north", ("north",), "ok")
+
+        summary = self.analyzer.finish_run(run_id=run_id)
+        self.assertEqual(summary["kills"], 1)
+        self.assertEqual(summary["deaths"], 0)
+        self.assertEqual(summary["xp_gained"], 50)
+        self.assertEqual(summary["commands_sent"], 2)
+        self.assertEqual(summary["command_failures"], 1)
+
+    def test_unassigned_run_cannot_consume_unassigned_history(self) -> None:
+        self.db.update_character_vitals(char_name="", class_name="", level=None, xp_cur=None)
+        run_id = self.analyzer.start_run("unassigned", target="unknown")
+        self.db.conn.execute(
+            """INSERT INTO combat_logs
+               (ts, mob_name, actions_json, result, char_key, class_key)
+               VALUES (?, ?, '[]', 'death', '__unassigned__', '__unassigned__')""",
+            ("2026-12-31T00:00:00+00:00", "a legacy mob"),
+        )
+        self.db.conn.execute(
+            """INSERT INTO command_log
+               (ts, command, fingerprint_json, outcome, char_key, class_key)
+               VALUES (?, ?, '[]', 'failed', '__unassigned__', '__unassigned__')""",
+            ("2026-12-31T00:00:00+00:00", "kill legacy mob"),
+        )
+        self.db.conn.commit()
+        summary = self.analyzer.finish_run(run_id=run_id)
+        self.assertEqual(summary["kills"], 0)
+        self.assertEqual(summary["deaths"], 0)
+        self.assertEqual(summary["commands_sent"], 0)
+        self.assertEqual(summary["command_failures"], 0)
+
     def test_analyze_death_missing_hp_max_stored_as_none_without_100_fallback(self) -> None:
         self.db.conn.execute(
             "UPDATE character_state SET hp_cur = 0, hp_max = NULL WHERE id = 1"
