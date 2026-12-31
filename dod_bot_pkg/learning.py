@@ -840,7 +840,7 @@ class LearningEngine:
                 f"recent_xp/hr={cur_m['recent_xp_per_hour']}); switching to '{best_area}'"
             )
 
-        self.db.set_kv("recommended_hunting_area", best_area if should_switch else (cur or best_area))
+        self.db.set_class_kv("recommended_hunting_area", best_area if should_switch else (cur or best_area))
         return ZoneChoice(
             recommended_area=best_area,
             should_switch=should_switch,
@@ -929,7 +929,7 @@ class LearningEngine:
             action = self._action_for_time_sink(s["metric_type"])
             enriched.append({**s, "action_changed": action})
         if enriched:
-            self.db.set_kv("top_time_sinks_actions", enriched)
+            self.db.set_class_kv("top_time_sinks_actions", enriched)
         return enriched
 
     def build_progress_report_text(self, *, task: str = "idle", reason: str = "") -> str:
@@ -1227,7 +1227,7 @@ class LearningEngine:
             if needed > 0:
                 prev_needed = needed
 
-        self.db.set_kv("bottleneck_levels", bottleneck_lvls)
+        self.db.set_class_kv("bottleneck_levels", bottleneck_lvls)
         return enriched
 
     def is_bottleneck_level(self, level: Optional[int] = None) -> bool:
