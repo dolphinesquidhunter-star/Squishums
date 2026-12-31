@@ -226,6 +226,14 @@ class BootstrapManager:
                 return False
             self.db.set_kv("bootstrap_done", False)
 
+        fin_row = self.db.get_bootstrap_step("finalize")
+        if (
+            fin_row
+            and str(fin_row.get("status") or "").lower() == "blocked"
+            and self.next_pending_step() is None
+        ):
+            return False
+
         st = player_state or self.db.get_character_state()
         if bool(st.get("in_combat")):
             return False
