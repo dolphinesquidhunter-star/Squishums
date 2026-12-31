@@ -458,8 +458,9 @@ class CommandGate:
     def _unconfirmed_store_key(self) -> str:
         state = self.db.get_character_state()
         char_name = str(state.get("char_name") or "").strip().lower() or "__unassigned__"
-        class_name = str(state.get("class_name") or "").strip().lower() or "__unassigned__"
-        return f"command_gate_unconfirmed:{char_name}:{class_name}"
+        # Unknown transport outcomes belong to the character, not the current class:
+        # remort/class changes must not make an uncertain purchase or cast retryable.
+        return f"command_gate_unconfirmed:{char_name}"
 
     def _record_unconfirmed_transport(
         self,
