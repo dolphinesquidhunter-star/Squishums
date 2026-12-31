@@ -400,6 +400,41 @@ class DevResearchAndPhaseTransitionTests(unittest.TestCase):
 
         asyncio.run(scenario())
 
+
+    def test_explicit_ci_telnet_autonomous_opt_in_starts_orchestrator(self) -> None:
+        class ConnectedTestTransport:
+            def is_connected(self) -> bool:
+                return True
+
+        brain = BotBrain(
+            BotConfig(
+                db_path=str(self.db_path),
+                profiles_path=str(self.profiles_path),
+                credentials_path=str(self.creds_path),
+                mud_host="127.0.0.1",
+                mud_port=4000,
+            ),
+            allow_dev_telnet_autonomous_test=True,
+        )
+        try:
+            brain.db.update_character_vitals(char_name="TestDev", level=2, class_name="Angel")
+            brain.login.state = type(brain.login.state).LOGGED_IN
+            brain.kill_switch_active = False
+            brain.attach_dev_research_telnet(ConnectedTestTransport())
+
+            async def start_only() -> None:
+                brain.orchestrator.start("explicit_ci_test")
+
+            brain._startup_sequence = start_only  # type: ignore[method-assign]
+            brain.start_autonomous_if_ready()
+            assert brain._startup_task is not None
+            asyncio.run(brain._startup_task)
+            self.assertTrue(brain.orchestrator.running)
+            self.assertEqual(brain.current_operating_mode(), "dev_telnet_autonomous_test")
+            brain.orchestrator.stop("test_complete", kill_switch=True)
+        finally:
+            brain.db.close()
+
     def test_missing_credentials_and_auth_failure_reported_precisely(self) -> None:
         self.creds_path.unlink()
         brain = self._make_brain(4000)
