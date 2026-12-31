@@ -3480,7 +3480,11 @@ class EquipmentManager:
                         success=False,
                     )
                     continue
-                if "you get " in joined_low or gres.outcome == "ok":
+                # CommandGate outcome "ok" means the MUD replied, not that the
+                # requested object was actually acquired. Require an explicit
+                # positive acquisition phrase; otherwise a refusal can be
+                # mistaken for success and trigger a futile wear attempt.
+                if re.search(r"\b(?:you get|you take|you pick up|you retrieve)\b", joined_low):
                     got_kw = kw
                     self.db.record_lesson_outcome(
                         context_key=ctx_key,
