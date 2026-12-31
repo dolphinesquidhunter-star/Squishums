@@ -169,7 +169,7 @@ class TestStarterChestAndSmithy(unittest.TestCase):
         self.assertNotIn("wear shirt", sent)
         self.assertEqual(self.db.get_equipped_gear(), [])
         lessons = self.db.get_lesson(
-            "equipment:academy:1731::Armor Room::Academy of Hilorex:psionicist:L2",
+            "equipment:Academy of Hilorex:1731::Armor Room::Academy of Hilorex:psionicist:L2",
             "kw:a plain starter shirt:shirt",
         )
         self.assertEqual(lessons["success_count"], 0)
