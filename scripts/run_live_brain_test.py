@@ -44,7 +44,7 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
         credentials_path=args.credentials,
         env_file=args.env_file,
     )
-    brain = BotBrain(cfg)
+    brain = BotBrain(cfg, allow_dev_telnet_autonomous_test=True)
     # BotBrain's normal startup loader intentionally reads local profiles/.env.
     # The CI runner receives its research credentials as process environment
     # variables, so explicitly bind that one authorized research identity here.
@@ -186,10 +186,68 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
             max_fetches=None,
         )
         report["help_crawl"] = help_crawl
+
+        # Continue on the SAME authenticated socket: enable the explicitly
+        # test-only autonomous path, run BotBrain's normal startup sequence,
+        # then let the production orchestrator plan and execute a sustained batch.
+        report["pre_autonomy_state"] = brain.db.get_character_state()
+        brain.start_autonomous_if_ready()
+        startup_task = getattr(brain, "_startup_task", None)
+        if startup_task is not None:
+            await asyncio.wait_for(asyncio.shield(startup_task), timeout=args.startup_timeout)
+        orch = brain.orchestrator
+        report["autonomous_start"] = {
+            "running": bool(orch.running),
+            "task": str(orch.current_task),
+            "reason": str(orch.current_reason),
+            "paused_stuck": bool(orch.paused_stuck),
+            "mode": brain.current_operating_mode(),
+            "transport": brain.active_transport_mode(),
+        }
+        if orch.running:
+            report["autonomous_window_seconds"] = args.autonomous_seconds
+            await asyncio.sleep(max(0.0, float(args.autonomous_seconds)))
+        report["autonomous_end"] = {
+            "running": bool(orch.running),
+            "task": str(orch.current_task),
+            "reason": str(orch.current_reason),
+            "paused_stuck": bool(orch.paused_stuck),
+            "panel_alert": str(orch.panel_alert or ""),
+            "supervisor": orch.supervisor.status_fields() if orch.supervisor is not None else {},
+        }
+        report["post_autonomy_state"] = brain.db.get_character_state()
+        report["equipped_gear_after_autonomy"] = brain.db.get_equipped_gear()
+        report["autonomous_evidence"] = {
+            "command_log": [
+                dict(row) for row in brain.db.conn.execute(
+                    "SELECT * FROM command_log ORDER BY id DESC LIMIT 100"
+                ).fetchall()
+            ],
+            "decision_traces": [
+                dict(row) for row in brain.db.conn.execute(
+                    "SELECT * FROM decision_traces ORDER BY id DESC LIMIT 100"
+                ).fetchall()
+            ],
+            "combat_log_count": int(brain.db.conn.execute(
+                "SELECT COUNT(*) FROM combat_logs"
+            ).fetchone()[0]),
+            "combat_deaths": int(brain.db.conn.execute(
+                "SELECT COUNT(*) FROM combat_logs WHERE result = 'death'"
+            ).fetchone()[0]),
+            "level_up_events": int(brain.db.conn.execute(
+                "SELECT COUNT(*) FROM level_up_events"
+            ).fetchone()[0]) if brain.db.conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='level_up_events'"
+            ).fetchone() else 0,
+        }
+        help_complete = bool(help_crawl.get("is_complete"))
+        autonomous_started = bool(report["autonomous_start"]["running"] or orch.current_task)
         report["status"] = (
-            "inspection_and_help_completed"
-            if help_crawl.get("is_complete")
-            else "inspection_completed_help_incomplete"
+            "autonomous_test_completed"
+            if help_complete and autonomous_started
+            else "autonomous_test_completed_help_incomplete"
+            if autonomous_started
+            else "autonomous_start_blocked"
         )
         report["research_session"] = brain.db.get_research_session(session.session_id)
         conn = brain.db.conn
@@ -230,9 +288,19 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
         report["ended_utc"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
         if session is not None:
             try:
+                if getattr(brain, "orchestrator", None) is not None:
+                    brain.orchestrator.stop("live_test_window_complete", kill_switch=True)
+                session.commands_sent = len(send_times)
+                session._sync_session_row(status="closed", mark_ended=True)
                 await session.close(reason="github_live_test_complete", send_quit=True)
             except Exception:
                 pass
+        try:
+            status_task = getattr(getattr(brain, "orchestrator", None), "_status_task", None)
+            if status_task is not None and not status_task.done():
+                status_task.cancel()
+        except Exception:
+            pass
         try:
             brain.db.conn.close()
         except Exception:
@@ -249,6 +317,8 @@ def main() -> int:
     parser.add_argument("--env-file", default=None)
     parser.add_argument("--connect-timeout", type=float, default=10.0)
     parser.add_argument("--login-timeout", type=float, default=45.0)
+    parser.add_argument("--startup-timeout", type=float, default=300.0)
+    parser.add_argument("--autonomous-seconds", type=float, default=900.0)
     args = parser.parse_args()
     report = asyncio.run(run(args))
     out = Path("artifacts/live-botbrain-test-report.json")
@@ -259,7 +329,7 @@ def main() -> int:
     # Python exception returned nonzero, so a rejected login was reported green.
     # Individual MUD command responses are retained as findings; unsupported
     # commands do not invalidate the capture if the authenticated inspection ran.
-    return 0 if report.get("status") == "inspection_and_help_completed" else 1
+    return 0 if report.get("status") == "autonomous_test_completed" else 1
 
 
 if __name__ == "__main__":
