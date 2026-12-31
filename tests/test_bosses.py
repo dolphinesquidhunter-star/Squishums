@@ -225,6 +225,29 @@ class TestBossEnginePart2(unittest.TestCase):
         self.db.conn.commit()
         self.assertEqual(self.db.get_boss_fights("a red dragon"), [])
 
+    def test_shared_mob_hazard_cache_never_loses_observed_maxima(self) -> None:
+        self.db.upsert_mob_danger_stats(
+            mob_name="a red dragon", danger_score=80.0, max_burst=120,
+            avg_dpr=60.0, special_attacks=["fire breath"], deaths=4,
+            flees=3, victories=1, is_boss=True, replace_counts=True,
+        )
+        self.db.upsert_mob_danger_stats(
+            mob_name="a red dragon", danger_score=10.0, max_burst=20,
+            avg_dpr=8.0, special_attacks=["acid spit"], deaths=0,
+            flees=0, victories=1, is_boss=False, replace_counts=True,
+        )
+        row = self.db.get_mob_danger_stats("a red dragon")
+        self.assertEqual(row["danger_score"], 80.0)
+        self.assertEqual(row["max_burst"], 120)
+        self.assertEqual(row["avg_dpr"], 60.0)
+        self.assertEqual(row["deaths"], 4)
+        self.assertEqual(row["flees"], 3)
+        self.assertTrue(row["is_boss"])
+        self.assertEqual(
+            set(__import__("json").loads(row["special_attacks_json"])),
+            {"fire breath", "acid spit"},
+        )
+
     def test_dynamic_flee_threshold_rises_with_burst_and_heal_before_flee(self) -> None:
         self.assertEqual(BossEngine.compute_dynamic_flee_hp_pct(10, 200), 0.35)
         self.assertEqual(BossEngine.compute_dynamic_flee_hp_pct(55, 200), 0.55)
