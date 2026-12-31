@@ -4247,6 +4247,14 @@ class BotDatabase:
                 self.conn.execute(f"ALTER TABLE {table} ADD COLUMN char_key TEXT")
             if "class_key" not in existing:
                 self.conn.execute(f"ALTER TABLE {table} ADD COLUMN class_key TEXT")
+        # Variety-cycle observations are class-specific learning history too.
+        existing = {
+            row["name"] for row in self.conn.execute("PRAGMA table_info(variety_cycles)").fetchall()
+        }
+        if "char_key" not in existing:
+            self.conn.execute("ALTER TABLE variety_cycles ADD COLUMN char_key TEXT")
+        if "class_key" not in existing:
+            self.conn.execute("ALTER TABLE variety_cycles ADD COLUMN class_key TEXT")
         self.conn.execute(
             """
             CREATE TABLE IF NOT EXISTS zone_metrics_by_character (
@@ -9774,12 +9782,17 @@ class BotDatabase:
         xp_recovered: bool,
         notes: Optional[str] = None,
     ) -> int:
+        state = self.get_character_state()
+        char_name = str(state.get("char_name") or "").strip()
+        class_name = str(state.get("class_name") or "").strip()
+        char_key = char_name.lower() if char_name else None
+        class_key = class_name.lower() if class_name else None
         cur = self.conn.execute(
             """
             INSERT INTO variety_cycles (
                 ts, target_mob, baseline_xp, trigger_xp, mobs_killed_count,
-                easy_mobs_json, post_test_xp, xp_recovered, notes
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                easy_mobs_json, post_test_xp, xp_recovered, notes, char_key, class_key
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 utc_now_iso(),
@@ -9791,6 +9804,8 @@ class BotDatabase:
                 post_test_xp,
                 1 if xp_recovered else 0,
                 notes,
+                char_key,
+                class_key,
             ),
         )
         self.conn.commit()
