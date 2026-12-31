@@ -135,7 +135,7 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
 
         # Read-only commands only: no movement, combat, purchases, or character changes.
         inspection = await session.inspect_world(
-            commands=("score", "look", "where", "quests", "exits", "affected", "commands", "areas"),
+            commands=("score", "look", "where", "quests", "exits", "affected", "commands", "areas", "inventory", "equipment", "worth", "time", "weather", "slist", "statreport", "who", "balance", "group", "deities"),
             index_after=False,
         )
         report["status"] = "inspection_completed"
@@ -156,6 +156,24 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
             )
         }
         report["research_session"] = brain.db.get_research_session(session.session_id)
+        conn = brain.db.conn
+        report["database_validation"] = {
+            "integrity_check": conn.execute("PRAGMA integrity_check").fetchone()[0],
+            "foreign_key_violations": len(conn.execute("PRAGMA foreign_key_check").fetchall()),
+            "table_counts": {
+                table: int(conn.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0])
+                for table in (
+                    "command_captures", "command_log", "raw_logs", "decision_traces",
+                    "telnet_capture_events", "research_sessions", "research_raw_observations",
+                    "unknown_lines", "knowledge_claims", "verification_ledger",
+                )
+            },
+        }
+        report["state_validation"] = {
+            "room_title_persisted": bool(report["character_state"].get("room_title")),
+            "room_area_persisted": bool(report["character_state"].get("room_area")),
+            "room_vnum_persisted": report["character_state"].get("room_vnum") is not None,
+        }
         return report
     except Exception as exc:
         report["status"] = "runner_error"
