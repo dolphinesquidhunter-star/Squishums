@@ -2819,11 +2819,11 @@ class BotOrchestrator:
                 if (
                     not after_state.get("in_combat")
                     and hasattr(self.equipment, "apply_best_known_loadout")
-                    and (
-                        (isinstance(re_res, dict) and bool(re_res.get("bag_upgrades")))
-                        or bool(self.db.get_kv("carried_bag_contents"))
-                    )
+                    and isinstance(re_res, dict)
+                    and bool(re_res.get("reevaluated"))
                 ):
+                    # Recheck ordinary inventory as well as bags: a level-up can make
+                    # an already-carried item newly eligible without any bag upgrade.
                     await self.equipment.apply_best_known_loadout()
             except Exception:
                 pass
