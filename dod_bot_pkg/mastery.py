@@ -224,9 +224,7 @@ class MasteryCoordinator:
             if str(r["origin_mob"] or "").strip()
         }
         kills_by_mob: dict[str, int] = {}
-        for kr in self.db.conn.execute(
-            "SELECT mob_name, COUNT(*) AS c FROM kill_history GROUP BY LOWER(mob_name)"
-        ).fetchall():
+        for kr in self.db.get_character_class_kill_counts():
             mlow = str(kr["mob_name"] or "").strip().lower()
             if mlow:
                 kills_by_mob[mlow] = kills_by_mob.get(mlow, 0) + int(kr["c"] or 0)
@@ -734,9 +732,7 @@ class MasteryCoordinator:
         cur_key = player_state.get("room_key")
         char_lvl = int(player_state["level"]) if player_state.get("level") is not None else None
         kills_by_mob: dict[str, int] = {}
-        for kr in self.db.conn.execute(
-            "SELECT mob_name, COUNT(*) AS c FROM kill_history GROUP BY LOWER(mob_name)"
-        ).fetchall():
+        for kr in self.db.get_character_class_kill_counts():
             kills_by_mob[str(kr["mob_name"]).strip().lower()] = int(kr["c"] or 0)
 
         rows = self.db.conn.execute(
