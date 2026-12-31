@@ -223,12 +223,12 @@ def response_confirms_item_handoff(
         if not match:
             continue
         obj = re.sub(
-            r"\\s+for\\s+[\\d,]+\\s+(?:copper|silver|electrum|gold|platinum)(?:\\s+coins?)?\\b.*$",
+            r"\s+for\s+[\d,]+\s+(?:copper|silver|electrum|gold|platinum)(?:\s+coins?)?\b.*$",
             "",
             match.group("object"),
             flags=re.IGNORECASE,
         ).strip(" ,;:")
-        obj = re.sub(r"^(?:a|an|the|some)\\s+", "", obj, flags=re.IGNORECASE)
+        obj = re.sub(r"^(?:a|an|the|some)\s+", "", obj, flags=re.IGNORECASE)
         obj_tokens = re.findall(r"[a-z0-9]+", obj.lower())
         if not obj_tokens or obj_tokens[0] in {
             "receipt", "bill", "note", "paper", "change", "coin", "coins",
