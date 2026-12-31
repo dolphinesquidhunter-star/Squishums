@@ -350,7 +350,7 @@ class TestBossEnginePart2(unittest.TestCase):
             consider_text="Lord Malakor is much tougher than you.",
             mob_level=40,
         )
-        self.db.set_kv("active_hunt_target", "Lord Malakor")
+        self.db.set_class_kv("active_hunt_target", "Lord Malakor")
 
         async def noop(_cmd: str) -> list[str]:
             return []
