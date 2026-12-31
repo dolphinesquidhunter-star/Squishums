@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       run_readonly_inspection:
-        description: "Authenticate, inspect live state, map the current room, and acquire the complete HLIST/HELP corpus when secrets are configured"
+        description: "Authenticate once, inspect/map, crawl HLIST/HELP through level 115, then run 15 minutes of BotBrain autonomous gameplay on the same socket"
         required: true
         type: boolean
         default: true
@@ -25,7 +25,7 @@ permissions:
 jobs:
   live-botbrain-test:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 120
     env:
       PYTHONUNBUFFERED: "1"
       DOD_MUD_HOST: tdod.org
@@ -43,7 +43,7 @@ jobs:
 
       - name: Run BotBrain Telnet live diagnostic
         run: |
-          python scripts/run_live_brain_test.py --db artifacts/dod_master.db
+          python scripts/run_live_brain_test.py --db artifacts/dod_master.db --autonomous-seconds 900
 
       - name: Upload live test report and SQLite evidence
         if: always()
