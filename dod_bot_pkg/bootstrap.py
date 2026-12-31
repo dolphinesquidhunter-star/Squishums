@@ -43,6 +43,7 @@ ORDERED_BOOTSTRAP_STEPS: tuple[str, ...] = (
     "starter_chest",
     "move_to_smithy",
     "starter_smithy",
+    "return_to_avatar",
     "set_recall",
     "practice_skills",
     "finalize",
@@ -239,7 +240,7 @@ class BootstrapManager:
         if self._has_baseline_gear(st):
             if bool(self.db.get_kv("bootstrap_started")):
                 next_s = self.next_pending_step()
-                if next_s in ("set_recall", "practice_skills", "finalize"):
+                if next_s in ("return_to_avatar", "set_recall", "practice_skills", "finalize"):
                     return True
             return False
 
@@ -598,6 +599,8 @@ class BootstrapManager:
             return await self._step_move_to_smithy()
         if step == "starter_smithy":
             return await self._step_starter_smithy()
+        if step == "return_to_avatar":
+            return await self._step_return_to_avatar()
         if step == "set_recall":
             return await self._step_set_recall()
         if step == "practice_skills":
@@ -838,6 +841,127 @@ class BootstrapManager:
             detail={"room_key": r_key, "title": title, "exits": sorted(exits)},
         )
         return {"step": "move_to_smithy", "status": "done", "summary": summary}
+
+    @staticmethod
+    def is_avatar_of_hilorex_room_match(title: str, text: str) -> bool:
+        """Require the named Avatar room; generic Hilorex mentions are not enough."""
+        hay = f"{title}\n{text}".lower()
+        return "avatar of hilorex" in hay and "smithy" not in hay
+
+    async def _step_return_to_avatar(self) -> dict[str, Any]:
+        """After Gurg grants the weapon, verify the route back to the Avatar.
+
+        The expected return path from the smithy is southwest to the renewable
+        chest room, then southwest again to the Avatar. The following leveling
+        plan uses the Avatar's observed upward/north exit and the live room graph
+        to find the western mob rooms; it must not fight inside the sanctuary.
+        """
+        lines = await self._look_room_lines()
+        r_key, title, text, exits = self._current_room_info(lines)
+
+        if self.is_avatar_of_hilorex_room_match(title, text):
+            summary = f"Confirmed return to Avatar of Hilorex at '{title}'."
+            self.db.upsert_bootstrap_step(
+                "return_to_avatar",
+                "done",
+                reason=summary,
+                reply_text=text[:400],
+                detail={"room_key": r_key, "title": title, "path": []},
+            )
+            return {"step": "return_to_avatar", "status": "done", "summary": summary}
+
+        path_taken: list[str] = []
+        for expected_hop in ("chest", "avatar"):
+            if self.is_smithy_room_match(title, text, exits):
+                direction = "southwest"
+                expected_room = "chest"
+            elif self.is_chest_room_match(title, text, exits):
+                direction = "southwest"
+                expected_room = "avatar"
+            else:
+                reason = (
+                    "return_to_avatar_route_mismatch:"
+                    f"got='{title}', exits={sorted(exits)}"
+                )
+                self.db.upsert_bootstrap_step(
+                    "return_to_avatar",
+                    "failed",
+                    reason=reason,
+                    reply_text=text[:500],
+                    detail={"path_taken": path_taken, "expected_next": expected_hop},
+                )
+                return {"step": "return_to_avatar", "status": "failed", "reason": reason}
+
+            if exits and direction not in exits:
+                reason = (
+                    f"return_to_avatar_missing_{direction}_exit:"
+                    f"room='{title}', exits={sorted(exits)}"
+                )
+                self.db.upsert_bootstrap_step(
+                    "return_to_avatar",
+                    "failed",
+                    reason=reason,
+                    reply_text=text[:500],
+                    detail={"path_taken": path_taken, "expected_next": expected_room},
+                )
+                return {"step": "return_to_avatar", "status": "failed", "reason": reason}
+
+            ok_move, moved_lines = await self._move_and_capture(direction)
+            path_taken.append(direction)
+            r_key, title, text, exits = self._current_room_info(moved_lines)
+            if not title and not moved_lines:
+                moved_lines = await self._look_room_lines()
+                r_key, title, text, exits = self._current_room_info(moved_lines)
+
+            if not ok_move:
+                reason = (
+                    f"return_to_avatar_move_failed:{direction}:"
+                    f"got='{title}', exits={sorted(exits)}"
+                )
+                self.db.upsert_bootstrap_step(
+                    "return_to_avatar",
+                    "failed",
+                    reason=reason,
+                    reply_text="\n".join(moved_lines)[:500],
+                    detail={"path_taken": path_taken, "expected_next": expected_room},
+                )
+                return {"step": "return_to_avatar", "status": "failed", "reason": reason}
+
+            if expected_room == "chest" and not self.is_chest_room_match(title, text, exits):
+                reason = f"return_to_avatar_expected_chest_after_southwest:got='{title}'"
+                self.db.upsert_bootstrap_step(
+                    "return_to_avatar",
+                    "failed",
+                    reason=reason,
+                    reply_text="\n".join(moved_lines)[:500],
+                    detail={"path_taken": path_taken},
+                )
+                return {"step": "return_to_avatar", "status": "failed", "reason": reason}
+            if expected_room == "avatar" and not self.is_avatar_of_hilorex_room_match(title, text):
+                reason = f"return_to_avatar_expected_avatar_after_southwest:got='{title}'"
+                self.db.upsert_bootstrap_step(
+                    "return_to_avatar",
+                    "failed",
+                    reason=reason,
+                    reply_text="\n".join(moved_lines)[:500],
+                    detail={"path_taken": path_taken},
+                )
+                return {"step": "return_to_avatar", "status": "failed", "reason": reason}
+
+        summary = f"Returned to Avatar of Hilorex via {' -> '.join(path_taken)}."
+        self.db.upsert_bootstrap_step(
+            "return_to_avatar",
+            "done",
+            reason=summary,
+            reply_text=text[:500],
+            detail={"room_key": r_key, "title": title, "path": path_taken, "exits": sorted(exits)},
+        )
+        return {
+            "step": "return_to_avatar",
+            "status": "done",
+            "summary": summary,
+            "detail": {"room_key": r_key, "title": title, "path": path_taken, "exits": sorted(exits)},
+        }
 
     async def _confirm_weapon_skill_in_help(self, weapon_type: Optional[str]) -> Optional[str]:
         if not weapon_type:
