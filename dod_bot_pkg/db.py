@@ -11315,7 +11315,7 @@ class BotDatabase:
             )
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(level) DO UPDATE SET
-                xp_needed = MAX(level_xp_curve.xp_needed, excluded.xp_needed),
+                xp_needed = excluded.xp_needed,
                 xp_cur_seen = COALESCE(excluded.xp_cur_seen, level_xp_curve.xp_cur_seen),
                 xp_gained_total = excluded.xp_gained_total,
                 observed_xp_per_hour = CASE
