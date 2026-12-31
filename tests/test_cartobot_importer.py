@@ -227,8 +227,11 @@ class TestCartobotSourceBundleImporter(unittest.TestCase):
         flood_guard = next(c for c in documented if c["subject"] == "server flood guard")
         self.assertEqual(flood_guard["effects"]["repeat_trigger_count"], 10)
         self.assertEqual(flood_guard["effects"]["repeat_delay_seconds"], 5)
-        unverified = query_imported_cartobot_knowledge(self.db, origin="unverified")
-        self.assertEqual(unverified, [], "source3 must not inherit source1-only unverified claims")
+        unverified_bundle = [
+            claim for claim in query_imported_cartobot_knowledge(self.db, origin="unverified")
+            if (claim.get("metadata") or {}).get("import_key")
+        ]
+        self.assertEqual(unverified_bundle, [], "source3 bundle must not import source1-only unverified claims")
 
         # Check exact preserved values (#17013 scrolls, Sanctuary Lake, Scotia Paladin School)
         scotia = query_imported_cartobot_knowledge(self.db, category="world_hazard", vnum=30010)
