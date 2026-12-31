@@ -249,6 +249,7 @@ class DynamicNeedsAssessmentTests(unittest.TestCase):
             self.assertEqual(initial_needs["gear_action"], "hilorex_opportunistic")
             self.assertEqual(initial_needs["recommended_goal"], "gear_up")
             self.assertGreaterEqual(boot._effective_step_timeout("starter_smithy"), 90.0)
+            self.assertGreaterEqual(boot._effective_step_timeout("starter_chest"), 180.0)
 
             orch.start("#botstart")
             saw_leveling = False
