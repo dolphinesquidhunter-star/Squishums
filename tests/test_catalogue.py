@@ -336,5 +336,40 @@ class TestCatalogue(unittest.TestCase):
         self.assertNotIn("Unrated Frontier", {row["area"] for row in after_failure_cooldown})
 
 
+
+    def test_lowest_coverage_sweep_uses_reachable_cartobot_route(self) -> None:
+        gate = CommandGate(self.db, lambda c: asyncio.sleep(0, result=[]), clock=self.clock)
+        surv = SurvivalPlanner(self.db, gate, clock=self.clock)
+        cat = CatalogueManager(self.db, gate, surv, clock=self.clock)
+        start_key = self.db.upsert_room(100, "Start Room", "Hobgoblin Keep", visited=True)
+        self.db.upsert_area("Hobgoblin Keep", "Rec=1-5", rec_min_level=1, rec_max_level=5)
+        self.db.upsert_area("Connected Area", "Rec=1-5", rec_min_level=1, rec_max_level=5)
+        self.db.upsert_area("Isolated Area", "Rec=1-5", rec_min_level=1, rec_max_level=5)
+        self.db.update_character_vitals(
+            char_name="Testi",
+            class_name="Angel",
+            level=2,
+            room_key=start_key,
+            room_vnum=100,
+            room_title="Start Room",
+            room_area="Hobgoblin Keep",
+        )
+        self.db.upsert_cartobot_room(vnum=100, name="Start Room", area="Hobgoblin Keep")
+        self.db.upsert_cartobot_room(vnum=101, name="Connected Room", area="Connected Area")
+        self.db.upsert_cartobot_room(vnum=200, name="Isolated Room", area="Isolated Area")
+        self.db.upsert_cartobot_exit(from_vnum=100, direction="east", to_vnum=101)
+        cat.refresh_catalogue_coverage = lambda **kwargs: {
+            "areas": [
+                {"area": "Connected Area", "kills_logged": 0, "mobs_with_drops_logged": 0, "items_known": 0, "mobs_known": 2},
+                {"area": "Isolated Area", "kills_logged": 0, "mobs_with_drops_logged": 0, "items_known": 0, "mobs_known": 2},
+            ]
+        }
+
+        selected = cat.get_lowest_coverage_areas(level=2, exclude_danger=True, limit=5)
+        self.assertEqual([row["area"] for row in selected], ["Connected Area"])
+        self.assertEqual(selected[0]["path"], [("east", "101::Connected Room::Connected Area")])
+        self.assertTrue(selected[0]["uses_cartobot"])
+        self.assertEqual(cat.get_lowest_coverage_areas(level=2, limit=0), [])
+
 if __name__ == "__main__":
     unittest.main()
