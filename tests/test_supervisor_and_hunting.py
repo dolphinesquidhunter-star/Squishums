@@ -148,7 +148,7 @@ class TestSupervisorAndHunting(unittest.TestCase):
         pick = asyncio.run(hunting.pick_target(st))
         self.assertTrue(pick["found"])
         self.assertIn("hobgoblin sentry", pick["mob_name"].lower())
-        self.assertIn("hobgoblin sentry", str(self.db.get_kv("active_hunt_target") or "").lower())
+        self.assertIn("hobgoblin sentry", str(self.db.get_class_kv("active_hunt_target") or "").lower())
         self.assertIn("consider sentry", sent)
 
         excl_reasons = {e["mob_name"]: e["reason"] for e in pick["excluded"]}
