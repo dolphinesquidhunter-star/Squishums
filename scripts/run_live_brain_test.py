@@ -411,10 +411,9 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
             {},
         )
         observed_look_lines = list(look_result.get("plain_lines") or [])
-        room_key = await brain.mapper.sync_current_room(
-            current_area=observed_area,
-            observed_lines=observed_look_lines,
-        )
+        # WorldMapper owns its LOOK capture and parser; pass only its supported
+        # area hint rather than a pre-captured line argument it does not accept.
+        room_key = await brain.mapper.sync_current_room(current_area=observed_area)
         # Some live prompt/ANSI variants omit a parseable room VNUM even
         # though the LOOK text unambiguously names one of the four Academy
         # rooms. Preserve that verified room identity so fresh-character
