@@ -113,6 +113,23 @@ class TestEfficiencyPart1(unittest.TestCase):
         self.db.record_kill("a noxp wisp", room, 4200, "Vale", xp_gained=0, time_to_kill_sec=2.0)
         self.db.record_perf_metric("travel", 120.0, area="Vale", command="north")
         self.db.record_mob_zero_xp("a noxp wisp", 10)
+        # Pre-class-attribution rows stay NULL and must not be claimed by the
+        # currently active class after the migration.
+        self.db.conn.execute(
+            """INSERT INTO kill_history
+               (ts, mob_name, room_key, room_vnum, area, xp_gained, time_to_kill_sec,
+                damage_taken, mob_alignment, char_key, player_level, class_key)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)""",
+            ("2026-12-30T00:00:00+00:00", "legacy classless rat", room, 4200,
+             "Vale", 9999, 1.0, 0, None, "alden", 10),
+        )
+        self.db.conn.execute(
+            """INSERT INTO perf_metrics
+               (ts, metric_type, duration_sec, area, target, command, detail_json, char_key, class_key)
+               VALUES (?, 'travel', 5000.0, 'Vale', NULL, 'legacy', '{}', 'alden', NULL)""",
+            ("2026-12-30T00:00:00+00:00",),
+        )
+        self.db.conn.commit()
         self.db.set_kv("mob_align_deltas", {"a test rat": -15})
 
         self.db.switch_active_character_snapshot("Beryl")
