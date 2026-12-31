@@ -330,7 +330,9 @@ class DevResearchAndPhaseTransitionTests(unittest.TestCase):
                 self.assertEqual(exp["status"], "completed")
                 self.assertEqual(exp["provenance"], "verified_mechanic")
 
-                # Unexpected disconnect triggers auto-reconnect & re-authentication
+                # Same research session must reconnect even while the autonomous
+                # orchestrator is active; unrelated/new transports remain forbidden.
+                brain.orchestrator.start("test_reconnect_in_progress")
                 prev_conns = server.connections
                 server.force_drop_all()
                 await asyncio.sleep(0.05)
@@ -338,6 +340,8 @@ class DevResearchAndPhaseTransitionTests(unittest.TestCase):
                 self.assertTrue(reconnected)
                 self.assertGreater(server.connections, prev_conns)
                 self.assertGreaterEqual(session.reconnect_count, 1)
+                self.assertEqual(brain.active_transport_mode(), "dev_telnet_research")
+                brain.orchestrator.stop("test_reconnect_complete", kill_switch=False)
 
                 # `#botstop` blocks research commands via CommandGate enforcement
                 brain.engage_botstop("test_safety_stop")
