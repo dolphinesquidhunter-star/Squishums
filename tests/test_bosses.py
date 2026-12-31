@@ -147,6 +147,22 @@ class TestBossEnginePart2(unittest.TestCase):
         self.db.update_character_vitals(class_name="Ranger", level=1)
         self.assertEqual(bosses.compute_effective_mob_kill_level("a test dragon"), 20)
 
+    def test_ankheg_xp_measurement_does_not_cross_character_class(self) -> None:
+        async def transport(_cmd: str) -> list[str]:
+            return []
+
+        self.db.update_character_vitals(
+            char_name="Kael", class_name="Warrior", level=30, hp_cur=300, hp_max=300
+        )
+        self.db.record_kill("Ankheg", None, None, "Dragon Spire", xp_gained=700, time_to_kill_sec=12.0)
+        gate = CommandGate(self.db, transport, clock=self.clock)
+        survival = SurvivalPlanner(self.db, gate, clock=self.clock)
+        bosses = BossEngine(self.db, gate, survival, clock=self.clock)
+        self.assertEqual(bosses.measure_ankheg_xp_per_kill(), 700.0)
+
+        self.db.update_character_vitals(char_name="Kael", class_name="Ranger", level=30)
+        self.assertIsNone(bosses.measure_ankheg_xp_per_kill())
+
     def test_combat_history_isolated_by_character_and_class(self) -> None:
         self.db.update_character_vitals(
             char_name="Kael", class_name="Warrior", level=30, hp_cur=300, hp_max=300
