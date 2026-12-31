@@ -191,7 +191,7 @@ CONSUMABLE_NOEFFECT_RE = re.compile(
 SHOP_BUY_CONFIRM_RE = re.compile(
     # In a shop buy-command context, delivery language confirms the requested
     # item was handed over. Quest handoffs use the separate quest execution path.
-    r"\\b(?:you\\s+buy|hands\\s+you|gives\\s+you|you\\s+receive)\\b",
+    r"\b(?:you\s+buy|hands\s+you|gives\s+you|you\s+receive)\b",
     re.IGNORECASE,
 )
 SHOP_BUY_REFUSE_RE = re.compile(
