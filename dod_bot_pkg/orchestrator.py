@@ -1914,20 +1914,30 @@ class BotOrchestrator:
                             if callable(refresh_score):
                                 wallet_updates = await refresh_score(force=True)
                                 buy_out["wallet_reconciled"] = "total_copper" in wallet_updates
-                        id_res = await self.equipment.identify_item(kw, item_name_hint=item_name)
-                        eq_target = id_res.get("item_key") or item_name
-                        eq_res = await self.equipment.equip_if_upgrade(
-                            kw,
-                            eq_target,
-                            verify_score=(player_state.get("hitroll") is not None),
-                        )
-                        outcome = {
-                            "gear_run": True,
-                            "source_type": "shop",
-                            "buy": buy_out,
-                            "identify": id_res,
-                            "equip": eq_res,
-                        }
+                        inventory_check = await self.equipment.verify_inventory_item(item_name, kw)
+                        if not inventory_check.get("verified"):
+                            outcome = {
+                                "gear_run": False,
+                                "reason": "purchase_confirmed_inventory_unverified",
+                                "buy": buy_out,
+                                "inventory": inventory_check,
+                            }
+                        else:
+                            id_res = await self.equipment.identify_item(kw, item_name_hint=item_name)
+                            eq_target = id_res.get("item_key") or item_name
+                            eq_res = await self.equipment.equip_if_upgrade(
+                                kw,
+                                eq_target,
+                                verify_score=(player_state.get("hitroll") is not None),
+                            )
+                            outcome = {
+                                "gear_run": True,
+                                "source_type": "shop",
+                                "buy": buy_out,
+                                "inventory": inventory_check,
+                                "identify": id_res,
+                                "equip": eq_res,
+                            }
                     else:
                         outcome = {
                             "gear_run": False,
