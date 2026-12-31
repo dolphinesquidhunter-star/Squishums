@@ -116,6 +116,37 @@ class TestBossEnginePart2(unittest.TestCase):
         self.assertEqual(danger.expected_burst, 110)
         self.assertTrue(any("area_mobiles:Deadly" in r for r in danger.reasons))
 
+    def test_shared_mob_counters_do_not_change_personal_kill_level(self) -> None:
+        self.db.update_character_vitals(
+            char_name="Kael", class_name="Warrior", level=30, hp_cur=300, hp_max=300
+        )
+        self.db.upsert_mob(
+            name="a test dragon",
+            mob_level=20,
+            consider_text="a test dragon is about your level.",
+        )
+        # Simulate substantial aggregate outcomes written by another character
+        # or imported historical data, including a derived global kill_level.
+        self.db.update_mob_combat_history(
+            "a test dragon", wins_delta=30, flees_delta=20, deaths_delta=10, kill_level=40
+        )
+        bosses = BossEngine(self.db, None, None, clock=self.clock)
+        self.assertEqual(bosses.compute_effective_mob_kill_level("a test dragon"), 20)
+        danger = bosses.compute_mob_danger("a test dragon", area="Unknown Area")
+        self.assertEqual(danger.deaths, 0)
+        self.assertEqual(danger.flees, 0)
+        self.assertEqual(danger.victories, 0)
+
+        # A personal death changes only this character/class's computed level.
+        self.db.insert_boss_fight(
+            mob_name="a test dragon", outcome="death", clock_ts=1_750_000_000.0,
+            player_level=30, player_max_hp=300, gear_score=100.0,
+            max_burst=0, round_damages=[], rounds=1,
+        )
+        self.assertEqual(bosses.compute_effective_mob_kill_level("a test dragon"), 22)
+        self.db.update_character_vitals(class_name="Ranger", level=1)
+        self.assertEqual(bosses.compute_effective_mob_kill_level("a test dragon"), 20)
+
     def test_combat_history_isolated_by_character_and_class(self) -> None:
         self.db.update_character_vitals(
             char_name="Kael", class_name="Warrior", level=30, hp_cur=300, hp_max=300
