@@ -90,3 +90,12 @@ The live workflow had duplicate `paths:` keys under `pull_request`. GitHub recor
 **Regression coverage:** Added an orchestrator test that places the character in room 1732 with `starter_chest_processed=true` and `starter_chest_empty_verified=false`, then asserts the smithy action is selected. Commits: `3423703d1a667fa85f0dd41a1afc4276150d5ceb` and `309c5aa944384e4b0584fd869cf2f9109819a6b1`.
 
 **Live status:** This source-level defect is repaired, but the new regression test and live gameplay still require a completed GitHub Actions run and artifact inspection.
+
+
+## LIVE-017 — Live test run canceled before execution
+
+**Evidence:** GitHub Actions run 52908702297 (Live BotBrain Telnet Test, run #77) is `completed/cancelled` and contains zero jobs. No Testi commands were executed by this attempt. The two older queued runs #83 and #202 are now terminal failures, not active blockers.
+
+**Action:** A new commit to this branch records this event and triggers a fresh live workflow attempt. The next run must be inspected for job assignment, successful Testi authentication, command transcript, starter-chest pickup/wear results, smithy progression, and autonomous-loop execution. No live pass is claimed until those artifacts are inspected.
+
+**Status:** RE-LAUNCH TRIGGERED; live execution pending.
