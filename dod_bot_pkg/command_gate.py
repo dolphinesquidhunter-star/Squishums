@@ -455,6 +455,12 @@ class CommandGate:
         reason, _ = self._evaluate_exit_gate(cmd_norm, respect_cooldown=True)
         return reason
 
+    def _unconfirmed_store_key(self) -> str:
+        state = self.db.get_character_state()
+        char_name = str(state.get("char_name") or "").strip().lower() or "__unassigned__"
+        class_name = str(state.get("class_name") or "").strip().lower() or "__unassigned__"
+        return f"command_gate_unconfirmed:{char_name}:{class_name}"
+
     def _record_unconfirmed_transport(
         self,
         display_cmd: str,
@@ -464,10 +470,15 @@ class CommandGate:
         started_ts: float,
         raw_seq_start: Optional[int],
         unknown_before: Optional[int],
+        pre_state: Optional[dict[str, Any]],
         reason: str,
     ) -> None:
         cd_sec = self._apply_failure_cooldown(cd_key, self._clock())
         self._unconfirmed_fingerprints[cmd_norm] = fp
+        pending = self.db.get_kv(self._unconfirmed_store_key(), {})
+        pending_map = dict(pending) if isinstance(pending, dict) else {}
+        pending_map[cmd_norm] = list(fp)
+        self.db.set_kv(self._unconfirmed_store_key(), pending_map)
         self.db.log_command_outcome(
             display_cmd,
             fp,
@@ -480,7 +491,7 @@ class CommandGate:
             cd_key=cd_key,
             outcome="unconfirmed",
             lines=[],
-            pre_state=None,
+            pre_state=pre_state,
             started_ts=started_ts,
             failure_reason=reason,
             raw_seq_start=raw_seq_start,
@@ -523,7 +534,12 @@ class CommandGate:
             )
             raise FailedActionError("failed_action: kill switch active")
 
+        pending_store = self.db.get_kv(self._unconfirmed_store_key(), {})
+        pending_map = dict(pending_store) if isinstance(pending_store, dict) else {}
+        pending_raw = pending_map.get(cmd_norm)
         pending_unconfirmed_fp = self._unconfirmed_fingerprints.get(cmd_norm)
+        if pending_unconfirmed_fp is None and isinstance(pending_raw, (list, tuple)):
+            pending_unconfirmed_fp = tuple(pending_raw)
         if pending_unconfirmed_fp is not None:
             if pending_unconfirmed_fp == fp:
                 msg = "Previous transport outcome is unconfirmed; refresh state before retrying this command"
@@ -537,6 +553,8 @@ class CommandGate:
                 )
                 raise FailedActionError(f"failed_action: {msg}")
             self._unconfirmed_fingerprints.pop(cmd_norm, None)
+            pending_map.pop(cmd_norm, None)
+            self.db.set_kv(self._unconfirmed_store_key(), pending_map)
 
         if self.is_locked_out():
             rem = round(self._lockout_until - now, 1)
@@ -654,13 +672,13 @@ class CommandGate:
             lines = await self._transport_send(cmd_clean)
         except asyncio.CancelledError:
             self._record_unconfirmed_transport(
-                display_cmd, cmd_norm, cd_key, fp, now, raw_seq_start, unknown_before,
+                display_cmd, cmd_norm, cd_key, fp, now, raw_seq_start, unknown_before, pre_state,
                 "transport_cancelled_after_dispatch",
             )
             raise
         except Exception:
             self._record_unconfirmed_transport(
-                display_cmd, cmd_norm, cd_key, fp, now, raw_seq_start, unknown_before,
+                display_cmd, cmd_norm, cd_key, fp, now, raw_seq_start, unknown_before, pre_state,
                 "transport_exception_outcome_unknown",
             )
             raise FailedActionError(
@@ -668,7 +686,7 @@ class CommandGate:
             )
         if not lines:
             self._record_unconfirmed_transport(
-                display_cmd, cmd_norm, cd_key, fp, now, raw_seq_start, unknown_before,
+                display_cmd, cmd_norm, cd_key, fp, now, raw_seq_start, unknown_before, pre_state,
                 "empty_response_outcome_unknown",
             )
             raise FailedActionError(
