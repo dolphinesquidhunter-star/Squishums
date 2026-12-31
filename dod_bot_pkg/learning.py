@@ -861,7 +861,7 @@ class LearningEngine:
             rotation_head = plan.combat_actions[0].command_template if plan.combat_actions else None
 
         # Check recent logs for declining XP -> recommend repeat-kill variety cycle if not set
-        variety_target = self.db.get_kv("variety_cycle_recommended_for")
+        variety_target = self.db.get_class_kv("variety_cycle_recommended_for")
         cur_m = (
             self.db.get_zone_metrics(current_area or self.db.get_character_state().get("room_area") or "")
         )
