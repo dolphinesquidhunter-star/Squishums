@@ -1233,6 +1233,15 @@ class BotOrchestrator:
         """Execute the mapped starter chest/smithy routine at its verified room VNUM."""
         if self.equipment is None or self.is_stopped() or player_state.get("in_combat"):
             return None
+        if self.supervisor is not None:
+            if self.supervisor.mode in ("BLOCKED", "RECOVERING"):
+                return None
+            try:
+                recovery = self.supervisor.evaluate_recovery_needed(player_state)
+                if recovery.get("needs_recovery"):
+                    return None
+            except Exception:
+                return None
         try:
             level = int(player_state.get("level") or 0)
             room_vnum = int(player_state.get("room_vnum") or 0)
