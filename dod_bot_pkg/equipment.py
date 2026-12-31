@@ -370,6 +370,36 @@ def normalize_wear_slot(wear_location: Optional[str], item_type: Optional[str] =
     return None
 
 
+# Verified identify-spell facts supplied for the renewable starter chest.
+STARTER_CHEST_IDENTIFY_FACTS = {
+    'leather leggings': ('armor', 'legs', 3, 2, {}),
+    'a leather belt': ('armor', 'waist', 2, 2, {'constitution': 1, 'special_properties': 'magic'}),
+    'a necklace of protection': ('armor', 'neck', 1, 2, {}),
+    'a medallion of defense': ('armor', 'neck', 1, 2, {}),
+    'a pair of leather gloves': ('armor', 'hands', 1, 2, {}),
+    'a plain basinet': ('armor', 'head', 2, 2, {'intelligence': 1, 'special_properties': 'magic'}),
+    'a fine fur cloak': ('armor', 'about', 2, 1, {}),
+    'a pair of soft leather boots': ('armor', 'feet', 1, 3, {'moves': 100, 'special_properties': 'magic'}),
+    'a bracelet of defense': ('armor', 'wrist', 2, 2, {}),
+    'an iron breastplate': ('armor', 'body', 5, 2, {}),
+    'the visor of hilorex': ('armor', 'eyes', 1, 2, {'intelligence': 1, 'wisdom': 1, 'special_properties': 'magic'}),
+    'the eye of hilorex': ('light', 'light', 1, 0, {'save_vs_spell': -1, 'special_properties': 'glow magic'}),
+}
+
+def persist_starter_identify_facts(db: BotDatabase, item_name: str) -> bool:
+    facts = STARTER_CHEST_IDENTIFY_FACTS.get(item_name.strip().lower())
+    if facts is None:
+        return False
+    item_type, slot, weight, armor, extras = facts
+    item_key = db.upsert_item(
+        name=item_name, keywords=item_name.lower(), item_type=item_type,
+        wear_location=slot, special_properties=extras.get('special_properties'),
+        weight=weight, value=0, level=1,
+        stats=[(key, str(value)) for key, value in extras.items() if key != 'special_properties'] + [('armor', str(armor))],
+        source='newbie chest identify supplied by user', increment_seen=False, needs_review=False,
+    )
+    return bool(db.get_item_with_stats(item_key))
+
 class EquipmentManager:
     """Fact-based equipment scorer, restrictor, auto-equipper, and inventory planner."""
 
@@ -3423,6 +3453,8 @@ class EquipmentManager:
                 increment_seen=True,
             )
             recorded_keys.append(item_key)
+            # Persist supplied identify facts before equipment scoring.
+            persist_starter_identify_facts(self.db, item_name)
             if not self.is_identify_capable():
                 self.db.enqueue_identify_item(
                     item_key, item_name, cands[0], source="newbie chest"
