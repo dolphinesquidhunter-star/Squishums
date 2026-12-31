@@ -2262,3 +2262,25 @@ Next trace: quest execution's other completion paths (kill/fetch/visit/speak/col
 - SurvivalPlanner has an explicit hunger priority chain: inventory food, safe floor food, Avatar of Hilorex, local affordable shop food (12 copper cap), create-food skill, cooked body part, then safe remote resupply. Local shop offers are limited to the current room and safe verified one-step neighbors; remote resupply depends on known shop_items and room/exit knowledge.
 - Shopkeeper relationships are represented in shops/shop_items and populated by CatalogueManager.catalogue_shop after a live 'list' command. A shop record alone is not evidence the NPC can be reached or that the listed stock is current; verify the room key, safe route, current list and successful purchase.
 - Continue auditing how the crawler/planner discovers wandering sellers (including Theodore Dobbins), whether their location and stock observations expire, and whether a previously seen seller can be reacquired without repeating a full crawl.
+
+
+## Batch 45 — December 30, 2026: close remaining remote purchase bypasses and audit seller freshness
+
+### F-044-01 scope expansion — direct remote shop purchases bypassed the confirmation helper
+
+Follow-up trace found the same fail-open purchase accounting in resupply_remote_needs: remote water, healing-scroll and light branches called CommandGate.send('buy ...') directly and treated outcome='ok' as purchase confirmation; remote food already used execute_buy_exact but did not reject a matched refusal response before debiting. These paths could still debit funds, increment healing stock, or proceed to drink/equip without an affirmative purchase line. PR #49 now routes remote water/heal/light through execute_buy_exact and rejects explicit refusal text in all remote shop branches, including food. Its integration regression exercises water, food, heal and light with ambiguous 'Ok.' replies and asserts no debit, drink/eat/hold follow-up, phantom consumable, or equipped light.
+
+**Current PR #49 head:** f7d7a5ba9910cb296a346c0d7673ebee3a559d00. Open, draft, unmerged. Exact-head workflow run not found at recorded check; tests remain unexecuted/unverified. The earlier PR #49 description has been expanded to cover all these bypasses.
+
+### F-045-01 — Shop inventory/location records can be stale for wandering sellers
+
+**Severity:** S3 Medium (progression reliability) | **Evidence:** Static source trace + user-reported game mechanic.
+
+**Sources:** dod_bot_pkg/catalogue.py, CatalogueManager.catalogue_shop; dod_bot_pkg/db.py, upsert_shop/upsert_shop_item; dod_bot_pkg/survival.py, _local_affordable_food_offers and find_nearest_resupply_destination/resupply_remote_needs.
+
+**Confirmed code behavior:** catalogue_shop stores the seller name, room key and parsed shop list; shop/shop_item records have updated_at timestamps. The local/remote resupply queries use saved shop_items and room keys but do not filter by observation age, require the recorded seller to be present in the current room, or refresh 'list' at the destination before attempting a purchase. The remote route then attempts buy directly. A successful prior catalogue can therefore remain a candidate indefinitely after a wandering seller moves or stock changes. PR #49's explicit purchase confirmation prevents phantom purchases but does not solve stale-location routing.
+
+**User-reported mechanic (not independently live-verified in this batch):** Theodore Dobbins is a wandering Knat shopkeeper. Treat his location as a last-seen observation, not a permanent shop location.
+
+**Suggested fix:** Persist seller last-seen timestamp and source room; apply a conservative TTL to wandering-seller room/stock data; on arrival confirm the seller is actually present and refresh 'list' before using cached prices/stock. If absent or stock changed, update the observation and search alternate known rooms instead of repeatedly targeting the stale room. Add tests for seller movement, stale stock, absent seller, refreshed price/currency, and safe fallback.
+
