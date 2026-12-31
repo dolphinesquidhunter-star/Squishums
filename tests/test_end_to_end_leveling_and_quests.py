@@ -704,7 +704,6 @@ class TestMultiStepQuestPersistenceAndRiddles(unittest.IsolatedAsyncioTestCase):
                 status="pending",
                 objective_type="item",
                 target_item="token",
-                target_npc="Elder Bram",
                 target_area="Misty Woods",
                 quest_type="fetch_item",
                 source_type="clerk",
