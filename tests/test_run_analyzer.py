@@ -85,6 +85,7 @@ class TestRunAnalyzerAndTacticalTuning(unittest.TestCase):
 
         self.db.update_character_vitals(char_name="Beryl", class_name="Ranger", level=10,
             xp_cur=90000, gold=90, total_copper=9000)
+        self.db.log_command_outcome("kill stranger", ("kill",), "failed", error_detail="wrong_character")
         self.db.insert_combat_log(mob_name="an orc thief",
             room_key="1608::Courtyard::Hobgoblin Keep", room_vnum=1608, area="Hobgoblin Keep",
             actions=["kill orc"], damage_dealt_events=4, damage_taken=1, resource_type="mana",
