@@ -3625,6 +3625,7 @@ class BotDatabase:
             self._migrate_consumables_columns()
             self._migrate_shop_items_columns()
             self._migrate_mob_encounters_columns()
+            self._migrate_character_run_evidence()
             self._migrate_mob_spawns_columns()
             self._migrate_knowledge_tables()
             self._migrate_discovery_tables()
@@ -3836,6 +3837,15 @@ class BotDatabase:
                 now_iso,
             ),
         )
+        state = self.get_character_state()
+        char_name = str(state.get("char_name") or "").strip()
+        class_name = str(state.get("class_name") or "").strip()
+        encounter_columns = {row["name"] for row in self.conn.execute("PRAGMA table_info(mob_encounters)").fetchall()}
+        if {"char_key", "class_key"}.issubset(encounter_columns):
+            self.conn.execute(
+                "UPDATE mob_encounters SET char_key = ?, class_key = ? WHERE id = ?",
+                (char_name.lower() if char_name else None, class_name.lower() if class_name else None, int(cur.lastrowid)),
+            )
         if commit:
             self.conn.commit()
         return int(cur.lastrowid)
@@ -4173,6 +4183,28 @@ class BotDatabase:
                     ),
                 )
 
+    def _migrate_character_run_evidence(self) -> None:
+        """Attribute combat, command, and raw output evidence to its active identity."""
+        for table in ("mob_encounters", "combat_logs", "command_log", "raw_logs"):
+            existing = {
+                row["name"] for row in self.conn.execute(f"PRAGMA table_info({table})").fetchall()
+            }
+            for column in ("char_key", "class_key"):
+                if column not in existing:
+                    self.conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} TEXT")
+        self.conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_mob_encounters_character_class ON mob_encounters(char_key, class_key, utc_epoch, id)"
+        )
+        self.conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_combat_logs_character_class ON combat_logs(char_key, class_key, id)"
+        )
+        self.conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_command_log_character_class ON command_log(char_key, class_key, id)"
+        )
+        self.conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_raw_logs_character_class ON raw_logs(char_key, class_key, id)"
+        )
+
     def _migrate_mob_spawns_columns(self) -> None:
         existing = {
             row["name"]
@@ -4328,8 +4360,33 @@ class BotDatabase:
             """,
             (utc_now_iso(), raw_ansi, plain_text, 1 if is_prompt else 0, parsed_kind),
         )
+        state = self.get_character_state()
+        char_name = str(state.get("char_name") or "").strip()
+        class_name = str(state.get("class_name") or "").strip()
+        raw_columns = {row["name"] for row in self.conn.execute("PRAGMA table_info(raw_logs)").fetchall()}
+        if {"char_key", "class_key"}.issubset(raw_columns):
+            self.conn.execute(
+                "UPDATE raw_logs SET char_key = ?, class_key = ? WHERE id = ?",
+                (char_name.lower() if char_name else None, class_name.lower() if class_name else None, int(cur.lastrowid)),
+            )
         self.conn.commit()
         return int(cur.lastrowid)
+
+    def get_character_raw_logs(self, limit: int = 100, *, newest_first: bool = True) -> list[dict[str, Any]]:
+        state = self.get_character_state()
+        char_name = str(state.get("char_name") or "").strip()
+        class_name = str(state.get("class_name") or "").strip()
+        if not char_name or not class_name:
+            return []
+        columns = {row["name"] for row in self.conn.execute("PRAGMA table_info(raw_logs)").fetchall()}
+        if not {"char_key", "class_key"}.issubset(columns):
+            return []
+        order = "DESC" if newest_first else "ASC"
+        rows = self.conn.execute(
+            f"SELECT * FROM raw_logs WHERE char_key = ? AND class_key = ? ORDER BY id {order} LIMIT ?",
+            (char_name.lower(), class_name.lower(), int(limit)),
+        ).fetchall()
+        return [dict(row) for row in rows]
 
     def log_unknown_line(
         self,
@@ -4424,17 +4481,37 @@ class BotDatabase:
             ) VALUES (?, ?, ?, ?, ?, ?, ?)
             """,
             (
-                utc_now_iso(),
-                command,
-                json.dumps(list(fingerprint)),
-                outcome,
-                response_excerpt,
-                cooldown_seconds,
-                error_detail,
+                utc_now_iso(), command, json.dumps(list(fingerprint)), outcome,
+                response_excerpt, cooldown_seconds, error_detail,
             ),
         )
+        state = self.get_character_state()
+        char_name = str(state.get("char_name") or "").strip()
+        class_name = str(state.get("class_name") or "").strip()
+        command_columns = {row["name"] for row in self.conn.execute("PRAGMA table_info(command_log)").fetchall()}
+        if {"char_key", "class_key"}.issubset(command_columns):
+            self.conn.execute(
+                "UPDATE command_log SET char_key = ?, class_key = ? WHERE id = ?",
+                (char_name.lower() if char_name else None, class_name.lower() if class_name else None, int(cur.lastrowid)),
+            )
         self.conn.commit()
         return int(cur.lastrowid)
+
+    def get_character_command_logs(self, limit: int = 50, *, newest_first: bool = True) -> list[dict[str, Any]]:
+        state = self.get_character_state()
+        char_name = str(state.get("char_name") or "").strip()
+        class_name = str(state.get("class_name") or "").strip()
+        if not char_name or not class_name:
+            return []
+        columns = {row["name"] for row in self.conn.execute("PRAGMA table_info(command_log)").fetchall()}
+        if not {"char_key", "class_key"}.issubset(columns):
+            return []
+        order = "DESC" if newest_first else "ASC"
+        rows = self.conn.execute(
+            f"SELECT * FROM command_log WHERE char_key = ? AND class_key = ? ORDER BY id {order} LIMIT ?",
+            (char_name.lower(), class_name.lower(), int(limit)),
+        ).fetchall()
+        return [dict(row) for row in rows]
 
     def get_food_items(self) -> list[dict[str, Any]]:
         rows = self.conn.execute("SELECT * FROM food_items ORDER BY name ASC").fetchall()
@@ -9504,6 +9581,15 @@ class BotDatabase:
                 notes,
             ),
         )
+        state = self.get_character_state()
+        char_name = str(state.get("char_name") or "").strip()
+        class_name = str(state.get("class_name") or "").strip()
+        combat_columns = {row["name"] for row in self.conn.execute("PRAGMA table_info(combat_logs)").fetchall()}
+        if {"char_key", "class_key"}.issubset(combat_columns):
+            self.conn.execute(
+                "UPDATE combat_logs SET char_key = ?, class_key = ? WHERE id = ?",
+                (char_name.lower() if char_name else None, class_name.lower() if class_name else None, int(cur.lastrowid)),
+            )
         self.conn.commit()
         return int(cur.lastrowid)
 
