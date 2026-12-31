@@ -468,12 +468,8 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
         # response to confirm the requested level.
         score_ok = False
         score_updates = None
-        if report["level_progression"].get("target_reached"):
-            score_ok, score_updates = await brain._inspect_score_step()
         authoritative_state = brain.db.get_character_state()
-        level_target_verified = bool(
-            score_ok and int(authoritative_state.get("level") or 0) >= int(args.target_level)
-        )
+        level_target_verified = False
         # The autonomous loop and the validation SCORE query must never
         # compete for the same authenticated Telnet socket. Stop/cancel the
         # BotBrain loop without engaging the global kill switch before asking
