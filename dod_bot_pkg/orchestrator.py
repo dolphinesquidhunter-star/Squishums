@@ -2123,12 +2123,18 @@ class BotOrchestrator:
                 # Persisted active targets / room sightings are hints, not permission
                 # to attack. Do not silently substitute a different mob when a
                 # planner task names a specific target.
-                if self.hunting is not None and not player_state.get("in_combat"):
-                    requested_mob = str(
-                        (plan.metadata or {}).get("mob_name")
-                        or self.db.get_kv("active_hunt_target")
-                        or ""
-                    ).strip()
+                if (
+                    self.hunting is not None
+                    and not player_state.get("in_combat")
+                    and getattr(self.combat, "active_fight", None) is None
+                ):
+                    requested_mob = ""
+                    if action != "pick_and_hunt":
+                        requested_mob = str(
+                            (plan.metadata or {}).get("mob_name")
+                            or self.db.get_kv("active_hunt_target")
+                            or ""
+                        ).strip()
                     pick = await self.hunting.pick_target(player_state)
                     picked_name = str(pick.get("mob_name") or "").strip()
                     if not pick.get("found"):
