@@ -17,6 +17,7 @@ Enforces Global Rule 1 & Part A.1:
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 import time
@@ -216,6 +217,9 @@ class CommandGate:
         self._transient_pops: dict[str, list[float]] = {}
         # cooldown_key -> (fail_count, cooldown_until_ts)
         self._cooldowns: dict[str, tuple[int, float]] = {}
+        # A command whose transport returned no capture or raised after dispatch is uncertain.
+        # Block that exact command at the same state fingerprint until state changes.
+        self._unconfirmed_fingerprints: dict[str, tuple[Any, ...]] = {}
         # Global 5-minute lockout on >20 consecutive command warning
         self._lockout_until: float = 0.0
         # Total actual wire transmissions attempted via _transport_send
@@ -451,6 +455,38 @@ class CommandGate:
         reason, _ = self._evaluate_exit_gate(cmd_norm, respect_cooldown=True)
         return reason
 
+    def _record_unconfirmed_transport(
+        self,
+        display_cmd: str,
+        cmd_norm: str,
+        cd_key: str,
+        fp: tuple[Any, ...],
+        started_ts: float,
+        raw_seq_start: Optional[int],
+        unknown_before: Optional[int],
+        reason: str,
+    ) -> None:
+        cd_sec = self._apply_failure_cooldown(cd_key, self._clock())
+        self._unconfirmed_fingerprints[cmd_norm] = fp
+        self.db.log_command_outcome(
+            display_cmd,
+            fp,
+            "unconfirmed",
+            cooldown_seconds=cd_sec,
+            error_detail=reason,
+        )
+        self._emit_live_trace(
+            display_cmd=display_cmd,
+            cd_key=cd_key,
+            outcome="unconfirmed",
+            lines=[],
+            pre_state=None,
+            started_ts=started_ts,
+            failure_reason=reason,
+            raw_seq_start=raw_seq_start,
+            unknown_before=unknown_before,
+        )
+
     async def send(
         self,
         command: str,
@@ -486,6 +522,21 @@ class CommandGate:
                 raw_seq_start=raw_seq_start,
             )
             raise FailedActionError("failed_action: kill switch active")
+
+        pending_unconfirmed_fp = self._unconfirmed_fingerprints.get(cmd_norm)
+        if pending_unconfirmed_fp is not None:
+            if pending_unconfirmed_fp == fp:
+                msg = "Previous transport outcome is unconfirmed; refresh state before retrying this command"
+                self.db.log_command_outcome(
+                    display_cmd, fp, "blocked_unconfirmed_repeat", error_detail=msg
+                )
+                self._emit_live_trace(
+                    display_cmd=display_cmd, cd_key=cd_key, outcome="blocked_unconfirmed_repeat",
+                    lines=[], pre_state=pre_state, started_ts=now, failure_reason=msg,
+                    raw_seq_start=raw_seq_start,
+                )
+                raise FailedActionError(f"failed_action: {msg}")
+            self._unconfirmed_fingerprints.pop(cmd_norm, None)
 
         if self.is_locked_out():
             rem = round(self._lockout_until - now, 1)
@@ -596,9 +647,33 @@ class CommandGate:
         history.append((now, fp))
         self._recent_sends[cmd_norm] = history
 
-        # Dispatch through single authorized transport
+        # Dispatch through single authorized transport. An empty capture or exception
+        # is not success: the command may have reached the server without a reply.
         self.transmit_count += 1
-        lines = await self._transport_send(cmd_clean)
+        try:
+            lines = await self._transport_send(cmd_clean)
+        except asyncio.CancelledError:
+            self._record_unconfirmed_transport(
+                display_cmd, cmd_norm, cd_key, fp, now, raw_seq_start, unknown_before,
+                "transport_cancelled_after_dispatch",
+            )
+            raise
+        except Exception:
+            self._record_unconfirmed_transport(
+                display_cmd, cmd_norm, cd_key, fp, now, raw_seq_start, unknown_before,
+                "transport_exception_outcome_unknown",
+            )
+            raise FailedActionError(
+                "failed_action: transport outcome unconfirmed; reconcile live state before retry"
+            )
+        if not lines:
+            self._record_unconfirmed_transport(
+                display_cmd, cmd_norm, cd_key, fp, now, raw_seq_start, unknown_before,
+                "empty_response_outcome_unknown",
+            )
+            raise FailedActionError(
+                "failed_action: no response captured; command may have executed, reconcile before retry"
+            )
         joined = "\n".join(strip_ansi(l) for l in lines)
         excerpt = joined[:500]
         is_dir_cmd = cmd_norm in DIRECTION_COMMANDS
