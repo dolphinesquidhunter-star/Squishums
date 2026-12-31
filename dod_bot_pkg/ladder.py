@@ -1262,6 +1262,7 @@ class KnatSurveyManager:
             # rooms after the TTL so mobile sellers (notably Theodore) can be reacquired.
             surveyed_set.clear()
             self.db.set_kv("knat_surveyed_rooms", [])
+            self.db.set_kv("knat_survey_done", False)
         cur_room = self.db.get_character_state().get("room_key")
         if mapper is not None and getattr(mapper, "current_room_key", None):
             cur_room = mapper.current_room_key
