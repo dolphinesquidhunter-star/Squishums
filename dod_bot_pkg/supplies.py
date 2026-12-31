@@ -226,9 +226,11 @@ async def execute_buy_exact(
     cooldown_key: str,
     respect_cooldown: bool = True,
 ) -> tuple[Optional[Any], str, bool]:
-    """Execute shop purchase using SMAUG `buy '<multi word>'` first with safe fallback to `buy <kw>`.
+    """Execute a shop purchase with exact-name first and safe keyword fallback.
 
-    Returns (gate_result, command_used, shop_closed).
+    Returns (gate_result, command_used, shop_closed). A non-null result is only
+    returned for an explicit purchase confirmation or an explicit refusal/closed
+    response; ambiguous replies are never treated as a purchase.
     """
     kw = (keyword or "").strip()
     phrase = buy_exact_phrase(item_name, kw)
@@ -240,7 +242,6 @@ async def execute_buy_exact(
     elif phrase:
         candidates.append(f"buy {phrase}")
 
-    last_res = None
     last_cmd = candidates[-1] if candidates else f"buy {kw}"
     for idx, cmd in enumerate(candidates):
         has_fallback = idx + 1 < len(candidates)
@@ -251,19 +252,22 @@ async def execute_buy_exact(
                 respect_cooldown=respect_cooldown,
             )
         except FailedActionError:
-            if SHOP_BUY_CONFIRM_RE.search(joined):
+            if has_fallback:
+                continue
+            raise
+
+        joined = "\n".join(strip_ansi(l) for l in (res.lines or []))
+        if SHOP_BUY_CONFIRM_RE.search(joined):
             return res, cmd, False
         if SHOP_BUY_REFUSE_RE.search(joined):
             return res, cmd, False
         if has_fallback:
             # An unrecognized exact-name response may be a parser mismatch; try the keyword.
             continue
-        # Do not let CommandGate outcome="ok" turn an ambiguous reply ("Ok.", empty,
-        # or unrelated text) into a purchase. Callers only debit/update stock for a
-        # returned, explicitly confirmed purchase response.
+        # Do not let CommandGate outcome="ok" turn an ambiguous reply into a purchase.
         return None, cmd, False
-    return last_res, last_cmd, False
 
+    return None, last_cmd, False
 
 SEEDED_SUPPLIES: tuple[dict[str, Any], ...] = (
     {
