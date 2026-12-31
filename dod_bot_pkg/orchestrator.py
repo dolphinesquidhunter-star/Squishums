@@ -2273,6 +2273,33 @@ class BotOrchestrator:
             meta_tr = plan.metadata or {}
             action = str(meta_tr.get("action", "explore"))
             dest = meta_tr.get("dest") or {}
+            allow_cb_flag = bool(meta_tr.get("uses_cartobot") or dest.get("uses_cartobot"))
+
+            def _area_room_keys(area_name: str) -> list[str]:
+                rows = self.db.conn.execute(
+                    """
+                    SELECT room_key, vnum FROM rooms
+                    WHERE LOWER(area) = LOWER(?)
+                      AND dangerous = 0
+                      AND aggro_on_entry = 0
+                    ORDER BY vnum ASC
+                    """,
+                    (area_name,),
+                ).fetchall()
+                keys = [str(r["room_key"]) for r in rows]
+                if allow_cb_flag and hasattr(self.db, "list_cartobot_rooms"):
+                    live_by_vnum = {
+                        int(r["vnum"]): str(r["room_key"])
+                        for r in self.db.conn.execute(
+                            "SELECT room_key, vnum FROM rooms WHERE vnum IS NOT NULL"
+                        ).fetchall()
+                    }
+                    for cr in self.db.list_cartobot_rooms(area=area_name):
+                        vnum = int(cr["vnum"])
+                        key = live_by_vnum.get(vnum) or f"{vnum}::{cr['name']}::{cr['area']}"
+                        if key not in keys:
+                            keys.append(key)
+                return keys
             dest_rk = str(
                 dest.get("room_key")
                 or (plan.target if action in ("move_to_mob_room", "discover_mob") else "")
@@ -2321,8 +2348,6 @@ class BotOrchestrator:
                     if player_state.get("level") is not None
                     else None
                 )
-                allow_cb_flag = bool(meta_tr.get("uses_cartobot") or dest.get("uses_cartobot"))
-
                 while cur_path and not self.is_stopped():
                     failed_edge_dir: Optional[str] = None
                     failed_from_rk: Optional[str] = None
@@ -2367,15 +2392,11 @@ class BotOrchestrator:
                     elif goal_rk_opt and now_rk == goal_rk_opt:
                         return walked, False
                     elif goal_area_opt:
-                        area_rooms = self.db.conn.execute(
-                            "SELECT room_key FROM rooms WHERE LOWER(area) = LOWER(?) AND dangerous = 0 ORDER BY vnum ASC",
-                            (goal_area_opt,),
-                        ).fetchall()
-                        for ar in area_rooms:
+                        for area_room_key in _area_room_keys(goal_area_opt):
                             p_alt = find_shortest_path(
                                 self.db,
                                 now_rk,
-                                ar["room_key"],
+                                area_room_key,
                                 avoid_dangerous=True,
                                 char_level=char_lvl_r,
                                 now_utc=self._now_utc(),
@@ -2436,15 +2457,12 @@ class BotOrchestrator:
                         else None
                     )
                     now_utc = self._now_utc()
-                    target_rooms = self.db.conn.execute(
-                        "SELECT room_key FROM rooms WHERE LOWER(area) = LOWER(?) AND dangerous = 0 ORDER BY vnum ASC",
-                        (plan.target,),
-                    ).fetchall()
-                    for tr in target_rooms:
+                    target_room_keys = _area_room_keys(str(plan.target))
+                    for target_room_key in target_room_keys:
                         p = find_shortest_path(
                             self.db,
                             player_state["room_key"],
-                            tr["room_key"],
+                            target_room_key,
                             avoid_dangerous=True,
                             char_level=char_lvl,
                             now_utc=now_utc,
