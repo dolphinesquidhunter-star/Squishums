@@ -1074,7 +1074,7 @@ class KnatSurveyManager:
         # Mobile seller presence must come from this fresh room observation, not cached mobs_seen.
         is_theodore_here = any(
             THEODORE_RE.search(line)
-            and re.search(r"\\b(?:stands here|is here|is standing here|walks by|strolls past|strolls by|is resting here)\\b", line, re.IGNORECASE)
+            and re.search(r"\b(?:stands here|is here|is standing here|walks by|strolls past|strolls by|is resting here)\b", line, re.IGNORECASE)
             for line in room_lines
         )
 
