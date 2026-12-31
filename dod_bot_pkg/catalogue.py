@@ -986,6 +986,33 @@ class CatalogueManager:
                 origin_room_key=r_key,
                 enqueue_identify=True,
             )
+
+        # A fully parsed list response is a snapshot of current stock, not an
+        # append-only history. Retire rows absent from that snapshot (including
+        # old prices for the same item). If any line was unrecognized, retain the
+        # previous rows: deleting on a partial parse could erase valid knowledge.
+        if not unknown:
+            current_stock = {
+                (str(it["item_name"]).strip().casefold(), int(it["price"]))
+                for it in parsed_items
+            }
+            stale_rows = self.db.conn.execute(
+                "SELECT id, item_name, price FROM shop_items WHERE shop_key = ?",
+                (shop_key,),
+            ).fetchall()
+            stale_ids = [
+                int(row["id"])
+                for row in stale_rows
+                if (str(row["item_name"]).strip().casefold(), int(row["price"]))
+                not in current_stock
+            ]
+            if stale_ids:
+                self.db.conn.executemany(
+                    "DELETE FROM shop_items WHERE id = ?",
+                    [(row_id,) for row_id in stale_ids],
+                )
+                self.db.conn.commit()
+
         return {
             "shop_key": shop_key,
             "count": len(parsed_items),
