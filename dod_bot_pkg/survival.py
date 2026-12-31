@@ -2967,23 +2967,23 @@ class SurvivalPlanner:
                 commands_tried.append(bcmd)
                 joined_buy = "\n".join(strip_ansi(l) for l in (bres.lines or [])) if bres else ""
                 if bres and bres.outcome == "ok" and not SHOP_BUY_REFUSE_RE.search(joined_buy):
-                        self._debit_resupply_purchase(dest.get("price"), str(dest.get("currency") or "gold"))
-                        item_key = "scroll_wehesl" if "wehesl" in str(dest["item_name"]).lower() else f"shop_{kw}"
-                        self.db.upsert_consumable(
-                            item_key=item_key,
-                            item_name=dest["item_name"],
-                            keyword=kw,
-                            item_type="scroll",
-                            role="healing",
-                            count_delta=1,
-                            identified=True,
-                            source_type="shop",
-                            source_room_key=dest["room_key"],
-                            price=dest.get("price"),
-                            needs_verification=False,
-                        )
-                        satisfied.append("heal")
-                        out_meta["heal_item"] = dest["item_name"]
+                    self._debit_resupply_purchase(dest.get("price"), str(dest.get("currency") or "gold"))
+                    item_key = "scroll_wehesl" if "wehesl" in str(dest["item_name"]).lower() else f"shop_{kw}"
+                    self.db.upsert_consumable(
+                        item_key=item_key,
+                        item_name=dest["item_name"],
+                        keyword=kw,
+                        item_type="scroll",
+                        role="healing",
+                        count_delta=1,
+                        identified=True,
+                        source_type="shop",
+                        source_room_key=dest["room_key"],
+                        price=dest.get("price"),
+                        needs_verification=False,
+                    )
+                    satisfied.append("heal")
+                    out_meta["heal_item"] = dest["item_name"]
                 else:
                     failed[need] = (bres.failure_reason or bres.outcome) if bres else "buy_unconfirmed"
 
