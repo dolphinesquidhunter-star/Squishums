@@ -92,12 +92,14 @@ class TestEfficiencyPart1(unittest.TestCase):
         # A mob explicitly observed to yield zero XP at this level is not a target.
         self.db.record_kill("a noxp wisp", room, 4100, "Vale", xp_gained=0, time_to_kill_sec=2.0)
         self.db.record_mob_zero_xp("a noxp wisp", 10)
+        self.db.record_perf_metric("travel", 90.0, area="Vale", command="north")
 
         ranked = LearningEngine(self.db, clock=self.clock).rank_targets_by_xp_per_minute(player_level=10)
         by_mob = {row["mob_name"]: row for row in ranked}
         self.assertIn("a delayed rat", by_mob)
         self.assertEqual(by_mob["a delayed rat"]["raw_avg_xp"], 600.0)
         self.assertFalse(by_mob["a delayed rat"]["repeat_penalized"])
+        self.assertEqual(by_mob["a delayed rat"]["travel_share_sec"], 30.0)
         self.assertNotIn("a noxp wisp", by_mob)
 
     def test_kill_xp_perf_and_zero_xp_memory_are_isolated_per_character(self) -> None:

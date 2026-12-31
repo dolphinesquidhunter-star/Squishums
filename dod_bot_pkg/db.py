@@ -3628,6 +3628,7 @@ class BotDatabase:
             self._migrate_mob_spawns_columns()
             self._migrate_character_xp_metrics()
             self._migrate_character_progression_metrics()
+            self._migrate_character_combat_history()
             self._migrate_knowledge_tables()
             self._migrate_discovery_tables()
             self._ensure_search_fts()
@@ -4267,6 +4268,25 @@ class BotDatabase:
             ("learning_snapshots", "idx_learning_snapshots_character"),
         ):
             self.conn.execute(f"CREATE INDEX IF NOT EXISTS {index} ON {table}(char_key, id)")
+
+    def _migrate_character_combat_history(self) -> None:
+        """Tag encounter/boss history with the character and class that produced it."""
+        for table in ("mob_encounters", "boss_fights", "combat_logs"):
+            existing = {
+                row["name"] for row in self.conn.execute(f"PRAGMA table_info({table})").fetchall()
+            }
+            for column in ("char_key", "class_key"):
+                if column not in existing:
+                    self.conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} TEXT")
+        self.conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_mob_encounters_character_class ON mob_encounters(char_key, class_key, norm_mob_name, utc_epoch)"
+        )
+        self.conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_boss_fights_character_class ON boss_fights(char_key, class_key, mob_name, id)"
+        )
+        self.conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_combat_logs_character_class ON combat_logs(char_key, class_key, mob_name, id)"
+        )
 
     def _migrate_mob_spawns_columns(self) -> None:
         existing = {
@@ -9606,7 +9626,9 @@ class BotDatabase:
     ) -> int:
         state = self.get_character_state()
         char_name = str(state.get("char_name") or "").strip()
+        class_name = str(state.get("class_name") or "").strip()
         char_key = char_name.lower() if char_name else "__unassigned__"
+        class_key = class_name.lower() if class_name else "__unassigned__"
         columns = {
             row["name"] for row in self.conn.execute("PRAGMA table_info(combat_logs)").fetchall()
         }
@@ -9615,16 +9637,16 @@ class BotDatabase:
             damage_dealt_events, damage_taken, resource_type, resource_used,
             resource_gained, time_to_kill_sec, rounds, xp_gained, result, notes,
         )
-        if "char_key" in columns:
+        if "char_key" in columns and "class_key" in columns:
             cur = self.conn.execute(
                 """
                 INSERT INTO combat_logs (
                     ts, mob_name, room_key, room_vnum, area, actions_json,
                     damage_dealt_events, damage_taken, resource_type, resource_used,
-                    resource_gained, time_to_kill_sec, rounds, xp_gained, result, notes, char_key
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    resource_gained, time_to_kill_sec, rounds, xp_gained, result, notes, char_key, class_key
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                (*values, char_key),
+                (*values, char_key, class_key),
             )
         else:
             cur = self.conn.execute(
@@ -9646,13 +9668,15 @@ class BotDatabase:
         columns = {
             row["name"] for row in self.conn.execute("PRAGMA table_info(combat_logs)").fetchall()
         }
-        if "char_key" not in columns:
+        if "char_key" not in columns or "class_key" not in columns:
             return []
         state = self.get_character_state()
         char_name = str(state.get("char_name") or "").strip()
+        class_name = str(state.get("class_name") or "").strip()
         char_key = char_name.lower() if char_name else "__unassigned__"
-        clauses = ["char_key = ?"]
-        params: list[Any] = [char_key]
+        class_key = class_name.lower() if class_name else "__unassigned__"
+        clauses = ["char_key = ?", "class_key = ?"]
+        params: list[Any] = [char_key, class_key]
         if mob_name:
             clauses.append("mob_name = ?")
             params.append(mob_name)
@@ -11389,15 +11413,20 @@ class BotDatabase:
         damages = [int(x) for x in (round_damages or [])]
         burst = max([int(max_burst), *(damages or [0])])
         dpr = float(avg_dpr) if avg_dpr > 0 else (sum(damages) / len(damages) if damages else 0.0)
+        state = self.get_character_state()
+        char_name = str(state.get("char_name") or "").strip()
+        class_name = str(state.get("class_name") or "").strip()
+        char_key = char_name.lower() if char_name else None
+        class_key = class_name.lower() if class_name else None
         cur = self.conn.execute(
             """
             INSERT INTO boss_fights (
                 ts, clock_ts, mob_name, room_key, room_vnum, area, mob_level,
                 round_damages_json, max_burst, avg_dpr, special_attacks_json,
                 rounds, outcome, loot_json, consider_text,
-                player_level, player_max_hp, gear_score, notes
+                player_level, player_max_hp, gear_score, notes, char_key, class_key
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 utc_now_iso(),
@@ -11419,34 +11448,56 @@ class BotDatabase:
                 player_max_hp,
                 gear_score,
                 notes,
+                char_key,
+                class_key,
             ),
         )
         self.conn.commit()
         return int(cur.lastrowid)
 
     def get_boss_fights(
-        self, mob_name: Optional[str] = None, limit: int = 100
+        self,
+        mob_name: Optional[str] = None,
+        limit: int = 100,
+        *,
+        include_other_characters: bool = False,
     ) -> list[dict[str, Any]]:
+        clauses: list[str] = []
+        params: list[Any] = []
         if mob_name:
-            rows = self.conn.execute(
-                "SELECT * FROM boss_fights WHERE LOWER(mob_name) = LOWER(?) ORDER BY id DESC LIMIT ?",
-                (mob_name, int(limit)),
-            ).fetchall()
-        else:
-            rows = self.conn.execute(
-                "SELECT * FROM boss_fights ORDER BY id DESC LIMIT ?",
-                (int(limit),),
-            ).fetchall()
+            clauses.append("LOWER(mob_name) = LOWER(?)")
+            params.append(mob_name)
+        if not include_other_characters:
+            state = self.get_character_state()
+            char_name = str(state.get("char_name") or "").strip()
+            class_name = str(state.get("class_name") or "").strip()
+            clauses.extend(["char_key = ?", "class_key = ?"])
+            params.extend([char_name.lower() if char_name else None, class_name.lower() if class_name else None])
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        params.append(int(limit))
+        rows = self.conn.execute(
+            f"SELECT * FROM boss_fights {where} ORDER BY id DESC LIMIT ?",
+            tuple(params),
+        ).fetchall()
         return [dict(r) for r in rows]
 
     def get_latest_loss_for_mob(self, mob_name: str) -> Optional[dict[str, Any]]:
+        state = self.get_character_state()
+        char_name = str(state.get("char_name") or "").strip()
+        class_name = str(state.get("class_name") or "").strip()
         row = self.conn.execute(
             """
             SELECT * FROM boss_fights
-            WHERE LOWER(mob_name) = LOWER(?) AND LOWER(outcome) IN ('death', 'fled', 'loss')
+            WHERE LOWER(mob_name) = LOWER(?)
+              AND LOWER(outcome) IN ('death', 'fled', 'loss')
+              AND char_key = ? AND class_key = ?
             ORDER BY id DESC LIMIT 1
             """,
-            (mob_name,),
+            (
+                mob_name,
+                char_name.lower() if char_name else None,
+                class_name.lower() if class_name else None,
+            ),
         ).fetchone()
         return dict(row) if row else None
 
@@ -14120,6 +14171,7 @@ class BotDatabase:
                 notes=rd.get("notes"),
                 is_partial_identity=is_partial,
                 mob_keywords=kws,
+                attribute_to_current_character=False,
                 commit=False,
             )
             inserted += 1
@@ -14177,6 +14229,7 @@ class BotDatabase:
                 notes=rd.get("notes"),
                 is_partial_identity=is_partial,
                 mob_keywords=kws,
+                attribute_to_current_character=False,
                 commit=False,
             )
             inserted += 1
@@ -14258,8 +14311,14 @@ class BotDatabase:
         multi_opponent_observed: bool = False,
         measurement_confidence: Optional[str] = None,
         attribution_summary: Optional[dict[str, Any]] = None,
+        attribute_to_current_character: bool = True,
         commit: bool = True,
     ) -> int:
+        state = self.get_character_state() if attribute_to_current_character else {}
+        char_name = str(state.get("char_name") or "").strip()
+        class_name = str(state.get("class_name") or "").strip()
+        char_key = char_name.lower() if char_name else None
+        class_key = class_name.lower() if class_name else None
         eff_epoch = valid_utc_epoch(utc_epoch)
         if eff_epoch is None:
             eff_epoch = parse_utc_iso_epoch(ts) or time.time()
@@ -14303,8 +14362,8 @@ class BotDatabase:
                 healing_observed, regen_observed, dot_damage_observed, multi_opponent_observed,
                 measurement_confidence, attribution_summary_json,
                 special_attacks_json, mob_level, consider_text,
-                room_key, room_vnum, area, notes
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                room_key, room_vnum, area, notes, char_key, class_key
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 encounter_uid,
@@ -14349,6 +14408,8 @@ class BotDatabase:
                 int(room_vnum) if room_vnum is not None else None,
                 area,
                 notes,
+                char_key,
+                class_key,
             ),
         )
         if commit:
@@ -14586,6 +14647,7 @@ class BotDatabase:
         norm_mob_name: Optional[str] = None,
         limit: Optional[int] = None,
         include_partial: bool = False,
+        include_other_characters: bool = False,
     ) -> list[dict[str, Any]]:
         clauses: list[str] = []
         params: list[Any] = []
@@ -14597,6 +14659,12 @@ class BotDatabase:
             params.append(target_norm)
         if not include_partial:
             clauses.append("is_partial_identity = 0")
+        if not include_other_characters:
+            state = self.get_character_state()
+            char_name = str(state.get("char_name") or "").strip()
+            class_name = str(state.get("class_name") or "").strip()
+            clauses.extend(["char_key = ?", "class_key = ?"])
+            params.extend([char_name.lower() if char_name else None, class_name.lower() if class_name else None])
         where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
         sql = f"SELECT * FROM mob_encounters {where} ORDER BY utc_epoch DESC, id DESC"
         if limit is not None:
@@ -14851,10 +14919,7 @@ class BotDatabase:
         if not all_rows:
             # Conservative fallback for pre-existing callers/tests that only seeded boss_fights / combat_logs
             bf_rows = self.get_boss_fights(mob_name, limit=50)
-            cl_rows = self.conn.execute(
-                "SELECT * FROM combat_logs WHERE LOWER(mob_name) = LOWER(?) ORDER BY id DESC LIMIT 50",
-                (mob_name.strip(),),
-            ).fetchall()
+            cl_rows = self.get_combat_logs(mob_name=mob_name, limit=50)
             if bf_rows:
                 used_legacy_fallback = True
                 for bf in bf_rows:

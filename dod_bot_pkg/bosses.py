@@ -726,10 +726,7 @@ class BossEngine:
         else:
             # Legacy fallback for callers/tests that only seeded boss_fights, mob_danger_stats, or combat_logs
             dstats = self.db.get_mob_danger_stats(mob_name)
-            clog_rows = self.db.conn.execute(
-                "SELECT damage_taken, rounds, result FROM combat_logs WHERE LOWER(mob_name) = LOWER(?) ORDER BY id DESC LIMIT 20",
-                (mob_name.strip(),),
-            ).fetchall()
+            clog_rows = self.db.get_combat_logs(mob_name=mob_name, limit=20)
 
             max_burst = int(dstats["max_burst"]) if dstats else 0
             avg_dpr = float(dstats["avg_dpr"]) if dstats else 0.0
@@ -738,10 +735,9 @@ class BossEngine:
                     special_attacks.extend(json.loads(dstats.get("special_attacks_json") or "[]"))
                 except json.JSONDecodeError:
                     pass
-                if not fights and not clog_rows:
-                    deaths = int(dstats.get("deaths") or 0)
-                    flees = int(dstats.get("flees") or 0)
-                    victories = int(dstats.get("victories") or 0)
+                # mob_danger_stats is a shared, conservative world-hazard cache.
+                # Its outcome counts are not character/class-specific and must not
+                # influence this character's loss rates or historical kill level.
 
             for bf in fights:
                 comp_w, stale = encounter_comparability_weight(
