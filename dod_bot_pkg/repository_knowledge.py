@@ -30,7 +30,7 @@ from dod_bot_pkg.knowledge_access import (
     list_repository_map_assets,
 )
 
-IMPORTER_VERSION = "cartobot_repository_archive_v2"
+IMPORTER_VERSION = "cartobot_repository_archive_v3"
 ARCHIVE_REL_DIR = Path("knowledge/cartobot/site-capture/2026-12-28")
 LEDGER_KEY = "cartobot_repository_archive_ledger"
 
