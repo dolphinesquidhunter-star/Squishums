@@ -208,7 +208,11 @@ class TestCartobotSourceBundleImporter(unittest.TestCase):
             self.assertEqual(c["source_table"], "cartobot_source_bundle")
             meta = c.get("metadata") or {}
             self.assertFalse(bool(meta.get("verified_locally")))
-            self.assertEqual(meta.get("effective_source_hash"), imp1["effective_source_hash"])
+            # Only records extracted from the current source bundle carry an
+            # effective source fingerprint. Legacy seeded Cartobot claims share
+            # the provenance table but are not falsely attributed to this bundle.
+            if meta.get("import_key"):
+                self.assertEqual(meta.get("effective_source_hash"), imp1["effective_source_hash"])
             self.assertIn(meta.get("knowledge_origin"), ("cartobot_tested", "documented", "inferred", "unverified"))
 
         # Check reconciled currency claim + inferred / unverified records
