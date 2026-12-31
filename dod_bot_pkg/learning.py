@@ -408,9 +408,13 @@ class LearningEngine:
                     except (TypeError, ValueError):
                         pass
             for kr in kills:
-                est = self._estimate_align_shift_from_label(kr.get("mob_alignment"))
-                if est != 0 and kr.get("mob_name"):
-                    align_rows.setdefault(str(kr["mob_name"]).strip().lower(), est)
+                # sqlite3.Row supports keyed indexing but not dict.get(); normalize
+                # the row before applying optional-field logic.
+                kill_row = dict(kr)
+                est = self._estimate_align_shift_from_label(kill_row.get("mob_alignment"))
+                mob_name = str(kill_row.get("mob_name") or "").strip()
+                if est != 0 and mob_name:
+                    align_rows.setdefault(mob_name.lower(), est)
             for mr in self.db.conn.execute(
                 "SELECT name, mob_alignment FROM mobs WHERE mob_alignment IS NOT NULL"
             ).fetchall():

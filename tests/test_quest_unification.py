@@ -479,6 +479,42 @@ class TestQuestUnification(unittest.TestCase):
         self.assertIsNotNone(row_echo)
         self.assertEqual(row_echo["answer"], "echo")
 
+        # A known answer is not "solved" merely because the command returned
+        # a generic non-error line; require an explicit success response.
+        self.db.upsert_riddle(
+            text="What rests beneath the moon?",
+            normalized_text="what rests beneath the moon",
+            answer="moonstone",
+            source="test fixture",
+        )
+
+        async def ambiguous_transport(cmd: str) -> list[str]:
+            return ["You say moonstone."]
+
+        ambiguous_gate = CommandGate(self.db, ambiguous_transport, clock=self.clock)
+        ambiguous_solver = RiddleSolver(self.db, ambiguous_gate, pacing_delay_sec=0.0)
+        ambiguous = asyncio.run(
+            ambiguous_solver.solve_riddle("What rests beneath the moon?", source="Test")
+        )
+        self.assertFalse(ambiguous["solved"])
+        self.assertTrue(ambiguous["needs_review"])
+        self.assertEqual(ambiguous["reason"], "known_answer_result_unconfirmed")
+
+        async def interrupted_transport(cmd: str) -> list[str]:
+            raise TimeoutError("response capture interrupted")
+
+        interrupted_gate = CommandGate(self.db, interrupted_transport, clock=self.clock)
+        interrupted_solver = RiddleSolver(self.db, interrupted_gate, pacing_delay_sec=0.0)
+        interrupted = asyncio.run(
+            interrupted_solver.solve_riddle("What rests beneath the moon?", source="Test")
+        )
+        self.assertFalse(interrupted["solved"])
+        self.assertTrue(interrupted["needs_review"])
+        self.assertEqual(
+            self.db.get_riddle("What rests beneath the moon?")["failed_answers_json"],
+            "[]",
+        )
+
 
 
 if __name__ == "__main__":

@@ -91,8 +91,9 @@ class TestCatalogue(unittest.TestCase):
         # Verify mob_xp_baselines updated (a big eel avg (450+470)/2 = 460)
         eel_xp = self.db.conn.execute(
             """
-            SELECT avg_xp, samples FROM mob_xp_baselines_by_character
-            WHERE mob_name = 'a big eel' AND char_key = 'cattester' AND player_level = 25
+            SELECT avg_xp, samples FROM mob_xp_baselines_by_character_class
+            WHERE mob_name = 'a big eel' AND char_key = 'cattester'
+              AND class_key = 'mage' AND player_level = 25
             """
         ).fetchone()
         self.assertEqual(eel_xp["samples"], 2)

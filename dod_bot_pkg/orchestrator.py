@@ -235,6 +235,10 @@ class BotOrchestrator:
         self._last_no_task_warn_key = None
         self._last_no_task_warn_ts = 0.0
         self._last_review_encounter_count = 0
+        self._session_start_ts = now
+        self._session_start_xp = None
+        self._session_xp_accumulated = 0
+        self._last_xp_seen = None
         self._last_progress_ts = now
 
     def _now_utc(self) -> float:

@@ -216,7 +216,7 @@ class TestSelfImprover(unittest.TestCase):
         self.assertEqual(len(stored_exp), 1)
         self.assertGreater(float(stored_exp[0]["trial_metric"]), float(stored_exp[0]["baseline_metric"]))
 
-        lesson = self.db.get_process_lesson_by_key("exp:combat_survival:lower_rest_hp_mult")
+        lesson = self.db.get_process_lesson_by_key("exp:combat_survival:lower_rest_hp_mult:character_class:kael:warrior|global")
         self.assertIsNotNone(lesson)
         self.assertEqual(int(lesson["wins"]), 1)
         self.assertGreater(float(lesson["confidence"]), 0.60)
@@ -304,7 +304,7 @@ class TestSelfImprover(unittest.TestCase):
         started_hyps = {s["hypothesis"] for s in r3["started"]}
         self.assertNotIn("try_aggressive_style", started_hyps)
 
-        lesson = self.db.get_process_lesson_by_key("exp:combat_survival:try_aggressive_style")
+        lesson = self.db.get_process_lesson_by_key("exp:combat_survival:try_aggressive_style:character_class:kael:warrior|global")
         self.assertIsNotNone(lesson)
         self.assertEqual(int(lesson["regressions"]), 1)
 
@@ -367,6 +367,73 @@ class TestSelfImprover(unittest.TestCase):
         self.assertEqual(cmp_after["winner"].name, "a heavy dwarven plate")
         wishlist = self.equipment.build_gear_wishlist()
         self.assertTrue(any(w["item_name"] == "a heavy dwarven plate" for w in wishlist))
+
+
+    def test_combat_and_rest_learning_are_isolated_by_character_and_remort_class(self) -> None:
+        self.db.update_character_vitals(
+            char_name="Kael", class_name="Warrior", level=12,
+            hp_cur=140, hp_max=150, room_area="Goblin Cave",
+        )
+        self._seed_combats(2, damage_taken=12, xp_gained=100, resource_used=5)
+        self.db.record_perf_metric("rest", 20.0, area="Goblin Cave")
+        kael_logs = self.improver._query_combat_logs()
+        self.assertEqual(len(kael_logs), 2)
+        kael_rest = self.improver._query_rest_duration()
+        self.assertEqual(kael_rest, 20.0)
+        first_scope_result = self.improver.review_and_refine()
+        self.assertEqual(first_scope_result["scope"], "global")
+        self.assertEqual(first_scope_result["storage_scope"], self.db.get_character_class_scope_key("global"))
+
+        # A second character of the same class must not enter Kael's windows.
+        self.db.switch_active_character_snapshot("Doran")
+        self.db.update_character_vitals(
+            char_name="Doran", class_name="Warrior", level=30,
+            hp_cur=300, hp_max=300, room_area="Goblin Cave",
+        )
+        self._seed_combats(5, damage_taken=100, xp_gained=900, resource_used=80)
+        self.db.record_perf_metric("rest", 900.0, area="Goblin Cave")
+        self.assertEqual(len(self.improver._query_combat_logs()), 5)
+        self.assertEqual(self.improver._query_rest_duration(), 900.0)
+
+        self.db.switch_active_character_snapshot("Kael")
+        self.db.update_character_vitals(
+            char_name="Kael", class_name="Warrior", level=12,
+            hp_cur=140, hp_max=150, room_area="Goblin Cave",
+        )
+        self.assertEqual(len(self.improver._query_combat_logs()), 2)
+        self.assertEqual(self.improver._query_rest_duration(), 20.0)
+
+        kael_scope = self.db.get_character_class_scope_key("global")
+        self.db.upsert_adaptive_params(kael_scope, rest_hp_mult=1.75)
+        self.assertAlmostEqual(
+            self.db.get_merged_adaptive_params(class_name="Warrior")["rest_hp_mult"], 1.75
+        )
+        self.db.switch_active_character_snapshot("Doran")
+        self.db.update_character_vitals(char_name="Doran", class_name="Warrior", level=30)
+        self.assertAlmostEqual(
+            self.db.get_merged_adaptive_params(class_name="Warrior")["rest_hp_mult"], 1.4
+        )
+
+        # Remorting the same character to a different class starts a separate
+        # experiment scope and cannot read the first class's combat window.
+        self.db.switch_active_character_snapshot("Kael")
+        self.db.update_character_vitals(char_name="Kael", class_name="Mage", level=1)
+        self.assertEqual(len(self.improver._query_combat_logs()), 0)
+        mage_scope_result = self.improver.review_and_refine()
+        self.assertEqual(mage_scope_result["scope"], "global")
+        self.assertEqual(mage_scope_result["storage_scope"], self.db.get_character_class_scope_key("global"))
+        self.assertAlmostEqual(
+            self.db.get_merged_adaptive_params(class_name="Mage")["rest_hp_mult"], 1.4
+        )
+
+        self.db.update_character_vitals(char_name="", class_name="")
+        self.assertEqual(self.improver._query_combat_logs(), [])
+        self.assertEqual(self.improver._query_rest_duration(), 0.0)
+        unassigned = self.improver.review_and_refine()
+        self.assertEqual(unassigned["scope"], "global")
+        self.assertIsNone(unassigned["storage_scope"])
+        self.assertEqual(unassigned["started"], [])
+
 
     def test_4_recheck_blocked_goals_unblocks_quest_and_flagged_item(self) -> None:
         self.db.update_character_vitals(

@@ -173,6 +173,7 @@ class TestSystemIntegration(unittest.TestCase):
         return ["[40/40hp 100/100m 100/100mv Room: <#100> ] >"]
 
     def _seed_room_pair(self) -> None:
+        self.room_key = "100::Temple Courtyard::Temple of Knat"
         self.brain.db.upsert_room(
             vnum=100,
             title="Temple Courtyard",
@@ -333,7 +334,7 @@ class TestSystemIntegration(unittest.TestCase):
         )
         self.brain.skills._skill_training_backoff_until = self.clock() + 600.0
         self.brain.skills._train_stats_backoff_until = self.clock() + 600.0
-        self.brain.db.set_kv("flee_avoid_mobs", {"a cave bat": {"char_level": 3, "mob_name": "A cave bat"}})
+        self.brain.db.record_mob_flee_avoid("A cave bat", 3)
         self.brain.gate._cooldowns["planner:unreachable_zone:high ridge"] = (1, self.clock() + 300.0)
 
         lvl_events: list[int] = []
@@ -354,7 +355,7 @@ class TestSystemIntegration(unittest.TestCase):
                 "SELECT deferred_until_utc FROM character_skills WHERE LOWER(skill_name) = 'heal'"
             ).fetchone()["deferred_until_utc"]
         )
-        self.assertEqual(self.brain.db.get_kv("flee_avoid_mobs"), {})
+        self.assertFalse(self.brain.db.is_mob_flee_avoided("A cave bat", 4))
         self.assertTrue(bool(self.brain.db.get_kv("loadout_reeval_needed")))
         self.assertFalse(self.brain.gate.is_on_cooldown("planner:unreachable_zone:high ridge"))
         self.assertEqual(str(self.brain.db.get_kv("recommended_hunting_area")), "High Ridge")

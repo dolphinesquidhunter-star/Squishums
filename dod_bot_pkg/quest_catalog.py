@@ -754,6 +754,14 @@ def extract_lore_clue_candidates(
     }
 
     lore_docs = db.get_area_lore_texts(area=area, room_key=room_key, keywords=riddle_tokens[:8])
+    if not area and not room_key:
+        # Without a current area/room, do not reuse unrelated plaques/books from
+        # another visit as an answer to a different riddle. Only globally indexed
+        # help-topic lore may be considered in this context.
+        lore_docs = [
+            doc for doc in lore_docs
+            if "help" in str(doc.get("source_type") or "").lower()
+        ]
     if not lore_docs:
         return []
 
@@ -1377,9 +1385,21 @@ class RiddleSolver:
             try:
                 res = await self.gate.send(cmd, cooldown_key=f"riddle:{norm[:40]}:{known_answer.lower()}")
             except FailedActionError as exc:
-                return {"solved": False, "answer": None, "reason": str(exc), "attempts": []}
+                self.db.upsert_riddle(
+                    text=clean_text,
+                    normalized_text=norm,
+                    source=source,
+                    needs_review=True,
+                )
+                return {
+                    "solved": False,
+                    "answer": None,
+                    "needs_review": True,
+                    "reason": str(exc),
+                    "attempts": [known_answer.strip()],
+                }
 
-            if res.outcome == "ok" and (self.is_success_reply(res.lines) or not self.is_failure_reply(res.lines)):
+            if res.outcome == "ok" and self.is_success_reply(res.lines):
                 updated = self.db.upsert_riddle(
                     text=clean_text,
                     normalized_text=norm,
@@ -1396,7 +1416,23 @@ class RiddleSolver:
                     "attempts": [known_answer.strip()],
                     "lines": res.lines,
                 }
-            # Stored answer was rejected by game; add to failed list and fall through
+            if res.outcome != "ok" or not self.is_failure_reply(res.lines):
+                self.db.upsert_riddle(
+                    text=clean_text,
+                    normalized_text=norm,
+                    source=source,
+                    needs_review=True,
+                )
+                return {
+                    "solved": False,
+                    "replayed": True,
+                    "answer": None,
+                    "needs_review": True,
+                    "reason": "known_answer_result_unconfirmed",
+                    "attempts": [known_answer.strip()],
+                    "lines": res.lines,
+                }
+            # Only an explicit failure reply rejects a stored answer.
             failed_lower.add(known_answer.strip().lower())
             self.db.upsert_riddle(
                 text=clean_text,
@@ -1463,12 +1499,12 @@ class RiddleSolver:
             try:
                 res = await self.gate.send(cmd, cooldown_key=f"riddle:{norm[:40]}:{cand}")
             except FailedActionError as exc:
-                failed_lower.add(cand.lower())
+                # A transport failure leaves the answer outcome unknown; do not
+                # poison the failed-answer list or try a different guess.
                 self.db.upsert_riddle(
                     text=clean_text,
                     normalized_text=norm,
                     source=source,
-                    failed_answers=[cand],
                     needs_review=True,
                 )
                 return {
@@ -1489,6 +1525,23 @@ class RiddleSolver:
                     "answer": cand,
                     "lore_matched": cand in lore_candidates,
                     "success_count": updated.get("success_count", 1),
+                    "attempts": attempts,
+                    "lines": res.lines,
+                }
+
+            if res.outcome != "ok" or not self.is_failure_reply(res.lines):
+                self.db.upsert_riddle(
+                    text=clean_text,
+                    normalized_text=norm,
+                    source=source,
+                    needs_review=True,
+                )
+                return {
+                    "solved": False,
+                    "replayed": False,
+                    "answer": None,
+                    "needs_review": True,
+                    "reason": "riddle_result_unconfirmed",
                     "attempts": attempts,
                     "lines": res.lines,
                 }

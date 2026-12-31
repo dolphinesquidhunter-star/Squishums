@@ -73,6 +73,87 @@ class TestStaticReferenceCatalogs(unittest.TestCase):
         self.assertEqual(self.db.get_gear_sources(), [])
 
 
+    def test_quest_catalog_rating_and_riddle_database_apis_round_trip(self) -> None:
+        self.db.upsert_quest_catalog_entry(
+            title="The Green Valley Trial",
+            keyword="green valley trial",
+            story_text="Find the old watchtower in Green Valley.",
+            suggested_level=5,
+            difficulty="easy",
+            quest_points_rating="Low",
+            mobiles_rating="Low",
+            puzzle_rating=None,
+            puzzle_note=None,
+            overall_rating="Low",
+            equipment_rating=None,
+            equipment_note=None,
+            raw_text="The Green Valley Trial help entry.",
+        )
+        rows = self.db.get_quest_catalog()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["keyword"], "green valley trial")
+        self.db.update_quest_catalog_links(
+            "green valley trial",
+            linked_areas=["Green Valley"],
+            linked_rooms=[],
+            linked_mobs=[],
+            needs_review=False,
+            review_reason=None,
+        )
+        self.assertEqual(self.db.get_quest_catalog()[0]["linked_areas_json"], '["Green Valley"]')
+
+        self.db.upsert_rating_scale(
+            rating_word="Excellent", numeric_rank=5, category="quest_points"
+        )
+        self.assertEqual(self.db.get_rating_rank("excellent"), 5)
+
+        riddle = self.db.upsert_riddle(
+            text="What has roots nobody sees?",
+            normalized_text="what has roots nobody sees",
+            answer="a mountain",
+            source="test_fixture",
+        )
+        self.assertEqual(riddle["answer"], "a mountain")
+        self.assertEqual(
+            self.db.get_riddle("What has roots nobody sees?")["answer"],
+            "a mountain",
+        )
+        self.assertEqual(len(self.db.get_riddles()), 1)
+
+    def test_quest_giver_and_active_quest_database_apis_round_trip(self) -> None:
+        room_key = self.db.upsert_room(1716, "Temple Square", "Knat")
+        self.db.upsert_quest_giver(
+            room_key=room_key,
+            mob_name="Knat",
+            area="Knat",
+            trigger_text="quest request",
+            requested_phrase="I seek a quest",
+        )
+        givers = self.db.get_quest_givers("Knat")
+        self.assertEqual(len(givers), 1)
+        self.assertEqual(givers[0]["mob_name"], "Knat")
+        self.assertEqual(self.db.get_quest_giver_by_room(room_key)["mob_name"], "Knat")
+        self.db.mark_quest_giver_used(room_key)
+        self.assertTrue(self.db.get_quest_giver_by_room(room_key)["last_used"])
+
+        self.db.mark_room_quest_hub(room_key, False)
+        self.assertEqual(self.db.get_quest_hub_rooms(), [])
+        self.db.mark_room_quest_hub(room_key, True)
+        self.assertEqual(self.db.get_quest_hub_rooms()[0]["room_key"], room_key)
+
+        now = "2026-12-30T00:00:00+00:00"
+        self.db.conn.executemany(
+            "INSERT INTO quests (name, raw_line, captured_at, status) VALUES (?, ?, ?, ?)",
+            [
+                ("Pending Quest", "pending fixture", now, "pending"),
+                ("Active Quest", "active fixture", now, "in_progress"),
+                ("Completed Quest", "completed fixture", now, "completed"),
+            ],
+        )
+        self.db.conn.commit()
+        active = self.db.get_active_quests()
+        self.assertEqual({q["name"] for q in active}, {"Pending Quest", "Active Quest"})
+
     def test_existing_quest_catalog_links_remain_maintainable_without_help_importers(self) -> None:
         manager = QuestCatalogManager(self.db)
         self.assertEqual(manager.link_all_catalog_quests(), 0)

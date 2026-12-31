@@ -372,6 +372,7 @@ class TestPhase4BCoreLoopUnification(unittest.TestCase):
         rk = self.db.upsert_room(1711, "Keep Hall", "Hobgoblin Keep")
         # Legacy-only fallback when mob_encounters/combat_rounds absent
         self.db.update_character_vitals(
+            char_name="Phase4BTester",
             class_name="Mage",
             level=6,
             hp_cur=100,

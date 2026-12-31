@@ -49,6 +49,8 @@ class TestPhase2ACombatIntelligence(unittest.TestCase):
         self.tmp_dir = Path(self.tmp.name)
         self.db_path = self.tmp_dir / "phase2a.db"
         self.db = BotDatabase(self.db_path)
+        # Personal combat history is fail-closed without a resolved identity.
+        self.db.update_character_vitals(char_name="Kael", class_name="Warrior", level=10)
         self.mono = FakeClock(500.0)
         self.wall = FakeClock(1_760_000_000.0)
 
@@ -576,8 +578,18 @@ class TestPhase2ACombatIntelligence(unittest.TestCase):
 
         db1 = BotDatabase(legacy_path)
         try:
-            ogres = db1.get_mob_encounters("a legacy ogre")
-            slimes = db1.get_mob_encounters("a legacy slime")
+            # Legacy rows without a character identity are preserved but never exposed
+            # as personal combat guidance until their provenance can be resolved.
+            self.assertEqual(db1.get_mob_encounters("a legacy ogre"), [])
+            self.assertEqual(db1.get_mob_encounters("a legacy slime"), [])
+            ogres = db1.conn.execute(
+                "SELECT * FROM mob_encounters WHERE LOWER(mob_name) = ?",
+                ("a legacy ogre",),
+            ).fetchall()
+            slimes = db1.conn.execute(
+                "SELECT * FROM mob_encounters WHERE LOWER(mob_name) = ?",
+                ("a legacy slime",),
+            ).fetchall()
             self.assertEqual(len(ogres), 1)
             self.assertEqual(ogres[0]["outcome"], "flee")
             self.assertEqual(ogres[0]["observation_source"], "legacy_migration")

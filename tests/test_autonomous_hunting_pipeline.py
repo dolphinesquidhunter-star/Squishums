@@ -865,6 +865,7 @@ class TestAutonomousHuntingPipeline(unittest.TestCase):
 
     def test_10_persistence_reopen_empirical_learning_command_gate_and_botstop(self) -> None:
         """DB migration/reopen retains spawns & areas; empirical XP updates target ranking; #botstop halts immediately."""
+        self.db.update_character_vitals(char_name="CartoTester", class_name="Warrior", level=5)
         r900 = self.db.upsert_room(900, "Meadow", "Vale", visited=True)
         self.db.record_mob_spawn("a nimble fox", r900, 900, "Vale", state="confirmed_present", now_utc=1000.0)
         self.db.record_mob_absent_or_killed("a nimble fox", r900, reason="killed", now_utc=1000.0)

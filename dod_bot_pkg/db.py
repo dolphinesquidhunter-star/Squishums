@@ -9900,18 +9900,25 @@ class BotDatabase:
         state = self.get_character_state()
         char_name = str(state.get("char_name") or "").strip()
         class_name = str(state.get("class_name") or "").strip()
-        char_key = char_name.lower() if char_name else "__unassigned__"
-        class_key = class_name.lower() if class_name else "__unassigned__"
+        if not char_name or not class_name:
+            return []
+        char_key = char_name.lower()
+        class_key = class_name.lower()
         clauses = ["char_key = ?", "class_key = ?"]
         params: list[Any] = [char_key, class_key]
         if mob_name:
             clauses.append("mob_name = ?")
             params.append(mob_name)
-        sql = "SELECT * FROM combat_logs WHERE " + " AND ".join(clauses) + " ORDER BY id ASC"
+        sql = "SELECT * FROM combat_logs WHERE " + " AND ".join(clauses)
         if limit is not None:
-            sql += " LIMIT ?"
+            # Fetch the newest N rows, then restore chronological order for consumers.
+            sql += " ORDER BY id DESC LIMIT ?"
             params.append(int(limit))
-        rows = self.conn.execute(sql, tuple(params)).fetchall()
+            rows = list(self.conn.execute(sql, tuple(params)).fetchall())
+            rows.reverse()
+        else:
+            sql += " ORDER BY id ASC"
+            rows = self.conn.execute(sql, tuple(params)).fetchall()
         return [dict(row) for row in rows]
 
     def record_variety_cycle(
@@ -10889,6 +10896,483 @@ class BotDatabase:
         ).fetchone()
         return int(row["id"]) if row else 0
 
+    # ------------------------------------------------------------------
+    # Quest giver / clerk persistence
+    # ------------------------------------------------------------------
+    def upsert_quest_giver(
+        self,
+        *,
+        room_key: str,
+        mob_name: str,
+        area: str,
+        trigger_text: str,
+        requested_phrase: Optional[str] = None,
+    ) -> dict[str, Any]:
+        """Persist an observed quest clerk without discarding its previous use timestamp."""
+        clean_room_key = str(room_key or "").strip()
+        clean_mob_name = str(mob_name or "").strip()
+        clean_area = str(area or "").strip()
+        clean_trigger = str(trigger_text or "").strip()
+        if not clean_room_key or not clean_mob_name or not clean_area or not clean_trigger:
+            raise ValueError("Quest giver requires room_key, mob_name, area, and trigger_text")
+        phrase = str(requested_phrase).strip() if requested_phrase is not None else None
+        self.conn.execute(
+            """
+            INSERT INTO quest_givers (
+                room_key, mob_name, area, trigger_text, requested_phrase, last_used, updated_at
+            ) VALUES (?, ?, ?, ?, ?, NULL, ?)
+            ON CONFLICT(room_key) DO UPDATE SET
+                mob_name = excluded.mob_name,
+                area = excluded.area,
+                trigger_text = excluded.trigger_text,
+                requested_phrase = excluded.requested_phrase,
+                updated_at = excluded.updated_at
+            """,
+            (clean_room_key, clean_mob_name, clean_area, clean_trigger, phrase, utc_now_iso()),
+        )
+        self.conn.commit()
+        return self.get_quest_giver_by_room(clean_room_key) or {}
+
+    def get_quest_giver_by_room(self, room_key: str) -> Optional[dict[str, Any]]:
+        """Return the clerk observation for one exact room key."""
+        key = str(room_key or "").strip()
+        if not key:
+            return None
+        row = self.conn.execute(
+            "SELECT * FROM quest_givers WHERE room_key = ?",
+            (key,),
+        ).fetchone()
+        return dict(row) if row else None
+
+    def get_quest_givers(self) -> list[dict[str, Any]]:
+        """Return all observed quest givers in deterministic room order."""
+        rows = self.conn.execute(
+            "SELECT * FROM quest_givers ORDER BY LOWER(area), room_key"
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+    def mark_quest_giver_used(self, room_key: str) -> None:
+        """Record a clerk interaction only after the caller has a confirmed response."""
+        key = str(room_key or "").strip()
+        if not key:
+            return
+        now = utc_now_iso()
+        self.conn.execute(
+            "UPDATE quest_givers SET last_used = ?, updated_at = ? WHERE room_key = ?",
+            (now, now, key),
+        )
+        self.conn.commit()
+
+    def get_quest_hub_rooms(self) -> list[dict[str, Any]]:
+        """Return observed clerk rooms with any matching local room metadata."""
+        rows = self.conn.execute(
+            """
+            SELECT qg.room_key, qg.mob_name, qg.area, qg.requested_phrase,
+                   qg.last_used, r.vnum, r.title AS room_title
+            FROM quest_givers qg
+            LEFT JOIN rooms r ON r.room_key = qg.room_key
+            ORDER BY LOWER(qg.area), COALESCE(r.vnum, 2147483647), qg.room_key
+            """
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+    def get_all_help_topics_with_body(self) -> list[dict[str, Any]]:
+        rows = self.conn.execute(
+            """
+            SELECT * FROM help_topics
+            WHERE body_plain IS NOT NULL AND TRIM(body_plain) != ''
+            ORDER BY min_level ASC, primary_keyword ASC
+            """
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+    def upsert_rating_scale(
+        self,
+        *,
+        rating_word: str,
+        numeric_rank: int,
+        category: Optional[str] = None,
+        is_known_order: bool = True,
+    ) -> None:
+        word = rating_word.strip()
+        existing = self.conn.execute(
+            "SELECT * FROM rating_scale WHERE LOWER(rating_word) = LOWER(?)",
+            (word,),
+        ).fetchone()
+        cats: list[str] = []
+        if existing:
+            try:
+                cats = list(json.loads(existing["categories_json"] or "[]"))
+            except Exception:
+                cats = []
+            if category and category not in cats:
+                cats.append(category)
+            self.conn.execute(
+                """
+                UPDATE rating_scale
+                SET numeric_rank = ?,
+                    categories_json = ?,
+                    occurrences = occurrences + 1,
+                    is_known_order = MAX(is_known_order, ?),
+                    updated_at = ?
+                WHERE rating_word = ?
+                """,
+                (
+                    int(numeric_rank),
+                    json.dumps(cats),
+                    1 if is_known_order else 0,
+                    utc_now_iso(),
+                    existing["rating_word"],
+                ),
+            )
+        else:
+            if category:
+                cats.append(category)
+            self.conn.execute(
+                """
+                INSERT INTO rating_scale (
+                    rating_word, numeric_rank, categories_json, occurrences, is_known_order, updated_at
+                ) VALUES (?, ?, ?, 1, ?, ?)
+                """,
+                (word, int(numeric_rank), json.dumps(cats), 1 if is_known_order else 0, utc_now_iso()),
+            )
+        self.conn.commit()
+
+    def get_rating_scale(self) -> list[dict[str, Any]]:
+        """Return the complete documented rating scale in deterministic rank order."""
+        rows = self.conn.execute(
+            "SELECT * FROM rating_scale ORDER BY numeric_rank ASC, rating_word ASC"
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+    def get_rating_rank(self, rating_word: Optional[str]) -> Optional[int]:
+        if not rating_word:
+            return None
+        row = self.conn.execute(
+            "SELECT numeric_rank FROM rating_scale WHERE LOWER(rating_word) = LOWER(?)",
+            (rating_word.strip(),),
+        ).fetchone()
+        return int(row["numeric_rank"]) if row else None
+
+    def upsert_riddle(
+        self,
+        *,
+        text: str,
+        normalized_text: str,
+        answer: Optional[str] = None,
+        source: Optional[str] = None,
+        success_count_delta: int = 0,
+        failed_answers: Optional[list[str]] = None,
+        needs_review: Optional[bool] = None,
+    ) -> dict[str, Any]:
+        clean_text = text.strip()
+        existing = self.get_riddle(clean_text, normalized_text)
+        now = utc_now_iso()
+        if existing:
+            prev_failed = json.loads(existing.get("failed_answers_json") or "[]")
+            merged_failed = list(prev_failed)
+            if failed_answers:
+                for fa in failed_answers:
+                    low = fa.strip().lower()
+                    if low and low not in [x.lower() for x in merged_failed]:
+                        merged_failed.append(fa.strip())
+            new_answer = answer if answer is not None else existing.get("answer")
+            new_source = source if source is not None else existing.get("source")
+            new_succ = int(existing.get("success_count") or 0) + int(success_count_delta)
+            new_review = (
+                (1 if needs_review else 0)
+                if needs_review is not None
+                else int(existing.get("needs_review") or 0)
+            )
+            self.conn.execute(
+                """
+                UPDATE riddle_bank
+                SET answer = ?,
+                    source = ?,
+                    success_count = ?,
+                    failed_answers_json = ?,
+                    needs_review = ?,
+                    updated_at = ?
+                WHERE id = ?
+                """,
+                (
+                    new_answer,
+                    new_source,
+                    new_succ,
+                    json.dumps(merged_failed),
+                    new_review,
+                    now,
+                    existing["id"],
+                ),
+            )
+        else:
+            self.conn.execute(
+                """
+                INSERT INTO riddle_bank (
+                    text, normalized_text, answer, source, success_count,
+                    failed_answers_json, needs_review, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    clean_text,
+                    normalized_text,
+                    answer,
+                    source,
+                    max(0, int(success_count_delta)),
+                    json.dumps(failed_answers or []),
+                    1 if needs_review else 0,
+                    now,
+                ),
+            )
+        self.conn.commit()
+        return self.get_riddle(clean_text, normalized_text) or {}
+
+    def get_riddle(self, text: str, normalized_text: Optional[str] = None) -> Optional[dict[str, Any]]:
+        row = self.conn.execute(
+            "SELECT * FROM riddle_bank WHERE text = ?", (text.strip(),)
+        ).fetchone()
+        if not row and normalized_text:
+            row = self.conn.execute(
+                "SELECT * FROM riddle_bank WHERE normalized_text = ?", (normalized_text,)
+            ).fetchone()
+        return dict(row) if row else None
+
+    def get_riddles(self, needs_review: Optional[bool] = None) -> list[dict[str, Any]]:
+        if needs_review is not None:
+            rows = self.conn.execute(
+                "SELECT * FROM riddle_bank WHERE needs_review = ? ORDER BY id ASC",
+                (1 if needs_review else 0,),
+            ).fetchall()
+        else:
+            rows = self.conn.execute("SELECT * FROM riddle_bank ORDER BY id ASC").fetchall()
+        return [dict(r) for r in rows]
+
+    def upsert_quest_catalog_entry(
+        self,
+        *,
+        title: str,
+        keyword: str,
+        story_text: str,
+        suggested_level: Optional[int],
+        difficulty: Optional[str],
+        quest_points_rating: Optional[str],
+        mobiles_rating: Optional[str],
+        puzzle_rating: Optional[str],
+        puzzle_note: Optional[str],
+        overall_rating: Optional[str],
+        equipment_rating: Optional[str],
+        equipment_note: Optional[str],
+        raw_text: str,
+        entry_type: str = "quest_guide",
+        extra_labels: Optional[dict[str, Any]] = None,
+        puzzle_type: str = "none",
+        puzzle_solvable: bool = True,
+        linked_areas: Optional[list[str]] = None,
+        linked_rooms: Optional[list[dict[str, Any]]] = None,
+        linked_mobs: Optional[list[str]] = None,
+        needs_review: bool = False,
+        review_reason: Optional[str] = None,
+    ) -> None:
+        now = utc_now_iso()
+        self.conn.execute(
+            """
+            INSERT INTO quest_catalog (
+                title, keyword, entry_type, story_text, suggested_level,
+                difficulty, quest_points_rating, mobiles_rating, puzzle_rating,
+                puzzle_note, overall_rating, equipment_rating, equipment_note,
+                extra_labels_json, raw_text, puzzle_type, puzzle_solvable,
+                linked_areas_json, linked_rooms_json, linked_mobs_json,
+                needs_review, review_reason, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(keyword) DO UPDATE SET
+                title = excluded.title,
+                entry_type = excluded.entry_type,
+                story_text = excluded.story_text,
+                suggested_level = excluded.suggested_level,
+                difficulty = excluded.difficulty,
+                quest_points_rating = excluded.quest_points_rating,
+                mobiles_rating = excluded.mobiles_rating,
+                puzzle_rating = excluded.puzzle_rating,
+                puzzle_note = excluded.puzzle_note,
+                overall_rating = excluded.overall_rating,
+                equipment_rating = excluded.equipment_rating,
+                equipment_note = excluded.equipment_note,
+                extra_labels_json = excluded.extra_labels_json,
+                raw_text = excluded.raw_text,
+                puzzle_type = excluded.puzzle_type,
+                puzzle_solvable = excluded.puzzle_solvable,
+                linked_areas_json = excluded.linked_areas_json,
+                linked_rooms_json = excluded.linked_rooms_json,
+                linked_mobs_json = excluded.linked_mobs_json,
+                needs_review = excluded.needs_review,
+                review_reason = excluded.review_reason,
+                updated_at = excluded.updated_at
+            """,
+            (
+                title.strip(),
+                keyword.strip(),
+                entry_type,
+                story_text,
+                suggested_level,
+                difficulty,
+                quest_points_rating,
+                mobiles_rating,
+                puzzle_rating,
+                puzzle_note,
+                overall_rating,
+                equipment_rating,
+                equipment_note,
+                json.dumps(extra_labels or {}),
+                raw_text,
+                puzzle_type,
+                1 if puzzle_solvable else 0,
+                json.dumps(linked_areas or []),
+                json.dumps(linked_rooms or []),
+                json.dumps(linked_mobs or []),
+                1 if needs_review else 0,
+                review_reason,
+                now,
+                now,
+            ),
+        )
+        self.conn.commit()
+
+    def get_quest_catalog(self) -> list[dict[str, Any]]:
+        rows = self.conn.execute(
+            """
+            SELECT * FROM quest_catalog
+            ORDER BY COALESCE(suggested_level, 9999) ASC, title ASC
+            """
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+    def update_quest_catalog_links(
+        self,
+        keyword: str,
+        *,
+        linked_areas: list[str],
+        linked_rooms: list[dict[str, Any]],
+        linked_mobs: list[str],
+        needs_review: bool,
+        review_reason: Optional[str],
+    ) -> None:
+        self.conn.execute(
+            """
+            UPDATE quest_catalog
+            SET linked_areas_json = ?,
+                linked_rooms_json = ?,
+                linked_mobs_json = ?,
+                needs_review = ?,
+                review_reason = ?,
+                updated_at = ?
+            WHERE LOWER(keyword) = LOWER(?)
+            """,
+            (
+                json.dumps(linked_areas),
+                json.dumps(linked_rooms),
+                json.dumps(linked_mobs),
+                1 if needs_review else 0,
+                review_reason,
+                utc_now_iso(),
+                keyword.strip(),
+            ),
+        )
+        self.conn.commit()
+
+    def get_quest_catalog_entry(self, keyword_or_title: str) -> Optional[dict[str, Any]]:
+        q = keyword_or_title.strip()
+        row = self.conn.execute(
+            """
+            SELECT * FROM quest_catalog
+            WHERE LOWER(keyword) = LOWER(?) OR LOWER(title) = LOWER(?)
+            LIMIT 1
+            """,
+            (q, q),
+        ).fetchone()
+        return dict(row) if row else None
+
+    def get_quest_givers(self, area: Optional[str] = None) -> list[dict[str, Any]]:
+        if area is not None:
+            rows = self.conn.execute(
+                "SELECT * FROM quest_givers WHERE LOWER(area) = LOWER(?) ORDER BY room_key ASC",
+                (area.strip(),),
+            ).fetchall()
+        else:
+            rows = self.conn.execute(
+                "SELECT * FROM quest_givers ORDER BY area ASC, room_key ASC"
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def upsert_quest_giver(
+        self,
+        *,
+        room_key: str,
+        mob_name: str,
+        area: str,
+        trigger_text: str,
+        requested_phrase: Optional[str] = None,
+        last_used: Optional[str] = None,
+    ) -> None:
+        now = utc_now_iso()
+        self.conn.execute(
+            """
+            INSERT INTO quest_givers (
+                room_key, mob_name, area, trigger_text, requested_phrase, last_used, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(room_key) DO UPDATE SET
+                mob_name = excluded.mob_name,
+                area = excluded.area,
+                trigger_text = excluded.trigger_text,
+                requested_phrase = COALESCE(excluded.requested_phrase, quest_givers.requested_phrase),
+                last_used = COALESCE(excluded.last_used, quest_givers.last_used),
+                updated_at = excluded.updated_at
+            """,
+            (room_key, mob_name.strip(), area.strip(), trigger_text, requested_phrase, last_used, now),
+        )
+        self.conn.execute(
+            "UPDATE rooms SET is_quest_hub = 1 WHERE room_key = ?",
+            (room_key,),
+        )
+        self.conn.commit()
+
+    def mark_room_quest_hub(self, room_key: str, is_hub: bool = True) -> None:
+        self.conn.execute(
+            "UPDATE rooms SET is_quest_hub = ? WHERE room_key = ?",
+            (1 if is_hub else 0, room_key),
+        )
+        self.conn.commit()
+
+    def get_quest_hub_rooms(self) -> list[dict[str, Any]]:
+        rows = self.conn.execute(
+            "SELECT * FROM rooms WHERE is_quest_hub = 1 AND dangerous = 0 ORDER BY vnum ASC"
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+    def get_quest_giver_by_room(self, room_key: str) -> Optional[dict[str, Any]]:
+        row = self.conn.execute(
+            "SELECT * FROM quest_givers WHERE room_key = ?", (room_key,)
+        ).fetchone()
+        return dict(row) if row else None
+
+    def mark_quest_giver_used(self, room_key: str) -> None:
+        now = utc_now_iso()
+        self.conn.execute(
+            "UPDATE quest_givers SET last_used = ?, updated_at = ? WHERE room_key = ?",
+            (now, now, room_key),
+        )
+        self.conn.commit()
+
+    def get_active_quests(self) -> list[dict[str, Any]]:
+        """Return pending and in-progress quests for planner/status consumers."""
+        rows = self.conn.execute(
+            """
+            SELECT * FROM quests
+            WHERE LOWER(status) IN ('pending', 'in_progress')
+            ORDER BY captured_at ASC, name ASC
+            """
+        ).fetchall()
+        return [dict(r) for r in rows]
+
     def get_quest_samples(
         self,
         *,
@@ -11174,8 +11658,10 @@ class BotDatabase:
             state = self.get_character_state()
             char_name = str(state.get("char_name") or "").strip()
             class_name = str(state.get("class_name") or "").strip()
+            if not char_name or not class_name:
+                return []
             clauses.extend(["char_key = ?", "class_key = ?"])
-            params.extend([char_name.lower() if char_name else None, class_name.lower() if class_name else None])
+            params.extend([char_name.lower(), class_name.lower()])
         where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
         params.append(int(limit))
         rows = self.conn.execute(
@@ -11188,6 +11674,8 @@ class BotDatabase:
         state = self.get_character_state()
         char_name = str(state.get("char_name") or "").strip()
         class_name = str(state.get("class_name") or "").strip()
+        if not char_name or not class_name:
+            return None
         row = self.conn.execute(
             """
             SELECT * FROM boss_fights
@@ -14101,7 +14589,7 @@ class BotDatabase:
                 measurement_confidence, attribution_summary_json,
                 special_attacks_json, mob_level, consider_text,
                 room_key, room_vnum, area, notes, char_key, class_key
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 encounter_uid,
@@ -14401,8 +14889,10 @@ class BotDatabase:
             state = self.get_character_state()
             char_name = str(state.get("char_name") or "").strip()
             class_name = str(state.get("class_name") or "").strip()
+            if not char_name or not class_name:
+                return []
             clauses.extend(["char_key = ?", "class_key = ?"])
-            params.extend([char_name.lower() if char_name else None, class_name.lower() if class_name else None])
+            params.extend([char_name.lower(), class_name.lower()])
         where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
         sql = f"SELECT * FROM mob_encounters {where} ORDER BY utc_epoch DESC, id DESC"
         if limit is not None:
