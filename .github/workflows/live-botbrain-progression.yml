@@ -68,6 +68,7 @@ jobs:
             --max-level-seconds 900 \
             --max-idle-seconds 240 \
             --max-commands 180 \
+            --max-total-commands 240 \
             --max-deaths 0
 
       - name: Upload sanitized progression evidence and isolated database
