@@ -3023,7 +3023,7 @@ class EquipmentManager:
         # 2. Shop items
         for row in self.db.conn.execute(
             """
-            SELECT si.item_name, si.price, si.currency, s.shopkeeper, s.area, s.room_key
+            SELECT si.item_name, si.price, si.currency, s.shop_key, s.shopkeeper, s.area, s.room_key
             FROM shop_items si
             JOIN shops s ON s.shop_key = si.shop_key
             """
@@ -3053,6 +3053,7 @@ class EquipmentManager:
                     "upgrade_value": upgrade,
                     "source_type": "shop",
                     "source_name": f"{row['shopkeeper']} ({row['price']} {row['currency']})",
+                    "shop_key": row["shop_key"],
                     "area": row["area"],
                     "difficulty": "Safe (Shop)",
                     "drop_chance": 1.0,
