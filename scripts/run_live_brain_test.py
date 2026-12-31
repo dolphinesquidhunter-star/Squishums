@@ -231,6 +231,10 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
             "paused_stuck": bool(orch.paused_stuck),
             "panel_alert": str(orch.panel_alert or ""),
             "supervisor": orch.supervisor.status_fields() if orch.supervisor is not None else {},
+            "transport_connected": bool(session.is_connected),
+            "authenticated": bool(session.is_authenticated),
+            "disconnect_count": int(session.disconnect_count),
+            "reconnect_count": int(session.reconnect_count),
         }
         report["decision_history"] = list(orch.decision_history)[-100:]
         report["post_autonomy_state"] = brain.db.get_character_state()
@@ -260,10 +264,20 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
         }
         help_complete = bool(help_crawl.get("is_complete"))
         autonomous_started = bool(report["autonomous_start"]["running"])
+        autonomous_completed = bool(
+            autonomous_started
+            and report["autonomous_end"]["running"]
+            and not report["autonomous_end"]["paused_stuck"]
+            and report["autonomous_end"]["transport_connected"]
+            and report["autonomous_end"]["authenticated"]
+        )
+        report["autonomous_completed_full_window"] = autonomous_completed
         report["status"] = (
             "autonomous_test_completed"
-            if help_complete and autonomous_started
+            if help_complete and autonomous_completed
             else "autonomous_test_completed_help_incomplete"
+            if autonomous_completed
+            else "autonomous_stopped_or_disconnected_during_window"
             if autonomous_started
             else "autonomous_start_blocked"
         )
