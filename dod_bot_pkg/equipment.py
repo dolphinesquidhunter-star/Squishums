@@ -3606,11 +3606,30 @@ class EquipmentManager:
             eqres = await self.gate.send("equipment", cooldown_key="equipment:chest:verify")
             if eqres.outcome == "ok" and eqres.lines:
                 equipped_map = self.parse_equipment_output(eqres.lines)
+                # Reconcile persistent equipment state from the authoritative MUD
+                # equipment listing. A successful "wear" transport response alone
+                # is not enough, and stale slot rows must not survive unequips.
+                observed_slots = set(equipped_map)
+                for prior in self.db.get_equipped_gear():
+                    if str(prior.get("slot") or "") not in observed_slots:
+                        self._delete_equipped_gear_slot(str(prior.get("slot") or ""))
                 for slot, eq_name in equipped_map.items():
-                    eq_low = eq_name.lower()
+                    matches = self.db.find_items_by_name_or_keyword(eq_name)
+                    match = next((item for item in matches if str(item.get("name") or "").lower() == eq_name.lower()), None)
+                    if match is None:
+                        match = next((item for item in matches if str(item.get("name") or "").lower() in eq_name.lower()), None)
+                    if match is not None:
+                        evaluation = self.score_item(match)
+                        self.db.upsert_equipped_gear(
+                            slot=slot,
+                            item_key=match.get("item_key"),
+                            item_name=eq_name,
+                            keyword=self.derive_keyword_candidates(eq_name, max_candidates=1)[0],
+                            score=float(evaluation.score) if evaluation.usable else 0.0,
+                        )
                     for entry in items_listed:
                         inm = str(entry["name"]).strip()
-                        if inm.lower() in eq_low or eq_low in inm.lower():
+                        if inm.lower() in eq_name.lower() or eq_name.lower() in inm.lower():
                             self.db.upsert_item(
                                 name=inm,
                                 keywords=",".join(self.derive_keyword_candidates(inm, max_candidates=3)),
