@@ -11062,6 +11062,14 @@ class BotDatabase:
         return [dict(r) for r in rows]
 
     def get_top_time_sinks(self, limit: int = 3) -> list[dict[str, Any]]:
+        state = self.get_character_state()
+        char_name = str(state.get("char_name") or "").strip()
+        char_key = char_name.lower() if char_name else "__unassigned__"
+        columns = {
+            row["name"] for row in self.conn.execute("PRAGMA table_info(perf_metrics)").fetchall()
+        }
+        if "char_key" not in columns:
+            return []
         rows = self.conn.execute(
             """
             SELECT metric_type,
@@ -11070,11 +11078,12 @@ class BotDatabase:
                    ROUND(AVG(duration_sec), 3) AS avg_sec,
                    ROUND(MAX(duration_sec), 3) AS max_sec
             FROM perf_metrics
+            WHERE char_key = ?
             GROUP BY metric_type
             ORDER BY total_sec DESC, events DESC
             LIMIT ?
             """,
-            (int(limit),),
+            (char_key, int(limit)),
         ).fetchall()
         return [dict(r) for r in rows]
 
