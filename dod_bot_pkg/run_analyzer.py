@@ -223,17 +223,22 @@ class RunAnalyzer:
         start_encounter_id = int(baseline.get("start_encounter_id") or 0)
         start_cmd_id = int(baseline.get("start_cmd_id") or 0)
 
-        enc_rows = [
-            dict(r)
-            for r in self.db.conn.execute(
-                """
-                SELECT outcome, xp_gained, measurement_confidence, clean_rounds_count, confounded_rounds_count
-                FROM mob_encounters
-                WHERE id > ?
-                """,
-                (start_encounter_id,),
-            ).fetchall()
-        ]
+        run_char_key = str(row.get("char_name") or "").strip().lower()
+        run_class_key = str(row.get("class_name") or "").strip().lower()
+        encounter_columns = {r["name"] for r in self.db.conn.execute("PRAGMA table_info(mob_encounters)").fetchall()}
+        enc_rows = []
+        if run_char_key and run_class_key and {"char_key", "class_key"}.issubset(encounter_columns):
+            enc_rows = [
+                dict(r)
+                for r in self.db.conn.execute(
+                    """
+                    SELECT outcome, xp_gained, measurement_confidence, clean_rounds_count, confounded_rounds_count
+                    FROM mob_encounters
+                    WHERE id > ? AND char_key = ? AND class_key = ?
+                    """,
+                    (start_encounter_id, run_char_key, run_class_key),
+                ).fetchall()
+            ]
         clean_encounters = 0
         confounded_encounters = 0
         telemetry_source = "phase2c"
@@ -256,13 +261,16 @@ class RunAnalyzer:
                     confounded_encounters += 1
         else:
             telemetry_source = "legacy_combat_logs"
-            combat_rows = self.db.conn.execute(
-                """
-                SELECT result, xp_gained FROM combat_logs
-                WHERE id > ?
-                """,
-                (start_combat_id,),
-            ).fetchall()
+            combat_columns = {r["name"] for r in self.db.conn.execute("PRAGMA table_info(combat_logs)").fetchall()}
+            combat_rows = []
+            if run_char_key and run_class_key and {"char_key", "class_key"}.issubset(combat_columns):
+                combat_rows = self.db.conn.execute(
+                    """
+                    SELECT result, xp_gained FROM combat_logs
+                    WHERE id > ? AND char_key = ? AND class_key = ?
+                    """,
+                    (start_combat_id, run_char_key, run_class_key),
+                ).fetchall()
             kills = sum(1 for r in combat_rows if r["result"] == "victory")
             deaths = sum(1 for r in combat_rows if r["result"] == "death")
             flees = sum(1 for r in combat_rows if r["result"] in ("fled", "recalled"))
@@ -386,10 +394,19 @@ class RunAnalyzer:
         matched_scopes: list[str] = list(ad.get("matched_scopes") or [])
 
         candidate_keys = ["global"]
+        scoped_global = self.db.get_character_class_scope_key("global")
+        if scoped_global:
+            candidate_keys.append(scoped_global)
         if area and str(area).strip():
             candidate_keys.append(f"area:{str(area).strip()}")
+            scoped_area = self.db.get_character_class_scope_key(f"area:{str(area).strip()}")
+            if scoped_area:
+                candidate_keys.append(scoped_area)
         if mob_name and str(mob_name).strip():
             candidate_keys.append(f"mob:{str(mob_name).strip()}")
+            scoped_mob = self.db.get_character_class_scope_key(f"mob:{str(mob_name).strip()}")
+            if scoped_mob:
+                candidate_keys.append(scoped_mob)
 
         for sk in candidate_keys:
             ov = self.db.get_tactical_override(sk)
@@ -465,9 +482,17 @@ class RunAnalyzer:
         ).fetchall()
         cmds = [dict(r) for r in cmd_rows]
 
-        latest_encounter_row = self.db.conn.execute(
-            "SELECT * FROM mob_encounters ORDER BY utc_epoch DESC, id DESC LIMIT 1"
-        ).fetchone()
+        char_key = str(eff_char or "").strip().lower()
+        class_key = str(eff_cls or "").strip().lower()
+        encounter_columns = {r["name"] for r in self.db.conn.execute("PRAGMA table_info(mob_encounters)").fetchall()}
+        latest_encounter_row = None
+        if char_key and class_key and {"char_key", "class_key"}.issubset(encounter_columns):
+            latest_encounter_row = self.db.conn.execute(
+                """SELECT * FROM mob_encounters
+                   WHERE char_key = ? AND class_key = ?
+                   ORDER BY utc_epoch DESC, id DESC LIMIT 1""",
+                (char_key, class_key),
+            ).fetchone()
         latest_enc = dict(latest_encounter_row) if latest_encounter_row else None
 
         latest_combat_d: Optional[dict[str, Any]] = None
@@ -484,9 +509,15 @@ class RunAnalyzer:
             eff_mob = mob_name or latest_enc.get("mob_name")
             eff_rounds = rounds if rounds is not None else int(latest_enc.get("rounds") or len(enc_rounds) or 0)
         else:
-            latest_combat = self.db.conn.execute(
-                "SELECT * FROM combat_logs ORDER BY id DESC LIMIT 1"
-            ).fetchone()
+            combat_columns = {r["name"] for r in self.db.conn.execute("PRAGMA table_info(combat_logs)").fetchall()}
+            latest_combat = None
+            if char_key and class_key and {"char_key", "class_key"}.issubset(combat_columns):
+                latest_combat = self.db.conn.execute(
+                    """SELECT * FROM combat_logs
+                       WHERE char_key = ? AND class_key = ?
+                       ORDER BY id DESC LIMIT 1""",
+                    (char_key, class_key),
+                ).fetchone()
             latest_combat_d = dict(latest_combat) if latest_combat else None
             eff_mob = mob_name or (latest_combat_d.get("mob_name") if latest_combat_d else None)
             eff_rounds = rounds if rounds is not None else (int(latest_combat_d["rounds"]) if latest_combat_d else 0)

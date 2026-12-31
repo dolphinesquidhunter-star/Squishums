@@ -314,15 +314,38 @@ class TestPlannerPersistentArchiveIntegration(unittest.TestCase):
         guidance = self.store.mob_guidance("an orc thief", character_level=4)
         self.assertTrue(guidance["matched"])
         self.assertTrue(guidance["advisory_caution"])
-        self.assertEqual(guidance["operational_observations"]["encounter_count"], 2)
-        self.assertEqual(guidance["operational_observations"]["clean_encounter_metrics"]["sample_count"], 1)
-        self.assertEqual(guidance["operational_observations"]["death_analysis_count"], 1)
+        # This sidecar has no active character identity; unscoped legacy
+        # combat/death observations must not be treated as personal evidence.
+        self.assertEqual(guidance["operational_observations"]["encounter_count"], 0)
+        self.assertEqual(guidance["operational_observations"]["clean_encounter_metrics"]["sample_count"], 0)
+        self.assertEqual(guidance["operational_observations"]["death_analysis_count"], 0)
         self.assertEqual(guidance["operational_observations"]["spawn_locations"][0]["room_vnum"], 1604)
         self.assertEqual(guidance["operational_observations"]["respawn_observations"][0]["samples"], 3)
         self.assertEqual(
             guidance["policy"],
             "secondary_planner_tiebreak_only_never_autonomous_exclusion",
         )
+
+    def test_personal_mob_guidance_is_scoped_to_active_character_and_class(self):
+        db = BotDatabase(":memory:")
+        try:
+            db.update_character_vitals(char_name="Kael", class_name="Warrior", level=30)
+            db.record_mob_encounter(
+                mob_name="orc thief", outcome="death", player_level=30,
+                max_burst=55, avg_dpr=25.0, special_attacks=["backstab"],
+            )
+            db.record_kill("orc thief", None, None, "Hobgoblin Keep", xp_gained=500)
+            store = PersistentKnowledgeStore(db)
+            warrior = store.mob_guidance("orc thief", character_level=30)
+            self.assertEqual(warrior["operational_observations"]["encounter_count"], 1)
+            self.assertEqual(warrior["operational_observations"]["kill_history_count"], 1)
+
+            db.update_character_vitals(class_name="Ranger", level=1)
+            ranger = store.mob_guidance("orc thief", character_level=1)
+            self.assertEqual(ranger["operational_observations"]["encounter_count"], 0)
+            self.assertEqual(ranger["operational_observations"]["kill_history_count"], 0)
+        finally:
+            db.close()
 
     def test_full_text_search_preserves_database_and_repository_provenance(self):
         self.conn.executescript("""

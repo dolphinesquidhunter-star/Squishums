@@ -47,6 +47,42 @@ class TestSupervisorAndHunting(unittest.TestCase):
         self.db.close()
         self._tmp.cleanup()
 
+    def test_progress_meter_ignores_other_characters_shared_catalogue_growth(self) -> None:
+        async def transport(_cmd: str) -> list[str]:
+            return []
+
+        gate = CommandGate(self.db, transport, clock=self.clock)
+        supervisor = ActivePlaySupervisor(self.db, gate, clock=self.clock)
+        room = self.db.upsert_room(4400, "Shared Test Square", "Knat", visited=True)
+        self.db.update_character_vitals(
+            char_name="Kael", class_name="Warrior", level=10,
+            xp_cur=1000, room_key=room, room_area="Knat",
+        )
+        kael = self.db.get_character_state()
+        supervisor.update_progress_meter(kael)
+
+        # A different character adds global map/item knowledge and completes a quest.
+        self.db.update_character_vitals(char_name="Beryl", class_name="Ranger", level=20)
+        self.db.upsert_room(4401, "Newly Mapped Room", "Far Vale", visited=True)
+        self.db.upsert_item(name="a newly catalogued trinket", keywords="trinket")
+        self.db.record_quest_completion_reward(
+            quest_name="Beryl's Test Quest", area="Far Vale", xp_gained=500
+        )
+
+        # Return to Kael without changing his own XP, kills, or completed quests.
+        self.db.update_character_vitals(char_name="Kael", class_name="Warrior", level=10)
+        self.clock.advance(supervisor.config.stall_timeout_sec + 1.0)
+        progress = supervisor.update_progress_meter(self.db.get_character_state())
+        self.assertFalse(progress["progressed"])
+        self.assertTrue(progress["stalled"])
+
+        # A remort class change resets the comparison baseline instead of
+        # comparing level-1 Ranger state against the old Warrior snapshot.
+        self.db.update_character_vitals(char_name="Kael", class_name="Ranger", level=1, xp_cur=0)
+        remort_progress = supervisor.update_progress_meter(self.db.get_character_state())
+        self.assertFalse(remort_progress["progressed"])
+        self.assertFalse(remort_progress["stalled"])
+
     def test_hunting_pick_target_exclusions_xp_ranking_and_keep_wings(self) -> None:
         r_start = self.db.upsert_room(1600, "Keep Entry Hall", "Hobgoblin Keep", visited=True)
         r_west = self.db.upsert_room(

@@ -686,23 +686,23 @@ class ActivePlaySupervisor:
         }
 
     def _snapshot_metrics(self, player_state: dict[str, Any]) -> dict[str, Any]:
-        kills = int(
-            (self.db.conn.execute("SELECT COUNT(*) AS c FROM kill_history").fetchone() or {"c": 0})["c"]
-        )
+        kills = self.db.count_character_class_kills(player_state=player_state)
         rooms = int(
             (self.db.conn.execute("SELECT COUNT(*) AS c FROM rooms").fetchone() or {"c": 0})["c"]
         )
         items = int(
             (self.db.conn.execute("SELECT COUNT(*) AS c FROM items").fetchone() or {"c": 0})["c"]
         )
-        quests_done = int(
-            (
-                self.db.conn.execute(
-                    "SELECT COUNT(*) AS c FROM quests WHERE status IN ('completed', 'in_progress', 'pending')"
-                ).fetchone()
-                or {"c": 0}
-            )["c"]
-        )
+        char_key = str(player_state.get("char_name") or "").strip().lower()
+        class_key = str(player_state.get("class_name") or "").strip().lower()
+        quest_columns = {r["name"] for r in self.db.conn.execute("PRAGMA table_info(quest_completion_logs)").fetchall()}
+        quests_done = 0
+        if char_key and class_key and {"char_key", "class_key"}.issubset(quest_columns):
+            quest_row = self.db.conn.execute(
+                "SELECT COUNT(*) AS c FROM quest_completion_logs WHERE char_key = ? AND class_key = ?",
+                (char_key, class_key),
+            ).fetchone()
+            quests_done = int(quest_row["c"] or 0) if quest_row else 0
         non_keepalive_cmds = int(
             (
                 self.db.conn.execute(
@@ -720,6 +720,8 @@ class ActivePlaySupervisor:
             "quests": quests_done,
             "non_keepalive_cmds": non_keepalive_cmds,
             "room_key": player_state.get("room_key"),
+            "char_key": char_key,
+            "class_key": class_key,
         }
 
     def update_progress_meter(self, player_state: dict[str, Any]) -> dict[str, Any]:
@@ -727,6 +729,17 @@ class ActivePlaySupervisor:
         snap = self._snapshot_metrics(player_state)
         progressed = False
         reasons: list[str] = []
+
+        if self._last_snapshot is not None and (
+            snap.get("char_key") != self._last_snapshot.get("char_key")
+            or snap.get("class_key") != self._last_snapshot.get("class_key")
+        ):
+            # Never compare a new character/remort class against the previous
+            # class's XP, kills, quest totals, or room position.
+            self._last_snapshot = None
+            self._last_progress_ts = now
+            self._recent_rooms.clear()
+            self._progress_events.clear()
 
         if self._last_snapshot is None:
             self._last_snapshot = snap
@@ -748,18 +761,8 @@ class ActivePlaySupervisor:
                 reasons.append(f"+{delta}kill")
                 progressed = True
                 non_move_progress = True
-            if snap["rooms"] > prev["rooms"]:
-                delta = snap["rooms"] - prev["rooms"]
-                self._progress_events.append((now, "room", float(delta)))
-                reasons.append(f"+{delta}room")
-                progressed = True
-                non_move_progress = True
-            if snap["items"] > prev["items"]:
-                delta = snap["items"] - prev["items"]
-                self._progress_events.append((now, "item", float(delta)))
-                reasons.append(f"+{delta}item")
-                progressed = True
-                non_move_progress = True
+            # rooms/items are shared world-catalogue counts, not personal
+            # character progress; room movement is tracked separately below.
             if snap["level"] > prev["level"]:
                 self._progress_events.append((now, "level", float(snap["level"] - prev["level"])))
                 reasons.append(f"level={snap['level']}")

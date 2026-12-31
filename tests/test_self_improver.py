@@ -200,7 +200,7 @@ class TestSelfImprover(unittest.TestCase):
         rest_plan = self.survival.compute_rest_threshold(target_mob="a goblin")
         # avg_dmg=20 * 1.25 = 25 (clamped >= 40% of 150 = 60, whereas 1.4 would also be <=60; test higher avg_dmg too)
         self.assertIn("target_hp", rest_plan)
-        ad_now = self.db.get_adaptive_params("global")
+        ad_now = self.db.get_adaptive_params(self.db.get_character_class_scope_key("global"))
         self.assertAlmostEqual(float(ad_now["rest_hp_mult"]), 1.25, places=3)
 
         # Simulate 5 trial victories with dramatically reduced rest overhead -> improved XP/min
@@ -226,6 +226,35 @@ class TestSelfImprover(unittest.TestCase):
         self.assertIn("Strategy Experiments", krep)
         self.assertIn("lower_rest_hp_mult", krep)
 
+    def test_self_improver_experiments_and_telemetry_do_not_cross_remort(self) -> None:
+        self.db.update_character_vitals(
+            char_name="Kael", class_name="Warrior", level=12,
+            hp_cur=140, hp_max=150, room_area="Goblin Cave",
+        )
+        self._seed_combats(10, damage_taken=20, ttk=8.0, xp_gained=120, result="victory")
+        for _ in range(6):
+            self.db.record_perf_metric("rest", 30.0, area="Goblin Cave")
+        warrior = self.improver.review_and_refine()
+        self.assertEqual(len(warrior["started"]), 1)
+        warrior_scope = self.db.get_character_class_scope_key("global")
+        self.assertEqual(warrior["storage_scope"], warrior_scope)
+        self.assertEqual(len(self.improver._query_combat_logs(scope=warrior_scope)), 10)
+
+        self.db.update_character_vitals(class_name="Ranger", level=12)
+        ranger_scope = self.db.get_character_class_scope_key("global")
+        self.assertNotEqual(warrior_scope, ranger_scope)
+        self.assertEqual(self.improver._query_combat_logs(scope=ranger_scope), [])
+        self.assertEqual(self.improver._query_rest_duration(), 0.0)
+        ranger = self.improver.review_and_refine()
+        self.assertEqual(ranger["started"], [])
+        self.assertEqual(ranger["window"]["samples"], 0)
+        self.assertIsNone(self.db.get_adaptive_params(ranger_scope))
+        self.assertAlmostEqual(
+            self.db.get_merged_adaptive_params(class_name="Ranger")["rest_hp_mult"],
+            1.4,
+            places=3,
+        )
+
     def test_2_aggressive_regression_reverted_restored_and_put_on_cooldown(self) -> None:
         self.db.update_character_vitals(
             char_name="Kael",
@@ -244,7 +273,7 @@ class TestSelfImprover(unittest.TestCase):
             body_plain="Styles:\naggressive - high damage\ndefensive - safer\nstandard - balanced",
         )
         # No rest sink, comfortable fights, rest_hp_mult already low -> tries aggressive style
-        self.db.upsert_adaptive_params("global", rest_hp_mult=1.10)
+        self.db.upsert_adaptive_params(self.db.get_character_class_scope_key("global"), rest_hp_mult=1.10)
         self._seed_combats(10, damage_taken=18, ttk=8.0, xp_gained=120, result="victory")
 
         r1 = self.improver.review_and_refine()
@@ -266,7 +295,7 @@ class TestSelfImprover(unittest.TestCase):
         self.assertEqual(len(reverted), 1)
         self.assertEqual(reverted[0]["hypothesis"], "try_aggressive_style")
 
-        ad_after = self.db.get_adaptive_params("global")
+        ad_after = self.db.get_adaptive_params(self.db.get_character_class_scope_key("global"))
         self.assertIsNone(ad_after["preferred_style"])
 
         # Cooldown prevents re-proposing try_aggressive_style immediately even after new victories
@@ -329,7 +358,7 @@ class TestSelfImprover(unittest.TestCase):
         self.assertEqual(len(gw_exps), 1)
         self.assertEqual(gw_exps[0]["hypothesis"], "shift_gear_weights_defensive")
 
-        ad = self.db.get_adaptive_params("global")
+        ad = self.db.get_adaptive_params(self.db.get_character_class_scope_key("global"))
         self.assertGreater(float(ad["gear_weights"]["ac"]), 2.5)
         self.assertGreater(float(ad["gear_weights"]["hp"]), 1.5)
 

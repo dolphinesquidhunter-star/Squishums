@@ -75,6 +75,30 @@ class TestRunAnalyzerAndTacticalTuning(unittest.TestCase):
                 xp_gained=150,
                 result="victory",
             )
+        # Another character's victory during the run must not be attributed to Ayla.
+        self.db.update_character_vitals(
+            char_name="Beryl", class_name="Ranger", level=20, xp_cur=50000
+        )
+        self.db.insert_combat_log(
+            mob_name="an orc thief",
+            room_key="1608::Courtyard::Hobgoblin Keep",
+            room_vnum=1608,
+            area="Hobgoblin Keep",
+            actions=["kill orc"],
+            damage_dealt_events=4,
+            damage_taken=12,
+            resource_type="mana",
+            resource_used=15,
+            resource_gained=0,
+            time_to_kill_sec=4.0,
+            rounds=3,
+            xp_gained=900,
+            result="victory",
+        )
+        self.db.update_character_vitals(
+            char_name="Ayla", class_name="Cleric", level=10, xp_cur=1000
+        )
+
         for idx in range(3):
             self.db.log_command_outcome("kill orc", ("kill",), "ok", response_excerpt=f"hit {idx}")
         self.db.log_command_outcome("cast 'missing'", ("cast",), "failed", error_detail="unknown_skill")

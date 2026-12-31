@@ -288,21 +288,23 @@ class LearningEngine:
         state = self.db.get_character_state()
         char_name = str(state.get("char_name") or "").strip()
         char_key = char_name.lower() if char_name else "__unassigned__"
+        class_name = str(state.get("class_name") or "").strip()
+        class_key = class_name.lower() if class_name else "__unassigned__"
         columns = {
             row["name"]
             for row in self.db.conn.execute("PRAGMA table_info(perf_metrics)").fetchall()
         }
-        if "char_key" not in columns:
+        if not {"char_key", "class_key"}.issubset(columns):
             return travel_by_area, rest_by_area
         for row in self.db.conn.execute(
             """
             SELECT metric_type, COALESCE(area, 'Unknown Area') AS area_name,
                    SUM(duration_sec) AS total_sec
             FROM perf_metrics
-            WHERE metric_type IN ('travel', 'rest') AND char_key = ?
+            WHERE metric_type IN ('travel', 'rest') AND char_key = ? AND class_key = ?
             GROUP BY metric_type, COALESCE(area, 'Unknown Area')
             """,
-            (char_key,),
+            (char_key, class_key),
         ).fetchall():
             aname = str(row["area_name"]).strip().lower()
             if row["metric_type"] == "travel":
@@ -313,7 +315,7 @@ class LearningEngine:
 
     def _repeat_kill_penalty_factor(
         self, mob_name: str, recent_kills: list[dict[str, Any]], *,
-        char_key: str, player_level: int,
+        char_key: str, class_key: str, player_level: int,
     ) -> tuple[float, bool]:
         # Zero XP may be a legitimate no-XP kill or an older unobserved-XP record.
         # It is not evidence of a repeat-XP penalty; use the latest positive sample.
@@ -325,13 +327,13 @@ class LearningEngine:
             return 1.0, False
         row = self.db.conn.execute(
             """
-            SELECT avg_xp, samples FROM mob_xp_baselines_by_character
-            WHERE LOWER(mob_name) = LOWER(?) AND char_key = ? AND player_level = ?
+            SELECT avg_xp, samples FROM mob_xp_baselines_by_character_class
+            WHERE LOWER(mob_name) = LOWER(?) AND char_key = ? AND class_key = ? AND player_level = ?
             """,
-            (mob_name.strip(), char_key, player_level),
+            (mob_name.strip(), char_key, class_key, player_level),
         ).fetchone()
         latest_xp = int(positive_kills[-1].get("xp_gained") or 0)
-        pen_target = self.db.get_kv("variety_cycle_recommended_for")
+        pen_target = self.db.get_class_kv("variety_cycle_recommended_for")
         if pen_target and str(pen_target).strip().lower() == mob_name.strip().lower():
             if row and float(row["avg_xp"]) > 0 and latest_xp > 0:
                 return max(0.20, min(0.65, latest_xp / float(row["avg_xp"]))), True
@@ -349,23 +351,25 @@ class LearningEngine:
         st_now = self.db.get_character_state()
         char_name = str(st_now.get("char_name") or "").strip()
         char_key = char_name.lower() if char_name else "__unassigned__"
+        class_name = str(st_now.get("class_name") or "").strip()
+        class_key = class_name.lower() if class_name else "__unassigned__"
         effective_level = int(player_level if player_level is not None else (st_now.get("level") or 1))
         columns = {
             row["name"]
             for row in self.db.conn.execute("PRAGMA table_info(kill_history)").fetchall()
         }
         baseline_table = self.db.conn.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='mob_xp_baselines_by_character'"
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='mob_xp_baselines_by_character_class'"
         ).fetchone()
-        if not {"char_key", "player_level"}.issubset(columns) or not baseline_table:
+        if not {"char_key", "player_level", "class_key"}.issubset(columns) or not baseline_table:
             return []
         kills = self.db.conn.execute(
             """
             SELECT * FROM kill_history
-            WHERE char_key = ? AND player_level = ?
+            WHERE char_key = ? AND class_key = ? AND player_level = ?
             ORDER BY id ASC
             """,
-            (char_key, effective_level),
+            (char_key, class_key, effective_level),
         ).fetchall()
         if not kills:
             return []
@@ -376,12 +380,15 @@ class LearningEngine:
 
         for r in kills:
             d = dict(r)
+            area = str(d.get("area") or "Unknown Area").strip() or "Unknown Area"
+            area_low = area.lower()
+            # Every observed kill consumes travel/rest time, even when its XP is
+            # zero or was not captured. Only positive XP observations contribute
+            # to the target's XP and TTK estimate.
+            area_kill_counts[area_low] = area_kill_counts.get(area_low, 0) + 1
             mob = str(d.get("mob_name") or "unknown").strip()
             if int(d.get("xp_gained") or 0) <= 0 or self.db.is_mob_zero_xp(mob, effective_level):
                 continue
-            area = str(d.get("area") or "Unknown Area").strip() or "Unknown Area"
-            area_low = area.lower()
-            area_kill_counts[area_low] = area_kill_counts.get(area_low, 0) + 1
             grouped.setdefault((mob, area), []).append(d)
 
         rt_until = valid_utc_epoch(self.db.get_kv("race_trouble_until"))
@@ -429,7 +436,7 @@ class LearningEngine:
             # XP values dilute the positive XP average or create a false repeat penalty.
             raw_avg_xp = sum(int(x.get("xp_gained") or 0) for x in xp_rows) / len(xp_rows)
             pen_factor, penalized = self._repeat_kill_penalty_factor(
-                mob, xp_rows, char_key=char_key, player_level=effective_level
+                mob, xp_rows, char_key=char_key, class_key=class_key, player_level=effective_level
             )
             eff_avg_xp = raw_avg_xp * pen_factor
 
@@ -461,7 +468,7 @@ class LearningEngine:
             )
 
         ranked.sort(key=lambda r: (r["xp_per_minute"], r["avg_xp"]), reverse=True)
-        self.db.set_kv("target_xp_per_min_ranking", ranked[:25])
+        self.db.set_class_kv("target_xp_per_min_ranking", ranked[:25])
         return ranked
 
     @staticmethod
@@ -492,11 +499,13 @@ class LearningEngine:
         state = self.db.get_character_state()
         char_name = str(state.get("char_name") or "").strip()
         char_key = char_name.lower() if char_name else "__unassigned__"
+        class_name = str(state.get("class_name") or "").strip()
+        class_key = class_name.lower() if class_name else "__unassigned__"
         level = int(player_level if player_level is not None else (state.get("level") or 1))
         columns = {
             row["name"] for row in self.db.conn.execute("PRAGMA table_info(kill_history)").fetchall()
         }
-        if not {"char_key", "player_level"}.issubset(columns):
+        if not {"char_key", "player_level", "class_key"}.issubset(columns):
             return []
         rows = self.db.conn.execute(
             """
@@ -506,10 +515,10 @@ class LearningEngine:
                    COUNT(*) AS samples
             FROM kill_history kh
             LEFT JOIN mobs m ON LOWER(m.name) = LOWER(kh.mob_name)
-            WHERE kh.char_key = ? AND kh.player_level = ?
+            WHERE kh.char_key = ? AND kh.class_key = ? AND kh.player_level = ?
             GROUP BY LOWER(kh.mob_name), COALESCE(kh.area, 'Unknown Area')
             """,
-            (char_key, level),
+            (char_key, class_key, level),
         ).fetchall()
         out: list[dict[str, Any]] = []
         for r in rows:
@@ -544,27 +553,29 @@ class LearningEngine:
     def rank_zones_by_xp_per_minute(
         self, *, player_level: Optional[int] = None
     ) -> list[dict[str, Any]]:
-        """Rank zones using only this character's positive XP observations at this level."""
+        """Rank zones by positive XP over all observed combat time for this character/class/level."""
         st = self.db.get_character_state()
         char_name = str(st.get("char_name") or "").strip()
         char_key = char_name.lower() if char_name else "__unassigned__"
+        class_name = str(st.get("class_name") or "").strip()
+        class_key = class_name.lower() if class_name else "__unassigned__"
         effective_level = int(player_level if player_level is not None else (st.get("level") or 1))
         columns = {
             row["name"]
             for row in self.db.conn.execute("PRAGMA table_info(kill_history)").fetchall()
         }
         baseline_table = self.db.conn.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='mob_xp_baselines_by_character'"
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='mob_xp_baselines_by_character_class'"
         ).fetchone()
-        if not {"char_key", "player_level"}.issubset(columns) or not baseline_table:
+        if not {"char_key", "player_level", "class_key"}.issubset(columns) or not baseline_table:
             return []
         kills = self.db.conn.execute(
             """
             SELECT * FROM kill_history
-            WHERE char_key = ? AND player_level = ? AND xp_gained > 0
+            WHERE char_key = ? AND class_key = ? AND player_level = ?
             ORDER BY id ASC
             """,
-            (char_key, effective_level),
+            (char_key, class_key, effective_level),
         ).fetchall()
         if not kills:
             return []
@@ -576,8 +587,6 @@ class LearningEngine:
             item = dict(row)
             area = str(item.get("area") or "Unknown Area").strip() or "Unknown Area"
             mob = str(item.get("mob_name") or "unknown").strip()
-            if self.db.is_mob_zero_xp(mob, effective_level):
-                continue
             by_area.setdefault(area, []).append(item)
             by_area_mob.setdefault(area, {}).setdefault(mob, []).append(item)
 
@@ -595,6 +604,10 @@ class LearningEngine:
             any_penalized = False
             for mob_rows in by_area_mob[area].values():
                 m_name = str(mob_rows[-1].get("mob_name") or "unknown")
+                # A mob known to award no XP at this level still consumes the
+                # combat-time denominator, but contributes nothing to XP/hour.
+                if self.db.is_mob_zero_xp(m_name, effective_level):
+                    continue
                 xp_rows = [
                     item for item in mob_rows
                     if item.get("xp_gained") is not None and int(item.get("xp_gained") or 0) > 0
@@ -602,7 +615,7 @@ class LearningEngine:
                 if not xp_rows:
                     continue
                 pen_factor, penalized = self._repeat_kill_penalty_factor(
-                    m_name, xp_rows, char_key=char_key, player_level=effective_level
+                    m_name, xp_rows, char_key=char_key, class_key=class_key, player_level=effective_level
                 )
                 any_penalized = any_penalized or penalized
                 m_sum = sum(int(item.get("xp_gained") or 0) for item in xp_rows)
@@ -611,6 +624,9 @@ class LearningEngine:
 
             raw_avg_xp = raw_xp_sum / n_kills
             eff_avg_xp = eff_xp_sum / n_kills
+            # Zero-XP and XP-unattributed kills still consume combat time in
+            # this zone. Count their TTK in the denominator, while XP numerator
+            # remains limited to positive observations above.
             ttk_vals = [
                 float(item["time_to_kill_sec"])
                 for item in rows if item.get("time_to_kill_sec") is not None
@@ -635,7 +651,7 @@ class LearningEngine:
             )
 
         ranked.sort(key=lambda row: (row["xp_per_minute"], row["avg_xp"]), reverse=True)
-        self.db.set_kv("zone_xp_per_min_ranking", ranked[:25])
+        self.db.set_class_kv("zone_xp_per_min_ranking", ranked[:25])
         return ranked
 
     # ------------------------------------------------------------------
@@ -824,7 +840,7 @@ class LearningEngine:
                 f"recent_xp/hr={cur_m['recent_xp_per_hour']}); switching to '{best_area}'"
             )
 
-        self.db.set_kv("recommended_hunting_area", best_area if should_switch else (cur or best_area))
+        self.db.set_class_kv("recommended_hunting_area", best_area if should_switch else (cur or best_area))
         return ZoneChoice(
             recommended_area=best_area,
             should_switch=should_switch,
@@ -850,14 +866,14 @@ class LearningEngine:
             rotation_head = plan.combat_actions[0].command_template if plan.combat_actions else None
 
         # Check recent logs for declining XP -> recommend repeat-kill variety cycle if not set
-        variety_target = self.db.get_kv("variety_cycle_recommended_for")
+        variety_target = self.db.get_class_kv("variety_cycle_recommended_for")
         cur_m = (
             self.db.get_zone_metrics(current_area or self.db.get_character_state().get("room_area") or "")
         )
         if not variety_target and cur_m and float(cur_m[0]["trend"]) < -150.0:
             active_mob = self.db.get_kv("active_hunt_target")
             if active_mob:
-                self.db.set_kv("variety_cycle_recommended_for", active_mob)
+                self.db.set_class_kv("variety_cycle_recommended_for", active_mob)
                 variety_target = active_mob
 
         # Refresh XP/min target & zone rankings on every kill / system feed
@@ -868,7 +884,7 @@ class LearningEngine:
             player_level=self.db.get_character_state().get("level")
         )
         if target_ranks and not variety_target:
-            self.db.set_kv("best_xp_per_min_target", target_ranks[0]["mob_name"])
+            self.db.set_class_kv("best_xp_per_min_target", target_ranks[0]["mob_name"])
 
         self_improver_res = None
         if self.self_improver is not None and hasattr(self.self_improver, "review_and_refine"):
@@ -913,7 +929,7 @@ class LearningEngine:
             action = self._action_for_time_sink(s["metric_type"])
             enriched.append({**s, "action_changed": action})
         if enriched:
-            self.db.set_kv("top_time_sinks_actions", enriched)
+            self.db.set_class_kv("top_time_sinks_actions", enriched)
         return enriched
 
     def build_progress_report_text(self, *, task: str = "idle", reason: str = "") -> str:
@@ -1140,7 +1156,7 @@ class LearningEngine:
 
         rows = self.db.get_level_xp_curve()
         if not rows:
-            self.db.set_kv("bottleneck_levels", [])
+            self.db.set_class_kv("bottleneck_levels", [])
             return []
 
         # Enrich missing XP/hr for levels where zone data is available
@@ -1211,7 +1227,7 @@ class LearningEngine:
             if needed > 0:
                 prev_needed = needed
 
-        self.db.set_kv("bottleneck_levels", bottleneck_lvls)
+        self.db.set_class_kv("bottleneck_levels", bottleneck_lvls)
         return enriched
 
     def is_bottleneck_level(self, level: Optional[int] = None) -> bool:

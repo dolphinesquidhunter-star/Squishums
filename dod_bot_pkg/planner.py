@@ -1727,7 +1727,7 @@ class TaskPlanner:
                         },
                     )
 
-        variety_mob = self.db.get_kv("variety_cycle_recommended_for")
+        variety_mob = self.db.get_class_kv("variety_cycle_recommended_for")
         if variety_mob:
             return PlannedTask(
                 task_type="hunting",

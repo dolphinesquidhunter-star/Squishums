@@ -851,10 +851,19 @@ class CombatEngine:
         ad_extra = ad.get("extra") or {}
         pre_buff_required = bool(ad_extra.get("pre_buff_required", False))
         keys = ["global"]
+        scoped_global = self.db.get_character_class_scope_key("global")
+        if scoped_global:
+            keys.append(scoped_global)
         if area and str(area).strip():
             keys.append(f"area:{str(area).strip()}")
+            scoped_area = self.db.get_character_class_scope_key(f"area:{str(area).strip()}")
+            if scoped_area:
+                keys.append(scoped_area)
         if mob_name and str(mob_name).strip():
             keys.append(f"mob:{str(mob_name).strip()}")
+            scoped_mob = self.db.get_character_class_scope_key(f"mob:{str(mob_name).strip()}")
+            if scoped_mob:
+                keys.append(scoped_mob)
         for sk in keys:
             ov = self.db.get_tactical_override(sk)
             if not ov:
@@ -1745,18 +1754,14 @@ class CombatEngine:
             w_d = 1 if result == "victory" else 0
             f_d = 1 if result in ("fled", "recalled") else 0
             d_d = 1 if result == "death" else 0
-            eff_kl = None
-            if self.bosses is not None and hasattr(self.bosses, "compute_effective_mob_kill_level"):
-                try:
-                    eff_kl = self.bosses.compute_effective_mob_kill_level(fight.mob_name)
-                except Exception:
-                    eff_kl = None
+            # Keep aggregate mob outcome counters for catalog analytics only.
+            # Personal readiness derives from character/class-scoped encounter logs;
+            # never persist a character-specific effective level into shared mobs.
             self.db.update_mob_combat_history(
                 fight.mob_name,
                 wins_delta=w_d,
                 flees_delta=f_d,
                 deaths_delta=d_d,
-                kill_level=eff_kl,
                 now_utc=self._now_utc(),
             )
         self._maul_flee_pending = False
@@ -4437,11 +4442,8 @@ class CombatEngine:
     # ------------------------------------------------------------------
     def detect_xp_penalty(self, mob_name: str, xp_gained: int) -> tuple[bool, float]:
         """Check if xp_gained dropped well below historical `mob_xp_baselines`."""
-        row = self.db.conn.execute(
-            "SELECT avg_xp, samples FROM mob_xp_baselines WHERE mob_name = ?",
-            (mob_name,),
-        ).fetchone()
-        if not row or int(row["samples"]) < self.config.xp_baseline_min_samples:
+        row = self.db.get_character_class_xp_baseline(mob_name)
+        if not row or int(row.get("samples") or 0) < self.config.xp_baseline_min_samples:
             return False, float(xp_gained)
         baseline = float(row["avg_xp"])
         if baseline <= 0:
@@ -4484,7 +4486,7 @@ class CombatEngine:
         return True
 
     def _effective_variety_kill_target(self) -> int:
-        learned = self.db.get_kv("variety_cycle_learned_kills")
+        learned = self.db.get_class_kv("variety_cycle_learned_kills")
         if isinstance(learned, int) and learned >= 10:
             return learned
         return self.config.variety_kill_target

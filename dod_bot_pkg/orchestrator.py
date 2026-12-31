@@ -186,6 +186,8 @@ class BotOrchestrator:
         self._session_start_xp: Optional[int] = None
         self._session_xp_accumulated: int = 0
         self._last_xp_seen: Optional[int] = None
+        self._session_xp_scope: Optional[str] = self.db.get_character_class_scope_key("session")
+        self._session_start_combat_id: int = int((self.db.conn.execute("SELECT COALESCE(MAX(id), 0) AS c FROM combat_logs").fetchone() or {"c": 0})["c"])
         self._last_progress_ts: float = now
         self._last_progress_signature: Optional[tuple[Any, Any, Any]] = None
         self._last_status_task_emitted: Optional[str] = None
@@ -204,6 +206,7 @@ class BotOrchestrator:
         self._run_loop_sleep_sec: float = float(loop_tick_sec)
         self._last_learn_counts: dict[str, int] = self._snapshot_learn_counts()
         self._last_review_encounter_count: int = 0
+        self._last_review_encounter_scope: Optional[str] = self.db.get_character_class_scope_key("review")
         self.live_intel: Optional[Any] = None
         self._active_obj_cm: Optional[Any] = None
         self.integration: Optional[Any] = None
@@ -656,6 +659,14 @@ class BotOrchestrator:
             self._last_progress_ts = now
             return False
 
+        xp_scope = self.db.get_character_class_scope_key("session", player_state=state)
+        if xp_scope != self._session_xp_scope:
+            self._session_xp_scope = xp_scope
+            self._session_start_ts = now
+            self._session_start_xp = None
+            self._session_xp_accumulated = 0
+            self._last_xp_seen = None
+            self._session_start_combat_id = int((self.db.conn.execute("SELECT COALESCE(MAX(id), 0) AS c FROM combat_logs").fetchone() or {"c": 0})["c"])
         xp_cur = state.get("xp_cur")
         if xp_cur is not None:
             xp_int = int(xp_cur)
@@ -2072,7 +2083,7 @@ class BotOrchestrator:
                     or not outcome.get("ran")
                     or int(outcome.get("killed") or 0) == 0
                 ):
-                    self.db.set_kv("variety_cycle_recommended_for", None)
+                    self.db.set_class_kv("variety_cycle_recommended_for", None)
             else:
                 from dod_bot_pkg.combat import CombatEngine
 
@@ -2809,8 +2820,7 @@ class BotOrchestrator:
             and int(hp_max_c) > 0
             and int(hp_cur_c) >= int(hp_max_c)
         )
-        k_row_c = self.db.conn.execute("SELECT COUNT(*) AS c FROM kill_history").fetchone()
-        kill_cnt_c = int(k_row_c["c"]) if k_row_c else 0
+        kill_cnt_c = self.db.count_character_class_kills(player_state=after_state)
         if (
             kill_cnt_c >= 10
             and full_hp_for_crawl
@@ -2903,11 +2913,12 @@ class BotOrchestrator:
                         pass
             if self.self_improver is not None and hasattr(self.self_improver, "review_and_refine"):
                 try:
-                    row_enc = self.db.conn.execute(
-                        "SELECT (SELECT COUNT(*) FROM mob_encounters) + (SELECT COUNT(*) FROM combat_logs) AS cnt"
-                    ).fetchone()
-                    enc_total = int(row_enc["cnt"]) if row_enc else 0
-                    if enc_total > self._last_review_encounter_count:
+                    review_scope = self.db.get_character_class_scope_key("review", player_state=after_state)
+                    enc_total = self.db.count_character_class_encounters(player_state=after_state)
+                    if review_scope != self._last_review_encounter_scope:
+                        self._last_review_encounter_scope = review_scope
+                        self._last_review_encounter_count = enc_total
+                    elif review_scope and enc_total > self._last_review_encounter_count:
                         self._last_review_encounter_count = enc_total
                         self.self_improver.review_and_refine(current_area=after_state.get("room_area"))
                 except Exception:
@@ -3061,6 +3072,14 @@ class BotOrchestrator:
 
     def build_status_payload(self) -> dict[str, Any]:
         st = self.db.get_character_state()
+        status_xp_scope = self.db.get_character_class_scope_key("session", player_state=st)
+        if status_xp_scope != self._session_xp_scope:
+            self._session_xp_scope = status_xp_scope
+            self._session_start_ts = self._clock()
+            self._session_start_xp = None
+            self._session_xp_accumulated = 0
+            self._last_xp_seen = None
+            self._session_start_combat_id = int((self.db.conn.execute("SELECT COALESCE(MAX(id), 0) AS c FROM combat_logs").fetchone() or {"c": 0})["c"])
         area_name = st.get("room_area") or "Unknown"
         area_row = self.db.get_area(area_name) if area_name != "Unknown" else None
         rec_range = (
@@ -3075,16 +3094,27 @@ class BotOrchestrator:
 
         # XP per hour from combat_logs + xp delta over session elapsed hours
         elapsed_hours = max(1.0 / 3600.0, (self._clock() - self._session_start_ts) / 3600.0)
-        combat_xp_row = self.db.conn.execute(
-            "SELECT COALESCE(SUM(xp_gained), 0) AS total_xp FROM combat_logs WHERE result = 'victory'"
-        ).fetchone()
+        char_key = str(st.get("char_name") or "").strip().lower()
+        class_key = str(st.get("class_name") or "").strip().lower()
+        combat_columns = {r["name"] for r in self.db.conn.execute("PRAGMA table_info(combat_logs)").fetchall()}
+        combat_xp_row = None
+        if char_key and class_key and {"char_key", "class_key"}.issubset(combat_columns):
+            combat_xp_row = self.db.conn.execute(
+                """SELECT COALESCE(SUM(xp_gained), 0) AS total_xp FROM combat_logs
+                   WHERE result = 'victory' AND char_key = ? AND class_key = ? AND id > ?""",
+                (char_key, class_key, self._session_start_combat_id),
+            ).fetchone()
         logged_xp = int(combat_xp_row["total_xp"]) if combat_xp_row else 0
         total_xp = max(self._session_xp_accumulated, logged_xp)
         xp_per_hour = round(total_xp / elapsed_hours, 1)
 
-        death_row = self.db.conn.execute(
-            "SELECT COUNT(*) AS c FROM combat_logs WHERE result = 'death'"
-        ).fetchone()
+        death_row = None
+        if char_key and class_key and {"char_key", "class_key"}.issubset(combat_columns):
+            death_row = self.db.conn.execute(
+                """SELECT COUNT(*) AS c FROM combat_logs
+                   WHERE result = 'death' AND char_key = ? AND class_key = ? AND id > ?""",
+                (char_key, class_key, self._session_start_combat_id),
+            ).fetchone()
         deaths = int(death_row["c"]) if death_row else 0
 
         last_cmd_row = self.db.conn.execute(

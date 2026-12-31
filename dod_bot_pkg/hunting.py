@@ -504,14 +504,23 @@ class HuntingManager:
         has_encounters = bool(profile.get("has_encounter_records"))
         comp = profile["comparable"]
 
-        kh_rows = self.db.conn.execute(
-            """
-            SELECT xp_gained, time_to_kill_sec FROM kill_history
-            WHERE LOWER(mob_name) IN (LOWER(?), LOWER(?))
-            ORDER BY id DESC LIMIT 20
-            """,
-            (clean, bare),
-        ).fetchall()
+        char_name = str(st.get("char_name") or "").strip().lower()
+        class_name = str(st.get("class_name") or "").strip().lower()
+        kh_rows = []
+        if char_name and class_name and st_lvl is not None:
+            columns = {
+                row["name"] for row in self.db.conn.execute("PRAGMA table_info(kill_history)").fetchall()
+            }
+            if {"char_key", "class_key", "player_level"}.issubset(columns):
+                kh_rows = self.db.conn.execute(
+                    """
+                    SELECT xp_gained, time_to_kill_sec FROM kill_history
+                    WHERE LOWER(mob_name) IN (LOWER(?), LOWER(?))
+                      AND char_key = ? AND class_key = ? AND player_level = ?
+                    ORDER BY id DESC LIMIT 20
+                    """,
+                    (clean, bare, char_name, class_name, st_lvl),
+                ).fetchall()
 
         xp_source = "untested"
         measured_xp_per_min: Optional[float] = None
@@ -557,11 +566,11 @@ class HuntingManager:
             if has_encounters and comp.get("avg_xp") is not None:
                 est_xp_val = float(comp["avg_xp"])
             else:
-                base = self.db.conn.execute(
-                    "SELECT avg_xp FROM mob_xp_baselines WHERE LOWER(mob_name) IN (LOWER(?), LOWER(?))",
-                    (clean, bare),
-                ).fetchone()
-                if base and float(base["avg_xp"] or 0) > 0:
+                base = (
+                    self.db.get_character_class_xp_baseline(clean, player_state=st)
+                    or self.db.get_character_class_xp_baseline(bare, player_state=st)
+                )
+                if base and float(base.get("avg_xp") or 0) > 0:
                     est_xp_val = float(base["avg_xp"])
             if est_xp_val is not None and est_xp_val > 0:
                 xp_source = "estimated_baseline"
@@ -858,7 +867,7 @@ class HuntingManager:
         """Select safest highest-XP/min mob in room, confirm via `consider`, and set `active_hunt_target`."""
         rk = player_state.get("room_key")
         lvl = int(player_state.get("level") or 1)
-        last_recheck_lvl = self.db.get_kv("last_outleveled_recheck_level")
+        last_recheck_lvl = self.db.get_class_kv("last_outleveled_recheck_level")
         if last_recheck_lvl is None or lvl > int(last_recheck_lvl):
             self.recheck_outleveled_targets(lvl)
         if rk and hasattr(self.db, "is_room_no_combat") and self.db.is_room_no_combat(rk):
@@ -1085,7 +1094,7 @@ class HuntingManager:
         bare = re.sub(r"^(?:a|an|the)\s+", "", clean, flags=re.IGNORECASE).strip().lower()
         eff_lvl = int(level if level is not None else (self.db.get_character_state().get("level") or 1))
         cap = self.compute_killtrack_size(eff_lvl)
-        ring = self._normalize_killtrack_ring(self.db.get_kv("killtrack_fifo_ring"))
+        ring = self._normalize_killtrack_ring(self.db.get_class_kv("killtrack_fifo_ring"))
         now_u = self._now_utc()
         matched: Optional[dict[str, Any]] = None
         for entry in ring:
@@ -1100,7 +1109,7 @@ class HuntingManager:
             ring.append(matched)
         if len(ring) > cap:
             ring = ring[-cap:]
-        self.db.set_kv("killtrack_fifo_ring", ring)
+        self.db.set_class_kv("killtrack_fifo_ring", ring)
         cnt = int(matched["count"])
         return {"mob": bare, "count": cnt, "cap": cap, "exhausted": cnt >= 16}
 
@@ -1109,7 +1118,7 @@ class HuntingManager:
         bare = re.sub(r"^(?:a|an|the)\s+", "", clean, flags=re.IGNORECASE).strip().lower()
         if not bare:
             return 0
-        ring = self._normalize_killtrack_ring(self.db.get_kv("killtrack_fifo_ring"))
+        ring = self._normalize_killtrack_ring(self.db.get_class_kv("killtrack_fifo_ring"))
         return sum(int(item.get("count") or 1) for item in ring if item.get("mob") == bare)
 
     def is_mob_killtrack_exhausted(self, mob_name: str, *, threshold: int = 16) -> bool:
@@ -1210,9 +1219,9 @@ class HuntingManager:
         """Re-evaluate previously avoided mobs after leveling up (preserving permanent/zero-XP avoids)."""
         st = self.db.get_character_state()
         eff_lvl = int(new_level if new_level is not None else (st.get("level") or 1))
-        self.db.set_kv("last_outleveled_recheck_level", eff_lvl)
+        self.db.set_class_kv("last_outleveled_recheck_level", eff_lvl)
 
-        flee_map = self.db.get_kv("flee_avoid_mobs")
+        flee_map = self.db.get_class_kv("flee_avoid_mobs")
         unlocked: list[str] = []
         if isinstance(flee_map, dict) and flee_map:
             kept: dict[str, Any] = {}
@@ -1229,11 +1238,11 @@ class HuntingManager:
                 else:
                     kept[str(m_key)] = f_entry
             if unlocked:
-                self.db.set_kv("flee_avoid_mobs", kept)
+                self.db.set_class_kv("flee_avoid_mobs", kept)
 
         recheck_eligible: list[str] = []
         rows = self.db.conn.execute(
-            "SELECT name, mob_level, kill_level FROM mobs WHERE COALESCE(kill_level, mob_level) IS NOT NULL"
+            "SELECT name, mob_level FROM mobs WHERE mob_level IS NOT NULL"
         ).fetchall()
         for r in rows:
             mname = str(r["name"])
@@ -1244,7 +1253,7 @@ class HuntingManager:
             eff_kl = (
                 self.bosses.compute_effective_mob_kill_level(mname, player_state={**st, "level": eff_lvl})
                 if (self.bosses is not None and hasattr(self.bosses, "compute_effective_mob_kill_level"))
-                else (r["kill_level"] if r["kill_level"] is not None else r["mob_level"])
+                else r["mob_level"]
             )
             if eff_kl is not None and (int(eff_kl) <= eff_lvl + 1 or self.is_consider_stale(mname)):
                 recheck_eligible.append(mname)
