@@ -253,7 +253,7 @@ def compute_cartobot_effective_source_hash(
     bundle_path: Optional[str | Path] = None,
     bundle_hash: Optional[str] = None,
 ) -> str:
-    """Hash the active Cartobot source set, including verified extracted source3 files."""
+    """Hash the same source and actual disk supplements used by import_cartobot_bundle()."""
     bpath = resolve_cartobot_bundle_path(bundle_path)
     if bpath.name == SOURCE3_MANIFEST_NAME:
         verified = _verified_cartobot_3_sources(bpath.parent.parent)
@@ -262,24 +262,26 @@ def compute_cartobot_effective_source_hash(
         manifest_path, manifest, sections = verified
         return _cartobot_3_manifest_bundle_hash(manifest_path, manifest, sections)
 
-    base_hash = bundle_hash
-    if base_hash is None:
-        if bpath.exists():
-            base_hash = hashlib.sha256(bpath.read_bytes()).hexdigest()
-        else:
-            base_hash = "missing"
-    parts = [f"bundle:{base_hash}"]
+    if bpath.suffix.lower() == ".zip":
+        raw = bpath.read_bytes()
+        sections = parse_cartobot_zip_bytes(raw)
+        default_hash = hashlib.sha256(raw).hexdigest()
+    else:
+        raw = bpath.read_bytes() if bpath.exists() else b""
+        bundle_text = raw.decode("utf-8", errors="replace")
+        sections = split_bundle_sections(bundle_text)
+        default_hash = hashlib.sha256(bundle_text.encode("utf-8", errors="replace")).hexdigest()
+    base_hash = bundle_hash or default_hash
     root_dir = Path(__file__).resolve().parent.parent
-    applies_supplements = (
-        bundle_path is None
-        or (bpath.exists() and bpath.resolve() == DEFAULT_CARTOBOT_BUNDLE_PATH.resolve())
-    )
-    if applies_supplements:
-        for rel in ("cartobot/dodbot.py", "cartobot/README.md"):
-            disk_file = root_dir / rel
-            if disk_file.exists():
-                fhash = hashlib.sha256(disk_file.read_bytes()).hexdigest()
-                parts.append(f"{rel}:{fhash}")
+    if bundle_path is None or bpath.resolve() == DEFAULT_CARTOBOT_BUNDLE_PATH.resolve():
+        disk_supplements = supplement_sections_from_disk_cartobot(sections)
+    else:
+        disk_supplements = []
+    parts = [f"bundle:{base_hash}"]
+    for rel in disk_supplements:
+        disk_file = root_dir / rel
+        if disk_file.is_file():
+            parts.append(f"{rel}:{hashlib.sha256(disk_file.read_bytes()).hexdigest()}")
     return hashlib.sha256("|".join(parts).encode("utf-8")).hexdigest()
 
 
