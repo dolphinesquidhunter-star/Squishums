@@ -302,13 +302,19 @@ class LearningEngine:
         return travel_by_area, rest_by_area
 
     def _repeat_kill_penalty_factor(self, mob_name: str, recent_kills: list[dict[str, Any]]) -> tuple[float, bool]:
-        if not recent_kills:
+        # Zero XP may be a legitimate no-XP kill or an older unobserved-XP record.
+        # It is not evidence of a repeat-XP penalty; use the latest positive sample.
+        positive_kills = [
+            item for item in recent_kills
+            if item.get("xp_gained") is not None and int(item.get("xp_gained") or 0) > 0
+        ]
+        if not positive_kills:
             return 1.0, False
         row = self.db.conn.execute(
             "SELECT avg_xp, samples FROM mob_xp_baselines WHERE LOWER(mob_name) = LOWER(?)",
             (mob_name.strip(),),
         ).fetchone()
-        latest_xp = int(recent_kills[-1].get("xp_gained") or 0)
+        latest_xp = int(positive_kills[-1].get("xp_gained") or 0)
         pen_target = self.db.get_kv("variety_cycle_recommended_for")
         if pen_target and str(pen_target).strip().lower() == mob_name.strip().lower():
             if row and float(row["avg_xp"]) > 0 and latest_xp > 0:
@@ -373,16 +379,31 @@ class LearningEngine:
                     align_rows.setdefault(str(mr["name"]).strip().lower(), est)
 
         ranked: list[dict[str, Any]] = []
+        effective_level = (
+            int(player_level)
+            if player_level is not None
+            else int(st_now.get("level") or 1)
+        )
         for (mob, area), rows in grouped.items():
             if player_level is not None and not self._is_zone_safe_for_level(area, player_level):
                 continue
+            if hasattr(self.db, "is_mob_zero_xp") and self.db.is_mob_zero_xp(mob, effective_level):
+                continue
+            xp_rows = [
+                item for item in rows
+                if item.get("xp_gained") is not None and int(item.get("xp_gained") or 0) > 0
+            ]
+            if not xp_rows:
+                continue
             area_low = area.lower()
             area_kills = max(1, area_kill_counts.get(area_low, len(rows)))
-            raw_avg_xp = sum(int(x.get("xp_gained") or 0) for x in rows) / len(rows)
-            pen_factor, penalized = self._repeat_kill_penalty_factor(mob, rows)
+            # Preserve all observed kills for the count, but do not let missing/zero
+            # XP values dilute the positive XP average or create a false repeat penalty.
+            raw_avg_xp = sum(int(x.get("xp_gained") or 0) for x in xp_rows) / len(xp_rows)
+            pen_factor, penalized = self._repeat_kill_penalty_factor(mob, xp_rows)
             eff_avg_xp = raw_avg_xp * pen_factor
 
-            ttk_vals = [float(x["time_to_kill_sec"]) for x in rows if x.get("time_to_kill_sec") is not None]
+            ttk_vals = [float(x["time_to_kill_sec"]) for x in xp_rows if x.get("time_to_kill_sec") is not None]
             avg_ttk = (sum(ttk_vals) / len(ttk_vals)) if ttk_vals else 1.0
             travel_share = travel_by_area.get(area_low, 0.0) / area_kills
             rest_share = rest_by_area.get(area_low, 0.0) / area_kills
