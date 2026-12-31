@@ -32,6 +32,36 @@ class TestSkillsManager(unittest.TestCase):
         self.db.close()
         self.tmp.cleanup()
 
+    def test_combat_rotation_ignores_other_characters_phase2c_rounds(self) -> None:
+        async def noop(_cmd: str) -> list[str]:
+            return []
+
+        gate = CommandGate(self.db, noop, clock=self.clock)
+        surv = SurvivalPlanner(self.db, gate, clock=self.clock)
+        mgr = SkillsManager(self.db, gate, surv)
+
+        self.db.update_character_vitals(char_name="Kael", class_name="Warrior", level=12)
+        self.db.switch_active_character_snapshot("Doran")
+        self.db.update_character_vitals(char_name="Doran", class_name="Warrior", level=30)
+        encounter_id = self.db.record_mob_encounter(
+            mob_name="a training dummy", outcome="victory", player_level=30,
+            damage_taken=0, xp_gained=100, area="Training Grounds",
+        )
+        round_id = self.db.record_combat_round(
+            encounter_id=encounter_id, encounter_uid="doran-training-1", round_num=1,
+            res_delta=-10, explicit_outgoing_dmg=50, confounded=False, duration_sec=4.0,
+        )
+        self.db.record_combat_round_event(
+            encounter_id=encounter_id, encounter_uid="doran-training-1",
+            round_id=round_id, round_num=1, category="player_damage_dealt",
+            event_kind="outgoing", attack="fireball", amount=50, amount_known=True,
+        )
+
+        self.assertIn("fireball", mgr._compute_combat_log_skill_stats("Warrior"))
+        self.db.switch_active_character_snapshot("Kael")
+        self.db.update_character_vitals(char_name="Kael", class_name="Warrior", level=12)
+        self.assertEqual(mgr._compute_combat_log_skill_stats("Warrior"), {})
+
     def test_replay_skill_unlock_travels_to_trainer_reads_help_and_spends_in_priority_order(self) -> None:
         # Build verified map without any hardcoded location in code:
         # 1716 (Temple Square) -north-> 1720 (Arcane Street) -east-> 1721 (Mage Academy)
