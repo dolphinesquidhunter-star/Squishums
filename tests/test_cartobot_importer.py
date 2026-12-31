@@ -130,7 +130,8 @@ class TestCartobotSourceBundleImporter(unittest.TestCase):
         for entry in manifest["files"]:
             relpath = entry["path"]
             raw = (root / relpath).read_bytes()
-            blob_sha = hashlib.sha1(f"blob {len(raw)}\\0".encode("ascii") + raw).hexdigest()
+            blob_header = b"blob " + str(len(raw)).encode("ascii") + bytes([0])
+            blob_sha = hashlib.sha1(blob_header + raw).hexdigest()
             self.assertEqual(len(raw), entry["bytes"])
             self.assertEqual(blob_sha, entry["git_blob_sha1"])
             self.assertEqual(sections[relpath]["line_count"], entry["lines"])
