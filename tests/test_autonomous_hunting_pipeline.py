@@ -537,6 +537,7 @@ class TestAutonomousHuntingPipeline(unittest.TestCase):
         # Active discovery steps north to #301 and records confirmed spawn
         plan = stack["hunting"].plan_target_acquisition("forest boar", self.db.get_character_state())
         self.assertEqual(plan["action"], "discover_mob")
+        self.db.set_class_kv("active_hunt_target", "forest boar")
         self.db.set_kv("bootstrap_done", True)
         self.db.upsert_equipped_gear(slot="wield", item_key="axe", item_name="an iron axe", keyword="axe", score=8.0)
         self.db.upsert_skill("Warrior", "Spell", 1, "cure light", 90)
@@ -623,7 +624,6 @@ class TestAutonomousHuntingPipeline(unittest.TestCase):
             prompt_has_vnum=1,
             practice_points=0,
         )
-        self.db.set_class_kv("active_hunt_target", "forest boar")
         self.db.set_class_kv("active_hunt_target", "orc thief")
         stack["orch"].start("#botstart")
 
