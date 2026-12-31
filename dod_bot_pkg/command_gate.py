@@ -469,6 +469,12 @@ class CommandGate:
         # the character name. Keep that pending action visible after identity loads.
         return [current] if current == unassigned else [current, unassigned]
 
+    @staticmethod
+    def _normalize_unconfirmed_command(command: str) -> str:
+        text = str(command or "").strip().lower().replace("’", "'").replace("‘", "'")
+        text = text.replace("'", "").replace('"', "")
+        return re.sub(r"\\s+", " ", text).strip()
+
     def _record_unconfirmed_transport(
         self,
         display_cmd: str,
@@ -518,7 +524,7 @@ class CommandGate:
         A generic prompt/fingerprint change is not sufficient: unrelated HP ticks or
         room changes must never authorize retrying an action with an unknown outcome.
         """
-        cmd_norm = str(command or "").strip().lower()
+        cmd_norm = self._normalize_unconfirmed_command(command)
         proof = str(evidence or "").strip()
         if not cmd_norm:
             raise ValueError("An exact command is required to reconcile an unconfirmed action.")
@@ -528,10 +534,19 @@ class CommandGate:
         for store_key in self._unconfirmed_store_keys():
             pending = self.db.get_kv(store_key, {})
             pending_map = dict(pending) if isinstance(pending, dict) else {}
-            if cmd_norm not in pending_map and (store_key, cmd_norm) not in self._unconfirmed_fingerprints:
+            matching_keys = [
+                key for key in pending_map
+                if self._normalize_unconfirmed_command(str(key)) == cmd_norm
+            ]
+            memory_keys = [
+                key for key_store, key in self._unconfirmed_fingerprints
+                if key_store == store_key and self._normalize_unconfirmed_command(key) == cmd_norm
+            ]
+            if not matching_keys and not memory_keys:
                 continue
-            pending_map.pop(cmd_norm, None)
-            self._unconfirmed_fingerprints.pop((store_key, cmd_norm), None)
+            for key in set(matching_keys + memory_keys):
+                pending_map.pop(key, None)
+                self._unconfirmed_fingerprints.pop((store_key, key), None)
             self.db.set_kv(store_key, pending_map)
             resolved = True
         if not resolved:
@@ -558,6 +573,7 @@ class CommandGate:
         display_cmd = log_as if log_as is not None else (cmd_clean if cmd_clean != "" else "<ENTER>")
         cmd_norm = (log_as or cmd_clean or "<empty_enter>").lower()
         cd_key = (cooldown_key or cmd_norm).lower()
+        unconfirmed_key = self._normalize_unconfirmed_command(cmd_norm)
         now = self._clock()
         fp = self.current_fingerprint()
         intel = self.live_intel
@@ -586,11 +602,20 @@ class CommandGate:
         for candidate_key in self._unconfirmed_store_keys():
             pending_store = self.db.get_kv(candidate_key, {})
             candidate_map = dict(pending_store) if isinstance(pending_store, dict) else {}
-            if cmd_norm in candidate_map:
+            matched_key = next(
+                (
+                    key for key in candidate_map
+                    if self._normalize_unconfirmed_command(str(key)) == unconfirmed_key
+                ),
+                None,
+            )
+            if matched_key is not None:
                 pending_source_key = candidate_key
-                pending_raw = candidate_map.get(cmd_norm)
+                pending_raw = candidate_map.get(matched_key)
+                memory_key = (candidate_key, matched_key)
                 break
-        memory_key = (pending_source_key or store_key, cmd_norm)
+        if pending_source_key is None:
+            memory_key = (store_key, unconfirmed_key)
         pending_unconfirmed_fp = self._unconfirmed_fingerprints.get(memory_key)
         if pending_unconfirmed_fp is None and isinstance(pending_raw, (list, tuple)):
             pending_unconfirmed_fp = tuple(pending_raw)
@@ -725,13 +750,13 @@ class CommandGate:
             lines = await self._transport_send(cmd_clean)
         except asyncio.CancelledError:
             self._record_unconfirmed_transport(
-                display_cmd, cmd_norm, cd_key, fp, now, raw_seq_start, unknown_before, pre_state,
+                display_cmd, unconfirmed_key, cd_key, fp, now, raw_seq_start, unknown_before, pre_state,
                 "transport_cancelled_after_dispatch",
             )
             raise
         except Exception:
             self._record_unconfirmed_transport(
-                display_cmd, cmd_norm, cd_key, fp, now, raw_seq_start, unknown_before, pre_state,
+                display_cmd, unconfirmed_key, cd_key, fp, now, raw_seq_start, unknown_before, pre_state,
                 "transport_exception_outcome_unknown",
             )
             raise FailedActionError(
@@ -739,7 +764,7 @@ class CommandGate:
             )
         if not lines or not any(strip_ansi(str(line)).strip() for line in lines):
             self._record_unconfirmed_transport(
-                display_cmd, cmd_norm, cd_key, fp, now, raw_seq_start, unknown_before, pre_state,
+                display_cmd, unconfirmed_key, cd_key, fp, now, raw_seq_start, unknown_before, pre_state,
                 "empty_response_outcome_unknown",
             )
             raise FailedActionError(
