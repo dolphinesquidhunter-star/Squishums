@@ -100,6 +100,50 @@ class TestCommandGate(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(r_ok.outcome, "ok")
             db.close()
 
+    async def test_empty_transport_capture_is_unconfirmed_and_same_state_retry_is_blocked(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            db = BotDatabase(os.path.join(tmp, "gate-empty.db"))
+            db.update_character_vitals(char_name="Ayla", class_name="Cleric", room_vnum=1716, hp_cur=41)
+            sent: list[str] = []
+
+            async def transport(cmd: str) -> list[str]:
+                sent.append(cmd)
+                return []
+
+            gate = CommandGate(db, transport)
+            with self.assertRaises(FailedActionError):
+                await gate.send("cast 'cure serious'", respect_cooldown=False)
+            with self.assertRaises(FailedActionError):
+                await gate.send("cast 'cure serious'", respect_cooldown=False)
+            self.assertEqual(sent, ["cast 'cure serious'"])
+            outcomes = [row["outcome"] for row in db.conn.execute(
+                "SELECT outcome FROM command_log ORDER BY id"
+            ).fetchall()]
+            self.assertEqual(outcomes, ["unconfirmed", "blocked_unconfirmed_repeat"])
+            db.close()
+
+    async def test_transport_exception_is_not_reported_as_success(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            db = BotDatabase(os.path.join(tmp, "gate-exception.db"))
+            db.update_character_vitals(char_name="Ayla", class_name="Cleric", room_vnum=1716, hp_cur=41)
+            sent: list[str] = []
+
+            async def transport(cmd: str) -> list[str]:
+                sent.append(cmd)
+                raise RuntimeError("socket closed after dispatch")
+
+            gate = CommandGate(db, transport)
+            with self.assertRaises(FailedActionError):
+                await gate.send("buy bread", respect_cooldown=False)
+            with self.assertRaises(FailedActionError):
+                await gate.send("buy bread", respect_cooldown=False)
+            self.assertEqual(sent, ["buy bread"])
+            outcomes = [row["outcome"] for row in db.conn.execute(
+                "SELECT outcome FROM command_log ORDER BY id"
+            ).fetchall()]
+            self.assertEqual(outcomes, ["unconfirmed", "blocked_unconfirmed_repeat"])
+            db.close()
+
     async def test_refused_move_blocks_exit_and_never_retries(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             db = BotDatabase(os.path.join(tmp, "gate3.db"))
