@@ -70,11 +70,16 @@ class TestStarterChestAndSmithy(unittest.TestCase):
 
     def test_starter_chest_takes_one_each_max_3_kw_handles_dual_slots_and_restrictions(self) -> None:
         sent: list[str] = []
+        chest_look_count = 0
 
         async def fake_transport(cmd: str) -> list[str]:
+            nonlocal chest_look_count
             sent.append(cmd)
             if cmd == "look in ches" or cmd == "look in chest":
-                return list(CHEST_1731_OUTPUT)
+                chest_look_count += 1
+                if chest_look_count == 1:
+                    return list(CHEST_1731_OUTPUT)
+                return ["The chest is empty."]
             if cmd.startswith("get "):
                 parts = cmd.split()
                 item_kw = parts[1] if len(parts) > 1 else ""
@@ -118,6 +123,10 @@ class TestStarterChestAndSmithy(unittest.TestCase):
         self.assertTrue(r1["ok"])
         self.assertEqual(r1["listed_count"], 13)
         self.assertEqual(len(r1["items_taken"]), 13)
+        self.assertTrue(r1["chest_empty_verified"])
+        self.assertEqual(r1["remaining_items"], [])
+        self.assertEqual(r2["listed_count"], 0)
+        self.assertTrue(self.db.get_kv("starter_chest_empty_verified"))
         # Dual slots tracked separately
         self.assertIn("neck", r1["items_equipped"])
         self.assertIn("neck_2", r1["items_equipped"])
@@ -139,7 +148,7 @@ class TestStarterChestAndSmithy(unittest.TestCase):
             "SELECT name, source, times_seen FROM items WHERE source = 'newbie chest'"
         ).fetchall()
         self.assertEqual(len(rows), 13)
-        self.assertEqual(rows[0]["times_seen"], 2)
+        self.assertEqual(rows[0]["times_seen"], 1)
 
         # Verify CommandGate was not asked to send more than 3 keyword attempts per item (Visor took 2: hilorex -> visor)
         self.assertLessEqual(len(r1_visor_gets) + len(r1_visor_wears), 3)
