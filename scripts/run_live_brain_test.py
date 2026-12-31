@@ -248,6 +248,12 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
             "mode": brain.current_operating_mode(),
             "transport": brain.active_transport_mode(),
         }
+        report["autonomous_baseline"] = {
+            "command_log_count": int(brain.db.conn.execute("SELECT COUNT(*) FROM command_log").fetchone()[0]),
+            "decision_trace_count": int(brain.db.conn.execute("SELECT COUNT(*) FROM decision_traces").fetchone()[0]),
+            "character_state": brain.db.get_character_state(),
+            "equipped_gear": brain.db.get_equipped_gear(),
+        }
         if orch.running:
             report["autonomous_window_seconds"] = args.autonomous_seconds
             await asyncio.sleep(max(0.0, float(args.autonomous_seconds)))
@@ -266,7 +272,27 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
         report["decision_history"] = list(orch.decision_history)[-100:]
         report["post_autonomy_state"] = brain.db.get_character_state()
         report["equipped_gear_after_autonomy"] = brain.db.get_equipped_gear()
+        post_command_count = int(brain.db.conn.execute("SELECT COUNT(*) FROM command_log").fetchone()[0])
+        post_decision_count = int(brain.db.conn.execute("SELECT COUNT(*) FROM decision_traces").fetchone()[0])
+        baseline_state = report["autonomous_baseline"]["character_state"]
+        final_state = report["post_autonomy_state"]
+        report["progression_delta"] = {
+            "level_before": baseline_state.get("level"),
+            "level_after": final_state.get("level"),
+            "level_delta": (int(final_state.get("level") or 0) - int(baseline_state.get("level") or 0)),
+            "xp_before": baseline_state.get("xp_cur"),
+            "xp_after": final_state.get("xp_cur"),
+            "xp_delta": (int(final_state.get("xp_cur") or 0) - int(baseline_state.get("xp_cur") or 0)),
+            "equipped_slots_before": [x.get("slot") for x in report["autonomous_baseline"]["equipped_gear"]],
+            "equipped_slots_after": [x.get("slot") for x in report["equipped_gear_after_autonomy"]],
+            "inventory_count_before": baseline_state.get("inventory_count"),
+            "inventory_count_after": final_state.get("inventory_count"),
+        }
+        commands_during_window = max(0, post_command_count - int(report["autonomous_baseline"]["command_log_count"]))
+        decisions_during_window = max(0, post_decision_count - int(report["autonomous_baseline"]["decision_trace_count"]))
         report["autonomous_evidence"] = {
+            "commands_during_window": commands_during_window,
+            "decision_traces_during_window": decisions_during_window,
             "command_log": [
                 dict(row) for row in brain.db.conn.execute(
                     "SELECT * FROM command_log ORDER BY id DESC LIMIT 100"
@@ -297,6 +323,8 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
             and not report["autonomous_end"]["paused_stuck"]
             and report["autonomous_end"]["transport_connected"]
             and report["autonomous_end"]["authenticated"]
+            and commands_during_window > 0
+            and decisions_during_window > 0
         )
         report["autonomous_completed_full_window"] = autonomous_completed
         report["status"] = (
@@ -304,6 +332,11 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
             if help_complete and autonomous_completed
             else "autonomous_test_completed_help_incomplete"
             if autonomous_completed
+            else "autonomous_no_observed_actions"
+            if autonomous_started
+            and report["autonomous_end"]["running"]
+            and report["autonomous_end"]["transport_connected"]
+            and report["autonomous_end"]["authenticated"]
             else "autonomous_stopped_or_disconnected_during_window"
             if autonomous_started
             else "autonomous_start_blocked"
