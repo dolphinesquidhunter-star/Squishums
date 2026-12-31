@@ -9812,6 +9812,26 @@ class BotDatabase:
         return int(row["c"] or 0) if row else 0
 
 
+    def count_character_class_encounters(self, *, player_state: Optional[dict[str, Any]] = None) -> int:
+        """Count encounter and legacy combat records for one character/class only."""
+        state = player_state if player_state is not None else self.get_character_state()
+        char_key = str(state.get("char_name") or "").strip().lower()
+        class_key = str(state.get("class_name") or "").strip().lower()
+        if not char_key or not class_key:
+            return 0
+        total = 0
+        for table in ("mob_encounters", "combat_logs"):
+            columns = {r["name"] for r in self.conn.execute(f"PRAGMA table_info({table})").fetchall()}
+            if not {"char_key", "class_key"}.issubset(columns):
+                continue
+            row = self.conn.execute(
+                f"SELECT COUNT(*) AS c FROM {table} WHERE char_key = ? AND class_key = ?",
+                (char_key, class_key),
+            ).fetchone()
+            total += int(row["c"] or 0) if row else 0
+        return total
+
+
     def insert_combat_log(
         self,
         *,
