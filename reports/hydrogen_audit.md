@@ -2320,3 +2320,12 @@ PR #49 now routes Knat purchases through execute_buy_exact and the shared explic
 ### Related purchase accounting repair
 
 PR #49 also covers KnatSurveyManager._attempt_shop_purchase, which previously accepted CommandGate outcome='ok' without explicit purchase confirmation and could debit funds/record a purchased budget entry on a generic reply. It now uses execute_buy_exact and shared refusal checks; its regression is recorded in Batch 46. PR #49 head 85a20c8616835ae5d1bb5d0545b7b11c03ac8393, open/draft/unmerged; no exact-head CI run found.
+
+
+## Batch 48 — December 30, 2026: require fresh mobile-seller presence, not cached room sightings
+
+Follow-up review found that _inspect_knat_room builds joined_blob from both fresh room_lines and persisted mobs_seen_json. A stale Theodore entry in the room's cached mobs_seen could therefore satisfy the new Theodore shop trigger after he had moved, causing the old room to be catalogued again. This is distinct from the survey TTL: cache expiry alone does not make stale room observations fresh.
+
+PR #52 was strengthened to require a live-presence phrase for Theodore in the current room_lines before updating his mobile last-seen record or treating him as the shopkeeper. Cached mobs_seen alone no longer asserts he is currently present. A regression seeds a stale cached Theodore sighting but supplies a fresh 'An empty street.' observation and asserts no list/catalogue call occurs. The positive Theodore-only test still checks that a fresh 'is standing here' line triggers catalogue_shop.
+
+**Current PR #52 head:** d4cfcff01c5385712788d37223b37d72872b5c79. Open, draft, unmerged. No exact-head CI run found; tests unexecuted/unverified. No live seller tracking verified.
