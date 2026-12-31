@@ -1876,7 +1876,13 @@ class KnatSurveyManager:
             SELECT COUNT(*) AS item_count
             FROM shop_items si
             JOIN shops s ON s.shop_key = si.shop_key
-            WHERE LOWER(COALESCE(s.area, 'knat')) = 'knat'
+            WHERE LOWER(COALESCE(s.area, '')) LIKE '%knat%'
+               OR EXISTS (
+                    SELECT 1
+                    FROM knat_entities ke
+                    WHERE ke.room_key = s.room_key
+                      AND LOWER(ke.role) IN ('shop', 'nestor')
+               )
             """
         ).fetchone()
         return bool(row and int(row["item_count"] or 0) > 0)
