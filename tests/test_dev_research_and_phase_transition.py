@@ -250,7 +250,7 @@ class DevResearchAndPhaseTransitionTests(unittest.TestCase):
     def test_ci_telnet_autonomous_test_override_is_strictly_scoped(self) -> None:
         brain = self._make_brain(4000, allow_dev_telnet_autonomous_test=True)
         try:
-            brain._conn_config = {"host": "tdod.org", "port": 4000}
+            brain._conn_config = {"mud_host": "tdod.org", "mud_port": 4000}
             brain.session = SimpleNamespace(profile=SimpleNamespace(name="Testi"))
             brain.is_mudlet_gameplay_locked = lambda: False
 
@@ -265,9 +265,9 @@ class DevResearchAndPhaseTransitionTests(unittest.TestCase):
                 self.assertFalse(brain._dev_telnet_autonomous_test_allowed())
                 brain.session.profile.name = "Testi"
 
-                brain._conn_config = {"host": "example.org", "port": 4000}
+                brain._conn_config = {"mud_host": "example.org", "mud_port": 4000}
                 self.assertFalse(brain._dev_telnet_autonomous_test_allowed())
-                brain._conn_config = {"host": "tdod.org", "port": 4001}
+                brain._conn_config = {"mud_host": "tdod.org", "mud_port": 4001}
                 self.assertFalse(brain._dev_telnet_autonomous_test_allowed())
                 brain._conn_config = {"host": "tdod.org", "port": 4000}
 
