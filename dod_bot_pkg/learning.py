@@ -879,7 +879,7 @@ class LearningEngine:
             self.db.get_zone_metrics(current_area or self.db.get_character_state().get("room_area") or "")
         )
         if not variety_target and cur_m and float(cur_m[0]["trend"]) < -150.0:
-            active_mob = self.db.get_kv("active_hunt_target")
+            active_mob = self.db.get_class_kv("active_hunt_target")
             if active_mob:
                 self.db.set_class_kv("variety_cycle_recommended_for", active_mob)
                 variety_target = active_mob
