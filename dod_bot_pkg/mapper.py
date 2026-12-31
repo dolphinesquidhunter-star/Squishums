@@ -3975,17 +3975,16 @@ class WorldMapper:
                 res_nav = await self.navigate_to(str(p["goal_room_key"]), max_steps=max_steps)
                 # An exact room target takes precedence over a broader area
                 # hint. Reaching another room in the same area is not arrival.
-                walk_room_key = str(res_nav.get("room_key") or self.current_room_key or "")
-                walk_target_match = (
-                    walk_room_key == goal_room_key
-                    if goal_room_key
-                    else bool(
+                walk_state = self.db.get_character_state()
+                walk_room_key = str(walk_state.get("room_key") or self.current_room_key or "")
+                if goal_room_key:
+                    walk_target_match = bool(res_nav.get("arrived") and walk_room_key == goal_room_key)
+                else:
+                    walk_target_match = bool(
                         destination_area
-                        and str(self.db.get_character_state().get("room_area") or "").lower()
-                        == destination_area.lower()
+                        and str(walk_state.get("room_area") or "").lower() == destination_area.lower()
                     )
-                )
-                if res_nav.get("arrived") and walk_target_match:
+                if walk_target_match:
                     return {"arrived": True, "method": "walk_path", **res_nav}
             elif m == "portal" and (
                 p.get("dest_room_key") == goal_room_key
