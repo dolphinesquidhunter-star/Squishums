@@ -2953,3 +2953,48 @@ The PR #61 branch also carries the corrected currency-policy and shop-inventory 
 - PR #61: draft, mergeable; current head `5ada6a379f0d009e2cc0cb6531b736d50902f20e`; exact-head CI pending.
 - PR #57/#58 remain stale/diverged from current PR #55 lineage. No merges or live-game claims are made here.
 
+
+
+## Batch 62 — December 30, 2026: riddle evidence, character-scoped test repairs and CI results
+
+### F-062-01 — Riddle lore matching could reuse a clue from an unrelated room
+
+**Severity:** S2 High | **Status:** Corrected on PR #55 branch; exact-head full-suite CI running.
+
+The riddle test sequence solved a local Sunvale plaque using its explicit “obsidian” clue, then asked an unrelated vault question without an area or room. The global lore query returned the prior room plaque and the solver reused `obsidian`, causing an unrelated riddle to be marked solved. `extract_lore_clue_candidates()` claimed same-area/local lore semantics but allowed room/book documents to be returned when both `area` and `room_key` were absent.
+
+**Repair:** When no current area or room is supplied, only globally indexed help-topic lore is eligible; room plaques/books/secret discoveries from unrelated visits are excluded. Local room/area clues remain available when the caller supplies the corresponding location. Added no new broad guessing path. Commit `75df138874e4e6b5d2e0000d5b41d7a53e322aa4`.
+
+### F-062-02 — Riddle solver treated any non-failure reply as success and transport failure as a wrong answer
+
+**Severity:** S1 Critical knowledge-integrity concern | **Status:** Corrected on PR #55 branch; exact-head CI running.
+
+The known-answer replay path considered an answer solved when the response was merely not in the failure-pattern list. A generic line such as `You say moonstone.` could therefore increment success_count and persist a false answer. The unknown-candidate path also treated ambiguous non-success replies as wrong answers and continued guessing; its transport-exception handler inserted the candidate into `failed_answers` even though the server may have accepted it.
+
+**Repair:** A riddle is marked solved only on an explicit success-pattern match. An explicit failure-pattern match is required before an answer is added to `failed_answers` or another candidate is attempted. Ambiguous replies and transport failures now stop the solver, mark `needs_review`, and preserve the answer as unclassified rather than poisoning the failed-answer list. Added regressions for generic known-answer acknowledgement and interrupted transport. Commits `290a67b606f3380236fdeed77f4800537332ab86`, `1d76e5bb0ed18c16468dad99c1dec7c3793dd3ff`, `066711ecab6259b0357f9edabf7e4fd921ebbb10`, and `78e04d7dd68adb8f95de2911680faf1f072de579`.
+
+### F-062-03 — PR #55 full-suite triage: several failures were stale tests after intentional identity/schema isolation
+
+PR #55 full-suite run `52890676433` on the earlier head failed the complete Python suite after the focused groups passed. The following test-maintenance repairs were applied to the PR #55 branch without weakening runtime identity checks:
+
+- `get_rating_scale()` was restored (Batch 61).
+- `test_catalogue.py` and `test_combat.py` now query `mob_xp_baselines_by_character_class` with the expected class key, rather than the removed character-only table.
+- `test_autonomous_hunting_pipeline.py` now assigns a synthetic test character/class before writing XP observations; unassigned history remains fail-closed.
+- `test_phase2a_combat_intelligence.py` now gives ordinary personal-history tests an explicit test identity. Its legacy migration case verifies that unassigned rows remain preserved in storage but are not exposed as personal guidance.
+- `test_phase2c_combat_observation.py` now verifies that legacy encounters without character provenance are not used as Kael's personal burst/damage profile.
+- `test_phase4b_core_loop_unification.py` now supplies an explicit character name before writing class-scoped legacy combat logs.
+- `test_system_integration.py` fixes a missing room-key fixture and checks the current class-scoped flee-avoidance API/predicate rather than an obsolete global KV key.
+- The currency-policy test calls `SurvivalPlanner`, and the multi-currency/remote-resupply tests now provide shop-list, score and inventory responses required by the fail-closed purchase workflow.
+
+These are test corrections to match the new storage contract; they do not assign anonymous legacy history to a real character. The current PR #55 head is `78e04d7dd68adb8f95de2911680faf1f072de579`; exact-head full-suite run `52891903641` was in progress at the latest check. The earlier 639-test run had 21 failures and 6 errors; do not assume all are resolved until the current exact-head run completes.
+
+### Exact-head CI updates
+
+- **PR #60:** Current head `35b542b9b8eaa1c07b32e41c7b8811535d945d95`; both push run `52890843414` and pull_request run `52890837318` completed successfully (29 successful steps each). The explicit turn-in completion regression and the corrected supply test fixtures are verified offline.
+- **PR #61:** Current head `5ada6a379f0d009e2cc0cb6531b736d50902f20e`; push run `52891048909` completed successfully (29 successful steps); pull_request run `52891041682` remained in progress at the latest check. This includes the unrelated-mob death regression and the shared supply test fixture corrections.
+- **PR #53:** Current head `a5dc55ce32a1f598da5d65b5fb52b1211e63c21e`; push run `52890961236` and pull_request run `52890954645` remained in progress at the latest check. The earlier exact-head run on `6f3bb497` passed the targeted CommandGate regression step but failed the complete Python test-suite step. Keep PR #53 unmerged until its current exact-head full suite completes.
+- **PR #55:** Current head `78e04d7dd68adb8f95de2911680faf1f072de579`; full-suite run `52891903641` was in progress.
+- **PR #59:** Exact-head offline full-suite run `52889343276` passed.
+- **PR #57/#58:** Still stale/diverged from current PR #55 lineage. No merge is recommended until they are reconciled.
+- No live MUD purchase, live quest completion, actual kill attribution, level 1–100 progression, or remort completion is established by these CI runs.
+
