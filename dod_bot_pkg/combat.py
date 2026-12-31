@@ -851,10 +851,19 @@ class CombatEngine:
         ad_extra = ad.get("extra") or {}
         pre_buff_required = bool(ad_extra.get("pre_buff_required", False))
         keys = ["global"]
+        scoped_global = self.db.get_character_class_scope_key("global")
+        if scoped_global:
+            keys.append(scoped_global)
         if area and str(area).strip():
             keys.append(f"area:{str(area).strip()}")
+            scoped_area = self.db.get_character_class_scope_key(f"area:{str(area).strip()}")
+            if scoped_area:
+                keys.append(scoped_area)
         if mob_name and str(mob_name).strip():
             keys.append(f"mob:{str(mob_name).strip()}")
+            scoped_mob = self.db.get_character_class_scope_key(f"mob:{str(mob_name).strip()}")
+            if scoped_mob:
+                keys.append(scoped_mob)
         for sk in keys:
             ov = self.db.get_tactical_override(sk)
             if not ov:
