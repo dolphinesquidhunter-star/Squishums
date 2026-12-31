@@ -691,6 +691,11 @@ class TestAreaLadderAndKnatSurvey(unittest.TestCase):
             description="A small iron chest sits here. Smoke drifts from the Smithy to the northeast.",
             visited=True,
         )
+        self.db.update_character_vitals(
+            char_name="Kaelen", class_name="Warrior", level=1,
+            hp_cur=200, hp_max=200, room_key=room_key, room_vnum=27,
+            room_title="Plain Underground Room, before the Smithy", room_area="Knat",
+        )
         async def transport(_cmd: str) -> list[str]:
             return ["Ok."]
 
@@ -721,6 +726,66 @@ class TestAreaLadderAndKnatSurvey(unittest.TestCase):
             self.db.conn.execute("SELECT COUNT(*) FROM shops WHERE room_key = ?", (room_key,)).fetchone()[0],
             0,
         )
+
+    def test_stale_before_smithy_entities_are_ignored_but_entity_linked_knat_shops_are_used(self) -> None:
+        stale_room = self.db.upsert_room(
+            28,
+            "Plain Underground Room, before the Smithy",
+            "Knat",
+            description="A chest sits here. Smoke drifts from the Smithy to the northeast.",
+            visited=True,
+        )
+        self.db.upsert_knat_entity(
+            entity_key=f"blacksmith::{stale_room}", name="A Chest Room",
+            role="blacksmith", room_key=stale_room, room_vnum=28,
+        )
+        self.db.upsert_knat_entity(
+            entity_key=f"shop::{stale_room}", name="Chest Room Shop",
+            role="shop", room_key=stale_room, room_vnum=28,
+        )
+        stale_shop = self.db.upsert_shop(
+            "Chest Room Shop", stale_room, 28, "Knat", "stale chest-room stock",
+        )
+        self.db.upsert_shop_item(
+            stale_shop, "a scroll reading 'wehesl'", 50, "silver", 1, "1", "50 silver wehesl",
+        )
+
+        smithy_room = self.db.upsert_room(
+            29, "Borin's Forge", "Knat",
+            description="Borin the blacksmith works at the forge.",
+            mobs_seen=["Borin the Blacksmith stands here."], visited=True,
+        )
+        self.db.upsert_knat_entity(
+            entity_key=f"blacksmith::{smithy_room}", name="Borin",
+            role="blacksmith", room_key=smithy_room, room_vnum=29,
+        )
+        shop_room = self.db.upsert_room(
+            30, "Nestor's Curios", "Unknown Area",
+            description="Nestor welcomes customers.", mobs_seen=["Nestor the shopkeeper stands here."],
+            visited=True,
+        )
+        self.db.upsert_knat_entity(
+            entity_key=f"shop::{shop_room}::nestor", name="Nestor",
+            role="shop", room_key=shop_room, room_vnum=30,
+        )
+        actual_shop = self.db.upsert_shop(
+            "Nestor", shop_room, 30, "Unknown Area", "surveyed Nestor stock",
+        )
+        self.db.upsert_shop_item(
+            actual_shop, "a scroll reading 'wehesl'", 15, "gold", 1, "unlimited", "15 gold wehesl",
+        )
+        self.db.set_kv("knat_survey_done", True)
+
+        async def transport(_cmd: str) -> list[str]:
+            return ["Ok."]
+
+        knat = self._build_stack(transport)["knat"]
+        self.assertEqual(knat.get_knat_hub_room("blacksmith"), smithy_room)
+        self.assertTrue(knat.needs_knat_shopping())
+        offers = knat._get_knat_shop_rows()
+        self.assertEqual(len(offers), 1)
+        self.assertEqual(offers[0]["room_key"], shop_room)
+        self.assertEqual(offers[0]["shopkeeper"], "Nestor")
 
     def test_blacksmith_only_room_is_catalogued_as_a_weapon_shop(self) -> None:
         room_key = self.db.upsert_room(
