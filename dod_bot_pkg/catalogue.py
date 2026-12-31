@@ -1382,6 +1382,7 @@ class CatalogueManager:
                         avoid_dangerous=True,
                         char_level=lvl,
                         allow_cartobot=True,
+                        include_unverified=True,
                     )
                     if route is not None:
                         break
