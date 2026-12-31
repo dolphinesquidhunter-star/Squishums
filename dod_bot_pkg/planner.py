@@ -142,7 +142,7 @@ class TaskPlanner:
     ) -> dict[str, Any]:
         """Gather compact relevant help mechanics, hazards, and uncertainty flags for this decision cycle."""
         cur_area = str(player_state.get("room_area") or player_state.get("area") or "").strip()
-        hunt_target = str(self.db.get_kv("active_hunt_target") or "").strip()
+        hunt_target = str(self.db.get_class_kv("active_hunt_target") or "").strip()
         cls_name = str(player_state.get("class_name") or "").strip()
 
         area_g = self._query_unified(cur_area, entity_type="area", category="area", player_state=player_state) if cur_area else {}
@@ -824,7 +824,7 @@ class TaskPlanner:
                 if valid_src and valid_src not in quest_sources:
                     quest_sources.append(valid_src)
 
-        hunt_target = str(self.db.get_kv("active_hunt_target") or "").strip().lower()
+        hunt_target = str(self.db.get_class_kv("active_hunt_target") or "").strip().lower()
         hunt_quest_match: Optional[str] = None
         if hunt_target:
             for q in self.db.get_quests():
@@ -1000,7 +1000,7 @@ class TaskPlanner:
             )
 
         if hasattr(self.survival, "compute_rest_threshold"):
-            hunt_t = self.db.get_kv("active_hunt_target")
+            hunt_t = self.db.get_class_kv("active_hunt_target")
             rest_plan = self.survival.compute_rest_threshold(target_mob=hunt_t)
             if rest_plan.get("needs_rest"):
                 return PlannedTask(
@@ -1012,7 +1012,7 @@ class TaskPlanner:
                 )
 
         if self.area_readiness is not None:
-            hunt_t = self.db.get_kv("active_hunt_target")
+            hunt_t = self.db.get_class_kv("active_hunt_target")
             res_chk = self.area_readiness.evaluate_resources_to_continue_leveling(
                 area_name=player_state.get("room_area"),
                 target_mob=str(hunt_t) if hunt_t else None,
@@ -1638,7 +1638,7 @@ class TaskPlanner:
                             "bottleneck_bypass": True,
                         },
                     )
-            active_m = self.db.get_kv("active_hunt_target")
+            active_m = self.db.get_class_kv("active_hunt_target")
             cur_rk_chk = player_state.get("room_key")
             no_combat_cur = bool(
                 cur_rk_chk
@@ -1737,7 +1737,7 @@ class TaskPlanner:
                 metadata={"action": "variety_cycle"},
             )
 
-        hunt_target = self.db.get_kv("active_hunt_target")
+        hunt_target = self.db.get_class_kv("active_hunt_target")
         if hunt_target and self.supervisor is not None and self.supervisor.is_task_blacklisted(f"hunt:{str(hunt_target).lower()}"):
             hunt_target = None
         if hunt_target and self.knat_survey is not None and self.knat_survey.is_guard_mob(str(hunt_target)):
@@ -1805,8 +1805,8 @@ class TaskPlanner:
                     )
                     if resolved_k is not None:
                         return resolved_k
-                    self.db.set_kv("active_hunt_target", None)
-                    self.db.set_kv("active_hunt_keyword", None)
+                    self.db.set_class_kv("active_hunt_target", None)
+                    self.db.set_class_kv("active_hunt_keyword", None)
                     hunt_target = None
 
             if hunt_target and self.bosses is not None:
@@ -1902,8 +1902,8 @@ class TaskPlanner:
                         for mname in live_mobs_here
                     )
                     if has_safe_live_here:
-                        self.db.set_kv("active_hunt_target", None)
-                        self.db.set_kv("active_hunt_keyword", None)
+                        self.db.set_class_kv("active_hunt_target", None)
+                        self.db.set_class_kv("active_hunt_keyword", None)
                         resolved_hunt = None
             if resolved_hunt is not None:
                 return resolved_hunt
@@ -2156,10 +2156,10 @@ class TaskPlanner:
                 metadata={"action": "wait_respawn", "acq": acq, "target_mob": str(target_mob), **meta_base},
             )
         if clear_kv_on_unavailable:
-            cur_kv = self.db.get_kv("active_hunt_target")
+            cur_kv = self.db.get_class_kv("active_hunt_target")
             if cur_kv and str(cur_kv).strip().lower() == str(target_mob).strip().lower():
-                self.db.set_kv("active_hunt_target", None)
-                self.db.set_kv("active_hunt_keyword", None)
+                self.db.set_class_kv("active_hunt_target", None)
+                self.db.set_class_kv("active_hunt_keyword", None)
         return None
 
     def _short_target_keyword(
@@ -2181,8 +2181,8 @@ class TaskPlanner:
                 if kw and kw.lower() != "mob":
                     return kw
 
-        hunt_kw = str(self.db.get_kv("active_hunt_keyword") or "").strip()
-        hunt_full = str(self.db.get_kv("active_hunt_target") or "").strip()
+        hunt_kw = str(self.db.get_class_kv("active_hunt_keyword") or "").strip()
+        hunt_full = str(self.db.get_class_kv("active_hunt_target") or "").strip()
         if raw_target is not None:
             raw_clean = str(raw_target).strip()
             if raw_clean and raw_clean.lower() != "mob":
