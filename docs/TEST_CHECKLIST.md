@@ -34,3 +34,18 @@
 - [ ] Enforces the 20-item carry limit and weight limit (`carrying(N/20)` / `Weight: X (max Y)`) by buying/using bags, stowing spare gear, selling junk at shops, and refreshing `gear_want_list` from `mob_drops` and `shop_items`.
 - [ ] Casts `identify` only when resources allow; falls back to `examine`/`compare`/`value` and flags unidentified items instead of guessing.
 
+
+
+## Part F — Staged Live Verification
+See [LIVE_TEST_PLAN.md](LIVE_TEST_PLAN.md) for the full test matrix, exact registered test IDs, safety tiers, PowerShell bridge calls, manual transaction tests, progression checkpoints, and pass/fail evidence rules.
+- [ ] Targeted verifier selection accepts only registered `test_ids`; unknown/empty selections are rejected and never fall back to running all tests.
+- [ ] A targeted report lists only the selected test scope and does not present unrelated historical ledger entries as part of that batch.
+- [ ] Batch A local bridge, persistence, provenance, CommandGate, and offline simulation checks complete.
+- [ ] Batch B authenticated live read-only perception and knowledge checks complete with server-correlated evidence.
+- [ ] Batch C controlled safe navigation and return checks complete with room/vnum/vitals verified before and after.
+- [ ] Batch D conditional healing/light recovery checks complete only when naturally eligible; no artificial injury or unnecessary consumable use.
+- [ ] Batch E supervised one-target combat observation completes with safety thresholds respected and combat evidence persisted.
+- [ ] Manual purchase/sale tests verify item transfer and wallet debit/credit independently; ambiguous purchase responses are never retried.
+- [ ] Manual skill training and quest acceptance/completion tests verify actual skill/quest state changes and reward receipt.
+- [ ] Supervised progression windows pass 10/30/60-minute endurance checks and checkpoints at levels 10/25/50/75/80/90/100.
+- [ ] Death/corpse recovery, dangerous encounters, boss handling, and remort remain separate opt-in tests; no live destructive test is inferred from offline coverage.
