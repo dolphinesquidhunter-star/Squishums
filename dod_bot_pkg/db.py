@@ -10891,6 +10891,86 @@ class BotDatabase:
         ).fetchone()
         return int(row["id"]) if row else 0
 
+    # ------------------------------------------------------------------
+    # Quest giver / clerk persistence
+    # ------------------------------------------------------------------
+    def upsert_quest_giver(
+        self,
+        *,
+        room_key: str,
+        mob_name: str,
+        area: str,
+        trigger_text: str,
+        requested_phrase: Optional[str] = None,
+    ) -> dict[str, Any]:
+        """Persist an observed quest clerk without discarding its previous use timestamp."""
+        clean_room_key = str(room_key or "").strip()
+        clean_mob_name = str(mob_name or "").strip()
+        clean_area = str(area or "").strip()
+        clean_trigger = str(trigger_text or "").strip()
+        if not clean_room_key or not clean_mob_name or not clean_area or not clean_trigger:
+            raise ValueError("Quest giver requires room_key, mob_name, area, and trigger_text")
+        phrase = str(requested_phrase).strip() if requested_phrase is not None else None
+        self.conn.execute(
+            """
+            INSERT INTO quest_givers (
+                room_key, mob_name, area, trigger_text, requested_phrase, last_used, updated_at
+            ) VALUES (?, ?, ?, ?, ?, NULL, ?)
+            ON CONFLICT(room_key) DO UPDATE SET
+                mob_name = excluded.mob_name,
+                area = excluded.area,
+                trigger_text = excluded.trigger_text,
+                requested_phrase = excluded.requested_phrase,
+                updated_at = excluded.updated_at
+            """,
+            (clean_room_key, clean_mob_name, clean_area, clean_trigger, phrase, utc_now_iso()),
+        )
+        self.conn.commit()
+        return self.get_quest_giver_by_room(clean_room_key) or {}
+
+    def get_quest_giver_by_room(self, room_key: str) -> Optional[dict[str, Any]]:
+        """Return the clerk observation for one exact room key."""
+        key = str(room_key or "").strip()
+        if not key:
+            return None
+        row = self.conn.execute(
+            "SELECT * FROM quest_givers WHERE room_key = ?",
+            (key,),
+        ).fetchone()
+        return dict(row) if row else None
+
+    def get_quest_givers(self) -> list[dict[str, Any]]:
+        """Return all observed quest givers in deterministic room order."""
+        rows = self.conn.execute(
+            "SELECT * FROM quest_givers ORDER BY LOWER(area), room_key"
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+    def mark_quest_giver_used(self, room_key: str) -> None:
+        """Record a clerk interaction only after the caller has a confirmed response."""
+        key = str(room_key or "").strip()
+        if not key:
+            return
+        now = utc_now_iso()
+        self.conn.execute(
+            "UPDATE quest_givers SET last_used = ?, updated_at = ? WHERE room_key = ?",
+            (now, now, key),
+        )
+        self.conn.commit()
+
+    def get_quest_hub_rooms(self) -> list[dict[str, Any]]:
+        """Return observed clerk rooms with any matching local room metadata."""
+        rows = self.conn.execute(
+            """
+            SELECT qg.room_key, qg.mob_name, qg.area, qg.requested_phrase,
+                   qg.last_used, r.vnum, r.title AS room_title
+            FROM quest_givers qg
+            LEFT JOIN rooms r ON r.room_key = qg.room_key
+            ORDER BY LOWER(qg.area), COALESCE(r.vnum, 2147483647), qg.room_key
+            """
+        ).fetchall()
+        return [dict(row) for row in rows]
+
     def get_all_help_topics_with_body(self) -> list[dict[str, Any]]:
         rows = self.conn.execute(
             """
