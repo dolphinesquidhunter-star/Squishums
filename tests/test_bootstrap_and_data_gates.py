@@ -278,7 +278,7 @@ class TestBootstrapAndDataGates(unittest.TestCase):
         self.assertIsNotNone(step_row)
         self.assertEqual(step_row["status"], "failed")
 
-    def _build_smithy_bootstrap(self, transport):
+    def _build_smithy_bootstrap(self, transport, look_lines=None):
         room_key = self.db.upsert_room(
             1732, "Hilorex's Smithy", "Academy of Hilorex",
             description="A huge Cyclopean blacksmith is here.", visited=True,
@@ -288,7 +288,17 @@ class TestBootstrapAndDataGates(unittest.TestCase):
             hp_cur=25, hp_max=25, room_key=room_key, room_vnum=1732,
             room_title="Hilorex's Smithy", room_area="Academy of Hilorex",
         )
-        gate = CommandGate(self.db, transport, clock=self._clock)
+
+        async def wrapped_transport(cmd: str) -> list[str]:
+            if cmd == "look":
+                return look_lines or [
+                    "Hilorex's Smithy",
+                    "A huge Cyclopean blacksmith is here.",
+                    "Exits: southwest",
+                ]
+            return await transport(cmd)
+
+        gate = CommandGate(self.db, wrapped_transport, clock=self._clock)
         surv = SurvivalPlanner(self.db, gate, clock=self._clock)
         skills = SkillsManager(self.db, gate, surv)
         cat = CatalogueManager(self.db, gate, surv, clock=self._clock)
@@ -298,6 +308,31 @@ class TestBootstrapAndDataGates(unittest.TestCase):
             self.db, gate, mapper, eq, skills, surv,
             clock=self._clock, report_path=self.report_path,
         )
+
+    def test_starter_smithy_refuses_request_when_live_look_shows_chest_room(self) -> None:
+        sent = []
+
+        async def transport(cmd: str) -> list[str]:
+            sent.append(cmd)
+            if cmd == "inventory":
+                return ["You are carrying nothing."]
+            if cmd == "say I need a weapon":
+                return ["Gurg hands you a steel sword."]
+            return []
+
+        boot = self._build_smithy_bootstrap(
+            transport,
+            look_lines=[
+                "Plain Underground Room, before the Smithy",
+                "A small iron chest sits here.",
+                "Exits: northeast southwest",
+            ],
+        )
+        result = asyncio.run(boot._step_starter_smithy())
+        self.assertEqual(result["status"], "failed")
+        self.assertIn("not_in_smithy", result["reason"])
+        self.assertNotIn("inventory", sent)
+        self.assertNotIn("say I need a weapon", sent)
 
     def test_starter_smithy_refuses_weapon_request_without_inventory_baseline(self) -> None:
         sent = []
@@ -359,6 +394,14 @@ class TestBootstrapAndDataGates(unittest.TestCase):
             1729, "Magical Room", "Academy of Hilorex",
             description="Mana regenerates quickly here.", visited=True,
         )
+        avatar_key = self.db.upsert_room(
+            1730, "Avatar of Hilorex's Chamber", "Academy of Hilorex",
+            description="The Avatar stands before you.", visited=True,
+        )
+        self.db.upsert_room_exit(
+            from_room_key=room_key, direction="northeast",
+            to_room_key=avatar_key, verified=False,
+        )
         self.db.update_character_vitals(
             char_name="Novice", class_name="Mage", level=1,
             hp_cur=25, hp_max=25, room_key=room_key, room_vnum=1729,
@@ -382,6 +425,14 @@ class TestBootstrapAndDataGates(unittest.TestCase):
         room_key = self.db.upsert_room(
             1731, "Plain Underground Room, before the Smithy", "Academy of Hilorex",
             description="A small iron chest sits here.", visited=True,
+        )
+        smithy_key = self.db.upsert_room(
+            1732, "Hilorex's Smithy", "Academy of Hilorex",
+            description="A huge Cyclopean blacksmith is here.", visited=True,
+        )
+        self.db.upsert_room_exit(
+            from_room_key=room_key, direction="northeast",
+            to_room_key=smithy_key, verified=False,
         )
         self.db.update_character_vitals(
             char_name="Novice", class_name="Warrior", level=1,
