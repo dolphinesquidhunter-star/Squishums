@@ -627,17 +627,19 @@ class TestPhase2CCombatObservation(unittest.TestCase):
 
             profile = legacy_db.get_mob_combat_profile("a goblin guard", now_utc=self.wall())
             comp = profile["comparable"]
-            self.assertEqual(comp["robust_burst"], 25)
-            self.assertEqual(comp["avg_damage_taken"], 45.0)
-            self.assertEqual(comp["burst_measurement_confidence"], "legacy")
+            # Legacy observations without character provenance are retained but
+            # must not be attributed to Kael for personal combat-risk guidance.
+            self.assertIsNone(comp["robust_burst"])
+            self.assertIsNone(comp["avg_damage_taken"])
+            self.assertNotEqual(comp["burst_measurement_confidence"], "legacy")
 
             danger = bosses.compute_mob_danger("a goblin guard")
-            self.assertEqual(danger.expected_burst, 25)
-            self.assertEqual(danger.burst_measurement_confidence, "legacy")
+            self.assertIsNone(danger.expected_burst)
+            self.assertNotEqual(danger.burst_measurement_confidence, "legacy")
 
             plan = surv.compute_rest_threshold(target_mob="a goblin guard")
-            # int(45.0 * 1.4) == 62 > 60 (40% of 150)
-            self.assertEqual(plan["target_hp"], 62)
+            # Without attributable legacy evidence, use the conservative default.
+            self.assertGreaterEqual(plan["target_hp"], 60)
         finally:
             legacy_db.close()
 
