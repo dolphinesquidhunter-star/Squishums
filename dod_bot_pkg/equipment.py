@@ -106,6 +106,12 @@ REPAIR_SEVERE_RE = re.compile(
     r"(?:great\s+need|dire\s+need|badly\s+worn|worthless|almost\s+broken|in\s+scraps|badly\s+damaged|broken|critical)",
     re.IGNORECASE,
 )
+REPAIR_CONFIRM_RE = re.compile(
+    r"\b(?:repairs?\s+(?:your|the|a|an)\b|mends?\s+(?:your|the|a|an)\b|"
+    r"fixes?\s+(?:your|the|a|an)\b|(?:you|he|she)\s+(?:repair|repairs|mend|mends|fix|fixes)\s+(?:your|the|a|an)\b|"
+    r"good as new|fully repaired|successfully repaired|restored to (?:good|full|working) condition)\b",
+    re.IGNORECASE,
+)
 _EQUIP_CONDITION_PREFIX_RE = re.compile(
     r"^(?:\(\s*(?:in\s+[A-Za-z][A-Za-z ]+\s+(?:condition|repair)|(?:in\s+)?(?:(?:great|dire)\s+)?need\s+of\s+repair|badly\s+worn|worthless|almost\s+broken|in\s+scraps|worn\s+out|glowing|humming|magic|magical|evil|good|neutral|invis|cursed|blessed|bless|sanctified|dispelled)\s*\)\s*)+",
     re.IGNORECASE,
@@ -1456,12 +1462,7 @@ class EquipmentManager:
                     if any(tok in rep_low for tok in ("cannot afford", "can't afford", "not enough", "don't have enough")):
                         cant_afford = True
                         break
-                    if rep_res.outcome == "ok" and (
-                        "charges you" in rep_low
-                        or "repairs" in rep_low
-                        or "good as new" in rep_low
-                        or not any(tok in rep_low for tok in ("looks fine", "anything with", "don't have", "can't", "huh?"))
-                    ):
+                    if rep_res.outcome == "ok" and REPAIR_CONFIRM_RE.search(rep_low):
                         item_mended += 1
                         mended += 1
             finally:
@@ -1478,7 +1479,8 @@ class EquipmentManager:
                     except FailedActionError:
                         pass
 
-            if cant_afford or item_mended == 0:
+            # Keep partially repaired multi-copy targets queued until every removed copy is confirmed.
+            if cant_afford or item_mended < offs:
                 still_damaged.append(tgt)
 
         if not still_damaged and not cant_afford:
