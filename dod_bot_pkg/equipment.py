@@ -2664,10 +2664,10 @@ class EquipmentManager:
         ]
         confirmed_item_line = any(
             (
-                bool(item_tag and re.search(rf"\\b{re.escape(item_tag)}\\b", line.lower()))
+                bool(item_tag and re.search(rf"\b{re.escape(item_tag)}\b", line.lower()))
                 or (
                     len(item_name_tokens) >= 2
-                    and all(re.search(rf"\\b{re.escape(token)}\\b", line.lower()) for token in item_name_tokens)
+                    and all(re.search(rf"\b{re.escape(token)}\b", line.lower()) for token in item_name_tokens)
                 )
             )
             for line in confirmation_lines
