@@ -67,3 +67,5 @@ The starter chest is **renewable** and reports four copies of each stock item. I
 - All listed weights and zero values are preserved in the identify-facts mapping.
 
 The supplied identify data is treated as explicit user-provided source evidence, not as a live server observation. Live inventory/equipment responses must still confirm what Testi actually acquires and wears.
+
+| LIVE-012 | High / scoring | Initial identify-fact ingestion used the label `armor`, while `score_item` recognizes `armor class` / `ac`; armor-class bonuses would therefore be stored but contribute zero to item scores. The spell-save modifier was stored but not scored. | Changed the persisted label to `armor class` and added a defensive spell-save scoring term. Commits `c343bf1adf59b63de9c476fd6c4766ce10bcce3f` and `3f29399d5e8b95dbb801c357103c6529345f06e6`. | Regression assertions added; CI/live verification pending. |
