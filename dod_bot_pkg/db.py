@@ -3630,6 +3630,7 @@ class BotDatabase:
             self._migrate_character_progression_metrics()
             self._migrate_character_combat_history()
             self._migrate_character_command_log()
+            self._migrate_character_raw_logs()
             self._migrate_knowledge_tables()
             self._migrate_discovery_tables()
             self._ensure_search_fts()
@@ -4380,6 +4381,18 @@ class BotDatabase:
             "CREATE INDEX IF NOT EXISTS idx_command_log_character_class ON command_log(char_key, class_key, id)"
         )
 
+    def _migrate_character_raw_logs(self) -> None:
+        """Tag captured game output with the active character and class."""
+        existing = {
+            row["name"] for row in self.conn.execute("PRAGMA table_info(raw_logs)").fetchall()
+        }
+        for column in ("char_key", "class_key"):
+            if column not in existing:
+                self.conn.execute(f"ALTER TABLE raw_logs ADD COLUMN {column} TEXT")
+        self.conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_raw_logs_character_class ON raw_logs(char_key, class_key, id)"
+        )
+
     def _migrate_mob_spawns_columns(self) -> None:
         existing = {
             row["name"]
@@ -4528,15 +4541,50 @@ class BotDatabase:
     def log_raw_line(
         self, raw_ansi: str, plain_text: str, is_prompt: bool, parsed_kind: Optional[str]
     ) -> int:
-        cur = self.conn.execute(
-            """
-            INSERT INTO raw_logs (ts, raw_ansi, plain_text, is_prompt, parsed_kind)
-            VALUES (?, ?, ?, ?, ?)
-            """,
-            (utc_now_iso(), raw_ansi, plain_text, 1 if is_prompt else 0, parsed_kind),
-        )
+        state = self.get_character_state()
+        char_name = str(state.get("char_name") or "").strip()
+        class_name = str(state.get("class_name") or "").strip()
+        columns = {
+            row["name"] for row in self.conn.execute("PRAGMA table_info(raw_logs)").fetchall()
+        }
+        if {"char_key", "class_key"}.issubset(columns):
+            cur = self.conn.execute(
+                """
+                INSERT INTO raw_logs (ts, raw_ansi, plain_text, is_prompt, parsed_kind, char_key, class_key)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (utc_now_iso(), raw_ansi, plain_text, 1 if is_prompt else 0, parsed_kind,
+                 char_name.lower() if char_name else None,
+                 class_name.lower() if class_name else None),
+            )
+        else:
+            cur = self.conn.execute(
+                """
+                INSERT INTO raw_logs (ts, raw_ansi, plain_text, is_prompt, parsed_kind)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (utc_now_iso(), raw_ansi, plain_text, 1 if is_prompt else 0, parsed_kind),
+            )
         self.conn.commit()
         return int(cur.lastrowid)
+
+    def get_raw_logs(self, limit: int = 100, *, newest_first: bool = True) -> list[dict[str, Any]]:
+        columns = {
+            row["name"] for row in self.conn.execute("PRAGMA table_info(raw_logs)").fetchall()
+        }
+        if not {"char_key", "class_key"}.issubset(columns):
+            return []
+        state = self.get_character_state()
+        char_name = str(state.get("char_name") or "").strip()
+        class_name = str(state.get("class_name") or "").strip()
+        if not char_name or not class_name:
+            return []
+        order = "DESC" if newest_first else "ASC"
+        rows = self.conn.execute(
+            f"SELECT * FROM raw_logs WHERE char_key = ? AND class_key = ? ORDER BY id {order} LIMIT ?",
+            (char_name.lower(), class_name.lower(), int(limit)),
+        ).fetchall()
+        return [dict(row) for row in rows]
 
     def log_unknown_line(
         self,
