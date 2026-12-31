@@ -1321,6 +1321,9 @@ class CatalogueManager:
                     min_level = max(verified_ranges)
             if min_level is not None and min_level > lvl + 2:
                 continue
+            unreachable_key = f"planner:unreachable_zone:{a_name.strip().lower()}"
+            if self.gate is not None and self.gate.is_on_cooldown(unreachable_key):
+                continue
             if exclude_danger and (a_name.lower() in danger_areas or "ankheg" in a_name.lower()):
                 continue
             # Also skip areas with rooms flagged dangerous ONLY (if all known rooms in area are dangerous)
