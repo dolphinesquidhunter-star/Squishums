@@ -79,3 +79,14 @@ The supplied identify data is treated as explicit user-provided source evidence,
 ### CI harness correction
 
 The live workflow had duplicate `paths:` keys under `pull_request`. GitHub recorded run 64 as failed with zero jobs, so none of the intended live tests executed. Removed the duplicate key in commit `4841e34b344fee41393e9f045b95093315c94cfc`. Subsequent commits have not yet produced a new Actions run; no verification is claimed.
+
+
+## LIVE-016 — Renewable chest could permanently block smithy progression
+
+**Observed in source audit (2026-12-31):** The orchestrator only advanced from room 1731 when `starter_chest_empty_verified` became true. The chest is renewable and reports four of each item, so a successful contents-processing pass explicitly leaves that flag false. The bot therefore repeated the chest routine and could never satisfy the smithy gate in room 1732.
+
+**Repair:** Orchestrator progression now keys off `starter_chest_processed` (with the prior empty-verification flag retained as backward compatibility). A successfully processed renewable stock snapshot unlocks the smithy path without waiting for an impossible empty response.
+
+**Regression coverage:** Added an orchestrator test that places the character in room 1732 with `starter_chest_processed=true` and `starter_chest_empty_verified=false`, then asserts the smithy action is selected. Commits: `3423703d1a667fa85f0dd41a1afc4276150d5ceb` and `309c5aa944384e4b0584fd869cf2f9109819a6b1`.
+
+**Live status:** This source-level defect is repaired, but the new regression test and live gameplay still require a completed GitHub Actions run and artifact inspection.
