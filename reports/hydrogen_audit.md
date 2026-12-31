@@ -2866,3 +2866,42 @@ The guard persists the generic fingerprint (room_vnum, room_key, hp_cur, resourc
 - PR #53 current workflow head 9fa2cd410d7af06faa873ceca4a53403b0c18c97, runs 52889512441 and 52889496700: full Python suites in progress; the action-reconciliation safety finding remains open regardless of CI.
 
 All listed PRs remain branch-level work unless separately merged; green offline checks do not establish live MUD behavior. No level-100 checkpoint or remort completion is claimed.
+
+
+## Batch 60 — December 30, 2026: close two high-risk false-success paths
+
+### F-060-01 — Unconfirmed command guard incorrectly treated any fingerprint change as reconciliation
+
+**Severity:** S1 Critical | **Status:** Corrected on PR #53 branch; exact-head CI running.
+
+Further review of PR #53 found that the new unconfirmed-action guard compared the entire generic fingerprint `(room_vnum, room_key, hp_cur, resource_cur, inventory_count, last_prompt)`. It removed the pending command whenever any field changed. This allowed an unrelated HP tick, room change, resource change, or new prompt to clear an unknown purchase/cast/movement outcome and permit a duplicate dispatch without checking the action's actual effect.
+
+**Repair:** PR #53 now keeps an unconfirmed command blocked regardless of generic fingerprint changes. Added `CommandGate.resolve_unconfirmed_command_as_not_executed()`, which requires a non-empty evidence record and is the only supported way to clear a pending command for retry. The evidence must be an authoritative check that the action did not execute; if the action is confirmed executed, leave the command blocked so it cannot be repeated. Added a regression that simulates an unconfirmed `buy bread`, changes only HP and `last_prompt`, verifies a restarted gate still blocks the command, then verifies retry becomes possible only after explicit non-execution reconciliation.
+
+**Commits:** `8358ad787fa22da9e9352b29c42252badaf3a5ee` (guard and reconciliation API), `9a2a84e3eb65c6bffe49040bfba8bc107f9eb04c` (regression), `6f3bb497fcbeb21f8802ce8fa81fd79e8c50f323` (normalization follow-up). PR #53 current head at this check: `6f3bb497fcbeb21f8802ce8fa81fd79e8c50f323`.
+
+**CI coverage repair:** PR #53's branch and its Cartobot runtime bridge base were added to the appropriate workflow filters, and `dod_bot_pkg/command_gate.py` was added to both push and pull_request path filters. Exact-head push run `52889939935` and pull_request run `52889936662` were in progress at the latest check. Earlier workflow-only runs `52889496700`, `52889512441`, `52889916408`, `52889922059`, `52889931112`, and `52889936662` were still in progress/queued across intermediate heads. Do not report the current head green until its own run completes.
+
+**Remaining limitation:** The explicit reconciliation API is fail-closed, but this branch does not yet wire every planner action to an authoritative command-specific reconciliation routine. An unknown outcome therefore blocks that exact command until a trusted caller performs a verified non-execution reconciliation. This is safer than automatic retry, but may require operator/recovery handling and is not yet an end-to-end exactly-once guarantee.
+
+### F-060-02 — Quest turn-in accepted generic acknowledgement as full completion
+
+**Severity:** S2 High | **Status:** Corrected on isolated PR #60 branch; exact-head CI running.
+
+On the current zero-importer Cartobot runtime bridge base `ab2abd2dfe95d9be3f7068e2d57629a87a4b2dd4`, `QuestManager.run_quest_step()` treated any of `Thank you`, `You give`, `reward`, `congratulations`, or `quest points` in the turn-in response as proof that the quest was completed. A parser-accepted item handoff or generic NPC acknowledgement is not sufficient proof that the specific quest was completed; the false status then feeds quest completion/reward learning.
+
+**Repair:** PR #60 changes the turn-in path to call `_complete_quest()` only when `QUEST_COMPLETE_RE` matches. Generic handoff/acknowledgement without that explicit completion signal marks the quest `needs_review` and returns `completed=false`, preventing a repeated handoff and false completion learning. Added an end-to-end regression with only `You give a small token...` and `Thank you!`; the existing explicit quest-completion response case remains the positive control.
+
+**Branch/PR:** `chatgpt/quest-turnin-confirmation-20261230`, PR #60, head `93b7f610be66a0c85b80862259b960d4deaf776e`, based directly on current PR #14 head `ab2abd2dfe95d9be3f7068e2d57629a87a4b2dd4`. Exact-head offline integration run `52889837016` was in progress at the latest check with all 22 targeted pre-suite steps successful; complete Python suite and final checks had not yet completed. No live quest turn-in is verified.
+
+**Scope note:** This fix addresses the explicit `turn_in` step. The separate `deliver_item` and `speak_phrase` objective handlers have different semantics and were not changed without stronger live response evidence. Continue auditing those paths independently.
+
+### Updated exact-head CI snapshot
+
+- PR #53 head `6f3bb497fcbeb21f8802ce8fa81fd79e8c50f323`: push run `52889939935` in progress; pull_request run `52889936662` in progress on preceding head `9a2a84e3eb65c6bffe49040bfba8bc107f9eb04c`. Both had passed initial workflow steps; full Python suite not yet reported.
+- PR #60 head `93b7f610be66a0c85b80862259b960d4deaf776e`: run `52889837016` in progress; 22 steps succeeded before the complete Python suite/final checks.
+- PR #55 latest head `1016373c5d5367339e878235b024544c664dfd98`: run `52889512279` in progress. The earlier failure on head `47043ba` was the `sqlite3.Row.get` error; a later commit normalized the row to dict before optional-field access.
+- PR #59 head `05b267e1c745563b70e3c7a8e0e4ab9f55cfcfed`: run `52889343276` in progress.
+- PR #57/#58 remain stale/diverged from the current PR #55 lineage as recorded in Batch 59. Do not merge those heads without reconciliation.
+- No live MUD behavior, live purchase, level 1–100 progression, or remort completion is established by these offline runs.
+
