@@ -27,7 +27,7 @@ from dod_bot_pkg.knowledge import (
     sha256_text,
 )
 
-CARTOBOT_IMPORTER_VERSION = "cartobot_bundle_importer_v2.3"
+CARTOBOT_IMPORTER_VERSION = "cartobot_bundle_importer_v2.4"
 
 DEFAULT_CARTOBOT_ZIP_URL = "https://gangien8000.ngrok.app/cartobot-src.zip"
 
@@ -512,6 +512,8 @@ def _extract_readme_patches(readme_src: str, *, section_start_line: int = 1) -> 
 def _build_extracted_records(
     bundle_text: str,
     sections: dict[str, dict[str, Any]],
+    *,
+    include_legacy_delta: bool = True,
 ) -> list[dict[str, Any]]:
     """Build complete, exact, provenance-preserving knowledge records from parsed bundle sections."""
     dod_sec = sections.get("cartobot/dodbot.py", {})
@@ -1705,18 +1707,19 @@ def _build_extracted_records(
             },
         },
     ]
-    for rec in delta_2026_records:
-        add(
-            rec["key"],
-            domain=rec["domain"],
-            subject=rec["subject"],
-            predicate=rec["predicate"],
-            knowledge_origin=rec["origin"],
-            source_file="cartobot/dodbot.py",
-            source_lines=rec["lines"],
-            source_text=rec["text"],
-            effects=rec["effects"],
-        )
+    if include_legacy_delta:
+        for rec in delta_2026_records:
+            add(
+                rec["key"],
+                domain=rec["domain"],
+                subject=rec["subject"],
+                predicate=rec["predicate"],
+                knowledge_origin=rec["origin"],
+                source_file="cartobot/dodbot.py",
+                source_lines=rec["lines"],
+                source_text=rec["text"],
+                effects=rec["effects"],
+            )
 
     return records
 
@@ -1733,7 +1736,8 @@ def import_cartobot_bundle(
 
     Strictly preserves Cartobot provenance (`source_table='cartobot_source_bundle'`,
     `source_type='help'`/`'player'`, NEVER `'empirical'`, and `metadata['verified_locally']=False`).
-    Existing empirical facts and prior records are never overwritten or deleted.
+    Source3-only imports deactivate obsolete legacy-source claims without deleting their provenance;
+    empirical facts are never deactivated or overwritten.
     """
     if isinstance(target, KnowledgeManager):
         km = target
@@ -1795,7 +1799,12 @@ def import_cartobot_bundle(
             "fallback_sources": c3_status["fallback_sources"],
         }
 
-    records = _build_extracted_records(bundle_text, sections)
+    source3_active = bpath.name in (SOURCE3_MANIFEST_NAME, "cartobot-src (3).zip")
+    records = _build_extracted_records(
+        bundle_text,
+        sections,
+        include_legacy_delta=not source3_active,
+    )
 
     now_f = km._now_epoch(observed_at_utc)
     if now_f is None:
@@ -1819,6 +1828,7 @@ def import_cartobot_bundle(
     created = 0
     unchanged = 0
     superseded = 0
+    deactivated_missing_from_source3 = 0
     claim_ids: list[int] = []
     by_category: dict[str, int] = {}
     by_origin: dict[str, int] = {}
@@ -1913,7 +1923,21 @@ def import_cartobot_bundle(
         by_category[clean_dom] = by_category.get(clean_dom, 0) + 1
         by_origin[origin] = by_origin.get(origin, 0) + 1
         by_import_key[rec["import_key"]] = cid
-    if superseded > 0:
+    if source3_active:
+        current_import_keys = set(by_import_key)
+        for import_key, prev_rows in existing_cb_by_import_key.items():
+            if import_key in current_import_keys:
+                continue
+            for prev_row in prev_rows:
+                cur = km.db.conn.execute(
+                    "UPDATE knowledge_claims SET active = 0, verification_status = 'superseded' "
+                    "WHERE id = ? AND active = 1 AND source_table = 'cartobot_source_bundle' "
+                    "AND source_type != 'empirical'",
+                    (int(prev_row["id"]),),
+                )
+                if cur.rowcount > 0:
+                    deactivated_missing_from_source3 += int(cur.rowcount)
+    if superseded > 0 or deactivated_missing_from_source3 > 0:
         km.db.conn.commit()
 
     ledger = {
@@ -1925,6 +1949,7 @@ def import_cartobot_bundle(
         "cartobot_3_present": bool(c3_status["cartobot_3_present"]),
         "cartobot_3_status": c3_status["cartobot_3_status"],
         "cartobot_3_path": c3_status["cartobot_3_path"],
+        "active_source3_import": source3_active,
         "fallback_sources": c3_status["fallback_sources"],
         "previous_bundle_hash": prior_hash if prior_hash and prior_hash != bundle_hash else None,
         "imported_at_utc": now_f,
@@ -1942,6 +1967,7 @@ def import_cartobot_bundle(
         "claims_created_last_run": created,
         "claims_unchanged_last_run": unchanged,
         "claims_superseded_last_run": superseded,
+        "claims_deactivated_missing_from_source3_last_run": deactivated_missing_from_source3,
         "disk_supplements": disk_supplements,
         "by_category": dict(sorted(by_category.items())),
         "by_origin": dict(sorted(by_origin.items())),
@@ -1955,6 +1981,7 @@ def import_cartobot_bundle(
         "effective_source_hash": effective_source_hash,
         "cartobot_3_present": bool(c3_status["cartobot_3_present"]),
         "cartobot_3_status": c3_status["cartobot_3_status"],
+        "active_source3_import": source3_active,
         "fallback_sources": c3_status["fallback_sources"],
         "previous_bundle_hash": prior_hash if prior_hash and prior_hash != bundle_hash else None,
         "disk_supplements": disk_supplements,
@@ -1962,6 +1989,7 @@ def import_cartobot_bundle(
         "claims_created": created,
         "claims_unchanged": unchanged,
         "claims_superseded": superseded,
+        "claims_deactivated_missing_from_source3": deactivated_missing_from_source3,
         "claim_ids": claim_ids,
         "by_category": dict(sorted(by_category.items())),
         "by_origin": dict(sorted(by_origin.items())),
