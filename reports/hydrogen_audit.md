@@ -2347,3 +2347,19 @@ Workflow run 52883072873 corresponds to PR #52 head d4cfcff01c5385712788d37223b3
 - PR #36 and PR #45 have no exact-head workflow run found; keep unverified.
 - PR #49 latest head 038b8d723936105230d61698867248f8d54dd14f; corrected compile failure awaiting CI.
 - PR #52 latest head d4cfcff01c5385712788d37223b37d72872b5c79; Python tests still running in run 52883072873 at this check.
+
+
+## Batch 50 — December 30, 2026: multi-enemy XP/fight-finalization audit
+
+### F-050-01 — First XP award can prematurely finalize a multi-mob encounter
+
+**Severity:** S2 High | **Evidence:** Static source trace + two-enemy regression added; execution pending.
+
+**Source:** dod_bot_pkg/combat.py, CombatEngine.feed_line handlers for combat_kill and combat_xp.
+
+**Confirmed behavior:** combat_kill removes the dead mob from ActiveFightState.enemies and sets kill_seen only when the tracked enemy set becomes empty. But every subsequent combat_xp event unconditionally called _finalize_fight('victory'), even if other tracked enemies remained. The same handler assigned xp_gained = xp, which would overwrite earlier per-mob XP rather than accumulate it. In an add-phase/multi-enemy fight, the first mob's XP award could therefore close the encounter early and split one multi-mob fight into misleading combat logs/TTK/damage summaries.
+
+**Repair:** PR #54 accumulates each XP award and only finalizes on the XP event when kill_seen is true or the tracked enemy set is empty. Its regression tracks two enemies, confirms the first kill/150 XP leaves the fight open, then confirms the second kill/75 XP closes it with 225 total XP.
+
+**Status:** PR #54 open, draft, unmerged; head SHA 3a325c94c191f478938fc6f5b559cd0a39592008. Regression committed but not executed; exact-head CI pending/unverified. No live multi-mob fight verified.
+
