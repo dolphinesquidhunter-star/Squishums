@@ -264,6 +264,10 @@ class DynamicNeedsAssessmentTests(unittest.TestCase):
             self.assertGreaterEqual(sync_calls[0], 1)
             self.assertTrue(bow_sent[0])
             self.assertEqual(smithy_asks[0], 3)
+            # The opportunistic room fallback must defer to the completed
+            # bootstrap weapon step rather than issuing a fourth Gurg request.
+            self.assertIsNone(asyncio.run(orch._run_starter_room_equipment_action(self.db.get_character_state())))
+            self.assertEqual(smithy_asks[0], 3)
             self.assertEqual(self.db.get_kv("recall_choice"), {"option": "1 -- Hilorex", "command": "recall set -> 1"})
             self.assertTrue(saw_leveling)
 
