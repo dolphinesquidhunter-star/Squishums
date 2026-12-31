@@ -331,6 +331,9 @@ class TestCatalogue(unittest.TestCase):
         self.assertNotIn("Ashen Highlands", selected_names)
         self.assertIn("Hobgoblin Keep", selected_names)
         self.assertIn("Unrated Frontier", selected_names)
+        gate._cooldowns["planner:unreachable_zone:unrated frontier"] = (1, self.clock() + 60.0)
+        after_failure_cooldown = cat.get_lowest_coverage_areas(level=2, exclude_danger=True, limit=10)
+        self.assertNotIn("Unrated Frontier", {row["area"] for row in after_failure_cooldown})
 
 
 if __name__ == "__main__":
