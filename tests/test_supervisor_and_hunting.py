@@ -47,6 +47,25 @@ class TestSupervisorAndHunting(unittest.TestCase):
         self.db.close()
         self._tmp.cleanup()
 
+    def test_active_hunt_and_consider_memory_isolated_across_remort_classes(self) -> None:
+        self.db.update_character_vitals(char_name="Ayla", class_name="Warrior", level=10)
+        hm = HuntingManager(db=self.db, gate=None, clock=self.clock)
+        now = hm._now_utc()
+        hm.mark_consider_seen("a cave rat", now_utc=now)
+        self.db.set_class_kv("active_hunt_target", "a cave rat")
+        self.db.set_class_kv("active_hunt_keyword", "rat")
+        self.assertFalse(hm.is_consider_stale("a cave rat", max_age_sec=3600))
+
+        self.db.update_character_vitals(char_name="Ayla", class_name="Ranger", level=1)
+        self.assertTrue(hm.is_consider_stale("a cave rat", max_age_sec=3600))
+        self.assertIsNone(self.db.get_class_kv("active_hunt_target"))
+        self.assertIsNone(self.db.get_class_kv("active_hunt_keyword"))
+
+        self.db.update_character_vitals(char_name="Ayla", class_name="Warrior", level=10)
+        self.assertFalse(hm.is_consider_stale("a cave rat", max_age_sec=3600))
+        self.assertEqual(self.db.get_class_kv("active_hunt_target"), "a cave rat")
+        self.assertEqual(self.db.get_class_kv("active_hunt_keyword"), "rat")
+
     def test_hunting_pick_target_exclusions_xp_ranking_and_keep_wings(self) -> None:
         r_start = self.db.upsert_room(1600, "Keep Entry Hall", "Hobgoblin Keep", visited=True)
         r_west = self.db.upsert_room(
