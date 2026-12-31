@@ -865,19 +865,7 @@ class BloodManager:
 
         sources = self.db.get_best_blood_sources(limit=30)
         incidents = self.db.get_blood_near_buffer_incidents(limit=25)
-        blood_rows = self.db.get_blood_stats(limit=10000)
-        skill_totals: dict[str, list[int]] = {}
-        for row in blood_rows:
-            skill = str(row.get("skill") or "").strip().lower()
-            if not skill or skill == "buffer_guard":
-                continue
-            vals = skill_totals.setdefault(skill, [])
-            vals.append(int(row.get("bp_gain") or 0))
-        skill_rows = [
-            {"skill": skill, "samples": len(vals), "avg_gain": sum(vals) / len(vals), "max_gain": max(vals)}
-            for skill, vals in skill_totals.items() if vals
-        ]
-        skill_rows.sort(key=lambda row: (-float(row["avg_gain"]), -int(row["samples"])))
+        skill_rows = self.db.get_blood_skill_summary()
 
         lines: list[str] = [
             "Dawn of Demise — Blood Management Report",
