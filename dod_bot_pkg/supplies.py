@@ -939,18 +939,31 @@ class SuppliesManager:
             self.db.update_character_vitals(**updates)
         return updates
 
-    async def ensure_score_stats(self) -> dict[str, Any]:
+    async def ensure_score_stats(self, *, force: bool = False) -> dict[str, Any]:
         st = self.db.get_character_state()
-        if st.get("intelligence") is not None and st.get("charisma") is not None:
+        wallet_stale = bool(self.db.get_kv("wallet_reconciliation_required"))
+        if (
+            not force
+            and not wallet_stale
+            and st.get("intelligence") is not None
+            and st.get("charisma") is not None
+        ):
             return {
                 "intelligence": st.get("intelligence"),
                 "charisma": st.get("charisma"),
                 "gold": st.get("gold"),
             }
         try:
-            res = await self.gate.send("score", cooldown_key="supplies:score")
+            res = await self.gate.send(
+                "score",
+                cooldown_key="supplies:score",
+                respect_cooldown=not force,
+            )
             if res.outcome == "ok" and res.lines:
-                return self.parse_score_stats(res.lines)
+                updates = self.parse_score_stats(res.lines)
+                if "total_copper" in updates:
+                    self.db.set_kv("wallet_reconciliation_required", None)
+                return updates
         except FailedActionError:
             pass
         return {}
