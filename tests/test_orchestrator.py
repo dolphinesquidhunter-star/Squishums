@@ -329,6 +329,8 @@ class TestOrchestratorAndLogin(unittest.TestCase):
         self.assertEqual(fake_combat.calls, [])
         self.assertEqual(sent, [])
         self.assertEqual(result.get("outcome", {}).get("reason"), "requested_target_not_freshly_verified")
+        self.assertFalse(result.get("outcome", {}).get("executed", True))
+        self.assertEqual(result.get("outcome", {}).get("outcome"), "no_target")
 
     def test_botstop_halts_within_one_second_and_sends_nothing_while_stopped(self) -> None:
         sent: list[str] = []
