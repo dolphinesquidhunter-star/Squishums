@@ -400,7 +400,7 @@ class LearningEngine:
 
         align_rows: dict[str, int] = {}
         if prefer_align_lower:
-            align_kv = self.db.get_kv("mob_align_deltas") or {}
+            align_kv = self.db.get_class_kv("mob_align_deltas") or {}
             if isinstance(align_kv, dict):
                 for mk, mv in align_kv.items():
                     try:
@@ -495,7 +495,7 @@ class LearningEngine:
         self, *, player_level: Optional[int] = None
     ) -> list[dict[str, Any]]:
         """Return safe targets ordered by negative align_shift (used when race_trouble is active)."""
-        align_kv = self.db.get_kv("mob_align_deltas") or {}
+        align_kv = self.db.get_class_kv("mob_align_deltas") or {}
         state = self.db.get_character_state()
         char_name = str(state.get("char_name") or "").strip()
         char_key = char_name.lower() if char_name else "__unassigned__"
@@ -871,7 +871,7 @@ class LearningEngine:
             self.db.get_zone_metrics(current_area or self.db.get_character_state().get("room_area") or "")
         )
         if not variety_target and cur_m and float(cur_m[0]["trend"]) < -150.0:
-            active_mob = self.db.get_kv("active_hunt_target")
+            active_mob = self.db.get_class_kv("active_hunt_target")
             if active_mob:
                 self.db.set_class_kv("variety_cycle_recommended_for", active_mob)
                 variety_target = active_mob
