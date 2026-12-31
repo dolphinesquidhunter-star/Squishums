@@ -804,9 +804,10 @@ class TestAreaLadderAndKnatSurvey(unittest.TestCase):
         stack = self._build_stack(lambda cmd: ["Ok."])
         knat = stack["knat"]
         self.db.set_kv("knat_survey_done", True)
-        self.db.set_kv("knat_survey_last_completed_ts", self.clock() - 16 * 60)
+        now_utc = knat._now_utc()
+        self.db.set_kv("knat_survey_last_completed_ts", now_utc - 16 * 60)
         self.assertTrue(knat.needs_survey(self.db.get_character_state()))
-        self.db.set_kv("knat_survey_last_completed_ts", self.clock())
+        self.db.set_kv("knat_survey_last_completed_ts", now_utc)
         self.assertFalse(knat.needs_survey(self.db.get_character_state()))
 
 
