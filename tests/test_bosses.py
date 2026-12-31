@@ -116,6 +116,46 @@ class TestBossEnginePart2(unittest.TestCase):
         self.assertEqual(danger.expected_burst, 110)
         self.assertTrue(any("area_mobiles:Deadly" in r for r in danger.reasons))
 
+    def test_combat_history_isolated_by_character_and_class(self) -> None:
+        self.db.update_character_vitals(
+            char_name="Kael", class_name="Warrior", level=30, hp_cur=300, hp_max=300
+        )
+        self.db.record_mob_encounter(
+            mob_name="a red dragon", outcome="death", player_level=30,
+            max_burst=110, avg_dpr=55.0, special_attacks=["fire breath"],
+        )
+        self.db.insert_boss_fight(
+            mob_name="a red dragon", outcome="death", clock_ts=1_750_000_000.0,
+            player_level=30, player_max_hp=300, gear_score=100.0,
+            max_burst=110, round_damages=[110], rounds=1,
+        )
+        self.assertEqual(len(self.db.get_mob_encounters("a red dragon")), 1)
+        self.assertEqual(len(self.db.get_boss_fights("a red dragon")), 1)
+        self.assertIsNotNone(self.db.get_latest_loss_for_mob("a red dragon"))
+
+        # Same character, different class after remort: first-class experience is not inherited.
+        self.db.update_character_vitals(char_name="Kael", class_name="Ranger", level=1)
+        self.assertEqual(self.db.get_mob_encounters("a red dragon"), [])
+        self.assertEqual(self.db.get_boss_fights("a red dragon"), [])
+        self.assertIsNone(self.db.get_latest_loss_for_mob("a red dragon"))
+        profile = self.db.get_mob_combat_profile("a red dragon", player_level=1, gear_score=0.0)
+        self.assertFalse(profile["has_encounter_records"])
+
+        # Another character with the same class also starts with independent combat history.
+        self.db.switch_active_character_snapshot("Ayla")
+        self.db.update_character_vitals(char_name="Ayla", class_name="Warrior", level=30)
+        self.assertEqual(self.db.get_mob_encounters("a red dragon"), [])
+        self.assertEqual(self.db.get_boss_fights("a red dragon"), [])
+        self.assertIsNone(self.db.get_latest_loss_for_mob("a red dragon"))
+
+        # Legacy rows without provenance are preserved but never assigned to the active character.
+        self.db.conn.execute(
+            "INSERT INTO boss_fights (ts, clock_ts, mob_name, outcome) VALUES (?, ?, ?, ?)",
+            ("2026-12-30T00:00:00+00:00", 1_750_000_000.0, "a red dragon", "death"),
+        )
+        self.db.conn.commit()
+        self.assertEqual(self.db.get_boss_fights("a red dragon"), [])
+
     def test_dynamic_flee_threshold_rises_with_burst_and_heal_before_flee(self) -> None:
         self.assertEqual(BossEngine.compute_dynamic_flee_hp_pct(10, 200), 0.35)
         self.assertEqual(BossEngine.compute_dynamic_flee_hp_pct(55, 200), 0.55)
