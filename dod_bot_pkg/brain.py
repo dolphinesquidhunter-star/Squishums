@@ -2102,10 +2102,10 @@ class BotBrain:
                     hp_max=hp_max_val,
                     died=(int(d["hp_cur"]) <= 0),
                 )
-            entry_ctx = self.db.get_kv("last_room_entry")
+            entry_ctx = self.db.get_class_kv("last_room_entry")
             if isinstance(entry_ctx, dict) and entry_ctx.get("round_open"):
                 entry_ctx["round_open"] = False
-                self.db.set_kv("last_room_entry", entry_ctx)
+                self.db.set_class_kv("last_room_entry", entry_ctx)
             if getattr(self, "integration", None) is not None:
                 self.integration.emit(
                     "prompt_parsed",
