@@ -219,7 +219,11 @@ def main() -> int:
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(report, indent=2, default=str) + "\n", encoding="utf-8")
     print(json.dumps(report, indent=2, default=str))
-    return 1 if report.get("status") == "runner_error" else 0
+    # Authentication/network failures must fail CI. Previously only an internal
+    # Python exception returned nonzero, so a rejected login was reported green.
+    # Individual MUD command responses are retained as findings; unsupported
+    # commands do not invalidate the capture if the authenticated inspection ran.
+    return 0 if report.get("status") == "inspection_completed" else 1
 
 
 if __name__ == "__main__":
