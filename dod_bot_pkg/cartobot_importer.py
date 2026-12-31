@@ -1343,7 +1343,7 @@ def _build_extracted_records(
             ("cb3_hazard_fields_of_jihad", "Fields of the Jihad", 5629, 5660, 99, 101, "L1588", "The L93 shade in the Garden makes the Fields of the Jihad unsafe; the area is shut to L99."),
             ("cb3_hazard_garden_knoll_to_jihad", "Garden grassy knoll to the Fields of the Jihad", 5512, 5512, 99, 101, "L1251, L1588", "The winds-of-change knoll #5512 drops characters into the closed Fields of the Jihad and is shut with that range."),
             ("cb3_hazard_tunnel_shore_underground_lake", "Tunnel shore and underground lake", 1087, 1089, 99, 101, "L1588", "The shore and underground lake are a dead end with no mobs; a drowning death led to the range being shut to L99."),
-            ("cb3_hazard_dr aywin", "Draywin / Misty Grove", 7000, 7199, 99, 101, "L1303", "Draywin was reopened too early; its adjacent areas are now shut until L99 after repeated deaths."),
+            ("cb3_hazard_draywin", "Draywin / Misty Grove", 7000, 7199, 99, 101, "L1303", "Draywin was reopened too early; its adjacent areas are now shut until L99 after repeated deaths."),
             ("cb3_hazard_becklineon_castle", "Becklineon Castle", 70100, 70199, 99, 101, "L1303", "Becklineon Castle guards mauled Cartobot at L51; the castle is shut until L99."),
             ("cb3_hazard_old_citadel", "Old Citadel Ruins", 1197, 1299, 99, 101, "L1303", "Old Citadel is one of the adjacent high-level areas now shut until L99."),
             ("cb3_hazard_valley_of_rose", "Valley of the Rose", 4968, 5082, 99, 101, "L1303", "The Valley of the Rose is one of the adjacent high-level areas now shut until L99."),
