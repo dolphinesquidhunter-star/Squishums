@@ -3040,3 +3040,52 @@ PR #55 workflow commits: `090740bdc20bcf2f916a9b1128fec24ca4589074`, `f62aca5c5f
 - **PR #59:** Exact-head offline integration passed.
 - **No live MUD behavior or 1–100/remort completion is established.** All green checks above are offline tests.
 
+
+
+## Batch 64 — December 30, 2026: finish combat-history scope scan across all runtime modules
+
+### F-064-01 — Area readiness could import another character's area damage/resource history
+
+**Severity:** S1 Critical safety contamination | **Status:** Corrected on PR #55 branch; exact-head CI pending.
+
+The 48-module source scan found that `AreaReadinessManager.evaluate_resources_to_continue_leveling()` used raw SQL for area-level `mob_encounters` and `combat_logs` fallback paths. Those paths did not filter `char_key` and `class_key`, even though the target-mob path already used the scoped accessor. This could make one character's damage/resource history affect another character's area suitability and readiness decisions.
+
+**Repair:** Area encounter fallback now uses `get_mob_encounters(include_partial=True)`; resource and legacy combat-log fallbacks use `get_combat_logs()`. Both accessors enforce active character/class identity and fail closed when identity is unresolved. Added a regression that seeds a second character with extreme damage/resource use in the same area and verifies the first character's telemetry source and thresholds remain unchanged.
+
+### F-064-02 — Blood-hunting safety could be established by another character or a global blood-yield record
+
+**Severity:** S1 Critical safety contamination | **Status:** Corrected on PR #55 branch; exact-head CI pending.
+
+`BloodManager.is_mob_safe_for_blood()` queried `combat_logs` directly for any low-damage victory, with no character/class scope. It also treated any global `blood_stats.bp_gain > 0` row as safety evidence. A different character's successful kill or a global yield observation does not establish that the active character can safely fight that mob.
+
+**Repair:** Personal prior-victory evidence now comes only from `get_combat_logs()` for the active character/class. Global blood-yield records are no longer used as combat-safety evidence; absent a safe consider result or the active character's own low-damage victory, an unknown mob remains unverified. Added a regression proving another character's low-damage victory and a global blood stat do not make the mob safe, while the active character's own low-damage victory does.
+
+### F-064-03 — Combat rotation learning could include other characters' phase-2C round events
+
+**Severity:** S1 cross-character/class learning contamination | **Status:** Corrected on PR #55 branch; exact-head CI pending.
+
+`SkillsManager._compute_combat_log_skill_stats()` queried the most recent 500 `combat_rounds` with a left join to `mob_encounters` but no character/class predicate. This could teach the active character a rotation based on another character's combat events.
+
+**Repair:** The method now obtains encounter IDs from `get_mob_encounters(include_partial=True)`, which is already scoped to the active character/class, then joins only rounds for those IDs. The existing fallback through `get_combat_logs()` is also scoped. Added a regression that records a Warrior's `fireball` round under Doran, verifies Doran sees it, then switches to Kael and verifies Kael receives no such skill statistic.
+
+### F-064-04 — Full source scan results and database arity verification
+
+Scanned all 48 Python modules under `dod_bot_pkg` for direct SQL against combat-history and character-scoped learning tables. Remaining direct SQL consumers were reviewed:
+- `self_improver.py`: explicit active character/class checks and scoped predicates; PR #58 scope-key fix is now ported into PR #55.
+- `learning.py`: explicit character/class key predicates.
+- `orchestrator.py` and `run_analyzer.py`: explicit character/class predicates on combat-log aggregation.
+- `survival.py`: direct history queries removed in favor of scoped accessors (PR #57 change ported into PR #55).
+- `area_readiness.py`, `blood.py`, and `skills.py`: unscoped queries removed in this batch.
+No additional raw `combat_logs` or `mob_encounters` SQL consumers were found outside the reviewed/scoped paths in this scan.
+
+Independently counted the current PR #55 `record_mob_encounter()` insert: 44 named columns and 44 placeholders. This verifies the earlier PR #26 45-values/44-columns defect is corrected on the current PR #55 branch.
+
+### Current verification
+
+- **PR #55:** Current head `92cfd46ed52df352e16916c587b20cf319724aec`. Exact-head push run `52893125625` and the immediately preceding exact-content runs `52893091542`, `52893019637`, `52892946797`, `52892877367`, `52892863941`, and `52892807647` were in progress at the latest check; the latest head's complete Python suite has not yet reported a result. Earlier full-suite run `52892525631` failed before the latest area/blood/skills fixes and must not be used as a pass.
+- **PR #53:** Current head `64dc5b824a96c678484f9d9c472c4eb7e0f48ae8`; exact-head runs `52892199576` and `52892191675` remained in progress.
+- **PR #60:** Both exact-head push and pull_request runs passed.
+- **PR #61:** Both exact-head push and pull_request runs passed.
+- **PR #59:** Exact-head offline integration passed.
+- Offline CI still does not establish live gameplay, level 1–100 progression, or remort completion.
+
