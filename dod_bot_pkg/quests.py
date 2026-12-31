@@ -1931,11 +1931,16 @@ class QuestManager:
             or re.search(r"\b(?:quest\s+completed|completed\s+the\s+quest)\b", low)
         )
         qrow = self.db.get_quest(quest_name) if quest_name else None
-        if qrow is None:
-            for q in self.db.get_quests():
-                if str(q.get("status") or "").lower() in ("in_progress", "pending"):
-                    qrow = q
-                    break
+        if qrow is not None and str(qrow.get("source_type") or "").lower() != "questmaster":
+            return {"completed": False, "reason": "quest_source_mismatch", "quest": quest_name}
+        if qrow is None and not quest_name:
+            qmaster_rows = [
+                row for row in self.db.get_quests()
+                if str(row.get("source_type") or "").lower() == "questmaster"
+                and str(row.get("status") or "").lower() in ("in_progress", "pending")
+            ]
+            if len(qmaster_rows) == 1:
+                qrow = qmaster_rows[0]
         rew = self._extract_reward_from_text(joined, qrow.get("rewards_text") if qrow else None) or "questmaster_completed"
         if success and qrow is not None:
             self._complete_quest(qrow, rewards_text=rew)
