@@ -52,6 +52,8 @@ on:
       - tests/test_combat.py
       - tests/test_catalogue.py
       - tests/test_phase2a_combat_intelligence.py
+      - tests/test_phase2c_combat_observation.py
+      - tests/test_phase4b_core_loop_unification.py
       - tests/test_planner_historical_vendor_context.py
       - tests/test_brain.py
       - tests/test_unified_knowledge_and_remort.py
@@ -102,6 +104,8 @@ on:
       - tests/test_combat.py
       - tests/test_catalogue.py
       - tests/test_phase2a_combat_intelligence.py
+      - tests/test_phase2c_combat_observation.py
+      - tests/test_phase4b_core_loop_unification.py
       - tests/test_planner_historical_vendor_context.py
       - tests/test_brain.py
       - tests/test_equipment.py
