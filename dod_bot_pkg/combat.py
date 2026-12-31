@@ -1745,18 +1745,14 @@ class CombatEngine:
             w_d = 1 if result == "victory" else 0
             f_d = 1 if result in ("fled", "recalled") else 0
             d_d = 1 if result == "death" else 0
-            eff_kl = None
-            if self.bosses is not None and hasattr(self.bosses, "compute_effective_mob_kill_level"):
-                try:
-                    eff_kl = self.bosses.compute_effective_mob_kill_level(fight.mob_name)
-                except Exception:
-                    eff_kl = None
+            # Keep aggregate mob outcome counters for catalog analytics only.
+            # Personal readiness derives from character/class-scoped encounter logs;
+            # never persist a character-specific effective level into shared mobs.
             self.db.update_mob_combat_history(
                 fight.mob_name,
                 wins_delta=w_d,
                 flees_delta=f_d,
                 deaths_delta=d_d,
-                kill_level=eff_kl,
                 now_utc=self._now_utc(),
             )
         self._maul_flee_pending = False
