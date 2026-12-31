@@ -2652,7 +2652,27 @@ class EquipmentManager:
                 "item_name": item_name,
             }
 
-        if not SHOP_BUY_CONFIRM_RE.search(joined):
+        confirmation_lines = [
+            strip_ansi(line).strip()
+            for line in (bres.lines or [])
+            if SHOP_BUY_CONFIRM_RE.search(strip_ansi(line))
+        ]
+        item_tag = re.sub(r"[^a-z0-9]+", "", str(item_keyword or "").lower())
+        item_name_tokens = [
+            token for token in re.findall(r"[a-z0-9]+", item_name.lower())
+            if token not in {"a", "an", "the", "some", "of", "and"}
+        ]
+        confirmed_item_line = any(
+            (
+                bool(item_tag and re.search(rf"\\b{re.escape(item_tag)}\\b", line.lower()))
+                or (
+                    len(item_name_tokens) >= 2
+                    and all(re.search(rf"\\b{re.escape(token)}\\b", line.lower()) for token in item_name_tokens)
+                )
+            )
+            for line in confirmation_lines
+        )
+        if not confirmed_item_line:
             return {
                 "bought": False,
                 "reason": "unconfirmed_buy_response",
