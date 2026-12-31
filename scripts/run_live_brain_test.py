@@ -135,7 +135,7 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
 
         # Read-only commands only: no movement, combat, purchases, or character changes.
         inspection = await session.inspect_world(
-            commands=("score", "look", "where", "quests", "exits"),
+            commands=("score", "look", "where", "quests", "exits", "affected", "commands", "areas"),
             index_after=False,
         )
         report["status"] = "inspection_completed"
