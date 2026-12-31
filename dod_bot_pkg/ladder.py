@@ -35,7 +35,7 @@ from dod_bot_pkg.config import BotConfig
 from dod_bot_pkg.db import BotDatabase, utc_now_iso
 from dod_bot_pkg.mapper import STANDARD_DIRS, detect_quest_clerk_info, find_shortest_path, normalize_area_name
 from dod_bot_pkg.parser import IN_BANK_RE, strip_ansi
-from dod_bot_pkg.supplies import normalize_currency_to_copper
+from dod_bot_pkg.supplies import normalize_currency_to_copper, response_confirms_item_handoff
 
 logger = logging.getLogger("dod_ladder")
 
@@ -1582,6 +1582,20 @@ class KnatSurveyManager:
         max_refused: int,
         mapper: Optional[Any] = None,
     ) -> dict[str, Any]:
+        # A previous ambiguous acknowledgement is a non-idempotent transaction:
+        # never issue another buy for this item until inventory/transaction state
+        # has been reconciled outside this automatic path.
+        ambiguous_prior = self.db.conn.execute(
+            """
+            SELECT 1 FROM knat_budget_log
+            WHERE LOWER(item_name) = LOWER(?) AND status = 'ambiguous'
+            LIMIT 1
+            """,
+            (str(item_name or "").strip(),),
+        ).fetchone()
+        if ambiguous_prior:
+            return {"bought": False, "reason": "ambiguous_purchase_requires_reconciliation"}
+
         refusals = self.db.get_refused_purchase_count(item_name)
         if refusals >= max_refused:
             return {"bought": False, "reason": f"max_refusals_reached:{refusals}"}
@@ -1654,6 +1668,23 @@ class KnatSurveyManager:
                 reason=why,
             )
             return {"bought": False, "reason": why}
+
+        if not response_confirms_item_handoff(
+            res.lines or [], item_name, keyword, action="buy"
+        ):
+            why = "purchase_response_without_matching_item_handoff"
+            self.db.record_knat_budget_entry(
+                item_name=item_name,
+                category=category,
+                price=price,
+                currency=currency,
+                charisma_seen=charisma,
+                gold_before=gold_before,
+                gold_after=gold_before,
+                status="ambiguous",
+                reason=why,
+            )
+            return {"bought": False, "reason": "ambiguous_purchase_confirmation"}
 
         new_copper, gold_after = self._debit_funds(max(0, price), currency, inv_delta=1)
         self.db.record_knat_budget_entry(
@@ -1863,7 +1894,7 @@ class KnatSurveyManager:
         self.db.set_kv("knat_shopping_last_attempt_utc", self._now_utc())
         retryable_skips = [
             item for item in skipped
-            if not str(item.get("reason") or "").startswith("heal_stock_")
+            if not str(item.get("reason") or "").startswith(("heal_stock_", "ambiguous_purchase"))
         ]
         self.db.set_kv("knat_shopping_done", not retryable_skips)
         return {
