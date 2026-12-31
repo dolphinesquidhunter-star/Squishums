@@ -814,7 +814,10 @@ class TestAreaLadderAndKnatSurvey(unittest.TestCase):
             room_area="Knat",
             room_key=room_key,
         )
-        stack = self._build_stack(lambda _cmd: ["Ok."])
+        async def transport(_cmd: str) -> list[str]:
+            return ["Ok."]
+
+        stack = self._build_stack(transport)
         stack["sup"].needs_restock = lambda: None
 
         plan = stack["planner"].plan_next_task(self.db.get_character_state())
