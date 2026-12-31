@@ -9,7 +9,7 @@ from dod_bot_pkg.brain import BotBrain
 from dod_bot_pkg.command_gate import CommandGate
 from dod_bot_pkg.config import BotConfig
 from dod_bot_pkg.db import BotDatabase
-from dod_bot_pkg.equipment import EquipmentManager
+from dod_bot_pkg.equipment import EquipmentManager, persist_starter_identify_facts
 from dod_bot_pkg.orchestrator import BotOrchestrator
 from dod_bot_pkg.parser import StreamParser, parse_container_contents
 from dod_bot_pkg.survival import SurvivalPlanner
@@ -67,6 +67,52 @@ class TestStarterChestAndSmithy(unittest.TestCase):
         self.assertTrue(all(it["count"] == 4 for it in parsed["items"]))
         self.assertEqual(parsed["items"][0]["name"], "leather leggings")
         self.assertEqual(parsed["items"][-1]["name"], "The eye of Hilorex")
+
+    def test_starter_chest_transport_ok_refusal_is_not_recorded_as_acquired(self) -> None:
+        sent: list[str] = []
+        async def fake_transport(cmd: str) -> list[str]:
+            sent.append(cmd)
+            if cmd in {'look in ches', 'look in chest'}:
+                return list(CHEST_1731_OUTPUT)
+            if cmd.startswith('get '):
+                return ['You cannot take that.']
+            if cmd == 'equipment':
+                return ['You are using:', 'Nothing.']
+            return []
+        gate = CommandGate(self.db, fake_transport)
+        eq = EquipmentManager(self.db, gate, SurvivalPlanner(self.db, gate))
+        result = asyncio.run(eq.run_starter_chest_step(container_keyword='ches'))
+        self.assertTrue(result['chest_processed'])
+        self.assertEqual(result['items_taken'], [])
+        self.assertFalse(any(cmd.startswith('wear ') for cmd in sent))
+
+    def test_supplied_starter_identify_facts_are_persisted_on_canonical_item(self) -> None:
+        facts = {
+            'leather leggings': ('legs', 3, 2, {}),
+            'a leather belt': ('waist', 2, 2, {'constitution': 1}),
+            'a necklace of protection': ('neck', 1, 2, {}),
+            'a medallion of defense': ('neck', 1, 2, {}),
+            'a pair of leather gloves': ('hands', 1, 2, {}),
+            'a plain basinet': ('head', 2, 2, {'intelligence': 1}),
+            'a fine fur cloak': ('about', 2, 1, {}),
+            'a pair of soft leather boots': ('feet', 1, 3, {'moves': 100}),
+            'a bracelet of defense': ('wrist', 2, 2, {}),
+            'an iron breastplate': ('body', 5, 2, {}),
+            'the visor of hilorex': ('eyes', 1, 2, {'intelligence': 1, 'wisdom': 1}),
+            'the eye of hilorex': ('light', 1, 0, {'save_vs_spell': -1}),
+        }
+        for name, (slot, weight, armor, stats) in facts.items():
+            key = self.db.upsert_item(name=name, keywords=name, source='newbie chest')
+            self.assertTrue(persist_starter_identify_facts(self.db, key, name))
+            row = self.db.get_item_with_stats(key)
+            self.assertEqual(row['wear_location'], slot)
+            self.assertEqual(row['weight'], weight)
+            self.assertEqual(row['level'], 1)
+            self.assertIn(('armor', str(armor)), row['stats'])
+            for stat, value in stats.items():
+                self.assertIn((stat, str(value)), row['stats'])
+        count = self.db.conn.execute('SELECT COUNT(*) FROM items').fetchone()[0]
+        self.assertEqual(count, len(facts))
 
     def test_starter_chest_takes_one_each_max_3_kw_handles_dual_slots_and_restrictions(self) -> None:
         sent: list[str] = []
