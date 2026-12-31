@@ -683,6 +683,100 @@ class TestAreaLadderAndKnatSurvey(unittest.TestCase):
         self.assertIn("Current Heal Stock: 5", txt)
         self.assertIn("Budget Spent:", txt)
 
+    def test_blacksmith_only_room_is_catalogued_as_a_weapon_shop(self) -> None:
+        room_key = self.db.upsert_room(
+            21,
+            "Borin the Blacksmith",
+            "Knat",
+            description="Borin hammers weapons at a hot forge.",
+            mobs_seen=["Borin the Blacksmith stands here."],
+            visited=True,
+        )
+        self.db.update_character_vitals(
+            char_name="Kaelen",
+            class_name="Warrior",
+            level=10,
+            hp_cur=200,
+            hp_max=200,
+            charisma=14,
+            gold=300,
+            room_vnum=21,
+            room_title="Borin the Blacksmith",
+            room_area="Knat",
+            room_key=room_key,
+        )
+        commands: list[str] = []
+
+        async def transport(cmd: str) -> list[str]:
+            commands.append(cmd)
+            if cmd == "list":
+                return ["[Lv Price] Item", "[ 5 120 gold] (unlimited) a balanced steel longsword"]
+            return ["Ok."]
+
+        stack = self._build_stack(transport)
+        result = asyncio.run(
+            stack["knat"]._inspect_knat_room(
+                room_key,
+                lines=["Borin the Blacksmith stands here.", "Borin hammers weapons at a hot forge."],
+                start_hp=200,
+            )
+        )
+
+        self.assertIn("list", commands)
+        self.assertTrue(any(str(x).startswith("shop:") for x in result["entities"]))
+        rows = self.db.conn.execute(
+            "SELECT si.item_name, s.shopkeeper FROM shop_items si JOIN shops s ON s.shop_key = si.shop_key"
+        ).fetchall()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["item_name"], "a balanced steel longsword")
+        self.assertIn("Borin the Blacksmith", rows[0]["shopkeeper"])
+
+    def test_planner_schedules_knat_shopping_once_after_shop_survey(self) -> None:
+        room_key = self.db.upsert_room(22, "Knat Square", "Knat", visited=True)
+        shop_key = self.db.upsert_shop("Borin", room_key, 22, "Knat", "list")
+        self.db.upsert_shop_item(
+            shop_key,
+            "a balanced steel longsword",
+            120,
+            "gold",
+            5,
+            "unlimited",
+            "[5 120 gold] a balanced steel longsword",
+        )
+        self.db.set_kv("knat_survey_done", True)
+        self.db.set_kv("knat_shopping_done", False)
+        self.db.update_character_vitals(
+            char_name="Kaelen",
+            class_name="Warrior",
+            level=10,
+            hp_cur=200,
+            hp_max=200,
+            resource_type="mana",
+            resource_cur=100,
+            resource_max=100,
+            mv_cur=150,
+            mv_max=150,
+            practice_points=0,
+            train_points=0,
+            inventory_count=0,
+            carrying_max=20,
+            gold=300,
+            room_vnum=22,
+            room_title="Knat Square",
+            room_area="Knat",
+            room_key=room_key,
+        )
+        stack = self._build_stack(lambda _cmd: ["Ok."])
+
+        plan = stack["planner"].plan_next_task(self.db.get_character_state())
+        self.assertEqual(plan.task_type, "survey")
+        self.assertEqual(plan.metadata.get("action"), "knat_shopping")
+
+        result = asyncio.run(stack["knat"].run_knat_shopping(mapper=stack["mapper"]))
+        self.assertEqual(result["purchased"], [])
+        self.assertTrue(self.db.get_kv("knat_shopping_done"))
+        self.assertFalse(stack["knat"].needs_knat_shopping())
+
     def test_knat_blacksmith_does_not_clear_repair_flag_on_unconfirmed_response(self) -> None:
         r_smith = self.db.upsert_room(12, "Knat Armory", "Knat", visited=True)
         self.db.upsert_knat_entity(
