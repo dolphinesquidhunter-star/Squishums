@@ -284,6 +284,31 @@ class DevResearchAndPhaseTransitionTests(unittest.TestCase):
                 self.assertTrue(any("Temple Altar" in l for l in look_res["plain_lines"]))
                 self.assertEqual(look_res["provenance"], "live_observation")
 
+                # Explicit safe inspections bypass only the redundant-query heuristic;
+                # normal cooldowns and repeat limits remain active.
+                gate_calls: list[tuple[str, dict[str, Any]]] = []
+
+                class _GateResult:
+                    outcome = "ok"
+                    lines = ["It is raining in the valley."]
+
+                original_gate_send = brain.gate.send
+
+                async def _capture_gate_send(command: str, **kwargs: Any) -> _GateResult:
+                    gate_calls.append((command, kwargs))
+                    return _GateResult()
+
+                brain.gate.send = _capture_gate_send
+                try:
+                    weather_res = await session.send_research_command(
+                        "weather",
+                        record_world_response=False,
+                    )
+                finally:
+                    brain.gate.send = original_gate_send
+                self.assertEqual(weather_res["outcome"], "ok")
+                self.assertEqual(gate_calls[0][1].get("log_as"), "weather")
+
                 # Verify password and 'Last connected from:' IP are scrubbed from DB logs
                 raw_rows = brain.db.conn.execute("SELECT raw_ansi, plain_text FROM raw_logs").fetchall()
                 joined_raw = "\n".join(f"{r['raw_ansi']} {r['plain_text']}" for r in raw_rows)
