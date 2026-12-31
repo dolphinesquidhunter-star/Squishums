@@ -173,14 +173,17 @@ class BootstrapManager:
         return has_w and armor_cnt >= 2
 
     def is_in_or_near_hilorex(self, player_state: Optional[dict[str, Any]] = None) -> bool:
-        """Return True iff the character is in Academy of Hilorex (#1729-#1732) or has a verified path there."""
+        """Return True only for Hilorex rooms identified by their area/name or a verified path.
+
+        Room vnums are not globally unique across areas. In particular, vnum 1729
+        can identify an unrelated room (for example, the Training Room in
+        Hobgoblin Keep), so a numeric match alone must never activate this
+        Academy-specific bootstrap.
+        """
         st = player_state or self.db.get_character_state()
         r_key, title, text, exits = self._current_room_info()
-        vnum = st.get("room_vnum")
         area_low = str(st.get("room_area") or "").strip().lower()
         if "hilorex" in area_low:
-            return True
-        if vnum is not None and int(vnum) in (1729, 1730, 1731, 1732):
             return True
         if (
             self.is_magical_room_match(title, text)
@@ -190,11 +193,12 @@ class BootstrapManager:
         ):
             return True
         if r_key:
+            # Resolve the Academy by its semantic area/title, never by bare vnum.
             rows = self.db.conn.execute(
                 """
                 SELECT room_key FROM rooms
-                WHERE vnum IN (1729, 1730, 1731, 1732)
-                   OR LOWER(area) LIKE '%hilorex%'
+                WHERE LOWER(COALESCE(area, '')) LIKE '%hilorex%'
+                   OR LOWER(COALESCE(title, '')) LIKE '%hilorex%'
                 """
             ).fetchall()
             for r in rows:
