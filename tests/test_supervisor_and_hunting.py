@@ -587,7 +587,8 @@ class TestSupervisorAndHunting(unittest.TestCase):
         self.db.upsert_room_exit(from_room_key=r_room, direction="north", to_room_key="201::X::Keep", to_vnum=201, verified=True)
         f1 = lessons.apply_fix("You do not see that here.", context={"keyword_candidates": ["hilorex", "visor"], "failed_keyword": "hilorex"})
         f2 = lessons.apply_fix("Alas, you cannot go that way.", context={"room_key": r_room, "direction": "north"})
-        self.db.set_kv("active_hunt_target", "orc")
+        self.db.update_character_vitals(char_name="LessonTest", class_name="Warrior", level=1)
+        self.db.set_class_kv("active_hunt_target", "orc")
         f3 = lessons.apply_fix("They aren't here.")
         f4 = lessons.apply_fix("That scroll is far too complex for you to comprehend.", context={"item_key": "item::scroll_of_fireball"})
         f5 = lessons.apply_fix("You can't carry that much weight.")
@@ -596,7 +597,7 @@ class TestSupervisorAndHunting(unittest.TestCase):
             self.assertIsNotNone(fx)
             self.assertTrue(fx["worked"])
         self.assertEqual(f1["next_keyword"], "visor")
-        self.assertIsNone(self.db.get_kv("active_hunt_target"))
+        self.assertIsNone(self.db.get_class_kv("active_hunt_target"))
         self.assertTrue(bool(self.db.get_kv("carry_relief_needed")))
         self.assertTrue(bool(self.db.get_kv("tolerant_prompt_mode")))
 
