@@ -11137,44 +11137,26 @@ class BotDatabase:
         notes: Optional[str] = None,
         replace_counts: bool = False,
     ) -> None:
+        """Update shared world-hazard knowledge without lowering observed maxima.
+
+        replace_counts is retained for API compatibility. This table is shared world
+        knowledge, not a character ledger: a new character's lower burst/DPR or smaller
+        personal outcome sample must never erase a previously observed hazard.
+        """
         if is_non_mob_entity(mob_name):
             return
-        if replace_counts:
-            self.conn.execute(
-                """
-                INSERT INTO mob_danger_stats (
-                    mob_name, danger_score, max_burst, avg_dpr, special_attacks_json,
-                    deaths, flees, victories, is_boss, notes, updated_at
-                )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(mob_name) DO UPDATE SET
-                    danger_score = excluded.danger_score,
-                    max_burst = excluded.max_burst,
-                    avg_dpr = excluded.avg_dpr,
-                    special_attacks_json = excluded.special_attacks_json,
-                    deaths = excluded.deaths,
-                    flees = excluded.flees,
-                    victories = excluded.victories,
-                    is_boss = excluded.is_boss,
-                    notes = COALESCE(excluded.notes, mob_danger_stats.notes),
-                    updated_at = excluded.updated_at
-                """,
-                (
-                    mob_name,
-                    round(float(danger_score), 3),
-                    int(max_burst),
-                    round(float(avg_dpr), 3),
-                    json.dumps(list(dict.fromkeys(special_attacks or []))),
-                    int(deaths),
-                    int(flees),
-                    int(victories),
-                    1 if is_boss else 0,
-                    notes,
-                    utc_now_iso(),
-                ),
-            )
-            self.conn.commit()
-            return
+        existing = self.get_mob_danger_stats(mob_name)
+        prior_specials: list[str] = []
+        if existing:
+            try:
+                decoded = json.loads(existing.get("special_attacks_json") or "[]")
+                if isinstance(decoded, list):
+                    prior_specials = [str(item).strip() for item in decoded if str(item).strip()]
+            except (TypeError, json.JSONDecodeError):
+                prior_specials = []
+        merged_specials = list(dict.fromkeys(
+            [*prior_specials, *(str(item).strip() for item in (special_attacks or []) if str(item).strip())]
+        ))
         self.conn.execute(
             """
             INSERT INTO mob_danger_stats (
@@ -11183,9 +11165,9 @@ class BotDatabase:
             )
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(mob_name) DO UPDATE SET
-                danger_score = excluded.danger_score,
+                danger_score = MAX(mob_danger_stats.danger_score, excluded.danger_score),
                 max_burst = MAX(mob_danger_stats.max_burst, excluded.max_burst),
-                avg_dpr = excluded.avg_dpr,
+                avg_dpr = MAX(mob_danger_stats.avg_dpr, excluded.avg_dpr),
                 special_attacks_json = excluded.special_attacks_json,
                 deaths = MAX(mob_danger_stats.deaths, excluded.deaths),
                 flees = MAX(mob_danger_stats.flees, excluded.flees),
@@ -11199,7 +11181,7 @@ class BotDatabase:
                 round(float(danger_score), 3),
                 int(max_burst),
                 round(float(avg_dpr), 3),
-                json.dumps(list(dict.fromkeys(special_attacks or []))),
+                json.dumps(merged_specials),
                 int(deaths),
                 int(flees),
                 int(victories),
