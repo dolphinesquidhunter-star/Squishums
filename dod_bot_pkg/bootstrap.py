@@ -517,10 +517,10 @@ class BootstrapManager:
         exits: set[str] = set()
         for line in lines or []:
             plain = strip_ansi(line).strip()
-            match = re.search(r"Exits:\\s*([^\\]]+)", plain, re.IGNORECASE)
+            match = re.search(r"Exits:\s*([^\]]+)", plain, re.IGNORECASE)
             if not match:
                 continue
-            for token in re.split(r"[\\s,]+", match.group(1).strip()):
+            for token in re.split(r"[\s,]+", match.group(1).strip()):
                 direction = token.strip(".").lower()
                 if direction and direction != "none":
                     exits.add(STANDARD_DIRS.get(direction, direction))
