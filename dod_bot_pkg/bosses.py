@@ -1894,7 +1894,7 @@ class BossEngine:
     # Adaptive Ankheg Farm (Lv14-22, >=5 heals, no-flee, XP collapse stop)
     # ------------------------------------------------------------------
     def get_ankheg_farm_window(self) -> tuple[int, int]:
-        saved = self.db.get_kv("ankheg_farm_window")
+        saved = self.db.get_class_kv("ankheg_farm_window")
         lo = int(saved.get("min_level", self.ankheg_farm_window_min)) if isinstance(saved, dict) else self.ankheg_farm_window_min
         hi = int(saved.get("max_level", self.ankheg_farm_window_max)) if isinstance(saved, dict) else self.ankheg_farm_window_max
         stats = self.db.get_farm_stats("Ankheg", limit=15)
@@ -2170,7 +2170,7 @@ class BossEngine:
             detail={"variety_needed": variety_needed},
         )
         new_min, new_max = self.get_ankheg_farm_window()
-        self.db.set_kv("ankheg_farm_window", {"min_level": new_min, "max_level": new_max})
+        self.db.set_class_kv("ankheg_farm_window", {"min_level": new_min, "max_level": new_max})
         return {
             "ran": True,
             "kills": kills,
