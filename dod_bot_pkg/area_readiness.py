@@ -788,16 +788,10 @@ class AreaReadinessManager:
             ]
         if not enc_rows and area_name:
             enc_rows = [
-                dict(r)
-                for r in self.db.conn.execute(
-                    """
-                    SELECT * FROM mob_encounters
-                    WHERE LOWER(COALESCE(area, '')) = LOWER(?)
-                      AND LOWER(outcome) IN ('victory', 'win', 'flee', 'fled', 'recalled', 'death')
-                    ORDER BY utc_epoch DESC, id DESC LIMIT 25
-                    """,
-                    (area_name.strip(),),
-                ).fetchall()
+                row for row in self.db.get_mob_encounters(
+                    area=area_name.strip(), limit=25, include_partial=True
+                )
+                if str(row.get("outcome") or "").strip().lower() in valid_outcomes
             ]
 
         clean_dmgs: list[float] = []
@@ -847,15 +841,13 @@ class AreaReadinessManager:
                 # Optional resource fallback from matching combat_logs only for resource estimation
                 clog_res_rows = []
                 if target_mob:
-                    clog_res_rows = self.db.conn.execute(
-                        "SELECT resource_used FROM combat_logs WHERE LOWER(mob_name) = LOWER(?) ORDER BY id DESC LIMIT 20",
-                        (target_mob.strip(),),
-                    ).fetchall()
+                    clog_res_rows = self.db.get_combat_logs(
+                        mob_name=target_mob.strip(), limit=20, newest_first=True
+                    )
                 elif area_name:
-                    clog_res_rows = self.db.conn.execute(
-                        "SELECT resource_used FROM combat_logs WHERE LOWER(COALESCE(area, '')) = LOWER(?) ORDER BY id DESC LIMIT 20",
-                        (area_name.strip(),),
-                    ).fetchall()
+                    clog_res_rows = self.db.get_combat_logs(
+                        area=area_name.strip(), limit=20, newest_first=True
+                    )
                 enc_ress = [max(0.0, float(rr["resource_used"] or 0)) for rr in clog_res_rows]
             ress = enc_ress
             has_any_samples = bool(dmgs)
@@ -863,23 +855,19 @@ class AreaReadinessManager:
         else:
             rows: list[Any] = []
             if target_mob:
-                rows = self.db.conn.execute(
-                    """
-                    SELECT damage_taken, resource_used FROM combat_logs
-                    WHERE LOWER(mob_name) = LOWER(?) AND result IN ('victory', 'win', 'flee', 'fled', 'recalled', 'death')
-                    ORDER BY id DESC LIMIT 20
-                    """,
-                    (target_mob.strip(),),
-                ).fetchall()
+                rows = [
+                    row for row in self.db.get_combat_logs(
+                        mob_name=target_mob.strip(), limit=20, newest_first=True
+                    )
+                    if str(row.get("result") or "").strip().lower() in valid_outcomes
+                ]
             if not rows and area_name:
-                rows = self.db.conn.execute(
-                    """
-                    SELECT damage_taken, resource_used FROM combat_logs
-                    WHERE LOWER(COALESCE(area, '')) = LOWER(?) AND result IN ('victory', 'win', 'flee', 'fled', 'recalled', 'death')
-                    ORDER BY id DESC LIMIT 20
-                    """,
-                    (area_name.strip(),),
-                ).fetchall()
+                rows = [
+                    row for row in self.db.get_combat_logs(
+                        area=area_name.strip(), limit=20, newest_first=True
+                    )
+                    if str(row.get("result") or "").strip().lower() in valid_outcomes
+                ]
             dmgs = [max(0.0, float(r["damage_taken"] or 0)) for r in rows]
             ress = [max(0.0, float(r["resource_used"] or 0)) for r in rows]
             has_any_samples = bool(rows)
