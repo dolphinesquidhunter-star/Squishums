@@ -278,6 +278,129 @@ class TestBootstrapAndDataGates(unittest.TestCase):
         self.assertIsNotNone(step_row)
         self.assertEqual(step_row["status"], "failed")
 
+    def _build_smithy_bootstrap(self, transport):
+        room_key = self.db.upsert_room(
+            1732, "Hilorex's Smithy", "Academy of Hilorex",
+            description="A huge Cyclopean blacksmith is here.", visited=True,
+        )
+        self.db.update_character_vitals(
+            char_name="Novice", class_name="Warrior", level=1,
+            hp_cur=25, hp_max=25, room_key=room_key, room_vnum=1732,
+            room_title="Hilorex's Smithy", room_area="Academy of Hilorex",
+        )
+        gate = CommandGate(self.db, transport, clock=self._clock)
+        surv = SurvivalPlanner(self.db, gate, clock=self._clock)
+        skills = SkillsManager(self.db, gate, surv)
+        cat = CatalogueManager(self.db, gate, surv, clock=self._clock)
+        eq = EquipmentManager(self.db, gate, surv, catalogue=cat, clock=self._clock)
+        mapper = WorldMapper(self.db, gate, clock=self._clock)
+        return BootstrapManager(
+            self.db, gate, mapper, eq, skills, surv,
+            clock=self._clock, report_path=self.report_path,
+        )
+
+    def test_starter_smithy_refuses_weapon_request_without_inventory_baseline(self) -> None:
+        sent = []
+
+        async def transport(cmd: str) -> list[str]:
+            sent.append(cmd)
+            if cmd == "inventory":
+                return ["Ok."]
+            return ["Gurg hands you a steel sword."]
+
+        boot = self._build_smithy_bootstrap(transport)
+        result = asyncio.run(boot._step_starter_smithy())
+        self.assertEqual(result["status"], "failed")
+        self.assertEqual(result["reason"], "inventory_baseline_unavailable_before_weapon_request")
+        self.assertNotIn("say I need a weapon", sent)
+
+    def test_starter_smithy_does_not_repeat_when_post_request_inventory_is_unreadable(self) -> None:
+        inventory_reads = [0]
+        asks = [0]
+
+        async def transport(cmd: str) -> list[str]:
+            if cmd == "inventory":
+                inventory_reads[0] += 1
+                return ["You are carrying nothing."] if inventory_reads[0] == 1 else ["Ok."]
+            if cmd == "say I need a weapon":
+                asks[0] += 1
+                return ["Gurg hands you a steel sword."]
+            return []
+
+        boot = self._build_smithy_bootstrap(transport)
+        result = asyncio.run(boot._step_starter_smithy())
+        self.assertEqual(result["status"], "failed")
+        self.assertEqual(result["reason"], "inventory_reconciliation_unavailable_after_weapon_request")
+        self.assertEqual(asks[0], 1)
+
+    def test_starter_smithy_does_not_repeat_after_unexpected_inventory_transfer(self) -> None:
+        inventory_reads = [0]
+        asks = [0]
+
+        async def transport(cmd: str) -> list[str]:
+            if cmd == "inventory":
+                inventory_reads[0] += 1
+                if inventory_reads[0] == 1:
+                    return ["You are carrying nothing."]
+                return ["You are carrying:", "a scroll of guidance"]
+            if cmd == "say I need a weapon":
+                asks[0] += 1
+                return ["Gurg hands you a scroll of guidance."]
+            return []
+
+        boot = self._build_smithy_bootstrap(transport)
+        result = asyncio.run(boot._step_starter_smithy())
+        self.assertEqual(result["status"], "failed")
+        self.assertEqual(result["reason"], "unexpected_inventory_change_after_weapon_request")
+        self.assertEqual(asks[0], 1)
+
+    def test_route_to_chest_refuses_to_move_when_exit_data_is_missing(self) -> None:
+        room_key = self.db.upsert_room(
+            1729, "Magical Room", "Academy of Hilorex",
+            description="Mana regenerates quickly here.", visited=True,
+        )
+        self.db.update_character_vitals(
+            char_name="Novice", class_name="Mage", level=1,
+            hp_cur=25, hp_max=25, room_key=room_key, room_vnum=1729,
+            room_title="Magical Room", room_area="Academy of Hilorex",
+        )
+        sent = []
+
+        async def transport(cmd: str) -> list[str]:
+            sent.append(cmd)
+            if cmd == "look":
+                return ["Magical Room", "Mana regenerates quickly here."]
+            return ["Ok."]
+
+        gate = CommandGate(self.db, transport, clock=self._clock)
+        boot = BootstrapManager(self.db, gate, None, None, None, None, clock=self._clock)
+        result = asyncio.run(boot._step_route_to_chest())
+        self.assertEqual(result["status"], "failed")
+        self.assertFalse(any(cmd in ("northeast", "southwest") for cmd in sent))
+
+    def test_move_to_smithy_refuses_to_move_when_northeast_exit_is_unverified(self) -> None:
+        room_key = self.db.upsert_room(
+            1731, "Plain Underground Room, before the Smithy", "Academy of Hilorex",
+            description="A small iron chest sits here.", visited=True,
+        )
+        self.db.update_character_vitals(
+            char_name="Novice", class_name="Warrior", level=1,
+            hp_cur=25, hp_max=25, room_key=room_key, room_vnum=1731,
+            room_title="Plain Underground Room, before the Smithy",
+            room_area="Academy of Hilorex",
+        )
+        sent = []
+
+        async def transport(cmd: str) -> list[str]:
+            sent.append(cmd)
+            return ["Ok."]
+
+        gate = CommandGate(self.db, transport, clock=self._clock)
+        boot = BootstrapManager(self.db, gate, None, None, None, None, clock=self._clock)
+        result = asyncio.run(boot._step_move_to_smithy())
+        self.assertEqual(result["status"], "failed")
+        self.assertFalse(any(cmd in ("northeast", "southwest") for cmd in sent))
+
     def test_full_bootstrap_chest_smithy_inventory_delta_recall_resume_and_report(self) -> None:
         # Test 3 distinct Gurg prose replies across 3 fresh characters (Cleric mace, Demon dagger, Warrior sword)
         scenarios = [
@@ -454,6 +577,8 @@ class TestBootstrapAndDataGates(unittest.TestCase):
                         if inv_has_weapon[0]:
                             lines.append(f"  {gained_weapon}")
                         return lines
+                    if idx == 2 and cmd == "wield longsword":
+                        return ["You do not have that item."]
                     if cmd.startswith("wield "):
                         weapon_wielded[0] = True
                         return [f"You wield {gained_weapon}."]
@@ -502,6 +627,9 @@ class TestBootstrapAndDataGates(unittest.TestCase):
                 self.assertEqual(sw[0]["weapon_name"], gained_weapon)
                 self.assertEqual(sw[0]["weapon_type"], exp_wtype)
                 self.assertEqual(sw[0]["weapon_skill"], exp_wskill)
+                if idx == 2:
+                    wielded_rows = db.get_equipped_gear("wield")
+                    self.assertEqual(wielded_rows[0]["keyword"], "steel")
                 self.assertEqual(db.get_kv("recall_choice"), {"option": "1 -- Hilorex", "command": "recall set -> 1"})
 
                 # Chest queued unidentified items since Lv1 char has no identify skill yet
