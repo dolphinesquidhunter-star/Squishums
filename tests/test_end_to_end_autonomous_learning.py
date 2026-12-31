@@ -432,7 +432,7 @@ class TestEndToEndAutonomousLearning(unittest.TestCase):
             self.assertIn("empirical", why)
 
             # TaskPlanner refuses active_hunt_target pointing at empirically deadly mob
-            brain2.db.set_kv("active_hunt_target", "a cellar slime")
+            brain2.db.set_class_kv("active_hunt_target", "a cellar slime")
             plan = brain2.planner.plan_next_task(st)
             self.assertNotEqual(plan.metadata.get("mob_name"), "a cellar slime")
 
