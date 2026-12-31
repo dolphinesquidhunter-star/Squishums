@@ -514,5 +514,61 @@ class TestEfficiencyPart1(unittest.TestCase):
         self.assertIn("Changed:", text)
 
 
+    def test_unassigned_rows_never_surface_as_personal_progression_or_readiness(self) -> None:
+        self.db.update_character_vitals(char_name="Alden", class_name="Warrior", level=10)
+        self.db.update_character_vitals(char_name=None, class_name=None, level=None)
+
+        # These writers preserve observations even without a usable identity.
+        # Such rows must not become the shared "__unassigned__" personal profile.
+        self.db.record_kill("a test rat", None, None, "Vale", xp_gained=500, time_to_kill_sec=5.0)
+        self.db.record_perf_metric("travel", 120.0, area="Vale", command="north")
+        self.db.upsert_zone_metrics(
+            area="Vale", kills=1, deaths=1, total_xp=500, total_time_sec=60.0,
+            total_resource_used=10, waste_events=0, xp_per_hour=30000.0,
+            recent_xp_per_hour=30000.0, trend=100.0,
+        )
+        self.db.insert_learning_snapshot(
+            area="Vale", xp_per_hour=30000.0, deaths=1, waste_events=0,
+            practice_pct_avg=50.0, gear_score=0.0, trend=100.0,
+        )
+        self.db.upsert_level_xp_curve(level=10, xp_needed=10000, observed_xp_per_hour=30000.0)
+        self.db.record_quest_completion_reward(
+            quest_name="unassigned quest", area="Vale", xp_gained=500, gold_gained=10,
+        )
+        self.db.record_mob_encounter(
+            mob_name="a test rat", outcome="death", attribute_to_current_character=False,
+        )
+        self.db.insert_boss_fight(
+            mob_name="a test rat", outcome="death", clock_ts=1_750_000_000.0,
+        )
+        self.db.conn.execute(
+            """INSERT INTO combat_logs
+               (ts, mob_name, actions_json, result, char_key, class_key)
+               VALUES (?, ?, '[]', 'death', '__unassigned__', '__unassigned__')""",
+            ("2026-12-31T00:00:00+00:00", "a test rat"),
+        )
+        self.db.conn.commit()
+
+        le = LearningEngine(self.db, clock=self.clock)
+        self.assertEqual(self.db.get_top_time_sinks(), [])
+        self.assertEqual(self.db.get_perf_metrics(), [])
+        self.assertEqual(self.db.get_zone_metrics(), [])
+        self.assertEqual(self.db.get_learning_snapshots(), [])
+        self.assertEqual(self.db.get_level_xp_curve(), [])
+        self.assertEqual(self.db.get_quest_completion_logs(), [])
+        self.assertEqual(self.db.get_combat_logs("a test rat"), [])
+        self.assertEqual(self.db.get_mob_encounters("a test rat"), [])
+        self.assertEqual(self.db.get_boss_fights("a test rat"), [])
+        self.assertIsNone(self.db.get_latest_loss_for_mob("a test rat"))
+        self.assertEqual(le._perf_totals_by_area(), ({}, {}))
+        self.assertEqual(le.rank_targets_by_xp_per_minute(player_level=10), [])
+        self.assertEqual(le.rank_zones_by_xp_per_minute(player_level=10), [])
+        self.assertEqual(le.rank_align_lowering_targets(player_level=10), [])
+        self.db.set_class_kv("variety_cycle_recommended_for", "a test rat")
+        self.assertIsNone(self.db.get_class_kv("variety_cycle_recommended_for"))
+        profile = self.db.get_mob_combat_profile("a test rat", player_level=10, gear_score=0.0)
+        self.assertFalse(profile["has_encounter_records"])
+
+
 if __name__ == "__main__":
     unittest.main()

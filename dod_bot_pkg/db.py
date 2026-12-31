@@ -9686,17 +9686,22 @@ class BotDatabase:
             return default
         return json.loads(row["value_json"])
 
-    def _class_kv_key(self, key: str) -> str:
+    def _class_kv_key(self, key: str) -> Optional[str]:
         state = self.get_character_state()
-        char_name = str(state.get("char_name") or "").strip().lower() or "__unassigned__"
-        class_name = str(state.get("class_name") or "").strip().lower() or "__unassigned__"
+        char_name = str(state.get("char_name") or "").strip().lower()
+        class_name = str(state.get("class_name") or "").strip().lower()
+        if not char_name or not class_name:
+            return None
         return f"class_state:{char_name}:{class_name}:{str(key).strip()}"
 
     def set_class_kv(self, key: str, value: Any) -> None:
-        self.set_kv(self._class_kv_key(key), value)
+        scoped_key = self._class_kv_key(key)
+        if scoped_key is not None:
+            self.set_kv(scoped_key, value)
 
     def get_class_kv(self, key: str, default: Any = None) -> Any:
-        return self.get_kv(self._class_kv_key(key), default)
+        scoped_key = self._class_kv_key(key)
+        return self.get_kv(scoped_key, default) if scoped_key is not None else default
 
     def get_character_class_xp_baseline(
         self, mob_name: str, *, player_state: Optional[dict[str, Any]] = None
@@ -9862,8 +9867,10 @@ class BotDatabase:
         state = self.get_character_state()
         char_name = str(state.get("char_name") or "").strip()
         class_name = str(state.get("class_name") or "").strip()
-        char_key = char_name.lower() if char_name else "__unassigned__"
-        class_key = class_name.lower() if class_name else "__unassigned__"
+        if not char_name or not class_name:
+            return []
+        char_key = char_name.lower()
+        class_key = class_name.lower()
         clauses = ["char_key = ?", "class_key = ?"]
         params: list[Any] = [char_key, class_key]
         if mob_name:
@@ -10523,8 +10530,10 @@ class BotDatabase:
         state = self.get_character_state()
         char_name = str(state.get("char_name") or "").strip()
         class_name = str(state.get("class_name") or "").strip()
-        char_key = char_name.lower() if char_name else "__unassigned__"
-        class_key = class_name.lower() if class_name else "__unassigned__"
+        if not char_name or not class_name:
+            return []
+        char_key = char_name.lower()
+        class_key = class_name.lower()
         if area is not None:
             rows = self.conn.execute(
                 """SELECT * FROM zone_metrics_by_character_class
@@ -10564,8 +10573,10 @@ class BotDatabase:
         state = self.get_character_state()
         char_name = str(state.get("char_name") or "").strip()
         class_name = str(state.get("class_name") or "").strip()
-        char_key = char_name.lower() if char_name else "__unassigned__"
-        class_key = class_name.lower() if class_name else "__unassigned__"
+        if not char_name or not class_name:
+            return []
+        char_key = char_name.lower()
+        class_key = class_name.lower()
         rows = self.conn.execute(
             """SELECT * FROM learning_snapshots
                WHERE char_key=? AND class_key=? ORDER BY id DESC LIMIT ?""",
@@ -10619,8 +10630,10 @@ class BotDatabase:
         state = self.get_character_state()
         char_name = str(state.get("char_name") or "").strip()
         class_name = str(state.get("class_name") or "").strip()
-        char_key = char_name.lower() if char_name else "__unassigned__"
-        class_key = class_name.lower() if class_name else "__unassigned__"
+        if not char_name or not class_name:
+            return []
+        char_key = char_name.lower()
+        class_key = class_name.lower()
         rows = self.conn.execute(
             """SELECT * FROM level_xp_curve_by_character_class
                WHERE char_key=? AND class_key=? ORDER BY level ASC""",
@@ -10693,8 +10706,10 @@ class BotDatabase:
         state = self.get_character_state()
         char_name = str(state.get("char_name") or "").strip()
         class_name = str(state.get("class_name") or "").strip()
-        char_key = char_name.lower() if char_name else "__unassigned__"
-        class_key = class_name.lower() if class_name else "__unassigned__"
+        if not char_name or not class_name:
+            return []
+        char_key = char_name.lower()
+        class_key = class_name.lower()
         rows = self.conn.execute(
             "SELECT * FROM quest_completion_logs WHERE char_key = ? AND class_key = ? ORDER BY id ASC",
             (char_key, class_key),
@@ -10944,8 +10959,10 @@ class BotDatabase:
         state = self.get_character_state()
         char_name = str(state.get("char_name") or "").strip()
         class_name = str(state.get("class_name") or "").strip()
-        char_key = char_name.lower() if char_name else "__unassigned__"
-        class_key = class_name.lower() if class_name else "__unassigned__"
+        if not char_name or not class_name:
+            return []
+        char_key = char_name.lower()
+        class_key = class_name.lower()
         clauses = ["char_key = ?", "class_key = ?"]
         params: list[Any] = [char_key, class_key]
         if metric_type is not None:
@@ -10961,9 +10978,11 @@ class BotDatabase:
     def get_top_time_sinks(self, limit: int = 3) -> list[dict[str, Any]]:
         state = self.get_character_state()
         char_name = str(state.get("char_name") or "").strip()
-        char_key = char_name.lower() if char_name else "__unassigned__"
         class_name = str(state.get("class_name") or "").strip()
-        class_key = class_name.lower() if class_name else "__unassigned__"
+        if not char_name or not class_name:
+            return []
+        char_key = char_name.lower()
+        class_key = class_name.lower()
         columns = {
             row["name"] for row in self.conn.execute("PRAGMA table_info(perf_metrics)").fetchall()
         }
@@ -11136,8 +11155,10 @@ class BotDatabase:
             state = self.get_character_state()
             char_name = str(state.get("char_name") or "").strip()
             class_name = str(state.get("class_name") or "").strip()
+            if not char_name or not class_name:
+                return []
             clauses.extend(["char_key = ?", "class_key = ?"])
-            params.extend([char_name.lower() if char_name else None, class_name.lower() if class_name else None])
+            params.extend([char_name.lower(), class_name.lower()])
         where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
         params.append(int(limit))
         rows = self.conn.execute(
@@ -11150,6 +11171,8 @@ class BotDatabase:
         state = self.get_character_state()
         char_name = str(state.get("char_name") or "").strip()
         class_name = str(state.get("class_name") or "").strip()
+        if not char_name or not class_name:
+            return None
         row = self.conn.execute(
             """
             SELECT * FROM boss_fights
@@ -11160,8 +11183,8 @@ class BotDatabase:
             """,
             (
                 mob_name,
-                char_name.lower() if char_name else None,
-                class_name.lower() if class_name else None,
+                char_name.lower(),
+                class_name.lower(),
             ),
         ).fetchone()
         return dict(row) if row else None
@@ -14347,8 +14370,10 @@ class BotDatabase:
             state = self.get_character_state()
             char_name = str(state.get("char_name") or "").strip()
             class_name = str(state.get("class_name") or "").strip()
+            if not char_name or not class_name:
+                return []
             clauses.extend(["char_key = ?", "class_key = ?"])
-            params.extend([char_name.lower() if char_name else None, class_name.lower() if class_name else None])
+            params.extend([char_name.lower(), class_name.lower()])
         where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
         sql = f"SELECT * FROM mob_encounters {where} ORDER BY utc_epoch DESC, id DESC"
         if limit is not None:
