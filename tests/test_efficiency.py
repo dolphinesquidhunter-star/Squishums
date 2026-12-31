@@ -211,6 +211,15 @@ class TestEfficiencyPart1(unittest.TestCase):
         self.assertEqual(self.db.get_level_xp_curve()[0]["xp_needed"], 10000)
         self.assertEqual(len(self.db.get_learning_snapshots()), 1)
 
+        # A remort of the same character must not inherit the first class's
+        # combat, quest, zone, level-curve, or learning-snapshot records.
+        self.db.update_character_vitals(class_name="Ranger", level=1)
+        self.assertEqual(self.db.get_combat_logs(), [])
+        self.assertEqual(self.db.get_quest_completion_logs(), [])
+        self.assertEqual(self.db.get_zone_metrics(), [])
+        self.assertEqual(self.db.get_level_xp_curve(), [])
+        self.assertEqual(self.db.get_learning_snapshots(), [])
+
     def test_no_delay_in_combat_or_prompt_wait_and_stops_score_look_polling(self) -> None:
         cfg = BotConfig(
             db_path=str(Path(self.tmp.name) / "brain_eff.db"),
