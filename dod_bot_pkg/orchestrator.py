@@ -2629,19 +2629,9 @@ class BotOrchestrator:
         ):
             v_info = self.combat.last_victory_info
             self.combat.last_victory_info = None
-            if (
-                v_info.get("mob_name")
-                and self.hunting is not None
-                and hasattr(self.hunting, "record_kill_in_ring")
-            ):
-                try:
-                    self.hunting.record_kill_in_ring(
-                        str(v_info["mob_name"]),
-                        level=after_state.get("level"),
-                        xp_gained=v_info.get("xp_gained"),
-                    )
-                except Exception:
-                    pass
+            # Successful kills are recorded exactly once by the integration hub's
+            # fight_finished subscriber. Do not record last_victory_info here too:
+            # that duplicates the same encounter in the repeat-kill FIFO ring.
             post_loot_results: list[dict[str, Any]] = []
             if (
                 hasattr(self.equipment, "can_carry_more")
