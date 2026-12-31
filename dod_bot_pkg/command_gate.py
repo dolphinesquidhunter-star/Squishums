@@ -499,6 +499,39 @@ class CommandGate:
             unknown_before=unknown_before,
         )
 
+    def resolve_unconfirmed_command_as_not_executed(
+        self,
+        command: str,
+        *,
+        evidence: str,
+    ) -> bool:
+        """Clear a pending command only after authoritative evidence proves it did not execute.
+
+        A generic prompt/fingerprint change is not sufficient: unrelated HP ticks or
+        room changes must never authorize retrying an action with an unknown outcome.
+        """
+        cmd_norm = str(command or "").strip().lower()
+        proof = str(evidence or "").strip()
+        if not cmd_norm:
+            raise ValueError("An exact command is required to reconcile an unconfirmed action.")
+        if not proof:
+            raise ValueError("Authoritative non-execution evidence is required before retry.")
+        store_key = self._unconfirmed_store_key()
+        pending = self.db.get_kv(store_key, {})
+        pending_map = dict(pending) if isinstance(pending, dict) else {}
+        if cmd_norm not in pending_map and (store_key, cmd_norm) not in self._unconfirmed_fingerprints:
+            return False
+        pending_map.pop(cmd_norm, None)
+        self._unconfirmed_fingerprints.pop((store_key, cmd_norm), None)
+        self.db.set_kv(store_key, pending_map)
+        self.db.log_command_outcome(
+            command.strip(),
+            self.current_fingerprint(),
+            "reconciled_not_executed",
+            error_detail=proof[:500],
+        )
+        return True
+
     async def send(
         self,
         command: str,
@@ -543,21 +576,20 @@ class CommandGate:
         pending_unconfirmed_fp = self._unconfirmed_fingerprints.get(memory_key)
         if pending_unconfirmed_fp is None and isinstance(pending_raw, (list, tuple)):
             pending_unconfirmed_fp = tuple(pending_raw)
-        if pending_unconfirmed_fp is not None:
-            if pending_unconfirmed_fp == fp:
-                msg = "Previous transport outcome is unconfirmed; refresh state before retrying this command"
-                self.db.log_command_outcome(
-                    display_cmd, fp, "blocked_unconfirmed_repeat", error_detail=msg
-                )
-                self._emit_live_trace(
-                    display_cmd=display_cmd, cd_key=cd_key, outcome="blocked_unconfirmed_repeat",
-                    lines=[], pre_state=pre_state, started_ts=now, failure_reason=msg,
-                    raw_seq_start=raw_seq_start,
-                )
-                raise FailedActionError(f"failed_action: {msg}")
-            self._unconfirmed_fingerprints.pop(memory_key, None)
-            pending_map.pop(cmd_norm, None)
-            self.db.set_kv(store_key, pending_map)
+        if pending_unconfirmed_fp is not None or cmd_norm in pending_map:
+            msg = (
+                "Previous transport outcome remains unconfirmed; obtain authoritative evidence "
+                "that the command did not execute before retrying"
+            )
+            self.db.log_command_outcome(
+                display_cmd, fp, "blocked_unconfirmed_repeat", error_detail=msg
+            )
+            self._emit_live_trace(
+                display_cmd=display_cmd, cd_key=cd_key, outcome="blocked_unconfirmed_repeat",
+                lines=[], pre_state=pre_state, started_ts=now, failure_reason=msg,
+                raw_seq_start=raw_seq_start,
+            )
+            raise FailedActionError(f"failed_action: {msg}")
 
         if self.is_locked_out():
             rem = round(self._lockout_until - now, 1)
