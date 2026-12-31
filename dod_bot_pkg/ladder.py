@@ -1881,12 +1881,12 @@ class KnatSurveyManager:
             return False
         title = str(room["title"] or "")
         desc = str(room["description"] or "")
-        if not re.search(r"\\bbefore\\s+the\\s+smithy\\b", f"{title}\\n{desc}", re.IGNORECASE):
+        if not re.search(r"\bbefore\s+the\s+smithy\b", f"{title}\n{desc}", re.IGNORECASE):
             return False
-        observed = f"{room['mobs_seen_json'] or ''}\\n{room['raw_ansi_look'] or ''}"
+        observed = f"{room['mobs_seen_json'] or ''}\n{room['raw_ansi_look'] or ''}"
         explicit_service = re.search(
-            r"\\b(?:gurg|cyclopean\\s+blacksmith|blacksmith|weaponsmith|weapon\\s+smith|"
-            r"armourer|armorer|nestor|shopkeeper|merchant)\\b",
+            r"\b(?:gurg|cyclopean\s+blacksmith|blacksmith|weaponsmith|weapon\s+smith|"
+            r"armourer|armorer|nestor|shopkeeper|merchant)\b",
             observed,
             re.IGNORECASE,
         )
