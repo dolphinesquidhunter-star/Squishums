@@ -2227,3 +2227,14 @@ The user clarified that a shopkeeper handing the character an item is meaningful
 - Verification: tests committed but not yet run in a completed CI job. No live shop/quest handoff was performed.
 
 - Batch 47 source review found over-escaped backslashes in the newly added raw regex literals; corrected the shop delivery matcher and item-token matching literals. CI must still verify behavior.
+
+
+## Batch 48 — fail-closed shop wallet and inventory reconciliation
+Reviewed the Batch 46–47 purchase path and found four concrete edge cases:
+- `EquipmentManager.verify_inventory_item()` required every significant catalogue-name token when the name had two or more words. Live inventory may use a shorter name, so a matching derived item keyword was ignored. It now accepts either the complete significant name or the derived keyword, but only from lines in the fresh inventory response. Added a regression using catalogue name "a sturdy leather backpack" and inventory name "a leather backpack".
+- A confirmed handoff with no parseable paid amount and no positive catalogue quote previously returned success while leaving the wallet unmarked. It now sets `wallet_reconciliation_required` with reason `purchase_price_unavailable`; the orchestrator's forced score refresh can clear it only after authoritative total copper is parsed.
+- `buy_shop_item_guarded()` previously allowed another purchase while that marker remained. It now refuses before sending any buy command. The orchestrator first attempts a forced score refresh when it sees a pending marker, then calls the guarded manager; if the refresh fails or omits total copper, the purchase remains blocked. This avoids both unsafe spending and a permanent lockout after a recoverable stale-wallet event.
+- Purchase and sale price parsers now accept comma-separated amounts such as "1,000 gold" and convert the full integer amount before currency normalization.
+Regression tests added in `tests/test_equipment.py` for shorter inventory aliases, confirmed purchase with unknown price, no purchase while reconciliation is pending, and comma-separated purchase price. Existing test also checks forced score refresh clears the marker.
+Changed files: `dod_bot_pkg/equipment.py`, `dod_bot_pkg/orchestrator.py`, `tests/test_equipment.py`.
+Verification: changes are committed to `dawn-of-demise-world-knowledge`; no completed CI run has yet been observed for this batch. The preceding workflow run for the last reviewed commit was cancelled. No live shop transaction, score refresh, or inventory readback was performed. A stale marker intentionally blocks further purchases until a fresh score response includes total copper.
