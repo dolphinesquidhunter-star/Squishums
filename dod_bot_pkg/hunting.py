@@ -1094,7 +1094,7 @@ class HuntingManager:
         bare = re.sub(r"^(?:a|an|the)\s+", "", clean, flags=re.IGNORECASE).strip().lower()
         eff_lvl = int(level if level is not None else (self.db.get_character_state().get("level") or 1))
         cap = self.compute_killtrack_size(eff_lvl)
-        ring = self._normalize_killtrack_ring(self.db.get_kv("killtrack_fifo_ring"))
+        ring = self._normalize_killtrack_ring(self.db.get_class_kv("killtrack_fifo_ring"))
         now_u = self._now_utc()
         matched: Optional[dict[str, Any]] = None
         for entry in ring:
