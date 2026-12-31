@@ -1156,7 +1156,7 @@ class LearningEngine:
 
         rows = self.db.get_level_xp_curve()
         if not rows:
-            self.db.set_kv("bottleneck_levels", [])
+            self.db.set_class_kv("bottleneck_levels", [])
             return []
 
         # Enrich missing XP/hr for levels where zone data is available
