@@ -2706,3 +2706,52 @@ In `BotBrain.use_character_session()`, the previous implementation caught every 
 - PR #40 remains a stale, diverged sibling and contains the same placeholder mismatch. It also needs the fail-closed identity accessors and session-XP reset from PR #55 when reconciled.
 
 No live MUD execution was performed.
+
+
+## Batch 59 — December 30, 2026: restore missing DB interfaces and close another runtime failure
+
+### F-059-01 — Progression branch omitted database methods required by current runtime modules
+
+**Severity:** S1 Critical integration blocker | **Status:** APIs restored on PR #55 branch; exact-head CI pending.
+
+The PR #55 CI sequence exposed that the PR #26 progression branch had removed or omitted database methods still called by runtime managers. Initial failures were:
+- `get_quest_catalog()` missing from `QuestCatalogManager.link_all_catalog_quests()`.
+- `get_quest_giver_by_room()` missing from `TaskPlanner._ready_clerk_in_current_room()`.
+
+A direct API comparison found the progression branch lacked 16 methods that are present on current `main`/PR #14: `get_all_help_topics_with_body`, `upsert_rating_scale`, `get_rating_rank`, `upsert_riddle`, `get_riddle`, `get_riddles`, `upsert_quest_catalog_entry`, `get_quest_catalog`, `update_quest_catalog_links`, `get_quest_catalog_entry`, `get_quest_givers`, `upsert_quest_giver`, `mark_room_quest_hub`, `get_quest_hub_rooms`, `get_quest_giver_by_room`, and `mark_quest_giver_used`. The underlying quest-catalog, rating-scale, riddle, and quest-giver tables/columns already existed, so this was an API omission rather than a missing-schema issue.
+
+**Repair:** Restored those 16 database methods from the current main implementation. Added `get_active_quests()` as a small wrapper returning pending and in-progress quest rows, because planner status code was silently falling back to an empty list when the optional method was absent. Added round-trip tests for quest catalog/rating/riddle persistence and quest-giver/hub/active-quest persistence.
+
+**Commits:** `dc24263edf4de5ccf8ed70d31a5edd414b10f19c`, `b51c389268e7fccd91c75b1b4a8afd3f6bb6e7d8`, `92cf1d64cd1c9a05c05d35766f75a2a3f088addc`, and the follow-up quest-giver API commit `47043baabbae0e6ac81610d14a6b2f52dc009499` on PR #55. A static scan of 30 runtime modules found no remaining unresolved `self.db.<method>()` calls against `BotDatabase` in those modules. This is static interface coverage, not a substitute for the full test suite.
+
+### F-059-02 — Alignment-target learning called dict methods on SQLite Row objects
+
+**Severity:** S2 High | **Status:** Fixed on PR #55 branch; exact-head CI pending.
+
+The PR #55 run failed in `LearningEngine.rank_targets_by_xp_per_minute()`: `kill_history` rows were `sqlite3.Row` objects, but the race-trouble alignment branch called `.get()`, raising `AttributeError: 'sqlite3.Row' object has no attribute 'get'`.
+
+**Repair:** Normalize each `sqlite3.Row` to a dict before optional-field lookup in the alignment-target loop. Added `dod_bot_pkg/learning.py` change in commit `9c0f082fa57a4d1e718dd0395c04c5934d8830bc`. Added the learning/cartobot test path to the workflow filter in `ef78cd572d6113e39dcd0a3094dd2d70ef38c8b3`.
+
+### HP telemetry recovery is now also ported to the PR #55 / PR #26 stack
+
+PR #26's `area_readiness.py` retained the same incorrect generic-rest recommendation for missing HP telemetry. Ported the F-053-01 correction and its two-case regression test to PR #55:
+- Code/test commit: `f94be895eb399a868b8d4832e04c23ebb90d001a`.
+- Workflow path-filter commit: `1016373c5d5367339e878235b024544c664dfd98`.
+- The PR #55 workflow now watches both `dod_bot_pkg/area_readiness.py` and `tests/test_area_readiness_and_world_mapping.py`, as well as the learning/cartobot files.
+
+### PR #55 current head and verification
+
+- Current PR #55 head: `1016373c5d5367339e878235b024544c664dfd98`.
+- Base: PR #26 head `ced8c4d419d86929c633caf1ff171dec8660f3f3`.
+- Exact-head offline-integration run `52889512279` was queued at last poll.
+- Earlier run failures were investigated and traced to the defects above; do not count them as passing.
+- PR #40 still has the 44-column/45-placeholder mismatch and is stale/diverged from current PR #26. It must be reconciled with PR #55's fixes, not merged unchanged.
+
+### Other open exact-head checks at this snapshot
+
+- PR #16 exact head `6739c439bf68413c49f25a23b5beb35072562eb1`: offline integration passed, but the branch remains 62 commits behind/diverged from current PR #14.
+- PR #49 exact head `94f74d5bacd874c306cdf0ba64591b0e16ed88de`: TypeScript checks passed; Python suite remained in progress.
+- PR #59 exact head `feabdabe3a8f12f7b38313bc7c8ad31105a49791`: offline integration remained in progress.
+- PR #45 and PR #52 retain successful exact-head Python and TypeScript checks.
+
+No live MUD test, level-100 checkpoint, or remort completion is claimed.
