@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import sqlite3
 import unittest
 from typing import Any
@@ -69,7 +70,7 @@ class LiveBrainTestRunnerTests(unittest.TestCase):
             brain.db.conn.commit()
 
         clock = _FakeClock(add_commands)
-        result = __import__("asyncio").run(
+        result = asyncio.run(
             monitor_until_target_level(
                 brain,
                 orchestrator,
