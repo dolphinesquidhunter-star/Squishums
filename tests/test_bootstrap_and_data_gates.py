@@ -106,6 +106,41 @@ class TestBootstrapAndDataGates(unittest.TestCase):
         self.assertIn("Gurg for a weapon", guides[0]["raw_text"])
         self.assertTrue(bool(self.db.get_kv("hilorex_say_no_done")))
 
+    def test_hilorex_bootstrap_does_not_activate_on_vnum_collision_in_other_area(self) -> None:
+        # Vnum 1729 is also used by the Training Room in Hobgoblin Keep.
+        # The Academy bootstrap must be scoped by area/room identity, not vnum.
+        room_key = self.db.upsert_room(
+            1729,
+            "Training Room",
+            "Hobgoblin Keep",
+            description="Practice your arsenal here. Exits: east",
+            visited=True,
+        )
+        self.db.update_character_vitals(
+            char_name="Testi",
+            class_name="Angel",
+            level=2,
+            hp_cur=38,
+            hp_max=38,
+            room_key=room_key,
+            room_vnum=1729,
+            room_title="Training Room",
+            room_area="Hobgoblin Keep",
+        )
+        boot = BootstrapManager(
+            self.db,
+            gate=None,
+            mapper=None,
+            equipment=None,
+            skills=None,
+            survival=None,
+            clock=self._clock,
+        )
+
+        self.assertFalse(boot.is_in_or_near_hilorex())
+        self.assertFalse(boot.can_acquire_hilorex_gear())
+        self.assertFalse(boot.should_run())
+
     def test_bootstrap_runs_for_partially_equipped_novice_missing_weapon(self) -> None:
         room_key = self.db.upsert_room(
             1729,
