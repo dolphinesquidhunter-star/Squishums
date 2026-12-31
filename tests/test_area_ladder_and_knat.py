@@ -713,8 +713,8 @@ class TestAreaLadderAndKnatSurvey(unittest.TestCase):
             )
         )
 
-        self.assertNotIn("blacksmith", result["entities"])
-        self.assertFalse(any(str(x).startswith("shop:") for x in result["entities"]))
+        self.assertNotIn("blacksmith", result.get("entities", []))
+        self.assertFalse(any(str(x).startswith("shop:") for x in result.get("entities", [])))
         self.assertEqual(
             self.db.conn.execute(
                 "SELECT COUNT(*) FROM knat_entities WHERE room_key = ? AND role IN ('blacksmith', 'shop')",
