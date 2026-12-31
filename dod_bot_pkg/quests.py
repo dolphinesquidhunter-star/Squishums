@@ -1923,12 +1923,12 @@ class QuestManager:
         low = joined.lower()
         if any(bad in low for bad in ("haven't finished", "not finished", "aren't on a quest", "no active quest", "incomplete")):
             return {"completed": False, "reason": joined}
+        # Bare mentions of rewards/points may be explanatory or refusals.
+        # Require explicit completion or receipt before mutating quest state.
         success = bool(
             QUEST_COMPLETE_RE.search(joined)
-            or "congratulations" in low
-            or "you receive" in low
-            or "quest points" in low
-            or "reward" in low
+            or re.search(r"\byou\s+(?:receive|earn|are\s+awarded)\b", low)
+            or re.search(r"\b(?:quest\s+completed|completed\s+the\s+quest)\b", low)
         )
         qrow = self.db.get_quest(quest_name) if quest_name else None
         if qrow is None:
@@ -3913,10 +3913,8 @@ class QuestManager:
             if (
                 QUEST_COMPLETE_RE.search(joined_t)
                 or "thank you" in joined_t.lower()
-                or "you give " in joined_t.lower()
-                or "reward" in joined_t.lower()
                 or "congratulations" in joined_t.lower()
-                or "quest points" in joined_t.lower()
+                or re.search(r"\byou\s+(?:receive|earn|are\s+awarded)\b", joined_t.lower())
             ):
                 turn_step["done"] = True
                 rew = self._extract_reward_from_text(joined_t, quest.get("rewards_text")) or "quest_turned_in"
@@ -4222,7 +4220,7 @@ class QuestManager:
             if NON_PROGRESS_ERROR_RE.search(joined_gv) or "aren't carrying" in joined_gv.lower() or "don't have" in joined_gv.lower():
                 self._record_cmd_failure(qname, cmd_give, "deliver_failed")
                 return {"executed": False, "quest": qname, "reason": "deliver_failed"}
-            if QUEST_COMPLETE_RE.search(joined_gv) or "you give " in joined_gv.lower() or "thank you" in joined_gv.lower():
+            if QUEST_COMPLETE_RE.search(joined_gv) or "thank you" in joined_gv.lower() or re.search(r"\byou\s+(?:receive|earn|are\s+awarded)\b", joined_gv.lower()):
                 if self._has_pending_turn_in(steps) and not QUEST_COMPLETE_RE.search(joined_gv):
                     nxt = self._mark_steps_done_before_turn_in(qname, steps, requirements=req)
                     return {"executed": True, "quest": qname, "completed": False, "step": "deliver_item", "next_step": "turn_in", "current_step_index": nxt, "command": cmd_give}
