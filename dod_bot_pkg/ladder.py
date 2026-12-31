@@ -104,6 +104,8 @@ BANK_RE = re.compile(r"\b(?:bank|banker|vault|teller|money\s+changer)\b", re.IGN
 TRAINER_RE = re.compile(r"\b(?:trainer|guildmaster|guild\s+master|instructor|master\s+of)\b", re.IGNORECASE)
 THEODORE_RE = re.compile(r"\btheodore\s+dobbins\b", re.IGNORECASE)
 NESTOR_RE = re.compile(r"\bnestor\b", re.IGNORECASE)
+KNAT_SURVEY_REFRESH_SEC = 15 * 60.0
+
 SHOP_HINT_RE = re.compile(
     r"\b(?:shop|store|shopkeeper|merchant|grocer|apothecary|armory|armoury|emporium|bakery|smith|nestor|healer|herbalist|provisioner|weapon\s*shop|magic\s*shop|general\s*goods)\b",
     re.IGNORECASE,
@@ -954,11 +956,17 @@ class KnatSurveyManager:
         area = str(st.get("room_area") or "").strip().lower()
         if area != "knat":
             return False
-        if bool(self.db.get_kv("knat_survey_done")):
-            return False
         if self.survival is not None and self.survival.corpse_time_remaining() is not None:
             return False
-        return True
+        if not bool(self.db.get_kv("knat_survey_done")):
+            return True
+        last_survey_ts = self.db.get_kv("knat_survey_last_completed_ts")
+        try:
+            last_ts = float(last_survey_ts)
+        except (TypeError, ValueError):
+            # Legacy completed surveys have no freshness timestamp; resurvey once.
+            return True
+        return (self._now_utc() - last_ts) >= KNAT_SURVEY_REFRESH_SEC
 
     def _check_survey_stop(self, start_hp: int, lines: Optional[list[str]] = None) -> Optional[str]:
         if self.is_stopped():
@@ -1063,6 +1071,12 @@ class KnatSurveyManager:
 
         recorded_entities: list[str] = []
         joined_blob = "\n".join([title, desc] + room_lines + mobs_seen)
+        # Mobile seller presence must come from this fresh room observation, not cached mobs_seen.
+        is_theodore_here = any(
+            THEODORE_RE.search(line)
+            and re.search(r"\b(?:stands here|is here|is standing here|walks by|strolls past|strolls by|is resting here)\b", line, re.IGNORECASE)
+            for line in room_lines
+        )
 
         # 1. Quest clerk
         clerk = detect_quest_clerk_info(room_lines or [joined_blob])
@@ -1116,7 +1130,7 @@ class KnatSurveyManager:
             )
             recorded_entities.append("trainer")
 
-        if THEODORE_RE.search(joined_blob):
+        if is_theodore_here:
             self.db.upsert_knat_entity(
                 entity_key="theodore_dobbins",
                 name="Theodore Dobbins",
@@ -1155,9 +1169,13 @@ class KnatSurveyManager:
 
         # 4. Shop & Nestor (`list` via catalogue with Charisma)
         is_nestor_here = bool(NESTOR_RE.search(joined_blob))
-        if is_nestor_here or SHOP_HINT_RE.search(joined_blob):
-            keeper = "Nestor" if is_nestor_here else (title or f"Shopkeeper_{r_vnum or room_key}")
-            if not is_nestor_here:
+        if is_nestor_here or is_theodore_here or SHOP_HINT_RE.search(joined_blob):
+            keeper = (
+                "Nestor"
+                if is_nestor_here
+                else ("Theodore Dobbins" if is_theodore_here else (title or f"Shopkeeper_{r_vnum or room_key}"))
+            )
+            if not is_nestor_here and not is_theodore_here:
                 for m_line in mobs_seen:
                     if not self.is_guard_mob(m_line) and not THEODORE_RE.search(m_line):
                         cand = re.sub(
@@ -1237,6 +1255,19 @@ class KnatSurveyManager:
 
         surveyed_list = list(self.db.get_kv("knat_surveyed_rooms", []) or [])
         surveyed_set = set(surveyed_list)
+        last_survey_ts = self.db.get_kv("knat_survey_last_completed_ts")
+        try:
+            last_ts = float(last_survey_ts)
+        except (TypeError, ValueError):
+            last_ts = None
+        if bool(self.db.get_kv("knat_survey_done")) and (
+            last_ts is None or (self._now_utc() - last_ts) >= KNAT_SURVEY_REFRESH_SEC
+        ):
+            # A completed street survey is only a last-seen snapshot. Revisit known
+            # rooms after the TTL so mobile sellers (notably Theodore) can be reacquired.
+            surveyed_set.clear()
+            self.db.set_kv("knat_surveyed_rooms", [])
+            self.db.set_kv("knat_survey_done", False)
         cur_room = self.db.get_character_state().get("room_key")
         if mapper is not None and getattr(mapper, "current_room_key", None):
             cur_room = mapper.current_room_key
@@ -1350,6 +1381,7 @@ class KnatSurveyManager:
         done = len(knat_remaining) == 0
         if done:
             self.db.set_kv("knat_survey_done", True)
+            self.db.set_kv("knat_survey_last_completed_ts", self._now_utc())
         self.write_knat_report()
         return {
             "completed": done,
