@@ -194,6 +194,54 @@ SHOP_BUY_CONFIRM_RE = re.compile(
     r"\b(?:you\s+buy|hands\s+you|gives\s+you|you\s+receive)\b",
     re.IGNORECASE,
 )
+def response_confirms_item_handoff(
+    lines: list[str] | tuple[str, ...],
+    item_name: str,
+    item_keyword: str,
+    *,
+    action: str = "buy",
+) -> bool:
+    """Require an explicit action verb whose direct object matches the requested item."""
+    if action == "buy":
+        verbs = r"(?:you\\s+buy|you\\s+now\\s+have|hands\\s+you|gives\\s+you|you\\s+receive)"
+    elif action == "get":
+        verbs = r"(?:you\\s+get|you\\s+pick\\s+up|you\\s+take|you\\s+retrieve)"
+    else:
+        raise ValueError(f"Unsupported item handoff action: {action!r}")
+    handoff_re = re.compile(r"\\b" + verbs + r"\\s+(?P<object>[^.!?\\r\\n]+)", re.IGNORECASE)
+    item_tokens = [
+        token for token in re.findall(r"[a-z0-9]+", str(item_name or "").lower())
+        if token not in {"a", "an", "the", "some", "of", "and"}
+    ]
+    keyword_tokens = [
+        token for token in re.findall(r"[a-z0-9]+", str(item_keyword or "").lower())
+        if token not in {"a", "an", "the", "some", "of", "and"}
+    ]
+    for raw_line in lines:
+        line = strip_ansi(str(raw_line)).strip()
+        match = handoff_re.search(line)
+        if not match:
+            continue
+        obj = re.sub(
+            r"\\s+for\\s+[\\d,]+\\s+(?:copper|silver|electrum|gold|platinum)(?:\\s+coins?)?\\b.*$",
+            "",
+            match.group("object"),
+            flags=re.IGNORECASE,
+        ).strip(" ,;:")
+        obj = re.sub(r"^(?:a|an|the|some)\\s+", "", obj, flags=re.IGNORECASE)
+        obj_tokens = re.findall(r"[a-z0-9]+", obj.lower())
+        if not obj_tokens or obj_tokens[0] in {
+            "receipt", "bill", "note", "paper", "change", "coin", "coins",
+            "gold", "silver", "copper", "electrum", "platinum", "token",
+        }:
+            continue
+        if keyword_tokens and all(token in obj_tokens for token in keyword_tokens):
+            return True
+        if len(item_tokens) >= 2 and all(token in obj_tokens for token in item_tokens):
+            return True
+    return False
+
+
 SHOP_BUY_REFUSE_RE = re.compile(
     r"\b(?:can't\s+carry|cannot\s+carry|can't\s+afford|cannot\s+afford|"
     r"don't\s+have\s+enough\s+(?:money|gold|coins|copper|silver|platinum)|"
@@ -2243,7 +2291,9 @@ class SuppliesManager:
                         joined_buy = "\n".join(strip_ansi(l) for l in (res.lines or []))
                         if SHOP_BUY_REFUSE_RE.search(joined_buy):
                             continue
-                        if res.outcome == "ok":
+                        if res.outcome == "ok" and response_confirms_item_handoff(
+                            res.lines or [], str(c.get("item_name") or ""), kw, action="buy"
+                        ):
                             if c.get("price") is not None:
                                 self._debit_currency(int(c["price"]), cur_unit)
                             self.db.upsert_consumable(
@@ -2273,7 +2323,9 @@ class SuppliesManager:
                         cmd = f"get {c['keyword']}"
                     try:
                         res = await self.gate.send(cmd, cooldown_key=f"supplies:order_get:{c['item_key']}")
-                        if res.outcome == "ok":
+                        if res.outcome == "ok" and response_confirms_item_handoff(
+                            res.lines or [], str(c.get("item_name") or ""), str(c.get("keyword") or ""), action="get"
+                        ):
                             self.db.upsert_consumable(
                                 item_key=c["item_key"],
                                 item_name=c["item_name"],
