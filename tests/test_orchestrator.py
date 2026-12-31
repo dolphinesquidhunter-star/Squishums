@@ -212,6 +212,58 @@ class TestOrchestratorAndLogin(unittest.TestCase):
         self.assertEqual(fake_eq.calls, ["starter_chest"])
         self.assertEqual(fake_plan.calls, 0)
 
+    def test_low_level_planner_routes_to_starter_chest_from_known_room_graph(self) -> None:
+        start_key = self.db.upsert_room(1730, "Magical Room", "Hobgoblin Keep")
+        chest_key = self.db.upsert_room(1731, "Underground Hideout", "Hobgoblin Keep")
+        self.db.upsert_room_exit(
+            start_key,
+            "northeast",
+            to_room_key=chest_key,
+            verified=True,
+            provenance="live_observation",
+        )
+        self.db.update_character_vitals(
+            char_name="Testi",
+            level=2,
+            class_name="Angel",
+            room_vnum=1730,
+            room_area="Hobgoblin Keep",
+            room_key=start_key,
+            hp_cur=38,
+            hp_max=38,
+            resource_cur=106,
+            resource_max=106,
+            mv_cur=110,
+            mv_max=110,
+            practice_points=0,
+        )
+        self.db.set_kv("starter_chest_empty_verified", False)
+
+        async def transport(cmd: str) -> list[str]:
+            return []
+
+        gate = CommandGate(self.db, transport, clock=self.clock)
+        surv = SurvivalPlanner(self.db, gate, clock=self.clock)
+        combat = CombatEngine(self.db, gate, surv, clock=self.clock)
+        skills = SkillsManager(self.db, gate, surv)
+        equipment = EquipmentManager(self.db, gate, surv)
+        planner = TaskPlanner(
+            self.db,
+            surv,
+            combat,
+            skills,
+            equipment,
+            mapper=FakeMapper(),
+        )
+
+        plan = planner.plan_next_task(self.db.get_character_state())
+
+        self.assertEqual(plan.task_type, "travel")
+        self.assertEqual(plan.target, chest_key)
+        self.assertEqual(plan.metadata.get("action"), "starter_gear")
+        self.assertEqual(plan.metadata.get("starter_goal"), "starter chest")
+        self.assertEqual(plan.metadata.get("path"), [("northeast", chest_key)])
+
     def test_planner_and_orchestrator_priority_survival_before_hunting(self) -> None:
         # Both active hunt target AND survival corpse/bp/hunger exist -> survival must win
         self.db.upsert_room(1716, "Temple Square", "Midgaard")
