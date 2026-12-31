@@ -106,6 +106,98 @@ class TestBootstrapAndDataGates(unittest.TestCase):
         self.assertIn("Gurg for a weapon", guides[0]["raw_text"])
         self.assertTrue(bool(self.db.get_kv("hilorex_say_no_done")))
 
+    def test_bootstrap_runs_for_partially_equipped_novice_missing_weapon(self) -> None:
+        room_key = self.db.upsert_room(
+            1729,
+            "Magical Room",
+            "Academy of Hilorex",
+            description="Mana regenerates quickly here.",
+            visited=True,
+        )
+        self.db.update_character_vitals(
+            char_name="Novice",
+            class_name="Warrior",
+            level=1,
+            hp_cur=25,
+            hp_max=25,
+            room_key=room_key,
+            room_vnum=1729,
+            room_title="Magical Room",
+            room_area="Academy of Hilorex",
+        )
+        item_key = self.db.upsert_item(
+            "a plain starter shirt",
+            "shirt",
+            item_type="armor",
+            wear_location="body",
+        )
+        self.db.upsert_equipped_gear(
+            slot="body",
+            item_key=item_key,
+            item_name="a plain starter shirt",
+            keyword="shirt",
+            score=1.0,
+        )
+        boot = BootstrapManager(
+            self.db,
+            gate=None,
+            mapper=None,
+            equipment=None,
+            skills=None,
+            survival=None,
+            clock=self._clock,
+        )
+
+        self.assertEqual(len(self.db.get_equipped_gear()), 1)
+        self.assertFalse(boot._has_baseline_gear())
+        self.assertFalse(bool(self.db.get_kv("bootstrap_started")))
+        self.assertFalse(bool(self.db.get_kv("hilorex_say_no_done")))
+        self.assertTrue(
+            boot.should_run(),
+            "A novice with partial starter gear but no weapon must still run the chest/Smithy bootstrap.",
+        )
+
+    def test_bootstrap_done_marker_is_reopened_when_weapon_prerequisite_is_missing(self) -> None:
+        room_key = self.db.upsert_room(
+            1729,
+            "Magical Room",
+            "Academy of Hilorex",
+            description="Mana regenerates quickly here.",
+            visited=True,
+        )
+        self.db.update_character_vitals(
+            char_name="Novice",
+            class_name="Warrior",
+            level=1,
+            hp_cur=25,
+            hp_max=25,
+            room_key=room_key,
+            room_vnum=1729,
+            room_title="Magical Room",
+            room_area="Academy of Hilorex",
+        )
+        for step in BootstrapManager.ORDERED_STEPS:
+            self.db.upsert_bootstrap_step(step, "done")
+        self.db.set_kv("bootstrap_started", True)
+        self.db.set_kv("bootstrap_done", True)
+        boot = BootstrapManager(
+            self.db,
+            gate=None,
+            mapper=None,
+            equipment=None,
+            skills=None,
+            survival=None,
+            clock=self._clock,
+        )
+
+        self.assertTrue(
+            boot.should_run(),
+            "A stale completion marker must not suppress a missing wielded-weapon prerequisite.",
+        )
+        self.assertFalse(bool(self.db.get_kv("bootstrap_done")))
+        self.assertIsNone(self.db.get_bootstrap_step("finalize"))
+        self.assertEqual(boot.next_pending_step(), "finalize")
+
     def test_route_verification_fails_step_on_room_mismatch_and_suppresses_stuck(self) -> None:
         r_magic = self.db.upsert_room(1729, "Magical Room", "Academy of Hilorex", description="Mana flows fast.", visited=True)
         r_wrong = self.db.upsert_room(9999, "Dusty Closet", "Nowhere", description="Empty broom closet.", visited=True)
