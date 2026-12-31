@@ -9457,10 +9457,16 @@ class BotDatabase:
                 (now, clean_name, room_key, room_vnum, area, xp_gained,
                  time_to_kill_sec, damage_taken, mob_alignment),
             )
-        baseline_table = self.conn.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='mob_xp_baselines_by_character_class'"
-        ).fetchone()
-        if xp_gained > 0 and player_level is not None and baseline_table:
+        baseline_columns = {
+            row["name"] for row in self.conn.execute(
+                "PRAGMA table_info(mob_xp_baselines_by_character_class)"
+            ).fetchall()
+        }
+        baseline_required = {
+            "mob_name", "char_key", "class_key", "player_level",
+            "avg_xp", "samples", "updated_at",
+        }
+        if xp_gained > 0 and player_level is not None and baseline_required.issubset(baseline_columns):
             row = self.conn.execute(
                 """
                 SELECT avg_xp, samples FROM mob_xp_baselines_by_character_class
@@ -9774,6 +9780,18 @@ class BotDatabase:
     def get_class_kv(self, key: str, default: Any = None) -> Any:
         return self.get_kv(self._class_kv_key(key), default)
 
+    def get_character_class_scope_key(
+        self, scope: str = "global", *, player_state: Optional[dict[str, Any]] = None
+    ) -> Optional[str]:
+        """Return an adaptive scope unique to the active character and class."""
+        state = player_state if player_state is not None else self.get_character_state()
+        char_key = str(state.get("char_name") or "").strip().lower()
+        class_key = str(state.get("class_name") or "").strip().lower()
+        if not char_key or not class_key:
+            return None
+        raw_scope = str(scope or "global").strip().lower() or "global"
+        return f"character_class:{char_key}:{class_key}|{raw_scope}"
+
     def get_character_class_xp_baseline(
         self, mob_name: str, *, player_state: Optional[dict[str, Any]] = None
     ) -> Optional[dict[str, Any]]:
@@ -9800,7 +9818,7 @@ class BotDatabase:
                 "PRAGMA table_info(mob_xp_baselines_by_character_class)"
             ).fetchall()
         }
-        if not {"mob_name", "char_key", "class_key", "player_level", "avg_xp", "samples"}.issubset(baseline_columns):
+        if not {"mob_name", "char_key", "class_key", "player_level", "avg_xp", "samples", "updated_at"}.issubset(baseline_columns):
             return None
         row = self.conn.execute(
             """SELECT avg_xp, samples, updated_at FROM mob_xp_baselines_by_character_class
@@ -13309,13 +13327,29 @@ class BotDatabase:
             "extra": {},
             "matched_scopes": [],
         }
-        candidates = ["global"]
-        if class_name and str(class_name).strip():
-            candidates.append(f"class:{str(class_name).strip().lower()}")
-        if area and str(area).strip():
-            candidates.append(f"area:{str(area).strip().lower()}")
-        if mob_name and str(mob_name).strip():
-            candidates.append(f"mob:{str(mob_name).strip().lower()}")
+        scoped_global = self.get_character_class_scope_key("global")
+        if scoped_global:
+            candidates = [scoped_global]
+            if class_name and str(class_name).strip():
+                scoped = self.get_character_class_scope_key(f"class:{str(class_name).strip().lower()}")
+                if scoped:
+                    candidates.append(scoped)
+            if area and str(area).strip():
+                scoped = self.get_character_class_scope_key(f"area:{str(area).strip().lower()}")
+                if scoped:
+                    candidates.append(scoped)
+            if mob_name and str(mob_name).strip():
+                scoped = self.get_character_class_scope_key(f"mob:{str(mob_name).strip().lower()}")
+                if scoped:
+                    candidates.append(scoped)
+        else:
+            candidates = ["global"]
+            if class_name and str(class_name).strip():
+                candidates.append(f"class:{str(class_name).strip().lower()}")
+            if area and str(area).strip():
+                candidates.append(f"area:{str(area).strip().lower()}")
+            if mob_name and str(mob_name).strip():
+                candidates.append(f"mob:{str(mob_name).strip().lower()}")
 
         for sc in candidates:
             row = self.get_adaptive_params(sc)
