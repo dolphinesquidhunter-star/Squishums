@@ -260,6 +260,8 @@ class DevResearchAndPhaseTransitionTests(unittest.TestCase):
         try:
             brain._conn_config = {"mud_host": "tdod.org", "mud_port": 4000}
             brain.session = SimpleNamespace(profile=SimpleNamespace(name="Testi"))
+            brain.runtime_phase = "dev_research"
+            brain._dev_research_telnet = SimpleNamespace(is_connected=lambda: True)
             brain.is_mudlet_gameplay_locked = lambda: False
 
             required_env = {
