@@ -602,7 +602,8 @@ class TestRunAnalyzerAndTacticalTuning(unittest.TestCase):
         self.assertEqual(finished["xp_gained"], 0)
         self.assertEqual(finished["kills"], 0)
         self.assertEqual(finished["deaths"], 0)
-        self.assertEqual(finished["summary_json"]["identity_mismatch"]["current_character"], "beryl")
+        mismatch_summary = json.loads(finished["summary_json"])
+        self.assertEqual(mismatch_summary["identity_mismatch"]["current_character"], "beryl")
 
     def test_death_analysis_ignores_other_characters_recent_logs_and_encounters(self) -> None:
         self.db.update_character_vitals(
