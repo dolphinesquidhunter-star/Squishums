@@ -1119,6 +1119,47 @@ class MasterCrawler:
                 char_level=eff_level,
             )
 
+        if refresh_hlist:
+            # A full refresh must recapture help bodies from the live server,
+            # not merely relist HLIST while silently reusing repository/egg
+            # copies. Preserve every prior body in the immutable archive first.
+            existing_bodies = self.db.conn.execute(
+                """
+                SELECT h.primary_keyword, h.body_raw_ansi, h.body_plain
+                FROM help_topics h
+                JOIN hlist_manifest m ON m.primary_keyword = h.primary_keyword
+                WHERE h.body_plain IS NOT NULL AND TRIM(h.body_plain) <> ''
+                """
+            ).fetchall()
+            for row in existing_bodies:
+                kw = str(row["primary_keyword"] or "").strip().upper()
+                raw = str(row["body_raw_ansi"] or row["body_plain"] or "")
+                plain = str(row["body_plain"] or strip_ansi(raw))
+                if kw and _classify_help_response(plain) == "captured":
+                    self.world_intel.archive_verbatim_help_entry(
+                        kw,
+                        raw,
+                        plain,
+                        captured_by_char=eff_char,
+                        source_command=_format_help_cmd(kw),
+                    )
+            self.db.conn.execute(
+                """
+                UPDATE help_topics
+                SET body_raw_ansi = NULL, body_plain = NULL, captured_at = NULL
+                WHERE primary_keyword IN (SELECT primary_keyword FROM hlist_manifest)
+                """
+            )
+            self.db.conn.execute(
+                """
+                UPDATE hlist_manifest
+                SET status = 'pending', attempts = 0, last_error = NULL,
+                    next_retry_at = NULL, body_sha256 = NULL, last_attempt_at = NULL,
+                    captured_at = NULL
+                """
+            )
+            self.db.conn.commit()
+
         fetch_stats = await self._crawl_missing_help_bodies(
             limit=max_fetches,
             char_name=eff_char,
