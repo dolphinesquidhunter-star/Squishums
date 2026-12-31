@@ -13041,18 +13041,31 @@ class BotDatabase:
         return int(cur.lastrowid)
 
     def get_death_analyses(
-        self, limit: int = 20, mob_name: Optional[str] = None
+        self,
+        limit: int = 20,
+        mob_name: Optional[str] = None,
+        *,
+        include_other_characters: bool = False,
     ) -> list[dict[str, Any]]:
+        clauses: list[str] = []
+        params: list[Any] = []
+        if not include_other_characters:
+            state = self.get_character_state()
+            char_name = str(state.get("char_name") or "").strip().lower()
+            class_name = str(state.get("class_name") or "").strip().lower()
+            if not char_name or not class_name:
+                return []
+            clauses.extend(["LOWER(COALESCE(char_name, '')) = ?", "LOWER(COALESCE(class_name, '')) = ?"])
+            params.extend([char_name, class_name])
         if mob_name:
-            rows = self.conn.execute(
-                "SELECT * FROM death_analyses WHERE LOWER(mob_name) = LOWER(?) ORDER BY id DESC LIMIT ?",
-                (mob_name.strip(), int(limit)),
-            ).fetchall()
-        else:
-            rows = self.conn.execute(
-                "SELECT * FROM death_analyses ORDER BY id DESC LIMIT ?",
-                (int(limit),),
-            ).fetchall()
+            clauses.append("LOWER(mob_name) = LOWER(?)")
+            params.append(mob_name.strip())
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        params.append(int(limit))
+        rows = self.conn.execute(
+            f"SELECT * FROM death_analyses {where} ORDER BY id DESC LIMIT ?",
+            tuple(params),
+        ).fetchall()
         return [dict(r) for r in rows]
 
     def upsert_tactical_override(
@@ -13765,10 +13778,24 @@ class BotDatabase:
         ).fetchone()
         return dict(row) if row else None
 
-    def get_mastery_snapshots(self, limit: int = 20) -> list[dict[str, Any]]:
-        rows = self.conn.execute(
-            "SELECT * FROM mastery_snapshots ORDER BY id DESC LIMIT ?", (int(limit),)
-        ).fetchall()
+    def get_mastery_snapshots(
+        self, limit: int = 20, *, include_other_characters: bool = False
+    ) -> list[dict[str, Any]]:
+        if include_other_characters:
+            rows = self.conn.execute(
+                "SELECT * FROM mastery_snapshots ORDER BY id DESC LIMIT ?", (int(limit),)
+            ).fetchall()
+        else:
+            state = self.get_character_state()
+            char_name = str(state.get("char_name") or "").strip().lower()
+            if not char_name:
+                return []
+            rows = self.conn.execute(
+                """SELECT * FROM mastery_snapshots
+                   WHERE LOWER(COALESCE(char_name, '')) = ?
+                   ORDER BY id DESC LIMIT ?""",
+                (char_name, int(limit)),
+            ).fetchall()
         return [dict(r) for r in rows]
 
     # ------------------------------------------------------------------
