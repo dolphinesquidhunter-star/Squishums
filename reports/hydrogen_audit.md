@@ -2219,3 +2219,17 @@ Audit scope: static inspection only; no production changes or tests executed in 
 ### Continuing quest lifecycle audit
 
 Next trace: quest execution's other completion paths (kill/fetch/visit/speak/collect/riddle/turn-in), whether each requires server-confirmed objective evidence, whether completion of an intermediate action can mark the whole quest complete, and whether XP/reward deltas are reconciled with server state before learning is updated. Keep command-sent, local-objective-complete, questmaster-accepted, and server-confirmed-completed as distinct states.
+
+
+### F-042-02 — Quest turn-in step also over-accepts generic acknowledgement as full completion
+
+**Severity:** S2 High | **Evidence:** Static source trace; no regression yet.
+
+**Source:** dod_bot_pkg/quests.py, execute quest turn_in branch immediately after the turn-in CommandGate send.
+
+**Confirmed behavior:** After a successful command send and a small negative-response check, the turn-in branch treats any of the following as whole-quest completion: QUEST_COMPLETE_RE, any 'thank you', any 'you give ', any 'reward', any 'congratulations', or any 'quest points'. It then marks the turn_in step done and calls _complete_quest, which marks all remaining steps done and records the quest/reward as completed. For an item handoff, 'You give <item> to <NPC>' proves only that the give command was accepted by the game parser; it does not independently prove that the NPC accepted the quest item or that the quest was completed. Generic thanks/reward text is likewise insufficient without quest-specific confirmation.
+
+**Status:** Open finding; not covered by PR #45 yet. Proposed fix: separate action acceptance from quest completion. A successful give/acknowledgement may advance the turn-in action only after item/NPC acceptance is verified, but must not call _complete_quest unless the response or a subsequent authoritative quests/quest-info read confirms completion. Add tests for generic 'You give', generic 'Thank you', generic reward text, explicit quest completion, and the follow-up status read. Prevent duplicate item handoff while confirmation is pending.
+
+**Caution:** Do not simply remove the generic positive phrases without handling idempotency: the bot could repeat an already accepted give command on the next cycle. Keep the action state and quest-completed state distinct.
+
