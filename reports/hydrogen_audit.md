@@ -2373,3 +2373,20 @@ Workflow run 52883072873 corresponds to PR #52 head d4cfcff01c5385712788d37223b3
 - PR #30 exact-head full offline-integration run 52880611180 remains successful.
 - PR #36 and PR #45 still have no exact-head workflow run found. Keep unverified.
 - PR #44 audit-ledger branch is currently mergeable; open/draft/unmerged. The ledger now includes Batches 41–51.
+
+
+## Batch 52 — December 30, 2026: stale remaining-XP curve values
+
+### F-052-01 — Level XP curve preserves the maximum remaining XP instead of the latest observation
+
+**Severity:** S2 High | **Evidence:** Prompt-format evidence + static DB/learning trace + regression added; execution pending.
+
+**Sources:** dod_bot_pkg/parser.py prompt parsing; dod_bot_pkg/brain.py and dod_bot_pkg/combat.py prompt-state persistence; dod_bot_pkg/db.py upsert_level_xp_curve; dod_bot_pkg/learning.py analyze_level_curve/estimate_time_to_level_by_zone; Library game-data bundle prompt sample.
+
+**Evidence:** The parser maps the first XP prompt field to xp_cur and the second to xp_needed. The captured DoD prompt sample is 49237/44513, where xp_cur exceeds xp_needed; this is consistent with current/lifetime XP plus XP remaining to the next level, not a fixed total threshold. LearningEngine uses xp_needed directly as the remaining amount for time-to-level estimates.
+
+**Confirmed behavior:** On conflict, upsert_level_xp_curve used xp_needed = MAX(existing, excluded). Because xp_needed is remaining XP, this prevented the stored value from decreasing as XP was earned and prevented it from increasing correctly after an XP penalty. The current character_state value was updated from prompts, but the level_xp_curve snapshot and derived time-to-level/bottleneck estimates could remain stale/high.
+
+**Repair:** PR #56 changes the conflict update to use the latest excluded.xp_needed and retains the latest non-null xp_cur_seen. Regression covers remaining XP decreasing after gains and increasing after an XP loss.
+
+**Status:** PR #56 open, draft, unmerged; head SHA 940ccf100bd197717774367e9fd03d021fe956fb. Regression committed but not executed; exact-head CI pending/unverified. No live leveling verified.
