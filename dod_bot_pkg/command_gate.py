@@ -462,6 +462,13 @@ class CommandGate:
         # remort/class changes must not make an uncertain purchase or cast retryable.
         return f"command_gate_unconfirmed:{char_name}"
 
+    def _unconfirmed_store_keys(self) -> list[str]:
+        current = self._unconfirmed_store_key()
+        unassigned = "command_gate_unconfirmed:__unassigned__"
+        # A command may have been dispatched before login/score parsing resolved
+        # the character name. Keep that pending action visible after identity loads.
+        return [current] if current == unassigned else [current, unassigned]
+
     def _record_unconfirmed_transport(
         self,
         display_cmd: str,
@@ -517,14 +524,18 @@ class CommandGate:
             raise ValueError("An exact command is required to reconcile an unconfirmed action.")
         if not proof:
             raise ValueError("Authoritative non-execution evidence is required before retry.")
-        store_key = self._unconfirmed_store_key()
-        pending = self.db.get_kv(store_key, {})
-        pending_map = dict(pending) if isinstance(pending, dict) else {}
-        if cmd_norm not in pending_map and (store_key, cmd_norm) not in self._unconfirmed_fingerprints:
+        resolved = False
+        for store_key in self._unconfirmed_store_keys():
+            pending = self.db.get_kv(store_key, {})
+            pending_map = dict(pending) if isinstance(pending, dict) else {}
+            if cmd_norm not in pending_map and (store_key, cmd_norm) not in self._unconfirmed_fingerprints:
+                continue
+            pending_map.pop(cmd_norm, None)
+            self._unconfirmed_fingerprints.pop((store_key, cmd_norm), None)
+            self.db.set_kv(store_key, pending_map)
+            resolved = True
+        if not resolved:
             return False
-        pending_map.pop(cmd_norm, None)
-        self._unconfirmed_fingerprints.pop((store_key, cmd_norm), None)
-        self.db.set_kv(store_key, pending_map)
         self.db.log_command_outcome(
             str(command or "").strip(),
             self.current_fingerprint(),
@@ -570,14 +581,20 @@ class CommandGate:
             raise FailedActionError("failed_action: kill switch active")
 
         store_key = self._unconfirmed_store_key()
-        pending_store = self.db.get_kv(store_key, {})
-        pending_map = dict(pending_store) if isinstance(pending_store, dict) else {}
-        pending_raw = pending_map.get(cmd_norm)
-        memory_key = (store_key, cmd_norm)
+        pending_source_key: Optional[str] = None
+        pending_raw: Any = None
+        for candidate_key in self._unconfirmed_store_keys():
+            pending_store = self.db.get_kv(candidate_key, {})
+            candidate_map = dict(pending_store) if isinstance(pending_store, dict) else {}
+            if cmd_norm in candidate_map:
+                pending_source_key = candidate_key
+                pending_raw = candidate_map.get(cmd_norm)
+                break
+        memory_key = (pending_source_key or store_key, cmd_norm)
         pending_unconfirmed_fp = self._unconfirmed_fingerprints.get(memory_key)
         if pending_unconfirmed_fp is None and isinstance(pending_raw, (list, tuple)):
             pending_unconfirmed_fp = tuple(pending_raw)
-        if pending_unconfirmed_fp is not None or cmd_norm in pending_map:
+        if pending_unconfirmed_fp is not None or pending_source_key is not None:
             msg = (
                 "Previous transport outcome remains unconfirmed; obtain authoritative evidence "
                 "that the command did not execute before retrying"
