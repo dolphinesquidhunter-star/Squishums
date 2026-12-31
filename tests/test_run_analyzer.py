@@ -571,5 +571,89 @@ class TestRunAnalyzerAndTacticalTuning(unittest.TestCase):
         self.assertEqual(res_known["primary_cause"], "burst_oneshot")
 
 
+    def test_run_finish_does_not_mix_metrics_after_character_or_class_switch(self) -> None:
+        self.db.update_character_vitals(
+            char_name="Ayla", class_name="Cleric", level=10, xp_cur=1000,
+            gold=5, total_copper=500,
+        )
+        run_id = self.analyzer.start_run("hunting", target="an orc thief")
+        self.db.insert_combat_log(
+            mob_name="an orc thief", room_key=None, room_vnum=None, area="Vale",
+            actions=["bash"], damage_dealt_events=1, damage_taken=5,
+            resource_type="mana", resource_used=2, resource_gained=0,
+            time_to_kill_sec=4.0, rounds=2, xp_gained=150, result="victory",
+        )
+
+        self.db.update_character_vitals(
+            char_name="Beryl", class_name="Warrior", level=20, xp_cur=9000,
+            gold=50, total_copper=5000,
+        )
+        self.db.insert_combat_log(
+            mob_name="a red dragon", room_key=None, room_vnum=None, area="Vale",
+            actions=["slash"], damage_dealt_events=1, damage_taken=900,
+            resource_type="rage", resource_used=2, resource_gained=0,
+            time_to_kill_sec=1.0, rounds=1, xp_gained=9000, result="death",
+        )
+
+        finished = self.analyzer.finish_run()
+        self.assertIsNotNone(finished)
+        self.assertEqual(finished["id"], run_id)
+        self.assertEqual(finished["outcome"], "identity_changed")
+        self.assertEqual(finished["xp_gained"], 0)
+        self.assertEqual(finished["kills"], 0)
+        self.assertEqual(finished["deaths"], 0)
+        self.assertEqual(finished["summary_json"]["identity_mismatch"]["current_character"], "beryl")
+
+    def test_death_analysis_ignores_other_characters_recent_logs_and_encounters(self) -> None:
+        self.db.update_character_vitals(
+            char_name="Beryl", class_name="Warrior", level=20,
+            hp_cur=100, hp_max=100, room_area="Vale",
+        )
+        self.analyzer.start_run("hunting", target="a red dragon")
+        self.db.record_mob_encounter(
+            mob_name="a red dragon", outcome="death", rounds=1,
+            damage_taken=95, max_burst=95, clean_damage_taken=95,
+            clean_max_burst=95, measurement_confidence="clean",
+        )
+        self.db.conn.execute(
+            """INSERT INTO raw_logs (ts, raw_ansi, plain_text, is_prompt, parsed_kind)
+               VALUES (?, '', 'You fail to flee.', 0, 'combat')""",
+            ("2026-12-31T00:00:00+00:00",),
+        )
+        self.db.conn.execute(
+            """INSERT INTO command_log
+               (ts, command, fingerprint_json, outcome, response_excerpt, cooldown_seconds, error_detail)
+               VALUES (?, 'flee', '{}', 'failed', 'cannot flee', 0, NULL)""",
+            ("2026-12-31T00:00:00+00:00",),
+        )
+        self.db.conn.execute(
+            """INSERT INTO combat_events
+               (ts, event_type, actor, target, verb, message_plain, room_vnum)
+               VALUES (?, 'incoming', 'an orc', 'you', 'hits', 'an orc hits you', 100)""",
+            ("2026-12-31T00:00:00+00:00",),
+        )
+        self.db.conn.execute(
+            """INSERT INTO combat_events
+               (ts, event_type, actor, target, verb, message_plain, room_vnum)
+               VALUES (?, 'incoming', 'a goblin', 'you', 'hits', 'a goblin hits you', 100)""",
+            ("2026-12-31T00:00:00+00:00",),
+        )
+        self.db.conn.commit()
+
+        # Starting a run for another class closes the old run without borrowing
+        # its telemetry; the new run begins after all of Beryl's old records.
+        self.db.update_character_vitals(
+            char_name="Ayla", class_name="Cleric", level=10,
+            hp_cur=80, hp_max=100, room_area="Vale",
+        )
+        self.analyzer.start_run("hunting", target="an orc thief")
+        analysis = self.analyzer.analyze_death(hp_before=80, hp_max=100)
+        self.assertEqual(analysis["primary_cause"], "missed_heal_window")
+        self.assertIsNone(analysis["evidence"]["encounter_id"])
+        self.assertFalse(analysis["evidence"]["flee_cmd_failed"])
+        self.assertFalse(analysis["evidence"]["flee_text_failed"])
+        self.assertEqual(analysis["evidence"]["incoming_actors"], [])
+
+
 if __name__ == "__main__":
     unittest.main()
