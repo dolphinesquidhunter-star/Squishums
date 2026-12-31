@@ -72,15 +72,15 @@ def _norm_shop_currency(tok: Optional[str], default: str = "gold") -> str:
 
 
 SHOP_BRACKET_RE = re.compile(
-    rf"^\[\s*(\d+)\s+(\d+)(?:\s*({_SHOP_CURR_RE}))?\s*\]\s*(?:\(\s*([^)]+)\s*\)\s*)?(.+)$",
+    rf"^\[\s*(\d+)\s+([\d,]+)(?:\s*({_SHOP_CURR_RE}))?\s*\]\s*(?:\(\s*([^)]+)\s*\)\s*)?(.+)$",
     re.IGNORECASE,
 )
 SHOP_NUM_RE = re.compile(
-    rf"^\s*(\d+)\)\s*(?:\[\s*(?:Lv|Lvl|Level)?\s*(\d+)\s*\]\s*)?(\d+)\s*({_SHOP_CURR_RE})?\s*[-:]?\s*(.+)$",
+    rf"^\s*(\d+)\)\s*(?:\[\s*(?:Lv|Lvl|Level)?\s*(\d+)\s*\]\s*)?([\d,]+)\s*({_SHOP_CURR_RE})?\s*[-:]?\s*(.+)$",
     re.IGNORECASE,
 )
 SHOP_PRICE_WORD_RE = re.compile(
-    rf"^\s*(?:\[\s*(\d+)\s*\]\s*)?(\d+)\s+({_SHOP_CURR_RE})\s+(?:coins?\s+)?[-:]?\s*(.+)$",
+    rf"^\s*(?:\[\s*(\d+)\s*\]\s*)?([\d,]+)\s+({_SHOP_CURR_RE})\s+(?:coins?\s+)?[-:]?\s*(.+)$",
     re.IGNORECASE,
 )
 
@@ -223,7 +223,7 @@ def parse_shop_list_output(lines: list[str]) -> tuple[list[dict[str, Any]], list
             items.append(
                 {
                     "level": int(m.group(1)),
-                    "price": int(m.group(2)),
+                    "price": int(m.group(2).replace(",", "")),
                     "currency": _norm_shop_currency(m.group(3), "gold"),
                     "qty_text": m.group(4).strip() if m.group(4) else None,
                     "item_name": m.group(5).strip(),
@@ -237,7 +237,7 @@ def parse_shop_list_output(lines: list[str]) -> tuple[list[dict[str, Any]], list
             items.append(
                 {
                     "level": int(m.group(2)) if m.group(2) else None,
-                    "price": int(m.group(3)),
+                    "price": int(m.group(3).replace(",", "")),
                     "currency": _norm_shop_currency(m.group(4), "gold"),
                     "qty_text": None,
                     "item_name": m.group(5).strip(),
@@ -251,7 +251,7 @@ def parse_shop_list_output(lines: list[str]) -> tuple[list[dict[str, Any]], list
             items.append(
                 {
                     "level": int(m.group(1)) if m.group(1) else None,
-                    "price": int(m.group(2)),
+                    "price": int(m.group(2).replace(",", "")),
                     "currency": _norm_shop_currency(m.group(3), "gold"),
                     "qty_text": None,
                     "item_name": m.group(4).strip(),
