@@ -1579,6 +1579,7 @@ CREATE TABLE IF NOT EXISTS gear_wishlist (
     upgrade_value REAL NOT NULL DEFAULT 0.0,
     source_type TEXT NOT NULL,
     source_name TEXT,
+    shop_key TEXT,
     area TEXT,
     difficulty TEXT,
     drop_chance REAL,
@@ -3605,6 +3606,7 @@ class BotDatabase:
         had_mob_encounters = "mob_encounters" in pre_existing_tables
         self.conn.executescript(SCHEMA_SQL)
         self._migrate_character_state_columns()
+        self._migrate_gear_wishlist_columns()
         self._migrate_skills_columns()
         self._migrate_character_skills_columns()
         self._migrate_unknown_lines_columns()
@@ -3868,6 +3870,14 @@ class BotDatabase:
         if self._wall_clock is not None:
             return float(self._wall_clock())
         return time.time()
+
+    def _migrate_gear_wishlist_columns(self) -> None:
+        existing = {
+            row["name"]
+            for row in self.conn.execute("PRAGMA table_info(gear_wishlist)").fetchall()
+        }
+        if "shop_key" not in existing:
+            self.conn.execute("ALTER TABLE gear_wishlist ADD COLUMN shop_key TEXT")
 
     def _migrate_skills_columns(self) -> None:
         existing = {
@@ -11244,10 +11254,10 @@ class BotDatabase:
                 """
                 INSERT INTO gear_wishlist (
                     item_name, item_key, slot, equipped_score, candidate_score,
-                    upgrade_value, source_type, source_name, area, difficulty,
+                    upgrade_value, source_type, source_name, shop_key, area, difficulty,
                     drop_chance, room_key, priority_rank, updated_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     entry["item_name"],
@@ -11258,6 +11268,7 @@ class BotDatabase:
                     float(entry.get("upgrade_value", 0.0)),
                     entry["source_type"],
                     entry.get("source_name"),
+                    entry.get("shop_key"),
                     entry.get("area"),
                     entry.get("difficulty"),
                     entry.get("drop_chance"),
