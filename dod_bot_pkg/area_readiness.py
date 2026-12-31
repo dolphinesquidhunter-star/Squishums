@@ -729,7 +729,9 @@ class AreaReadinessManager:
         elif not heals_ok:
             action = "restock_heals"
         elif not resources_ok:
-            if low_bp:
+            if low_hp and (hp_cur is None or hp_max is None or int(hp_max) <= 0):
+                action = "alert_prompt_max_hp"
+            elif low_bp:
                 action = "refill_bp"
             elif low_hp and spell_casts > 0 and not uses_bp:
                 action = "cast_heal"
