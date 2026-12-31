@@ -2593,7 +2593,7 @@ class WorldMapper:
         )
         if self.db.is_yigos_room(new_key):
             if back_dir:
-                self.db.set_kv("yigos_entry_back_dir", back_dir)
+                self.db.set_class_kv("yigos_entry_back_dir", back_dir)
             char_lvl_now = self.db.get_character_state().get("level")
             if char_lvl_now is None or int(char_lvl_now) < self.ankheg_min_level:
                 ankheg_rooms = self.db.get_kv("ankheg_east_forbidden_rooms", {}) or {}
@@ -2712,9 +2712,9 @@ class WorldMapper:
                     ankheg_rooms[cur_key] = {"min_level": self.ankheg_min_level, "hazard": "Ankheg"}
                     self.db.set_kv("ankheg_east_forbidden_rooms", ankheg_rooms)
                 # From Yigos's room below threshold: NEVER explore further; take ONLY the exit used to enter.
-                back_dir = self.db.get_kv("yigos_entry_back_dir")
+                back_dir = self.db.get_class_kv("yigos_entry_back_dir")
                 if not back_dir:
-                    entry_ctx = self.db.get_kv("last_room_entry") or {}
+                    entry_ctx = self.db.get_class_kv("last_room_entry") or {}
                     if entry_ctx.get("room_key") == cur_key:
                         back_dir = entry_ctx.get("back_dir")
                 if back_dir:
