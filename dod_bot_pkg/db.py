@@ -9668,6 +9668,18 @@ class BotDatabase:
             return default
         return json.loads(row["value_json"])
 
+    def _class_kv_key(self, key: str) -> str:
+        state = self.get_character_state()
+        char_name = str(state.get("char_name") or "").strip().lower() or "__unassigned__"
+        class_name = str(state.get("class_name") or "").strip().lower() or "__unassigned__"
+        return f"class_state:{char_name}:{class_name}:{str(key).strip()}"
+
+    def set_class_kv(self, key: str, value: Any) -> None:
+        self.set_kv(self._class_kv_key(key), value)
+
+    def get_class_kv(self, key: str, default: Any = None) -> Any:
+        return self.get_kv(self._class_kv_key(key), default)
+
     def insert_combat_log(
         self,
         *,
