@@ -369,6 +369,44 @@ class TestEquipmentManager(unittest.TestCase):
         self.assertTrue(self.db.get_kv("repair_needed"))
         self.assertEqual(sent, ["remove sword", "repair sword", "wield sword"])
 
+    def test_electrum_shop_price_uses_fifty_copper_in_gear_reachability(self) -> None:
+        self.db.update_character_vitals(total_copper=49, gold=0)
+        shop_key = self.db.upsert_shop("Electrum Armorer", self.room_key, 1716, "Midgaard", "shop list")
+        item_key = self.db.upsert_item(
+            name="a fine electrum breastplate",
+            keywords="electrum breastplate",
+            item_type="armor",
+            wear_location="body",
+            weight=8,
+            value=900,
+            level=18,
+            stats=[
+                ("Armor class", "20"),
+                ("Affects hp", "20"),
+                ("Affects hitroll", "2"),
+                ("Affects damroll", "3"),
+                ("Affects strength", "2"),
+                ("Affects constitution", "2"),
+                ("Affects dexterity", "1"),
+                ("Affects saves", "-2"),
+                ("Affects mana", "10"),
+                ("Affects move", "10"),
+            ],
+        )
+        self.assertTrue(item_key)
+        self.db.upsert_shop_item(shop_key, "a fine electrum breastplate", 1, "electrum", 18, "1", "[18 1 electrum] a fine electrum breastplate")
+
+        gate = CommandGate(self.db, lambda c: asyncio.sleep(0, result=[]), clock=self.clock)
+        surv = SurvivalPlanner(self.db, gate, clock=self.clock)
+        eq = EquipmentManager(self.db, gate, surv)
+
+        self.assertIsNone(eq.find_reachable_gear_upgrade(min_upgrade_value=1.0))
+        self.db.update_character_vitals(total_copper=50, gold=0)
+        candidate = eq.find_reachable_gear_upgrade(min_upgrade_value=1.0)
+        self.assertIsNotNone(candidate)
+        self.assertEqual(candidate["currency"], "electrum")
+        self.assertEqual(candidate["price"], 1)
+
     def test_unidentified_items_flagged_not_guessed_and_respects_resources(self) -> None:
         # Mage has `identify`, but mana is 10 < 20 reserve -> must NOT cast identify, must use fallback & flag!
         self.db.update_character_vitals(
