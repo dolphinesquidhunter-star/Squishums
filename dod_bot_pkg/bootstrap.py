@@ -1,13 +1,11 @@
 """New-character starter bootstrap for Dawn of Demise (Python 3.10+ stdlib only).
 
 Runs automatically before normal planning for level 1-2 characters with no gear
-(typically right after LoginManager answers "say no" to Hilorex):
+when the live room is on or near the starter corridor:
 1. Captures starter guide (`say no` response + `help start`) and extracts facts.
-2. Walks the verified Academy route (confirming each room by title, text, and
-   exits — NEVER by vnum alone, aborting the step on any mismatch):
-   Magical Room -> northeast -> Avatar of Hilorex (optional `bow`) -> northeast
-   -> Chest room (#1731 "Plain Underground Room, before the Smithy")
-   -> northeast -> Hilorex's Smithy (#1732 "Hilorex's Smithy").
+2. Uses Cartobot map priors to plan a path to the semantic starter-chest room,
+   but verifies every next direction against the live LOOK exits before moving.
+   Never treats a room vnum alone as proof of location or an exit as verified.
 3. Chest: `look in chest`, take 1 of each (max 3 keyword attempts), wear/wield,
    verify with `equipment`, queue for `identify`, record class restrictions.
 4. Smithy: ignore Gurg greeting, send `say I need a weapon` once, verify success
@@ -591,11 +589,18 @@ class BootstrapManager:
     async def _look_room_lines(self) -> list[str]:
         st = self.db.get_character_state()
         if self.mapper is not None and hasattr(self.mapper, "sync_current_room"):
-            area_hint = st.get("room_area") or (
-                "Academy of Hilorex"
-                if st.get("room_vnum") in (1729, 1730, 1731, 1732)
-                else "Unknown Area"
-            )
+            area_hint = str(st.get("room_area") or "").strip()
+            if not area_hint or area_hint.lower() == "unknown area":
+                try:
+                    vnum = int(st.get("room_vnum")) if st.get("room_vnum") is not None else None
+                    area_row = self.db.conn.execute(
+                        "SELECT area FROM cartobot_rooms WHERE vnum = ? LIMIT 1",
+                        (vnum,),
+                    ).fetchone() if vnum is not None else None
+                    area_hint = str(area_row["area"] or "").strip() if area_row else ""
+                except Exception:
+                    area_hint = ""
+            area_hint = area_hint or "Unknown Area"
             try:
                 synced_key = await self.mapper.sync_current_room(current_area=str(area_hint))
                 if synced_key:
