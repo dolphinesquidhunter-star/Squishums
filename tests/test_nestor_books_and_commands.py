@@ -138,7 +138,8 @@ class TestNestorBooksAndCommands(unittest.TestCase):
         self.assertIsNone(asyncio.run(supplies2._refresh_live_wallet_for_purchase()))
 
     def test_score_currency_formats_replace_stale_balances_and_breakdown(self) -> None:
-        supplies = SuppliesManager(self.db, CommandGate(self.db, lambda cmd: asyncio.sleep(0, result=[]), clock=self.clock))
+        gate = CommandGate(self.db, lambda cmd: asyncio.sleep(0, result=[]), clock=self.clock)
+        supplies = SuppliesManager(self.db, gate)
         self.db.set_kv("currency_breakdown", {"gold": 99, "total_copper": 9900})
         self.db.update_character_vitals(gold=99, total_copper=9900)
         supplies.parse_score_stats(["Gold: 7"])
@@ -155,7 +156,8 @@ class TestNestorBooksAndCommands(unittest.TestCase):
         self.assertEqual(self.db.get_kv("currency_breakdown"), {"source": "total_copper", "total_copper": 43})
 
         supplies.parse_score_stats(["Gold: 0"])
-        self.assertFalse(supplies._has_hilorex_copper_or_unobserved())
+        survival = SurvivalPlanner(self.db, gate, supplies=supplies, clock=self.clock)
+        self.assertFalse(survival._has_hilorex_copper_or_unobserved())
 
         supplies.parse_score_stats(["Platinum: 1", "Gold: 2", "Silver: 3", "Copper: 4"])
         state = self.db.get_character_state()
