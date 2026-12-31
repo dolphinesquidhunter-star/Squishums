@@ -339,8 +339,9 @@ class TestCombatEngine(unittest.TestCase):
         self.assertEqual(int(rows[0]["xp_gained"]), 45)
         baseline = self.db.conn.execute(
             """
-            SELECT avg_xp, samples FROM mob_xp_baselines_by_character
-            WHERE LOWER(mob_name) LIKE '%swamp eel%' AND char_key = 'kael' AND player_level = 30
+            SELECT avg_xp, samples FROM mob_xp_baselines_by_character_class
+            WHERE LOWER(mob_name) LIKE '%swamp eel%' AND char_key = 'kael'
+              AND class_key = 'demon' AND player_level = 30
             """
         ).fetchone()
         self.assertIsNotNone(baseline)
