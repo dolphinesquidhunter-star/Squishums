@@ -3765,6 +3765,7 @@ class EquipmentManager:
         item_key: Optional[str] = None
         if weapon_cand is not None:
             w_name = weapon_cand["name"]
+            wield_attempted = False
             for kw in self.derive_keyword_candidates(w_name, max_candidates=3):
                 try:
                     wres = await self.gate.send(
@@ -3773,10 +3774,47 @@ class EquipmentManager:
                         respect_cooldown=False,
                     )
                     if wres.outcome == "ok":
-                        wielded = True
+                        wield_attempted = True
                         break
                 except FailedActionError:
                     continue
+
+            # A successful transport reply is not proof that the MUD accepted
+            # the action. Verify the authoritative equipment listing before
+            # marking the starter weapon as equipped.
+            verified_wield_name: Optional[str] = None
+            if wield_attempted:
+                try:
+                    eqres = await self.gate.send(
+                        "equipment",
+                        cooldown_key="equipment:smithy:verify_wield",
+                        respect_cooldown=False,
+                    )
+                    if eqres.outcome == "ok":
+                        equipped_now = self.parse_equipment_output(eqres.lines or [])
+                        verified_wield_name = equipped_now.get("wield")
+                        if not verified_wield_name:
+                            self.db.remove_equipped_gear("wield")
+                except FailedActionError:
+                    pass
+
+            def _normalized_gear_name(value: str) -> str:
+                cleaned = re.sub(r"^(?:a|an|the)\\s+", "", str(value or "").strip().lower())
+                return re.sub(r"\\s+", " ", cleaned).strip(" .")
+
+            if verified_wield_name:
+                actual_norm = _normalized_gear_name(verified_wield_name)
+                wanted_norm = _normalized_gear_name(w_name)
+                wielded = bool(
+                    actual_norm
+                    and wanted_norm
+                    and (
+                        actual_norm == wanted_norm
+                        or actual_norm in wanted_norm
+                        or wanted_norm in actual_norm
+                    )
+                )
+
             item_key = self.db.upsert_item(
                 name=w_name,
                 keywords=",".join(self.derive_keyword_candidates(w_name, max_candidates=3)),
@@ -3793,7 +3831,7 @@ class EquipmentManager:
                     keyword=self.derive_item_keyword(w_name),
                     score=1.0,
                 )
-            w_type = next((wt for wt in self.WEAPON_TYPES if re.search(rf"\b{wt}\b", w_name.lower())), None)
+            w_type = next((wt for wt in self.WEAPON_TYPES if re.search(rf"\\b{wt}\\b", w_name.lower())), None)
             self.db.record_starter_weapon(
                 char_name=st.get("char_name"),
                 class_name=str(st.get("class_name") or "Unknown"),
