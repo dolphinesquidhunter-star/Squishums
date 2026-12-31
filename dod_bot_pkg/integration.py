@@ -471,18 +471,8 @@ class BotIntegrationHub:
                         )
                 except Exception:
                     pass
-                # Record spawn state as absent_or_killed in current room if known
-                cur_rk = st.get("room_key")
-                if cur_rk and db is not None and hasattr(db, "record_mob_absent_or_killed"):
-                    try:
-                        db.record_mob_absent_or_killed(
-                            mob_name,
-                            str(cur_rk),
-                            reason="killed",
-                            area=st.get("room_area"),
-                        )
-                    except Exception:
-                        pass
+                # CombatEngine._finalize_fight owns the single spawn/respawn
+                # state transition for this victory. Do not increment kill_count here.
             elif result in ("fled", "death"):
                 # Clear active_hunt_target if we had to flee or died against it
                 if db is not None:
