@@ -929,7 +929,7 @@ class LearningEngine:
             action = self._action_for_time_sink(s["metric_type"])
             enriched.append({**s, "action_changed": action})
         if enriched:
-            self.db.set_kv("top_time_sinks_actions", enriched)
+            self.db.set_class_kv("top_time_sinks_actions", enriched)
         return enriched
 
     def build_progress_report_text(self, *, task: str = "idle", reason: str = "") -> str:
@@ -1156,7 +1156,7 @@ class LearningEngine:
 
         rows = self.db.get_level_xp_curve()
         if not rows:
-            self.db.set_kv("bottleneck_levels", [])
+            self.db.set_class_kv("bottleneck_levels", [])
             return []
 
         # Enrich missing XP/hr for levels where zone data is available
@@ -1227,7 +1227,7 @@ class LearningEngine:
             if needed > 0:
                 prev_needed = needed
 
-        self.db.set_kv("bottleneck_levels", bottleneck_lvls)
+        self.db.set_class_kv("bottleneck_levels", bottleneck_lvls)
         return enriched
 
     def is_bottleneck_level(self, level: Optional[int] = None) -> bool:
