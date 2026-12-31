@@ -1109,10 +1109,10 @@ class BotBrain:
         if str(getattr(profile, "name", "")).strip().casefold() != "testi":
             return False
         conn = getattr(self, "_conn_config", {}) or {}
-        if str(conn.get("host", "")).strip().lower() != "tdod.org":
+        if str(conn.get("mud_host", "")).strip().lower() != "tdod.org":
             return False
         try:
-            if int(conn.get("port", 0)) != 4000:
+            if int(conn.get("mud_port", 0)) != 4000:
                 return False
         except (TypeError, ValueError):
             return False
