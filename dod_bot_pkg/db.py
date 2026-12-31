@@ -10966,26 +10966,31 @@ class BotDatabase:
         columns = {
             row["name"] for row in self.conn.execute("PRAGMA table_info(quest_completion_logs)").fetchall()
         }
-        if "char_key" not in columns:
-            return 0
-        cur = self.conn.execute(
-            """
-            INSERT INTO quest_completion_logs (
-                ts, quest_name, area, xp_gained, qp_gained, gold_gained, duration_sec, rewards_text, char_key
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                now,
-                quest_name.strip(),
-                area,
-                int(xp_gained),
-                int(qp_gained),
-                int(gold_gained),
-                dur,
-                rewards_text,
-                char_key,
-            ),
-        )
+        if "char_key" in columns:
+            cur = self.conn.execute(
+                """
+                INSERT INTO quest_completion_logs (
+                    ts, quest_name, area, xp_gained, qp_gained, gold_gained, duration_sec, rewards_text, char_key
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    now, quest_name.strip(), area, int(xp_gained), int(qp_gained),
+                    int(gold_gained), dur, rewards_text, char_key,
+                ),
+            )
+        else:
+            # Preserve the legacy reward record without treating it as character-local.
+            cur = self.conn.execute(
+                """
+                INSERT INTO quest_completion_logs (
+                    ts, quest_name, area, xp_gained, qp_gained, gold_gained, duration_sec, rewards_text
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    now, quest_name.strip(), area, int(xp_gained), int(qp_gained),
+                    int(gold_gained), dur, rewards_text,
+                ),
+            )
         self.conn.execute(
             """
             UPDATE quests
