@@ -216,6 +216,46 @@ class TestOrchestratorAndLogin(unittest.TestCase):
         self.assertEqual(fake_eq.calls, ["starter_chest"])
         self.assertEqual(fake_plan.calls, 1)
 
+    def test_renewable_chest_processed_flag_unlocks_smithy_without_empty_observation(self) -> None:
+        self.db.upsert_room(1732, "Gurg's Smithy", "Academy of Hilorex")
+        self.db.update_character_vitals(
+            char_name="Testi",
+            level=2,
+            class_name="Angel",
+            room_vnum=1732,
+            room_area="Academy of Hilorex",
+            hp_cur=38,
+            hp_max=38,
+            resource_cur=106,
+            resource_max=106,
+            mv_cur=110,
+            mv_max=110,
+        )
+        # The real starter chest always has stock; processed must advance even
+        # though no empty-container observation can ever be true.
+        self.db.set_kv("starter_chest_processed", True)
+        self.db.set_kv("starter_chest_empty_verified", False)
+        gate = CommandGate(self.db, lambda cmd: asyncio.sleep(0, result=[]), clock=self.clock)
+        fake_eq = FakeEquipment()
+        orch = BotOrchestrator(
+            db=self.db,
+            gate=gate,
+            survival=FakeSurvival(),
+            combat=FakeCombat(),
+            skills=FakeSkills(),
+            equipment=fake_eq,
+            mapper=FakeMapper(),
+            catalogue=FakeCatalogue(),
+            planner=FakePlanner([PlannedTask(task_type="hunting", category="hunting", reason="Hunt", target="rat")]),
+            clock=self.clock,
+        )
+        orch.start("#botstart")
+
+        result = asyncio.run(orch.step_once())
+
+        self.assertEqual(result["task"], "starter_smithy")
+        self.assertEqual(fake_eq.calls, ["starter_smithy"])
+
     def test_low_level_planner_routes_to_starter_chest_from_known_room_graph(self) -> None:
         start_key = self.db.upsert_room(1730, "Magical Room", "Hobgoblin Keep")
         chest_key = self.db.upsert_room(1731, "Underground Hideout", "Hobgoblin Keep")
