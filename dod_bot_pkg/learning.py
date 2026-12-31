@@ -398,11 +398,9 @@ class LearningEngine:
                         align_rows[str(mk).strip().lower()] = int(round(float(mv)))
                     except (TypeError, ValueError):
                         pass
-            for kr in self.db.conn.execute(
-                "SELECT mob_name, mob_alignment FROM kill_history WHERE mob_alignment IS NOT NULL"
-            ).fetchall():
-                est = self._estimate_align_shift_from_label(kr["mob_alignment"])
-                if est != 0 and kr["mob_name"]:
+            for kr in kills:
+                est = self._estimate_align_shift_from_label(kr.get("mob_alignment"))
+                if est != 0 and kr.get("mob_name"):
                     align_rows.setdefault(str(kr["mob_name"]).strip().lower(), est)
             for mr in self.db.conn.execute(
                 "SELECT name, mob_alignment FROM mobs WHERE mob_alignment IS NOT NULL"
@@ -489,6 +487,15 @@ class LearningEngine:
     ) -> list[dict[str, Any]]:
         """Return safe targets ordered by negative align_shift (used when race_trouble is active)."""
         align_kv = self.db.get_kv("mob_align_deltas") or {}
+        state = self.db.get_character_state()
+        char_name = str(state.get("char_name") or "").strip()
+        char_key = char_name.lower() if char_name else "__unassigned__"
+        level = int(player_level if player_level is not None else (state.get("level") or 1))
+        columns = {
+            row["name"] for row in self.db.conn.execute("PRAGMA table_info(kill_history)").fetchall()
+        }
+        if not {"char_key", "player_level"}.issubset(columns):
+            return []
         rows = self.db.conn.execute(
             """
             SELECT kh.mob_name,
@@ -497,8 +504,10 @@ class LearningEngine:
                    COUNT(*) AS samples
             FROM kill_history kh
             LEFT JOIN mobs m ON LOWER(m.name) = LOWER(kh.mob_name)
+            WHERE kh.char_key = ? AND kh.player_level = ?
             GROUP BY LOWER(kh.mob_name), COALESCE(kh.area, 'Unknown Area')
-            """
+            """,
+            (char_key, level),
         ).fetchall()
         out: list[dict[str, Any]] = []
         for r in rows:
@@ -533,9 +542,27 @@ class LearningEngine:
     def rank_zones_by_xp_per_minute(
         self, *, player_level: Optional[int] = None
     ) -> list[dict[str, Any]]:
-        """Rank zones by avg_xp / (avg_ttk + travel_share + rest_share) with repeat-kill penalty."""
+        """Rank zones using only this character's positive XP observations at this level."""
+        st = self.db.get_character_state()
+        char_name = str(st.get("char_name") or "").strip()
+        char_key = char_name.lower() if char_name else "__unassigned__"
+        effective_level = int(player_level if player_level is not None else (st.get("level") or 1))
+        columns = {
+            row["name"]
+            for row in self.db.conn.execute("PRAGMA table_info(kill_history)").fetchall()
+        }
+        baseline_table = self.db.conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='mob_xp_baselines_by_character'"
+        ).fetchone()
+        if not {"char_key", "player_level"}.issubset(columns) or not baseline_table:
+            return []
         kills = self.db.conn.execute(
-            "SELECT * FROM kill_history ORDER BY id ASC"
+            """
+            SELECT * FROM kill_history
+            WHERE char_key = ? AND player_level = ? AND xp_gained > 0
+            ORDER BY id ASC
+            """,
+            (char_key, effective_level),
         ).fetchall()
         if not kills:
             return []
@@ -543,13 +570,14 @@ class LearningEngine:
         travel_by_area, rest_by_area = self._perf_totals_by_area()
         by_area: dict[str, list[dict[str, Any]]] = {}
         by_area_mob: dict[str, dict[str, list[dict[str, Any]]]] = {}
-
-        for r in kills:
-            d = dict(r)
-            area = str(d.get("area") or "Unknown Area").strip() or "Unknown Area"
-            mob = str(d.get("mob_name") or "unknown").strip()
-            by_area.setdefault(area, []).append(d)
-            by_area_mob.setdefault(area, {}).setdefault(mob, []).append(d)
+        for row in kills:
+            item = dict(row)
+            area = str(item.get("area") or "Unknown Area").strip() or "Unknown Area"
+            mob = str(item.get("mob_name") or "unknown").strip()
+            if self.db.is_mob_zero_xp(mob, effective_level):
+                continue
+            by_area.setdefault(area, []).append(item)
+            by_area_mob.setdefault(area, {}).setdefault(mob, []).append(item)
 
         ranked: list[dict[str, Any]] = []
         for area, rows in by_area.items():
@@ -557,27 +585,37 @@ class LearningEngine:
                 continue
             area_low = area.lower()
             n_kills = len(rows)
+            if not n_kills:
+                continue
 
-            # Weight repeat-kill penalty across mobs killed in this area
             eff_xp_sum = 0.0
             raw_xp_sum = 0.0
             any_penalized = False
             for mob_rows in by_area_mob[area].values():
                 m_name = str(mob_rows[-1].get("mob_name") or "unknown")
-                pen_factor, penalized = self._repeat_kill_penalty_factor(m_name, mob_rows)
-                if penalized:
-                    any_penalized = True
-                m_sum = sum(int(x.get("xp_gained") or 0) for x in mob_rows)
+                xp_rows = [
+                    item for item in mob_rows
+                    if item.get("xp_gained") is not None and int(item.get("xp_gained") or 0) > 0
+                ]
+                if not xp_rows:
+                    continue
+                pen_factor, penalized = self._repeat_kill_penalty_factor(
+                    m_name, xp_rows, char_key=char_key, player_level=effective_level
+                )
+                any_penalized = any_penalized or penalized
+                m_sum = sum(int(item.get("xp_gained") or 0) for item in xp_rows)
                 raw_xp_sum += m_sum
                 eff_xp_sum += m_sum * pen_factor
 
             raw_avg_xp = raw_xp_sum / n_kills
             eff_avg_xp = eff_xp_sum / n_kills
-            ttk_vals = [float(x["time_to_kill_sec"]) for x in rows if x.get("time_to_kill_sec") is not None]
+            ttk_vals = [
+                float(item["time_to_kill_sec"])
+                for item in rows if item.get("time_to_kill_sec") is not None
+            ]
             avg_ttk = (sum(ttk_vals) / len(ttk_vals)) if ttk_vals else 1.0
             travel_share = travel_by_area.get(area_low, 0.0) / n_kills
             rest_share = rest_by_area.get(area_low, 0.0) / n_kills
-
             denom = max(0.5, avg_ttk + travel_share + rest_share)
             xp_per_min = round((eff_avg_xp / denom) * 60.0, 2)
             ranked.append(
@@ -594,7 +632,7 @@ class LearningEngine:
                 }
             )
 
-        ranked.sort(key=lambda r: (r["xp_per_minute"], r["avg_xp"]), reverse=True)
+        ranked.sort(key=lambda row: (row["xp_per_minute"], row["avg_xp"]), reverse=True)
         self.db.set_kv("zone_xp_per_min_ranking", ranked[:25])
         return ranked
 
