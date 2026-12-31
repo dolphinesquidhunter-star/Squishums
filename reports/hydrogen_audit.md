@@ -2216,3 +2216,12 @@ Confirmed orchestration gap: a positive purchase acknowledgement immediately tri
 - `tests/test_equipment.py`: added positive fresh-inventory and false-empty-retained-snapshot regressions.
 - Changed files: `dod_bot_pkg/equipment.py`, `dod_bot_pkg/orchestrator.py`, `tests/test_equipment.py`.
 - Verification: tests added; not yet run in a completed CI job. No live shop transaction or inventory readback was performed. Item naming differences between shop catalogues and live inventory remain a server-compatibility risk; false negatives intentionally stop equip rather than guessing.
+
+
+## Batch 47 — shopkeeper handoff semantics correction
+The user clarified that a shopkeeper handing the character an item is meaningful evidence of successful purchase or quest-related delivery. The earlier Batch 44 matcher was too narrow because it treated "hands you" as categorically invalid. This purchase matcher only runs after a shop `buy` command; quest rewards are handled by the separate quest source path.
+- `dod_bot_pkg/supplies.py`: restored delivery verbs ("hands you", "gives you", "you receive") alongside "you buy".
+- `dod_bot_pkg/equipment.py`: require the same confirmation line to identify the requested item by keyword or all significant item-name tokens. An unrelated receipt handoff cannot confirm a backpack purchase.
+- `tests/test_equipment.py`: replaced the overly broad rejection test with a receipt-handoff rejection and a positive test for the shopkeeper handing over the requested backpack.
+- Supersedes Batch 44's overly strict claim that only "You buy" is valid.
+- Verification: tests committed but not yet run in a completed CI job. No live shop/quest handoff was performed.
