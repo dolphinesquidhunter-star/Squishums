@@ -309,6 +309,48 @@ class TestAreaReadinessGatesAndFrontiers(unittest.TestCase):
                 self.assertIn("hp_unknown", report.reasons)
                 self.assertEqual(report.recommended_action, "alert_prompt_max_hp")
 
+    def test_area_resource_readiness_ignores_other_character_telemetry(self) -> None:
+        self.db.update_character_vitals(
+            char_name="Vera", class_name="Cleric", level=12,
+            hp_cur=180, hp_max=180, mv_cur=120, mv_max=120,
+            resource_type="mana", resource_cur=150, resource_max=150,
+            room_area="Green Valley",
+        )
+        before = self.mgr.evaluate_resources_to_continue_leveling(area_name="Green Valley")
+
+        self.db.switch_active_character_snapshot("Other")
+        self.db.update_character_vitals(
+            char_name="Other", class_name="Mage", level=30,
+            hp_cur=300, hp_max=300, mv_cur=120, mv_max=120,
+            resource_type="mana", resource_cur=300, resource_max=300,
+            room_area="Green Valley",
+        )
+        self.db.record_mob_encounter(
+            mob_name="a brutal giant", outcome="victory", player_level=30,
+            damage_taken=120, max_burst=120, clean_damage_taken=120,
+            clean_max_burst=120, measurement_confidence="clean", area="Green Valley",
+        )
+        self.db.insert_combat_log(
+            mob_name="a brutal giant", room_key=None, room_vnum=None, area="Green Valley",
+            actions=["kill giant"], damage_dealt_events=1, damage_taken=120,
+            resource_type="mana", resource_used=70, resource_gained=0,
+            time_to_kill_sec=10.0, rounds=4, xp_gained=900, result="victory",
+        )
+
+        self.db.switch_active_character_snapshot("Vera")
+        self.db.update_character_vitals(
+            char_name="Vera", class_name="Cleric", level=12,
+            hp_cur=180, hp_max=180, mv_cur=120, mv_max=120,
+            resource_type="mana", resource_cur=150, resource_max=150,
+            room_area="Green Valley",
+        )
+        after = self.mgr.evaluate_resources_to_continue_leveling(area_name="Green Valley")
+        self.assertEqual(after["telemetry_source"], "none")
+        self.assertEqual(after["clean_damage_samples"], 0)
+        self.assertEqual(after["avg_dmg"], before["avg_dmg"])
+        self.assertEqual(after["max_dmg"], before["max_dmg"])
+        self.assertEqual(after["avg_res"], before["avg_res"])
+
     def test_evaluate_resources_to_continue_leveling_two_pull_math(self) -> None:
         self._setup_equipped_lv12_cleric()
         for _ in range(4):
