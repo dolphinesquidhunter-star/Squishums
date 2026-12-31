@@ -1677,18 +1677,7 @@ class KnatSurveyManager:
         eff_heals = int(min_heal_stock if min_heal_stock is not None else getattr(self.config, "knat_min_heal_stock", 5))
         max_refused = int(getattr(self.config, "knat_max_refused_attempts", 3))
 
-        shop_rows = [
-            dict(r)
-            for r in self.db.conn.execute(
-                """
-                SELECT si.*, s.shopkeeper, s.room_key, s.area
-                FROM shop_items si
-                JOIN shops s ON s.shop_key = si.shop_key
-                WHERE LOWER(COALESCE(s.area, 'knat')) = 'knat'
-                ORDER BY si.price ASC
-                """
-            ).fetchall()
-        ]
+        shop_rows = self._get_knat_shop_rows()
         purchased: list[dict[str, Any]] = []
         skipped: list[dict[str, Any]] = []
         bank_withdrawn_total = 0
@@ -1880,18 +1869,34 @@ class KnatSurveyManager:
     # ------------------------------------------------------------------
     # Hub Services & `knat_report.txt`
     # ------------------------------------------------------------------
-    def needs_knat_shopping(self) -> bool:
-        """Schedule the one-time Knat stock/loadout pass after shops have been surveyed."""
-        if not bool(self.db.get_kv("knat_survey_done")):
+    def _is_pre_smithy_landmark_room(self, room_key: Optional[str]) -> bool:
+        """Reject stale chest-room shop/Smithy entities unless an actual service NPC is visible."""
+        if not room_key:
             return False
-        if bool(self.db.get_kv("knat_shopping_done")):
+        room = self.db.conn.execute(
+            "SELECT title, description, mobs_seen_json, raw_ansi_look FROM rooms WHERE room_key = ?",
+            (str(room_key),),
+        ).fetchone()
+        if not room:
             return False
-        last_attempt = self.db.get_kv("knat_shopping_last_attempt_utc")
-        if last_attempt is not None and (self._now_utc() - float(last_attempt)) < 1800.0:
+        title = str(room["title"] or "")
+        desc = str(room["description"] or "")
+        if not re.search(r"\\bbefore\\s+the\\s+smithy\\b", f"{title}\\n{desc}", re.IGNORECASE):
             return False
-        row = self.db.conn.execute(
+        observed = f"{room['mobs_seen_json'] or ''}\\n{room['raw_ansi_look'] or ''}"
+        explicit_service = re.search(
+            r"\\b(?:gurg|cyclopean\\s+blacksmith|blacksmith|weaponsmith|weapon\\s+smith|"
+            r"armourer|armorer|nestor|shopkeeper|merchant)\\b",
+            observed,
+            re.IGNORECASE,
+        )
+        return explicit_service is None
+
+    def _get_knat_shop_rows(self) -> list[dict[str, Any]]:
+        """Return surveyed Knat shop stock, including entity-linked shops with imperfect area labels."""
+        rows = self.db.conn.execute(
             """
-            SELECT COUNT(*) AS item_count
+            SELECT si.*, s.shopkeeper, s.room_key, s.area
             FROM shop_items si
             JOIN shops s ON s.shop_key = si.shop_key
             WHERE LOWER(COALESCE(s.area, '')) LIKE '%knat%'
@@ -1901,9 +1906,24 @@ class KnatSurveyManager:
                     WHERE ke.room_key = s.room_key
                       AND LOWER(ke.role) IN ('shop', 'nestor')
                )
+            ORDER BY si.price ASC
             """
-        ).fetchone()
-        return bool(row and int(row["item_count"] or 0) > 0)
+        ).fetchall()
+        return [
+            dict(row) for row in rows
+            if not self._is_pre_smithy_landmark_room(row["room_key"])
+        ]
+
+    def needs_knat_shopping(self) -> bool:
+        """Schedule the one-time Knat stock/loadout pass after shops have been surveyed."""
+        if not bool(self.db.get_kv("knat_survey_done")):
+            return False
+        if bool(self.db.get_kv("knat_shopping_done")):
+            return False
+        last_attempt = self.db.get_kv("knat_shopping_last_attempt_utc")
+        if last_attempt is not None and (self._now_utc() - float(last_attempt)) < 1800.0:
+            return False
+        return bool(self._get_knat_shop_rows())
 
     def needs_hub_service(self, player_state: Optional[dict[str, Any]] = None) -> Optional[dict[str, Any]]:
         """Check if planner should return to Knat hub for blacksmith repairs or bank deposit."""
@@ -1972,7 +1992,7 @@ class KnatSurveyManager:
         if role:
             ents = self.db.get_knat_entities(role)
             for e in ents:
-                if e.get("room_key"):
+                if e.get("room_key") and not self._is_pre_smithy_landmark_room(str(e["room_key"])):
                     return str(e["room_key"])
         rm = self.db.conn.execute(
             "SELECT room_key FROM rooms WHERE LOWER(area) = 'knat' AND dangerous = 0 ORDER BY is_quest_hub DESC, vnum ASC LIMIT 1"
