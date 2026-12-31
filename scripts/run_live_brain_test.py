@@ -188,10 +188,46 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
             (item for item in inspection.get("results", []) if item.get("command") == "look"),
             {},
         )
+        observed_look_lines = list(look_result.get("plain_lines") or [])
         room_key = await brain.mapper.sync_current_room(
             current_area=observed_area,
-            observed_lines=list(look_result.get("plain_lines") or []),
+            observed_lines=observed_look_lines,
         )
+        # Some live prompt/ANSI variants omit a parseable room VNUM even
+        # though the LOOK text unambiguously names one of the four Academy
+        # rooms. Preserve that verified room identity so fresh-character
+        # bootstrap is not silently disabled by a null map key/VNUM.
+        look_text_low = "\n".join(str(line) for line in observed_look_lines).lower()
+        academy_title = None
+        if "avatar of hilorex" in look_text_low:
+            academy_title = "Avatar of Hilorex"
+        elif "plain underground room" in look_text_low and "smithy" in look_text_low:
+            academy_title = "Plain Underground Room, before the Smithy"
+        elif "hilorex's smithy" in look_text_low or "cyclopean blacksmith" in look_text_low:
+            academy_title = "Hilorex's Smithy"
+        elif "magical room" in look_text_low:
+            academy_title = "Magical Room"
+        room_mapping_fallback = None
+        if academy_title:
+            state_now = brain.db.get_character_state()
+            if not str(state_now.get("room_title") or "").strip() or str(state_now.get("room_title") or "").strip().lower() == "unknown":
+                brain.db.update_character_vitals(
+                    room_title=academy_title,
+                    room_area="Academy of Hilorex",
+                )
+                room_mapping_fallback = {
+                    "applied": True,
+                    "room_title": academy_title,
+                    "room_area": "Academy of Hilorex",
+                    "room_vnum_preserved": state_now.get("room_vnum"),
+                }
+            else:
+                room_mapping_fallback = {
+                    "applied": False,
+                    "reason": "existing_room_title_preserved",
+                    "room_title": state_now.get("room_title"),
+                }
+        report["room_mapping_fallback"] = room_mapping_fallback
         report["room_mapping"] = {
             "room_key": room_key,
             "area_from_where": observed_area,
