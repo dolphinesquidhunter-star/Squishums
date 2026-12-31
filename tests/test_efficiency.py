@@ -111,6 +111,11 @@ class TestEfficiencyPart1(unittest.TestCase):
         )
         self.db.record_kill("a test rat", room, 4200, "Vale", xp_gained=900, time_to_kill_sec=5.0)
         self.db.record_kill("a noxp wisp", room, 4200, "Vale", xp_gained=0, time_to_kill_sec=2.0)
+        self.db.record_variety_cycle(
+            target_mob="a test rat", baseline_xp=900, trigger_xp=100,
+            mobs_killed_count=3, easy_mobs=["a field mouse"],
+            post_test_xp=900, xp_recovered=True,
+        )
         self.db.record_perf_metric("travel", 120.0, area="Vale", command="north")
         self.db.record_mob_zero_xp("a noxp wisp", 10)
         # Pre-class-attribution rows stay NULL and must not be claimed by the
@@ -166,6 +171,14 @@ class TestEfficiencyPart1(unittest.TestCase):
         self.db.set_class_kv("variety_cycle_recommended_for", "a test rat")
         self.db.update_character_vitals(char_name="Alden", class_name="Ranger", level=10)
         self.assertIsNone(self.db.get_class_kv("variety_cycle_recommended_for"))
+        ranger_cycles = self.db.conn.execute(
+            "SELECT COUNT(*) AS n FROM variety_cycles WHERE char_key = 'alden' AND class_key = 'ranger'"
+        ).fetchone()["n"]
+        self.assertEqual(ranger_cycles, 0)
+        warrior_cycles = self.db.conn.execute(
+            "SELECT COUNT(*) AS n FROM variety_cycles WHERE char_key = 'alden' AND class_key = 'warrior'"
+        ).fetchone()["n"]
+        self.assertEqual(warrior_cycles, 1)
         self.db.set_class_kv("variety_cycle_recommended_for", "a ranger target")
         remort_rank = {row["mob_name"]: row for row in le.rank_targets_by_xp_per_minute(player_level=10)}
         self.assertEqual(remort_rank, {})
