@@ -430,7 +430,12 @@ class DevResearchAndPhaseTransitionTests(unittest.TestCase):
                 self.assertTrue(reopened.is_mudlet_gameplay_locked())
                 self.assertEqual(reopened.get_diagnostics()["mudlet_gameplay_locked"], True)
                 self.assertEqual(check_dev_research_readiness(reopened, env={})["reason"], "disabled_by_gameplay_mode")
-                self.assertEqual(len(reopened.db.get_help_archive_entries("RECALL")), 1)
+                reopened_recall = reopened.db.get_help_archive_entries("RECALL")
+                # Both the stale repository snapshot and the refreshed live
+                # server body are intentionally retained across restart.
+                self.assertGreaterEqual(len(reopened_recall), 2)
+                self.assertTrue(any("STALE REPOSITORY COPY" in e["body_plain"] for e in reopened_recall))
+                self.assertTrue(any("\\x1b[1;36mSyntax: recall\\x1b[0m" in e["body_raw_ansi"] for e in reopened_recall))
                 self.assertEqual(len(reopened.db.list_research_experiments()), 1)
                 eff = reopened.world_intel.get_effective_fact("area", "Town of Myrlith", "verified_start")
                 self.assertEqual(eff["effective_value"], True)
