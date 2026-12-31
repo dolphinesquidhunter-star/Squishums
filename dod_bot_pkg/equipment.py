@@ -3325,7 +3325,7 @@ class EquipmentManager:
         already_in_inventory: bool = False,
         from_corpse: Optional[bool] = None,
     ) -> dict[str, Any]:
-        """When safe, pick up loot (trying `get <kw> corpse` first for corpse drops) and identify it."""
+        """When safe, pick up loot (trying `get <kw> corpse` first only when the caller confirms a corpse source) and identify it."""
         st = self.db.get_character_state()
         if st.get("in_combat"):
             return {"picked_up": False, "identified": False, "reason": "in_combat"}
@@ -3340,7 +3340,7 @@ class EquipmentManager:
         kw = self.derive_item_keyword(item_name_or_kw)
         r_key = room_key or st.get("room_key")
         picked = already_in_inventory
-        corpse_first = bool(mob_name) if from_corpse is None else bool(from_corpse)
+        corpse_first = bool(from_corpse)
         if not already_in_inventory:
             if corpse_first:
                 try:
