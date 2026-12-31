@@ -1511,6 +1511,19 @@ class BotOrchestrator:
             "supplies_restock",
         }
         if plan is None or plan.task_type == "idle":
+            idle_recovery_needed = False
+            if self.supervisor is not None:
+                try:
+                    idle_recovery_needed = bool(
+                        self.supervisor.mode in ("BLOCKED", "RECOVERING")
+                        or self.supervisor.evaluate_recovery_needed(player_state).get("needs_recovery")
+                    )
+                except Exception:
+                    idle_recovery_needed = True
+            if not idle_recovery_needed:
+                starter_action = await self._run_starter_room_equipment_action(player_state)
+                if starter_action is not None:
+                    return starter_action
             if self.supervisor is not None and self.supervisor.mode == "BLOCKED":
                 cur_area = str(player_state.get("room_area") or "").strip().lower()
                 blk_area = str(getattr(self.supervisor, "_blocked_area", "") or "").strip().lower()
