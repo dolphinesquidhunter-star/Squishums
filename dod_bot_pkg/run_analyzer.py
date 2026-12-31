@@ -618,7 +618,7 @@ class RunAnalyzer:
                 eff_observed = int(latest_combat_d.get("damage_taken") or 0)
 
         room_row = self.db.get_room(eff_rkey) if eff_rkey else None
-        entry_ctx = self.db.get_kv("last_room_entry")
+        entry_ctx = self.db.get_class_kv("last_room_entry")
 
         # Determine root cause cleanly in strict priority order
         flee_cmd_failed = any(
