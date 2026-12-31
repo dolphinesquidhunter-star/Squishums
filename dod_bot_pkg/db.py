@@ -3627,6 +3627,7 @@ class BotDatabase:
             self._migrate_mob_encounters_columns()
             self._migrate_mob_spawns_columns()
             self._migrate_character_xp_metrics()
+            self._migrate_character_progression_metrics()
             self._migrate_knowledge_tables()
             self._migrate_discovery_tables()
             self._ensure_search_fts()
@@ -4214,6 +4215,58 @@ class BotDatabase:
             "CREATE INDEX IF NOT EXISTS idx_perf_metrics_character "
             "ON perf_metrics(char_key, metric_type, area)"
         )
+
+    def _migrate_character_progression_metrics(self) -> None:
+        """Keep combat, quest, zone, level-curve and learning records character-local."""
+        for table in ("combat_logs", "quest_completion_logs", "learning_snapshots"):
+            existing = {
+                row["name"] for row in self.conn.execute(f"PRAGMA table_info({table})").fetchall()
+            }
+            if "char_key" not in existing:
+                self.conn.execute(f"ALTER TABLE {table} ADD COLUMN char_key TEXT")
+        self.conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS zone_metrics_by_character (
+                char_key TEXT NOT NULL,
+                area TEXT NOT NULL,
+                kills INTEGER NOT NULL DEFAULT 0,
+                deaths INTEGER NOT NULL DEFAULT 0,
+                total_xp INTEGER NOT NULL DEFAULT 0,
+                total_time_sec REAL NOT NULL DEFAULT 0.0,
+                total_resource_used INTEGER NOT NULL DEFAULT 0,
+                waste_events INTEGER NOT NULL DEFAULT 0,
+                xp_per_hour REAL NOT NULL DEFAULT 0.0,
+                recent_xp_per_hour REAL NOT NULL DEFAULT 0.0,
+                trend REAL NOT NULL DEFAULT 0.0,
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY(char_key, area)
+            )
+            """
+        )
+        self.conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS level_xp_curve_by_character (
+                char_key TEXT NOT NULL,
+                level INTEGER NOT NULL,
+                xp_needed INTEGER NOT NULL,
+                xp_cur_seen INTEGER,
+                xp_gained_total INTEGER NOT NULL DEFAULT 0,
+                observed_xp_per_hour REAL NOT NULL DEFAULT 0.0,
+                est_time_to_level_sec REAL,
+                best_zone TEXT,
+                is_bottleneck INTEGER NOT NULL DEFAULT 0,
+                notes TEXT,
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY(char_key, level)
+            )
+            """
+        )
+        for table, index in (
+            ("combat_logs", "idx_combat_logs_character"),
+            ("quest_completion_logs", "idx_quest_logs_character"),
+            ("learning_snapshots", "idx_learning_snapshots_character"),
+        ):
+            self.conn.execute(f"CREATE INDEX IF NOT EXISTS {index} ON {table}(char_key, id)")
 
     def _migrate_mob_spawns_columns(self) -> None:
         existing = {
@@ -9551,50 +9604,64 @@ class BotDatabase:
         result: str,
         notes: Optional[str] = None,
     ) -> int:
-        cur = self.conn.execute(
-            """
-            INSERT INTO combat_logs (
-                ts, mob_name, room_key, room_vnum, area, actions_json,
-                damage_dealt_events, damage_taken, resource_type, resource_used,
-                resource_gained, time_to_kill_sec, rounds, xp_gained, result, notes
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                utc_now_iso(),
-                mob_name,
-                room_key,
-                room_vnum,
-                area,
-                json.dumps(actions),
-                damage_dealt_events,
-                damage_taken,
-                resource_type,
-                resource_used,
-                resource_gained,
-                time_to_kill_sec,
-                rounds,
-                xp_gained,
-                result,
-                notes,
-            ),
+        state = self.get_character_state()
+        char_name = str(state.get("char_name") or "").strip()
+        char_key = char_name.lower() if char_name else "__unassigned__"
+        columns = {
+            row["name"] for row in self.conn.execute("PRAGMA table_info(combat_logs)").fetchall()
+        }
+        values = (
+            utc_now_iso(), mob_name, room_key, room_vnum, area, json.dumps(actions),
+            damage_dealt_events, damage_taken, resource_type, resource_used,
+            resource_gained, time_to_kill_sec, rounds, xp_gained, result, notes,
         )
+        if "char_key" in columns:
+            cur = self.conn.execute(
+                """
+                INSERT INTO combat_logs (
+                    ts, mob_name, room_key, room_vnum, area, actions_json,
+                    damage_dealt_events, damage_taken, resource_type, resource_used,
+                    resource_gained, time_to_kill_sec, rounds, xp_gained, result, notes, char_key
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (*values, char_key),
+            )
+        else:
+            cur = self.conn.execute(
+                """
+                INSERT INTO combat_logs (
+                    ts, mob_name, room_key, room_vnum, area, actions_json,
+                    damage_dealt_events, damage_taken, resource_type, resource_used,
+                    resource_gained, time_to_kill_sec, rounds, xp_gained, result, notes
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                values,
+            )
         self.conn.commit()
         return int(cur.lastrowid)
 
     def get_combat_logs(
         self, mob_name: Optional[str] = None, limit: Optional[int] = None
     ) -> list[dict[str, Any]]:
+        columns = {
+            row["name"] for row in self.conn.execute("PRAGMA table_info(combat_logs)").fetchall()
+        }
+        if "char_key" not in columns:
+            return []
+        state = self.get_character_state()
+        char_name = str(state.get("char_name") or "").strip()
+        char_key = char_name.lower() if char_name else "__unassigned__"
+        clauses = ["char_key = ?"]
+        params: list[Any] = [char_key]
         if mob_name:
-            sql = "SELECT * FROM combat_logs WHERE mob_name = ? ORDER BY id ASC"
-            params: tuple[Any, ...] = (mob_name,)
-        else:
-            sql = "SELECT * FROM combat_logs ORDER BY id ASC"
-            params = ()
+            clauses.append("mob_name = ?")
+            params.append(mob_name)
+        sql = "SELECT * FROM combat_logs WHERE " + " AND ".join(clauses) + " ORDER BY id ASC"
         if limit is not None:
             sql += " LIMIT ?"
-            params = (*params, int(limit))
-        rows = self.conn.execute(sql, params).fetchall()
-        return [dict(r) for r in rows]
+            params.append(int(limit))
+        rows = self.conn.execute(sql, tuple(params)).fetchall()
+        return [dict(row) for row in rows]
 
     def record_variety_cycle(
         self,
@@ -10216,13 +10283,22 @@ class BotDatabase:
         recent_xp_per_hour: float,
         trend: float,
     ) -> None:
+        table = self.conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='zone_metrics_by_character'"
+        ).fetchone()
+        if not table:
+            return
+        state = self.get_character_state()
+        char_name = str(state.get("char_name") or "").strip()
+        char_key = char_name.lower() if char_name else "__unassigned__"
         self.conn.execute(
             """
-            INSERT INTO zone_metrics (
-                area, kills, deaths, total_xp, total_time_sec, total_resource_used,
-                waste_events, xp_per_hour, recent_xp_per_hour, trend, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(area) DO UPDATE SET
+            INSERT INTO zone_metrics_by_character (
+                char_key, area, kills, deaths, total_xp, total_time_sec,
+                total_resource_used, waste_events, xp_per_hour,
+                recent_xp_per_hour, trend, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(char_key, area) DO UPDATE SET
                 kills = excluded.kills,
                 deaths = excluded.deaths,
                 total_xp = excluded.total_xp,
@@ -10235,31 +10311,40 @@ class BotDatabase:
                 updated_at = excluded.updated_at
             """,
             (
-                area.strip(),
-                int(kills),
-                int(deaths),
-                int(total_xp),
-                float(total_time_sec),
-                int(total_resource_used),
-                int(waste_events),
-                float(xp_per_hour),
-                float(recent_xp_per_hour),
-                float(trend),
-                utc_now_iso(),
+                char_key, area.strip(), int(kills), int(deaths), int(total_xp),
+                float(total_time_sec), int(total_resource_used), int(waste_events),
+                float(xp_per_hour), float(recent_xp_per_hour), float(trend), utc_now_iso(),
             ),
         )
         self.conn.commit()
 
     def get_zone_metrics(self, area: Optional[str] = None) -> list[dict[str, Any]]:
+        table = self.conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='zone_metrics_by_character'"
+        ).fetchone()
+        if not table:
+            return []
+        state = self.get_character_state()
+        char_name = str(state.get("char_name") or "").strip()
+        char_key = char_name.lower() if char_name else "__unassigned__"
         if area is not None:
             rows = self.conn.execute(
-                "SELECT * FROM zone_metrics WHERE LOWER(area) = LOWER(?)", (area.strip(),)
+                """
+                SELECT * FROM zone_metrics_by_character
+                WHERE char_key = ? AND LOWER(area) = LOWER(?)
+                """,
+                (char_key, area.strip()),
             ).fetchall()
         else:
             rows = self.conn.execute(
-                "SELECT * FROM zone_metrics ORDER BY recent_xp_per_hour DESC, xp_per_hour DESC"
+                """
+                SELECT * FROM zone_metrics_by_character
+                WHERE char_key = ?
+                ORDER BY recent_xp_per_hour DESC, xp_per_hour DESC
+                """,
+                (char_key,),
             ).fetchall()
-        return [dict(r) for r in rows]
+        return [dict(row) for row in rows]
 
     def insert_learning_snapshot(
         self,
@@ -10272,31 +10357,133 @@ class BotDatabase:
         gear_score: float,
         trend: float,
     ) -> int:
-        cur = self.conn.execute(
-            """
-            INSERT INTO learning_snapshots (
-                ts, area, xp_per_hour, deaths, waste_events, practice_pct_avg, gear_score, trend
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                utc_now_iso(),
-                area,
-                float(xp_per_hour),
-                int(deaths),
-                int(waste_events),
-                float(practice_pct_avg),
-                float(gear_score),
-                float(trend),
-            ),
+        state = self.get_character_state()
+        char_name = str(state.get("char_name") or "").strip()
+        char_key = char_name.lower() if char_name else "__unassigned__"
+        columns = {
+            row["name"] for row in self.conn.execute("PRAGMA table_info(learning_snapshots)").fetchall()
+        }
+        values = (
+            utc_now_iso(), area, float(xp_per_hour), int(deaths), int(waste_events),
+            float(practice_pct_avg), float(gear_score), float(trend),
         )
+        if "char_key" in columns:
+            cur = self.conn.execute(
+                """
+                INSERT INTO learning_snapshots (
+                    ts, area, xp_per_hour, deaths, waste_events, practice_pct_avg, gear_score, trend, char_key
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (*values, char_key),
+            )
+        else:
+            cur = self.conn.execute(
+                """
+                INSERT INTO learning_snapshots (
+                    ts, area, xp_per_hour, deaths, waste_events, practice_pct_avg, gear_score, trend
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                values,
+            )
         self.conn.commit()
         return int(cur.lastrowid)
 
     def get_learning_snapshots(self, limit: int = 50) -> list[dict[str, Any]]:
+        columns = {
+            row["name"] for row in self.conn.execute("PRAGMA table_info(learning_snapshots)").fetchall()
+        }
+        if "char_key" not in columns:
+            return []
+        state = self.get_character_state()
+        char_name = str(state.get("char_name") or "").strip()
+        char_key = char_name.lower() if char_name else "__unassigned__"
         rows = self.conn.execute(
-            "SELECT * FROM learning_snapshots ORDER BY id DESC LIMIT ?", (int(limit),)
+            """
+            SELECT * FROM learning_snapshots
+            WHERE char_key = ? ORDER BY id DESC LIMIT ?
+            """,
+            (char_key, int(limit)),
         ).fetchall()
-        return [dict(r) for r in rows]
+        return [dict(row) for row in rows]
+
+    def upsert_level_xp_curve(
+        self,
+        *,
+        level: int,
+        xp_needed: int,
+        xp_cur_seen: Optional[int] = None,
+        xp_gained_total: Optional[int] = None,
+        observed_xp_per_hour: Optional[float] = None,
+        est_time_to_level_sec: Optional[float] = None,
+        best_zone: Optional[str] = None,
+        is_bottleneck: Optional[bool] = None,
+        notes: Optional[str] = None,
+    ) -> None:
+        table = self.conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='level_xp_curve_by_character'"
+        ).fetchone()
+        if not table:
+            return
+        state = self.get_character_state()
+        char_name = str(state.get("char_name") or "").strip()
+        char_key = char_name.lower() if char_name else "__unassigned__"
+        existing = self.conn.execute(
+            """
+            SELECT * FROM level_xp_curve_by_character
+            WHERE char_key = ? AND level = ?
+            """,
+            (char_key, int(level)),
+        ).fetchone()
+        ex_dict = dict(existing) if existing else {}
+        gained = int(xp_gained_total) if xp_gained_total is not None else int(ex_dict.get("xp_gained_total") or 0)
+        obs_xphr = float(observed_xp_per_hour) if observed_xp_per_hour is not None else float(ex_dict.get("observed_xp_per_hour") or 0.0)
+        bottleneck_val = (1 if is_bottleneck else 0) if is_bottleneck is not None else int(ex_dict.get("is_bottleneck") or 0)
+        self.conn.execute(
+            """
+            INSERT INTO level_xp_curve_by_character (
+                char_key, level, xp_needed, xp_cur_seen, xp_gained_total,
+                observed_xp_per_hour, est_time_to_level_sec, best_zone,
+                is_bottleneck, notes, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(char_key, level) DO UPDATE SET
+                xp_needed = MAX(level_xp_curve_by_character.xp_needed, excluded.xp_needed),
+                xp_cur_seen = COALESCE(excluded.xp_cur_seen, level_xp_curve_by_character.xp_cur_seen),
+                xp_gained_total = excluded.xp_gained_total,
+                observed_xp_per_hour = CASE
+                    WHEN excluded.observed_xp_per_hour > 0 THEN excluded.observed_xp_per_hour
+                    ELSE level_xp_curve_by_character.observed_xp_per_hour
+                END,
+                est_time_to_level_sec = COALESCE(excluded.est_time_to_level_sec, level_xp_curve_by_character.est_time_to_level_sec),
+                best_zone = COALESCE(excluded.best_zone, level_xp_curve_by_character.best_zone),
+                is_bottleneck = excluded.is_bottleneck,
+                notes = COALESCE(excluded.notes, level_xp_curve_by_character.notes),
+                updated_at = excluded.updated_at
+            """,
+            (
+                char_key, int(level), int(xp_needed), xp_cur_seen, gained, round(obs_xphr, 2),
+                round(float(est_time_to_level_sec), 2) if est_time_to_level_sec is not None else None,
+                best_zone, bottleneck_val, notes, utc_now_iso(),
+            ),
+        )
+        self.conn.commit()
+
+    def get_level_xp_curve(self) -> list[dict[str, Any]]:
+        table = self.conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='level_xp_curve_by_character'"
+        ).fetchone()
+        if not table:
+            return []
+        state = self.get_character_state()
+        char_name = str(state.get("char_name") or "").strip()
+        char_key = char_name.lower() if char_name else "__unassigned__"
+        rows = self.conn.execute(
+            """
+            SELECT * FROM level_xp_curve_by_character
+            WHERE char_key = ? ORDER BY level ASC
+            """,
+            (char_key,),
+        ).fetchall()
+        return [dict(row) for row in rows]
 
     # ------------------------------------------------------------------
     # Help-derived Quest Catalog, Rating Scale & Riddle Bank
@@ -10773,23 +10960,37 @@ class BotDatabase:
     ) -> int:
         now = utc_now_iso()
         dur = max(1.0, float(duration_sec))
-        cur = self.conn.execute(
-            """
-            INSERT INTO quest_completion_logs (
-                ts, quest_name, area, xp_gained, qp_gained, gold_gained, duration_sec, rewards_text
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                now,
-                quest_name.strip(),
-                area,
-                int(xp_gained),
-                int(qp_gained),
-                int(gold_gained),
-                dur,
-                rewards_text,
-            ),
-        )
+        state = self.get_character_state()
+        char_name = str(state.get("char_name") or "").strip()
+        char_key = char_name.lower() if char_name else "__unassigned__"
+        columns = {
+            row["name"] for row in self.conn.execute("PRAGMA table_info(quest_completion_logs)").fetchall()
+        }
+        if "char_key" in columns:
+            cur = self.conn.execute(
+                """
+                INSERT INTO quest_completion_logs (
+                    ts, quest_name, area, xp_gained, qp_gained, gold_gained, duration_sec, rewards_text, char_key
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    now, quest_name.strip(), area, int(xp_gained), int(qp_gained),
+                    int(gold_gained), dur, rewards_text, char_key,
+                ),
+            )
+        else:
+            # Preserve the legacy reward record without treating it as character-local.
+            cur = self.conn.execute(
+                """
+                INSERT INTO quest_completion_logs (
+                    ts, quest_name, area, xp_gained, qp_gained, gold_gained, duration_sec, rewards_text
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    now, quest_name.strip(), area, int(xp_gained), int(qp_gained),
+                    int(gold_gained), dur, rewards_text,
+                ),
+            )
         self.conn.execute(
             """
             UPDATE quests
@@ -10806,8 +11007,17 @@ class BotDatabase:
         return int(cur.lastrowid)
 
     def get_quest_completion_logs(self) -> list[dict[str, Any]]:
+        columns = {
+            row["name"] for row in self.conn.execute("PRAGMA table_info(quest_completion_logs)").fetchall()
+        }
+        if "char_key" not in columns:
+            return []
+        state = self.get_character_state()
+        char_name = str(state.get("char_name") or "").strip()
+        char_key = char_name.lower() if char_name else "__unassigned__"
         rows = self.conn.execute(
-            "SELECT * FROM quest_completion_logs ORDER BY id ASC"
+            "SELECT * FROM quest_completion_logs WHERE char_key = ? ORDER BY id ASC",
+            (char_key,),
         ).fetchall()
         return [dict(r) for r in rows]
 

@@ -663,10 +663,9 @@ class LearningEngine:
         self.refresh_zone_metrics()
         travel_by_area, rest_by_area = self._perf_totals_by_area()
         gold_by_area: dict[str, int] = {}
-        for row in self.db.conn.execute(
-            "SELECT COALESCE(area, 'Unknown Area') AS area_name, COALESCE(SUM(gold_gained), 0) AS g FROM quest_completion_logs GROUP BY COALESCE(area, 'Unknown Area')"
-        ).fetchall():
-            gold_by_area[str(row["area_name"]).strip().lower()] = int(row["g"] or 0)
+        for row in self.db.get_quest_completion_logs():
+            area_key = str(row.get("area") or "Unknown Area").strip().lower()
+            gold_by_area[area_key] = gold_by_area.get(area_key, 0) + int(row.get("gold_gained") or 0)
 
         scores: dict[str, float] = {}
         for zm in self.db.get_zone_metrics():
@@ -1081,9 +1080,10 @@ class LearningEngine:
         """Estimate time-to-level per safe zone from XP/min rankings and zone_metrics."""
         needed = xp_needed
         if needed is None:
-            row = self.db.conn.execute(
-                "SELECT xp_needed FROM level_xp_curve WHERE level = ?", (int(level),)
-            ).fetchone()
+            row = next(
+                (item for item in self.db.get_level_xp_curve() if int(item["level"]) == int(level)),
+                None,
+            )
             if row:
                 needed = int(row["xp_needed"])
             else:
