@@ -396,9 +396,14 @@ def persist_starter_identify_facts(db: BotDatabase, item_key: str, item_name: st
         'UPDATE items SET item_type=?, wear_location=?, special_properties=?, weight=?, value=0, level=1, needs_review=0, review_reason=NULL WHERE item_key=?',
         (item_type, slot, extras.get('special_properties'), weight, item_key),
     )
+    # Identify output is authoritative for these seeded items. Replace prior
+    # observations rather than INSERT OR IGNORE: item_stats is unique on the
+    # full (item_key, label, value) triple, so IGNORE would preserve stale or
+    # contradictory values under the same label.
+    db.conn.execute('DELETE FROM item_stats WHERE item_key=?', (item_key,))
     stats = [(key, str(value)) for key, value in extras.items() if key != 'special_properties'] + [('armor class', str(armor))]
     for label, value in stats:
-        db.conn.execute('INSERT OR IGNORE INTO item_stats (item_key, stat_label, stat_value) VALUES (?, ?, ?)', (item_key, label, value))
+        db.conn.execute('INSERT INTO item_stats (item_key, stat_label, stat_value) VALUES (?, ?, ?)', (item_key, label, value))
     db.conn.commit()
     return True
 
