@@ -14150,6 +14150,9 @@ class BotDatabase:
                 utc_epoch=epoch,
                 ts=iso_ts,
                 observation_source="legacy_migration",
+                # Legacy rows have no trustworthy character/class provenance.
+                # Never claim them for whichever character is active at startup.
+                attribute_to_current_character=False,
                 player_level=rd.get("player_level"),
                 player_max_hp=rd.get("player_max_hp"),
                 gear_score=rd.get("gear_score"),
