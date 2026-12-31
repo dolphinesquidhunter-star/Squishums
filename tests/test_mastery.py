@@ -421,6 +421,11 @@ class TestCompletionistMastery(unittest.TestCase):
         self.assertEqual(len(after_snaps), len(before_snaps))
         self.assertIsNotNone(self.db.get_kv("mastery_metrics"))
 
+        # A remort class starts with no first-class personal kill-coverage credit.
+        self.db.update_character_vitals(class_name="Ranger", level=1)
+        remort_metrics = mastery.compute_mastery_metrics()
+        self.assertEqual(remort_metrics["mobs_with_3plus_kills"], 0)
+
     def test_survival_gates_still_beat_endgame_and_midlevel_fallback_works(self) -> None:
         r_town = self.db.upsert_room(1000, "Sunvale Plaza", "Sunvale", visited=True)
         self.db.upsert_shop("Old Alchemist", r_town, 1000, "Sunvale", raw_list_text="")
