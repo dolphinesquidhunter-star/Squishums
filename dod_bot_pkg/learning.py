@@ -287,9 +287,11 @@ class LearningEngine:
         rest_by_area: dict[str, float] = {}
         state = self.db.get_character_state()
         char_name = str(state.get("char_name") or "").strip()
-        char_key = char_name.lower() if char_name else "__unassigned__"
         class_name = str(state.get("class_name") or "").strip()
-        class_key = class_name.lower() if class_name else "__unassigned__"
+        if not char_name or not class_name:
+            return travel_by_area, rest_by_area
+        char_key = char_name.lower()
+        class_key = class_name.lower()
         columns = {
             row["name"]
             for row in self.db.conn.execute("PRAGMA table_info(perf_metrics)").fetchall()
@@ -350,9 +352,11 @@ class LearningEngine:
         """Rank mobs by avg_xp / (avg_ttk + travel_share + rest_share) with repeat-kill penalty."""
         st_now = self.db.get_character_state()
         char_name = str(st_now.get("char_name") or "").strip()
-        char_key = char_name.lower() if char_name else "__unassigned__"
         class_name = str(st_now.get("class_name") or "").strip()
-        class_key = class_name.lower() if class_name else "__unassigned__"
+        if not char_name or not class_name:
+            return []
+        char_key = char_name.lower()
+        class_key = class_name.lower()
         effective_level = int(player_level if player_level is not None else (st_now.get("level") or 1))
         columns = {
             row["name"]
@@ -498,9 +502,11 @@ class LearningEngine:
         align_kv = self.db.get_kv("mob_align_deltas") or {}
         state = self.db.get_character_state()
         char_name = str(state.get("char_name") or "").strip()
-        char_key = char_name.lower() if char_name else "__unassigned__"
         class_name = str(state.get("class_name") or "").strip()
-        class_key = class_name.lower() if class_name else "__unassigned__"
+        if not char_name or not class_name:
+            return []
+        char_key = char_name.lower()
+        class_key = class_name.lower()
         level = int(player_level if player_level is not None else (state.get("level") or 1))
         columns = {
             row["name"] for row in self.db.conn.execute("PRAGMA table_info(kill_history)").fetchall()
@@ -556,9 +562,11 @@ class LearningEngine:
         """Rank zones by positive XP over all observed combat time for this character/class/level."""
         st = self.db.get_character_state()
         char_name = str(st.get("char_name") or "").strip()
-        char_key = char_name.lower() if char_name else "__unassigned__"
         class_name = str(st.get("class_name") or "").strip()
-        class_key = class_name.lower() if class_name else "__unassigned__"
+        if not char_name or not class_name:
+            return []
+        char_key = char_name.lower()
+        class_key = class_name.lower()
         effective_level = int(player_level if player_level is not None else (st.get("level") or 1))
         columns = {
             row["name"]
