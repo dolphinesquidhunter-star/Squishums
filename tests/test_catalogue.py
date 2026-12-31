@@ -295,3 +295,43 @@ class TestCatalogue(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+    def test_lowest_coverage_sweep_respects_area_level_requirements(self) -> None:
+        gate = CommandGate(self.db, lambda c: asyncio.sleep(0, result=[]), clock=self.clock)
+        surv = SurvivalPlanner(self.db, gate, clock=self.clock)
+        cat = CatalogueManager(self.db, gate, surv, clock=self.clock)
+        self.db.upsert_area(
+            "Hobgoblin Keep",
+            "LevelRange=1-5; Rec=1-5",
+            rec_min_level=1,
+            rec_max_level=5,
+        )
+        self.db.upsert_area(
+            "Abandoned City of Calis",
+            "LevelRange=20-30; Rec=20-30",
+            rec_min_level=20,
+            rec_max_level=30,
+        )
+        self.db.upsert_area_ladder(
+            "Ashen Highlands",
+            min_level=15,
+            max_level=25,
+            source="verified_test",
+            verified=True,
+        )
+        cat.refresh_catalogue_coverage = lambda **kwargs: {
+            "areas": [
+                {"area": "Abandoned City of Calis", "kills_logged": 0, "mobs_with_drops_logged": 0, "items_known": 0, "mobs_known": 2},
+                {"area": "Ashen Highlands", "kills_logged": 0, "mobs_with_drops_logged": 0, "items_known": 0, "mobs_known": 2},
+                {"area": "Hobgoblin Keep", "kills_logged": 1, "mobs_with_drops_logged": 0, "items_known": 1, "mobs_known": 2},
+                {"area": "Unrated Frontier", "kills_logged": 2, "mobs_with_drops_logged": 0, "items_known": 1, "mobs_known": 2},
+            ]
+        }
+
+        selected = cat.get_lowest_coverage_areas(level=2, exclude_danger=True, limit=10)
+        selected_names = {row["area"] for row in selected}
+        self.assertNotIn("Abandoned City of Calis", selected_names)
+        self.assertNotIn("Ashen Highlands", selected_names)
+        self.assertIn("Hobgoblin Keep", selected_names)
+        self.assertIn("Unrated Frontier", selected_names)
+
