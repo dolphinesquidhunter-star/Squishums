@@ -2242,7 +2242,7 @@ class EquipmentManager:
 
         snapshot = self.parse_inventory_output(res.lines)
         target = strip_ansi(item_name or "").lower()
-        target = re.sub(r"^\\s*(?:a|an|the|some)\\s+", "", target)
+        target = re.sub(r"^\s*(?:a|an|the|some)\s+", "", target)
         target_tokens = [
             token for token in re.findall(r"[a-z0-9]+", target)
             if token not in {"a", "an", "the", "some", "of", "and"}
@@ -2268,8 +2268,8 @@ class EquipmentManager:
 
         def matches(line: str) -> bool:
             if len(target_tokens) >= 2:
-                return all(re.search(rf"\\b{re.escape(token)}\\b", line) for token in target_tokens)
-            return bool(keyword and re.search(rf"\\b{re.escape(keyword)}\\b", line))
+                return all(re.search(rf"\b{re.escape(token)}\b", line) for token in target_tokens)
+            return bool(keyword and re.search(rf"\b{re.escape(keyword)}\b", line))
 
         found = any(matches(line) for line in fresh_item_lines)
         return {
