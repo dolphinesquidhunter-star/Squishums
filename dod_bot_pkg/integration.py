@@ -476,10 +476,10 @@ class BotIntegrationHub:
             elif result in ("fled", "death"):
                 # Clear active_hunt_target if we had to flee or died against it
                 if db is not None:
-                    cur_ht = str(db.get_kv("active_hunt_target") or "").strip().lower()
+                    cur_ht = str(db.get_class_kv("active_hunt_target") or "").strip().lower()
                     if cur_ht and (cur_ht == mob_name.lower() or cur_ht in mob_name.lower()):
-                        db.set_kv("active_hunt_target", None)
-                        db.set_kv("active_hunt_keyword", None)
+                        db.set_class_kv("active_hunt_target", None)
+                        db.set_class_kv("active_hunt_keyword", None)
 
         quests = getattr(self.brain, "quests", None)
         if quests is not None and result == "victory" and mob_name:
@@ -513,8 +513,8 @@ class BotIntegrationHub:
         db = getattr(self.brain, "db", None)
         st = db.get_character_state() if db is not None else {}
         if db is not None:
-            db.set_kv("active_hunt_target", None)
-            db.set_kv("active_hunt_keyword", None)
+            db.set_class_kv("active_hunt_target", None)
+            db.set_class_kv("active_hunt_keyword", None)
             db.set_kv("active_buffs", [])
             db.set_kv("active_debuffs", [])
         survival = getattr(self.brain, "survival", None)
@@ -615,8 +615,8 @@ class BotIntegrationHub:
         if fix_act == "rescan_room_and_pick_another_target":
             db = getattr(self.brain, "db", None)
             if db is not None:
-                db.set_kv("active_hunt_target", None)
-                db.set_kv("active_hunt_keyword", None)
+                db.set_class_kv("active_hunt_target", None)
+                db.set_class_kv("active_hunt_keyword", None)
 
     def _on_action_failed(self, evt: IntegrationEvent) -> None:
         """Handle failure cleanly across Gate, LessonFixEngine, Supervisor without infinite loops."""
