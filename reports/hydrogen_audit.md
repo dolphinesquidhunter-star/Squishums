@@ -2644,3 +2644,23 @@ PR #55 head `eb668b6fc995834b4aa7a6ea0396a5448079b216` is four commits ahead of 
 - PRs #45, #49, #52 and #44 are based on current `dawn-of-demise-world-knowledge` head `184b5137a134bfcd7b8026501d9e01af296d04b7`.
 
 Do not merge stacked PRs out of dependency order or treat successful CI on an obsolete base as integration proof.
+
+
+## Batch 57 — December 30, 2026: activate exact-head CI for character-isolation follow-up
+
+### CI coverage repair for PR #55
+
+PR #55 (`chatgpt/fail-closed-unassigned-combat-history-v3-20261230`) changed `dod_bot_pkg/db.py`, `dod_bot_pkg/orchestrator.py`, and the associated boss/orchestrator tests, but its existing offline functional workflow push filter did not include the PR #55 branch name. The workflow path filter already includes `dod_bot_pkg/db.py`, so the code changes were in scope but the branch itself would not trigger the workflow on push.
+
+**Repair:** Added the PR #55 branch to `.github/workflows/issue2-functional-tests.yml` push branches. New workflow-only commit: `445f51b0148a16ecd1e59ac5d4b1a8643ebbddf9`. PR #55 now points at this exact head; offline-integration run `52888448657` was queued at the time of this update. This change only enables verification; it does not establish that the tests pass.
+
+### Updated exact-head CI snapshot
+
+- PR #16 head `6739c439bf68413c49f25a23b5beb35072562eb1`: offline-integration completed successfully, run `52887692463`. This verifies the tests on PR #16's exact stale branch head, not integration with current PR #14.
+- PR #49 head `94f74d5bacd874c306cdf0ba64591b0e16ed88de`: TypeScript tests/typecheck/build passed; Python regression suite was still in progress, run `52887939260`.
+- PR #59 head `feabdabe3a8f12f7b38313bc7c8ad31105a49791`: offline-integration in progress, run `52888358635`.
+- PR #55 head `445f51b0148a16ecd1e59ac5d4b1a8643ebbddf9`: offline-integration queued, run `52888448657`.
+- PR #45 and PR #52 retain successful exact-head Python and TypeScript checks as recorded above.
+- PR #40 remains without exact-head CI visible and remains diverged from current PR #26.
+
+All test status claims are tied to the exact commit SHA shown. No offline check substitutes for live game evidence.
