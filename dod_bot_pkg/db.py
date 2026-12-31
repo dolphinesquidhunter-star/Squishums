@@ -15004,7 +15004,13 @@ class BotDatabase:
             if (
                 source_table
                 and str(existing["source_table"] or "") == str(source_table)
-                and str(existing["source_type"] or "") == clean_src_type
+                and (
+                    source_table != "cartobot_source_bundle"
+                    or (
+                        isinstance(metadata, dict)
+                        and bool(metadata.get("import_key"))
+                    )
+                )
             ):
                 old_meta = self._json_load_obj(existing["metadata_json"], {})
                 merged_meta = dict(old_meta) if isinstance(old_meta, dict) else {}
