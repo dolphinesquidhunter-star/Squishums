@@ -381,6 +381,7 @@ STARTER_CHEST_IDENTIFY_FACTS = {
     'a fine fur cloak': ('armor', 'about', 2, 1, {}),
     'a pair of soft leather boots': ('armor', 'feet', 1, 3, {'moves': 100, 'special_properties': 'magic'}),
     'a bracelet of defense': ('armor', 'wrist', 2, 2, {}),
+    'an iron bracer': ('armor', 'wrist', 2, 2, {}),
     'an iron breastplate': ('armor', 'body', 5, 2, {}),
     'the visor of hilorex': ('armor', 'eyes', 1, 2, {'intelligence': 1, 'wisdom': 1, 'special_properties': 'magic'}),
     'the eye of hilorex': ('light', 'light', 1, 0, {'save_vs_spell': -1, 'special_properties': 'glow magic'}),
