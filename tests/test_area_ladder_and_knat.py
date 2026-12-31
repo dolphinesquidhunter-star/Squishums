@@ -727,6 +727,7 @@ class TestAreaLadderAndKnatSurvey(unittest.TestCase):
         brain.db.close()
 
         stack = self._build_stack(transport)
+        self.db.set_kv("knat_survey_last_completed_ts", stack["knat"]._now_utc())
         orch = BotOrchestrator(
             db=self.db,
             gate=stack["gate"],
