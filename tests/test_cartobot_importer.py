@@ -24,7 +24,9 @@ from dod_bot_pkg.cartobot_importer import (
     query_imported_cartobot_knowledge,
     resolve_cartobot_bundle_path,
     split_bundle_sections,
-    supplement_sections_from_disk_cartobot,
+    SOURCE3_MANIFEST_NAME,
+    _verified_cartobot_3_sources,
+    cartobot_3_source_status,
 )
 from dod_bot_pkg.catalogue import CatalogueManager, parse_shop_list_output
 from dod_bot_pkg.command_gate import CommandGate
@@ -79,13 +81,20 @@ class TestCartobotSourceBundleImporter(unittest.TestCase):
 
     def test_01_bundle_section_splitting_and_ast_extraction(self) -> None:
         self.assertTrue(self.bundle_path.exists(), f"Bundle missing at {self.bundle_path}")
-        raw = self.bundle_path.read_text(encoding="utf-8", errors="replace")
-        sections = split_bundle_sections(raw)
-        self.assertIn("cartobot/dodbot.py", sections)
-        self.assertIn("cartobot/README.md", sections)
-        self.assertIn("cartobot/render_map.py", sections)
-        self.assertIn("cartobot/html_pages.py", sections)
-        self.assertIn("cartobot/quotes.py", sections)
+        if self.bundle_path.name == SOURCE3_MANIFEST_NAME:
+            verified = _verified_cartobot_3_sources()
+            self.assertIsNotNone(verified, "Cartobot (3) manifest must verify")
+            assert verified is not None
+            sections = verified[2]
+            self.assertEqual(set(sections), {"cartobot/dodbot.py", "cartobot/README.md"})
+        else:
+            raw = self.bundle_path.read_text(encoding="utf-8", errors="replace")
+            sections = split_bundle_sections(raw)
+            self.assertIn("cartobot/dodbot.py", sections)
+            self.assertIn("cartobot/README.md", sections)
+            self.assertIn("cartobot/render_map.py", sections)
+            self.assertIn("cartobot/html_pages.py", sections)
+            self.assertIn("cartobot/quotes.py", sections)
 
         dod_sec = sections["cartobot/dodbot.py"]
         ast_facts = extract_dodbot_ast_facts(
@@ -104,19 +113,28 @@ class TestCartobotSourceBundleImporter(unittest.TestCase):
         self.assertEqual(len(cconsts["Bot.EXP_PHRASES"]["value"]), 9)
         self.assertEqual(len(cconsts["Bot.STR_PHRASES"]["value"]), 9)
 
-    def test_authoritative_cartobot_source3_files_supplement_older_bundle(self) -> None:
-        raw = self.bundle_path.read_text(encoding="utf-8", errors="replace")
-        sections = split_bundle_sections(raw)
-        updated = supplement_sections_from_disk_cartobot(sections)
+    def test_authoritative_cartobot_source3_manifest_and_files_are_verified(self) -> None:
         root = Path(__file__).resolve().parents[1]
+        self.assertEqual(self.bundle_path.name, SOURCE3_MANIFEST_NAME)
+        status = cartobot_3_source_status()
+        self.assertTrue(status["cartobot_3_present"])
+        self.assertEqual(status["cartobot_3_status"], "present_as_extracted_sources")
 
-        # The checked-in source (3) files are newer and more complete than the
-        # embedded historical bundle. The importer must use them for extraction.
-        self.assertEqual(set(updated), {"cartobot/dodbot.py", "cartobot/README.md"})
-        for relpath in ("cartobot/dodbot.py", "cartobot/README.md"):
-            disk = (root / relpath).read_text(encoding="utf-8")
-            self.assertEqual(sections[relpath]["content"], disk)
-            self.assertEqual(sections[relpath]["line_count"], len(disk.splitlines()))
+        verified = _verified_cartobot_3_sources(root)
+        self.assertIsNotNone(verified, "Cartobot (3) manifest must verify")
+        assert verified is not None
+        manifest_path, manifest, sections = verified
+        self.assertEqual(manifest_path, self.bundle_path)
+        self.assertEqual(set(sections), {"cartobot/dodbot.py", "cartobot/README.md"})
+
+        for entry in manifest["files"]:
+            relpath = entry["path"]
+            raw = (root / relpath).read_bytes()
+            blob_sha = hashlib.sha1(f"blob {len(raw)}\\0".encode("ascii") + raw).hexdigest()
+            self.assertEqual(len(raw), entry["bytes"])
+            self.assertEqual(blob_sha, entry["git_blob_sha1"])
+            self.assertEqual(sections[relpath]["line_count"], entry["lines"])
+            self.assertEqual(sections[relpath]["content"].encode("utf-8"), raw)
 
     def test_02_idempotent_import_provenance_isolation_and_persistence(self) -> None:
         km = KnowledgeManager(self.db, clock=self.clock)
@@ -174,9 +192,7 @@ class TestCartobotSourceBundleImporter(unittest.TestCase):
         self.assertEqual(count_before, count_after)
 
         # Strict provenance isolation across all Cartobot claims
-        bundle_hash = hashlib.sha256(
-            self.bundle_path.read_text(encoding="utf-8", errors="replace").encode("utf-8", errors="replace")
-        ).hexdigest()
+        bundle_hash = imp1["bundle_hash"]
         all_cb = query_imported_cartobot_knowledge(self.db, limit=500)
         self.assertGreaterEqual(len(all_cb), 55)
         for c in all_cb:
