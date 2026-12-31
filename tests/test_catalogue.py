@@ -227,5 +227,71 @@ class TestCatalogue(unittest.TestCase):
         self.assertEqual(rows[1]["price"], 250)
 
 
+    def test_shop_listing_refresh_removes_missing_items_and_old_prices(self) -> None:
+        calls = 0
+
+        async def transport(cmd: str) -> list[str]:
+            nonlocal calls
+            if cmd != "list":
+                return []
+            calls += 1
+            if calls == 1:
+                return [
+                    "[Lv Price] Item",
+                    "[ 1 50 gold] a loaf of bread",
+                    "[ 1 2 copper] a waterskin",
+                ]
+            return [
+                "[Lv Price] Item",
+                "[ 1 60 gold] a loaf of bread",
+            ]
+
+        gate = CommandGate(self.db, transport, clock=self.clock)
+        cat = CatalogueManager(self.db, gate, SurvivalPlanner(self.db, gate, clock=self.clock))
+        first = asyncio.run(cat.catalogue_shop("Theodore Dobbins"))
+        self.assertEqual(first["count"], 2)
+        second = asyncio.run(cat.catalogue_shop("Theodore Dobbins"))
+        self.assertEqual(second["count"], 1)
+
+        rows = self.db.conn.execute(
+            "SELECT item_name, price FROM shop_items ORDER BY item_name, price"
+        ).fetchall()
+        self.assertEqual([(row["item_name"], row["price"]) for row in rows], [("a loaf of bread", 60)])
+
+    def test_partial_shop_listing_preserves_unparsed_prior_stock(self) -> None:
+        calls = 0
+
+        async def transport(cmd: str) -> list[str]:
+            nonlocal calls
+            if cmd != "list":
+                return []
+            calls += 1
+            if calls == 1:
+                return [
+                    "[Lv Price] Item",
+                    "[ 1 50 gold] a loaf of bread",
+                    "[ 1 2 copper] a waterskin",
+                ]
+            return [
+                "[Lv Price] Item",
+                "[ 1 60 gold] a loaf of bread",
+                "A strange stock line the parser does not understand.",
+            ]
+
+        gate = CommandGate(self.db, transport, clock=self.clock)
+        cat = CatalogueManager(self.db, gate, SurvivalPlanner(self.db, gate, clock=self.clock))
+        asyncio.run(cat.catalogue_shop("Theodore Dobbins"))
+        refreshed = asyncio.run(cat.catalogue_shop("Theodore Dobbins"))
+        self.assertEqual(refreshed["unknown_count"], 1)
+
+        rows = self.db.conn.execute(
+            "SELECT item_name, price FROM shop_items ORDER BY item_name, price"
+        ).fetchall()
+        self.assertEqual(
+            [(row["item_name"], row["price"]) for row in rows],
+            [("a loaf of bread", 50), ("a loaf of bread", 60), ("a waterskin", 2)],
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
