@@ -220,6 +220,9 @@ class TestCartobotSourceBundleImporter(unittest.TestCase):
         alignment = next(c for c in documented if c["subject"] == "victim alignment estimator")
         self.assertEqual(alignment["effects"]["divisor_when_abs_at_most_350"], 4)
         self.assertEqual(alignment["effects"]["divisor_when_abs_at_greater_350"], 20)
+        flood_guard = next(c for c in documented if c["subject"] == "server flood guard")
+        self.assertEqual(flood_guard["effects"]["repeat_trigger_count"], 10)
+        self.assertEqual(flood_guard["effects"]["repeat_delay_seconds"], 5)
         unverified = query_imported_cartobot_knowledge(self.db, origin="unverified")
         self.assertEqual(unverified, [], "source3 must not inherit source1-only unverified claims")
 
@@ -235,6 +238,9 @@ class TestCartobotSourceBundleImporter(unittest.TestCase):
         self.assertEqual(scribe["scroll of identify"], 20)
         self.assertEqual(scribe["scroll of return"], 23)
         self.assertEqual(scribe["scroll of flying"], 16)
+        hilorex = query_imported_cartobot_knowledge(self.db, category="service", vnum=1716)
+        self.assertEqual(len(hilorex), 1)
+        self.assertEqual(hilorex[0]["effects"]["food_cost_cp"], 1)
 
         # Confirm empirical baseline stayed empirical
         emp_count = self.db.conn.execute(
@@ -268,6 +274,19 @@ class TestCartobotSourceBundleImporter(unittest.TestCase):
         scotia_reopened = get_cartobot_avoid_advisory_for_vnum(self.db, 30010, player_level=53)
         self.assertEqual(len(scotia_reopened), 1)
         self.assertFalse(scotia_reopened[0]["advisory_active"])
+        jihad = query_imported_cartobot_knowledge(self.db, category="world_hazard", vnum=5631)
+        self.assertEqual(len(jihad), 1)
+        self.assertEqual(jihad[0]["effects"]["avoid_until_level"], 99)
+        self.assertTrue(get_cartobot_avoid_advisory_for_vnum(self.db, 5631, player_level=50)[0]["advisory_active"])
+        self.assertFalse(get_cartobot_avoid_advisory_for_vnum(self.db, 5631, player_level=101)[0]["advisory_active"])
+        sands = query_imported_cartobot_knowledge(self.db, category="world_hazard", vnum=6300)
+        self.assertEqual(len(sands), 1)
+        self.assertEqual(sands[0]["effects"]["effective_reopen_level"], 46)
+        self.assertTrue(get_cartobot_avoid_advisory_for_vnum(self.db, 6300, player_level=45)[0]["advisory_active"])
+        self.assertFalse(get_cartobot_avoid_advisory_for_vnum(self.db, 6300, player_level=46)[0]["advisory_active"])
+        crow_marsh = query_imported_cartobot_knowledge(self.db, category="world_hazard", vnum=21084)
+        self.assertEqual(len(crow_marsh), 1)
+        self.assertEqual(crow_marsh[0]["effects"]["avoid_until_level"], 999)
 
     def test_03_upgraded_runtime_parsers_and_evaluators(self) -> None:
         # 1. Native DoD shop list format (README L8258-8263)
