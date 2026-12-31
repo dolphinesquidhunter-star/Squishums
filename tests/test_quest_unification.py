@@ -500,6 +500,21 @@ class TestQuestUnification(unittest.TestCase):
         self.assertTrue(ambiguous["needs_review"])
         self.assertEqual(ambiguous["reason"], "known_answer_result_unconfirmed")
 
+        async def interrupted_transport(cmd: str) -> list[str]:
+            raise TimeoutError("response capture interrupted")
+
+        interrupted_gate = CommandGate(self.db, interrupted_transport, clock=self.clock)
+        interrupted_solver = RiddleSolver(self.db, interrupted_gate, pacing_delay_sec=0.0)
+        interrupted = asyncio.run(
+            interrupted_solver.solve_riddle("What rests beneath the moon?", source="Test")
+        )
+        self.assertFalse(interrupted["solved"])
+        self.assertTrue(interrupted["needs_review"])
+        self.assertEqual(
+            self.db.get_riddle("What rests beneath the moon?")["failed_answers_json"],
+            "[]",
+        )
+
 
 
 if __name__ == "__main__":
