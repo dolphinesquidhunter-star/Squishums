@@ -2986,8 +2986,8 @@ class ResearchProgressionController:
 
                     if pick_ok:
                         if target_kw == "active_combat":
-                            target_kw = str(self.brain.db.get_kv("active_hunt_keyword") or "mob")
-                            target_mob_name = str(self.brain.db.get_kv("active_hunt_target") or target_kw)
+                            target_kw = str(self.brain.db.get_class_kv("active_hunt_keyword") or "mob")
+                            target_mob_name = str(self.brain.db.get_class_kv("active_hunt_target") or target_kw)
                         rot = self.brain.skills.build_combat_rotation(class_name=cur_hunt_st.get("class_name"))
                         if not cur_hunt_st.get("in_combat") and rot.pre_combat_buffs:
                             aff_low = " ".join(str(x).lower() for x in (assessment.get("affects") or []))
