@@ -1,0 +1,76 @@
+name: Squishums Exhaustive Validation
+
+on:
+  push:
+    branches:
+      - diagnostics/live-telnet-probe-20261230
+    paths:
+      - "dod_bot_pkg/**"
+      - "tests/**"
+      - "scripts/**"
+      - "*.py"
+      - "*.ts"
+      - "*.tsx"
+      - "*.json"
+      - "*.yml"
+      - ".github/workflows/exhaustive-validation.yml"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "dod_bot_pkg/**"
+      - "tests/**"
+      - "scripts/**"
+      - "*.py"
+      - "*.ts"
+      - "*.tsx"
+      - "*.json"
+      - "*.yml"
+      - ".github/workflows/exhaustive-validation.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  python-full-suite:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Run every Python unittest
+        run: |
+          mkdir -p artifacts
+          set -o pipefail
+          python -m unittest discover -s tests -p 'test_*.py' -v 2>&1 | tee artifacts/python-unittest.log
+      - name: Run offline closed-loop replay scenarios
+        run: |
+          set -o pipefail
+          python -m dod_bot_pkg.replay_sim 2>&1 | tee artifacts/replay-sim.log
+      - name: Upload Python evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: squishums-exhaustive-python-evidence
+          path: artifacts/
+          if-no-files-found: warn
+          retention-days: 14
+
+  web-workbench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install web workbench dependencies
+        run: npm install --no-package-lock
+      - name: Run server operations tests
+        run: npx --yes tsx --test tests/serverOps.test.ts
+      - name: Type-check TypeScript
+        run: npm run lint
+      - name: Build production web workbench
+        run: npm run build
