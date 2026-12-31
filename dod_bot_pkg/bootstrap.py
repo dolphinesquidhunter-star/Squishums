@@ -512,6 +512,21 @@ class BootstrapManager:
         return r_key, title, combined, exits
 
     @staticmethod
+    def _live_exits_from_lines(lines: Optional[list[str]]) -> set[str]:
+        """Return only exits explicitly advertised by the current live room response."""
+        exits: set[str] = set()
+        for line in lines or []:
+            plain = strip_ansi(line).strip()
+            match = re.search(r"Exits:\\s*([^\\]]+)", plain, re.IGNORECASE)
+            if not match:
+                continue
+            for token in re.split(r"[\\s,]+", match.group(1).strip()):
+                direction = token.strip(".").lower()
+                if direction and direction != "none":
+                    exits.add(STANDARD_DIRS.get(direction, direction))
+        return exits
+
+    @staticmethod
     def _normalize_exits(exits: set[str]) -> set[str]:
         return {STANDARD_DIRS.get(str(e).strip().lower(), str(e).strip().lower()) for e in exits if str(e).strip()}
 
@@ -790,10 +805,11 @@ class BootstrapManager:
                 return {"step": "route_to_chest", "status": "failed", "reason": reason}
             direction, expected_room_key = path[0]
             direction = STANDARD_DIRS.get(str(direction).strip().lower(), str(direction).strip().lower())
-            if direction not in self._normalize_exits(exits):
+            live_exits = self._live_exits_from_lines(lines)
+            if direction not in live_exits:
                 reason = (
                     f"mapped_route_exit_not_live_verified:from='{title}' direction='{direction}' "
-                    f"(live_exits={sorted(self._normalize_exits(exits))})"
+                    f"(live_exits={sorted(live_exits)})"
                 )
                 self.db.upsert_bootstrap_step(
                     "route_to_chest", "failed", reason=reason, reply_text="\n".join(collected_replies)[:1000]
@@ -902,8 +918,9 @@ class BootstrapManager:
             return {"step": "move_to_smithy", "status": "failed", "reason": reason}
 
         if not self.is_smithy_room_match(title, text, exits):
-            if "northeast" not in exits:
-                reason = f"smithy_route_mismatch:no_verified_northeast_exit (exits={sorted(exits)})"
+            live_exits = self._live_exits_from_lines(lines)
+            if "northeast" not in live_exits:
+                reason = f"smithy_route_mismatch:no_live_northeast_exit (live_exits={sorted(live_exits)})"
                 self.db.upsert_bootstrap_step("move_to_smithy", "failed", reason=reason)
                 return {"step": "move_to_smithy", "status": "failed", "reason": reason}
             ok_m, m_lines = await self._move_and_capture("northeast")
