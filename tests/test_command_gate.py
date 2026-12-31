@@ -178,6 +178,28 @@ class TestCommandGate(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(sent, ["buy bread", "buy bread"])
             db.close()
 
+    async def test_unassigned_pending_guard_survives_identity_resolution(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            db = BotDatabase(os.path.join(tmp, "gate-unassigned.db"))
+            sent: list[str] = []
+
+            async def transport(cmd: str) -> list[str]:
+                sent.append(cmd)
+                return []
+
+            gate = CommandGate(db, transport)
+            with self.assertRaises(FailedActionError):
+                await gate.send("buy bread", respect_cooldown=False)
+
+            # Identity may only become available after login/score parsing. The
+            # unresolved command must remain blocked once the character is named.
+            db.update_character_vitals(char_name="Ayla", class_name="Cleric")
+            resolved_gate = CommandGate(db, transport)
+            with self.assertRaises(FailedActionError):
+                await resolved_gate.send("buy bread", respect_cooldown=False)
+            self.assertEqual(sent, ["buy bread"])
+            db.close()
+
     async def test_unconfirmed_guard_is_isolated_between_characters(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             db = BotDatabase(os.path.join(tmp, "gate-character.db"))
