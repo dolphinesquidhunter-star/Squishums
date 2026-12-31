@@ -2603,3 +2603,44 @@ The current `main` snapshot (`72ddf787c27bbef9844b00d9c3428a8aa763e851`) was ind
 Candidate search terms included `has completed`, `completed the quest`, `quest completed`, `questmaster congratulates`, `quest complete`, `congratulations`, and `quest points`. No candidate public announcement line was found in these five artifacts. The `egg.txt` matches for “Quest Points” were quest-catalog rating fields, not completion announcements; the other four files had no candidate matches.
 
 **Conclusion:** The passive public-completion observer remains unimplemented; do not invent a regex. The user-reported broadcast behavior is useful design evidence, but safe implementation still needs one exact server line showing the local character and quest identity. Until then, keep questmaster confirmation separate, ignore unrelated player broadcasts, and do not mark Issue #2 complete.
+
+
+## Batch 56 — December 30, 2026: PR stack divergence and clean HP-repair port
+
+### F-056-01 — PR #16 is not based on the current PR #14 head
+
+**Severity:** S1 Critical integration blocker | **Status:** Confirmed; do not merge PR #16 without reconciliation.
+
+The current PR #14 base branch `chatgpt/cartobot-index-runtime-bridge-pr11-20261230` is at `ab2abd2dfe95d9be3f7068e2d57629a87a4b2dd4`. PR #16's recorded base SHA is the older `b3e1b3202bbf15beb28f71dae3215fcc98d9ea71`. A direct GitHub compare of current PR #14 head to PR #16 head `6739c439bf68413c49f25a23b5beb35072562eb1` reports **diverged: PR #16 is 107 commits ahead and 62 commits behind**. The compare lists overlapping edits to area readiness, survival, mapper, combat, bosses, bootstrap, DB, orchestrator and related tests.
+
+This means the in-progress CI run on PR #16 verifies its stale snapshot, not a clean integration with the latest Cartobot runtime bridge. Do not assume the branch is safely mergeable. Preserve the broad safety repairs for a deliberate rebase/merge review; do not force-update the branch.
+
+**Clean port of the HP recovery repair:** The narrow F-053-01 fix was independently ported to a new branch based on the current PR #14 head:
+- Branch: `chatgpt/area-hp-telemetry-recovery-20261230`
+- Commit: `feabdabe3a8f12f7b38313bc7c8ad31105a49791`
+- PR #59: https://github.com/dolphinesquidhunter-star/Squishums/pull/59
+- Base SHA: `ab2abd2dfe95d9be3f7068e2d57629a87a4b2dd4`
+- Exact-head offline integration run `52888358635` was queued at the time of this update; PR mergeability was reported true.
+- Includes the action correction, both unknown-HP regression cases, and a workflow push-branch filter so the exact branch is tested.
+
+PR #59 is the cleanly stacked route for this narrow repair. PR #16 remains a separate broad remediation branch and still needs its other changes reconciled.
+
+### F-056-02 — PR #40 is stale relative to PR #26; PR #55 is correctly stacked on current PR #26
+
+**Severity:** S1 Critical integration blocker | **Status:** Confirmed; reconcile before merging.
+
+PR #26 current head is `ced8c4d419d86929c633caf1ff171dec8660f3f3`. PR #40 was created from older base SHA `507ed9b24718fdc999391c8bb55a0d3c8dcac94e`; comparing current PR #26 head to PR #40 head `cc23e701096c06d328d0a78ff5b53c4487a4bcb1` reports **diverged: 29 commits ahead and 29 commits behind**. PR #40's area-readiness identity scoping must not be assumed integrated with the latest progression-isolation branch.
+
+PR #55 head `eb668b6fc995834b4aa7a6ea0396a5448079b216` is four commits ahead of the current PR #26 head and zero commits behind; it is correctly stacked on PR #26. It contains the fail-closed personal-history accessors and session-XP reset described in Batch 54. However, PR #55 does not contain PR #40's area-readiness changes. A final combined integration must preserve both sets of behavior and their regression tests. No exact-head CI result for PR #40 or PR #55 was visible.
+
+### Current branch-stack map
+
+- PR #14 head: `ab2abd2dfe95d9be3f7068e2d57629a87a4b2dd4`; PR #16 stale/diverged from it.
+- PR #16 head: `6739c439bf68413c49f25a23b5beb35072562eb1`; exact-head CI still pending at last poll.
+- PR #59 head: `feabdabe3a8f12f7b38313bc7c8ad31105a49791`; cleanly based on current PR #14; CI queued.
+- PR #26 head: `ced8c4d419d86929c633caf1ff171dec8660f3f3`.
+- PR #40 head: `cc23e701096c06d328d0a78ff5b53c4487a4bcb1`; stale/diverged from current PR #26.
+- PR #55 head: `eb668b6fc995834b4aa7a6ea0396a5448079b216`; correctly stacked on current PR #26.
+- PRs #45, #49, #52 and #44 are based on current `dawn-of-demise-world-knowledge` head `184b5137a134bfcd7b8026501d9e01af296d04b7`.
+
+Do not merge stacked PRs out of dependency order or treat successful CI on an obsolete base as integration proof.
