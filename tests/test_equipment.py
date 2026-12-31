@@ -8,6 +8,7 @@ from dod_bot_pkg.command_gate import CommandGate
 from dod_bot_pkg.db import BotDatabase
 from dod_bot_pkg.equipment import EquipmentManager
 from dod_bot_pkg.survival import SurvivalPlanner
+from dod_bot_pkg.supplies import execute_buy_exact
 
 
 class FakeClock:
@@ -600,6 +601,51 @@ class TestEquipmentManager(unittest.TestCase):
         self.assertFalse(equip_res["equipped"])
         self.assertEqual(equip_res["reason"], "unidentified_flagged")
         self.assertIn("a mysterious orb", self.db.get_kv("unidentified_items_flagged", []))
+
+
+    def test_shop_buy_ambiguous_acknowledgement_does_not_retry_purchase(self) -> None:
+        sent: list[str] = []
+
+        async def transport(cmd: str) -> list[str]:
+            sent.append(cmd)
+            return ["Ok."]
+
+        gate = CommandGate(self.db, transport, clock=self.clock)
+        result, command, shop_closed = asyncio.run(
+            execute_buy_exact(
+                gate,
+                "a fine electrum breastplate",
+                "breastplate",
+                cooldown_key="test:buy:ambiguous",
+            )
+        )
+
+        self.assertIsNotNone(result)
+        self.assertEqual(command, "buy 'fine electrum breastplate'")
+        self.assertFalse(shop_closed)
+        self.assertEqual(sent, ["buy 'fine electrum breastplate'"])
+
+    def test_shop_buy_empty_response_does_not_retry_purchase(self) -> None:
+        sent: list[str] = []
+
+        async def transport(cmd: str) -> list[str]:
+            sent.append(cmd)
+            return []
+
+        gate = CommandGate(self.db, transport, clock=self.clock)
+        result, command, shop_closed = asyncio.run(
+            execute_buy_exact(
+                gate,
+                "a fine electrum breastplate",
+                "breastplate",
+                cooldown_key="test:buy:empty",
+            )
+        )
+
+        self.assertIsNotNone(result)
+        self.assertEqual(command, "buy 'fine electrum breastplate'")
+        self.assertFalse(shop_closed)
+        self.assertEqual(sent, ["buy 'fine electrum breastplate'"])
 
 
 if __name__ == "__main__":
