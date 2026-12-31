@@ -683,6 +683,41 @@ class TestAreaLadderAndKnatSurvey(unittest.TestCase):
         self.assertIn("Current Heal Stock: 5", txt)
         self.assertIn("Budget Spent:", txt)
 
+    def test_knat_blacksmith_does_not_clear_repair_flag_on_unconfirmed_response(self) -> None:
+        r_smith = self.db.upsert_room(12, "Knat Armory", "Knat", visited=True)
+        self.db.upsert_knat_entity(
+            entity_key="blacksmith::12",
+            name="Borin",
+            role="blacksmith",
+            room_key=r_smith,
+            room_vnum=12,
+        )
+        self.db.set_kv("repair_needed", True)
+        self.db.set_kv("repair_severe", True)
+        self.db.update_character_vitals(
+            char_name="Kaelen",
+            class_name="Warrior",
+            level=10,
+            hp_cur=200,
+            hp_max=200,
+            room_vnum=12,
+            room_title="Knat Armory",
+            room_area="Knat",
+            room_key=r_smith,
+        )
+
+        async def transport(cmd: str) -> list[str]:
+            if cmd == "repair all":
+                return ["Ok."]
+            return ["Ok."]
+
+        stack = self._build_stack(transport)
+        result = asyncio.run(stack["knat"].visit_knat_service("blacksmith", mapper=stack["mapper"]))
+
+        self.assertFalse(result["ok"])
+        self.assertTrue(self.db.get_kv("repair_needed"))
+        self.assertTrue(self.db.get_kv("repair_severe"))
+
     def test_knat_hub_services_via_orchestrator_and_brain(self) -> None:
         r_sq = self.db.upsert_room(10, "Knat Square", "Knat", visited=True)
         r_smith = self.db.upsert_room(12, "Knat Armory", "Knat", visited=True)
