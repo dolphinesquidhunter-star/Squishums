@@ -1387,7 +1387,7 @@ class BossEngine:
 
         # 3. Buffs applied (every required pre-combat buff must be active)
         buffs_ok = True
-        active_buffs = set(str(b).lower() for b in (self.db.get_kv("active_buffs", []) or []))
+        active_buffs = set(str(b).lower() for b in (self.db.get_class_kv("active_buffs", []) or []))
         required_buffs: list[str] = []
         if self.skills is not None and hasattr(self.skills, "build_combat_rotation"):
             rot = self.skills.build_combat_rotation()
@@ -1966,7 +1966,7 @@ class BossEngine:
         if res_max > 0 and res_cur < res_max:
             failed.append(f"resource_{res_cur}_below_full_{res_max}")
 
-        active_buffs = {str(b).lower() for b in (self.db.get_kv("active_buffs", []) or [])}
+        active_buffs = {str(b).lower() for b in (self.db.get_class_kv("active_buffs", []) or [])}
         if self.skills is not None and hasattr(self.skills, "build_combat_rotation"):
             rot = self.skills.build_combat_rotation()
             req_buffs = list(getattr(rot, "pre_combat_buffs", []) or [])
@@ -2346,7 +2346,7 @@ class BossEngine:
             if target_role == "healing":
                 self.run_analyzer.record_heal_cast()
         if target_role == "buff":
-            buffs = list(self.db.get_kv("active_buffs", []) or [])
+            buffs = list(self.db.get_class_kv("active_buffs", []) or [])
             try:
                 effs = json.loads(item.get("effects_json") or "[]")
             except json.JSONDecodeError:
@@ -2354,7 +2354,7 @@ class BossEngine:
             for ef in effs or [item["item_name"]]:
                 if ef not in buffs:
                     buffs.append(ef)
-            self.db.set_kv("active_buffs", buffs)
+            self.db.set_class_kv("active_buffs", buffs)
 
         return {
             "used": True,
@@ -2367,7 +2367,7 @@ class BossEngine:
     async def apply_pre_combat_buffs(self) -> list[str]:
         """Cast class pre-combat buffs or consume identified buff potions/scrolls before a boss."""
         applied: list[str] = []
-        active = list(self.db.get_kv("active_buffs", []) or [])
+        active = list(self.db.get_class_kv("active_buffs", []) or [])
         if self.skills is not None and hasattr(self.skills, "build_combat_rotation"):
             rot = self.skills.build_combat_rotation()
             for cmd in getattr(rot, "pre_combat_buffs", []) or []:
@@ -2387,5 +2387,5 @@ class BossEngine:
             if c_res.get("used"):
                 applied.append(str(c_res["command"]))
         if active:
-            self.db.set_kv("active_buffs", active)
+            self.db.set_class_kv("active_buffs", active)
         return applied
