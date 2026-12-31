@@ -395,7 +395,7 @@ def persist_starter_identify_facts(db: BotDatabase, item_key: str, item_name: st
         'UPDATE items SET item_type=?, wear_location=?, special_properties=?, weight=?, value=0, level=1, needs_review=0, review_reason=NULL WHERE item_key=?',
         (item_type, slot, extras.get('special_properties'), weight, item_key),
     )
-    stats = [(key, str(value)) for key, value in extras.items() if key != 'special_properties'] + [('armor', str(armor))]
+    stats = [(key, str(value)) for key, value in extras.items() if key != 'special_properties'] + [('armor class', str(armor))]
     for label, value in stats:
         db.conn.execute('INSERT OR IGNORE INTO item_stats (item_key, stat_label, stat_value) VALUES (?, ?, ?)', (item_key, label, value))
     db.conn.commit()
@@ -894,6 +894,10 @@ class EquipmentManager:
                 breakdown["charisma"] = breakdown.get("charisma", 0.0) + val * weights["charisma"]
             elif "luck" in label:
                 breakdown["luck"] = breakdown.get("luck", 0.0) + val * weights["luck"]
+            elif "save vs spell" in label or "spell save" in label:
+                # Defensive save bonuses are useful across classes; retain a
+                # modest fixed weight until class-specific calibration exists.
+                breakdown["save_vs_spell"] = breakdown.get("save_vs_spell", 0.0) + val * 2.0
 
         if slot in ("wield", "dual_wield") or str(item.get("item_type") or "").strip().lower() == "weapon":
             wsb = self.weapon_skill_bonus(
