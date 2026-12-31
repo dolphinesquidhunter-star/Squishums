@@ -289,6 +289,26 @@ class TestAreaReadinessGatesAndFrontiers(unittest.TestCase):
         self.assertTrue(result_known_max["continue"])
         self.assertEqual(result_known_max["recommended_action"], "continue")
 
+    def test_area_entry_readiness_requests_missing_hp_telemetry(self) -> None:
+        self._setup_equipped_lv12_cleric()
+        self.db.upsert_area(
+            "Green Valley", "Green Valley 10-15",
+            rec_min_level=10, rec_max_level=15, avg_mob_level=12,
+        )
+
+        for missing_hp in (
+            {"hp_cur": 180, "hp_max": 0},
+            {"hp_cur": None, "hp_max": 180},
+        ):
+            with self.subTest(missing_hp=missing_hp):
+                self.db.update_character_vitals(**missing_hp, mv_cur=120)
+                report = self.mgr.evaluate_area_for_mapping("Green Valley")
+                self.assertTrue(report.safe)
+                self.assertFalse(report.resources_ok)
+                self.assertFalse(report.ready)
+                self.assertIn("hp_unknown", report.reasons)
+                self.assertEqual(report.recommended_action, "alert_prompt_max_hp")
+
     def test_evaluate_resources_to_continue_leveling_two_pull_math(self) -> None:
         self._setup_equipped_lv12_cleric()
         for _ in range(4):
