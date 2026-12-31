@@ -648,5 +648,40 @@ class TestEquipmentManager(unittest.TestCase):
         self.assertEqual(sent, ["buy 'fine electrum breastplate'"])
 
 
+    def test_shop_buy_requires_explicit_purchase_verb(self) -> None:
+        async def transport(cmd: str) -> list[str]:
+            return ["The shopkeeper hands you a receipt. You now have 100 gold."]
+
+        self.db.update_character_vitals(total_copper=10_000)
+        gate = CommandGate(self.db, transport, clock=self.clock)
+        eq = EquipmentManager(self.db, gate, SurvivalPlanner(self.db, gate, clock=self.clock))
+        result = asyncio.run(
+            eq.buy_shop_item_guarded(
+                "test-shop", "a sturdy leather backpack", "backpack",
+                expected_price=50, currency="gold",
+            )
+        )
+        self.assertFalse(result["bought"])
+        self.assertEqual(result["reason"], "unconfirmed_buy_response")
+        self.assertEqual(self.db.get_character_state()["total_copper"], 10_000)
+
+    def test_shop_buy_confirmation_uses_actual_electrum_price(self) -> None:
+        async def transport(cmd: str) -> list[str]:
+            return ["You buy a sturdy leather backpack for 2 electrum."]
+
+        self.db.update_character_vitals(total_copper=10_000)
+        gate = CommandGate(self.db, transport, clock=self.clock)
+        eq = EquipmentManager(self.db, gate, SurvivalPlanner(self.db, gate, clock=self.clock))
+        result = asyncio.run(
+            eq.buy_shop_item_guarded(
+                "test-shop", "a sturdy leather backpack", "backpack",
+                expected_price=50, currency="gold",
+            )
+        )
+        self.assertTrue(result["bought"])
+        self.assertEqual(result["paid_copper"], 100)
+        self.assertEqual(self.db.get_character_state()["total_copper"], 9_900)
+
+
 if __name__ == "__main__":
     unittest.main()
