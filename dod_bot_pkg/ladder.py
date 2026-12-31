@@ -1178,11 +1178,20 @@ class KnatSurveyManager:
                 )
                 recorded_entities.append(f"guard:{g_name}")
 
-        # 4. Shop & Nestor (`list` via catalogue with Charisma)
+        # 4. Shop, Nestor, and Theodore Dobbins (`list` via catalogue with Charisma).
+        # Theodore is a known wandering Knat shopkeeper; his presence is itself
+        # sufficient evidence to query the current room's stock.
         is_nestor_here = bool(NESTOR_RE.search(joined_blob))
-        shop_hint = bool(SHOP_HINT_RE.search(joined_blob)) and not context_only_smithy_reference
+        is_theodore_here = any(THEODORE_RE.search(m) for m in mobs_seen)
+        shop_hint = (
+            bool(SHOP_HINT_RE.search(joined_blob)) or is_theodore_here
+        ) and not context_only_smithy_reference
         if is_nestor_here or shop_hint:
-            keeper = "Nestor" if is_nestor_here else (title or f"Shopkeeper_{r_vnum or room_key}")
+            keeper = (
+                "Nestor" if is_nestor_here
+                else "Theodore Dobbins" if is_theodore_here
+                else (title or f"Shopkeeper_{r_vnum or room_key}")
+            )
             if not is_nestor_here:
                 for m_line in mobs_seen:
                     if not self.is_guard_mob(m_line) and not THEODORE_RE.search(m_line):
