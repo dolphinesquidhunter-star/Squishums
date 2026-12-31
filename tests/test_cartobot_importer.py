@@ -24,6 +24,7 @@ from dod_bot_pkg.cartobot_importer import (
     query_imported_cartobot_knowledge,
     resolve_cartobot_bundle_path,
     split_bundle_sections,
+    supplement_sections_from_disk_cartobot,
 )
 from dod_bot_pkg.catalogue import CatalogueManager, parse_shop_list_output
 from dod_bot_pkg.command_gate import CommandGate
@@ -102,6 +103,20 @@ class TestCartobotSourceBundleImporter(unittest.TestCase):
         self.assertEqual(consts["REOPEN_MARGIN"]["value"], 2)
         self.assertEqual(len(cconsts["Bot.EXP_PHRASES"]["value"]), 9)
         self.assertEqual(len(cconsts["Bot.STR_PHRASES"]["value"]), 9)
+
+    def test_authoritative_cartobot_source3_files_supplement_older_bundle(self) -> None:
+        raw = self.bundle_path.read_text(encoding="utf-8", errors="replace")
+        sections = split_bundle_sections(raw)
+        updated = supplement_sections_from_disk_cartobot(sections)
+        root = Path(__file__).resolve().parents[1]
+
+        # The checked-in source (3) files are newer and more complete than the
+        # embedded historical bundle. The importer must use them for extraction.
+        self.assertEqual(set(updated), {"cartobot/dodbot.py", "cartobot/README.md"})
+        for relpath in ("cartobot/dodbot.py", "cartobot/README.md"):
+            disk = (root / relpath).read_text(encoding="utf-8")
+            self.assertEqual(sections[relpath]["content"], disk)
+            self.assertEqual(sections[relpath]["line_count"], len(disk.splitlines()))
 
     def test_02_idempotent_import_provenance_isolation_and_persistence(self) -> None:
         km = KnowledgeManager(self.db, clock=self.clock)
