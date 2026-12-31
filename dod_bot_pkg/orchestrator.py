@@ -1235,6 +1235,12 @@ class BotOrchestrator:
             return None
         if self.supervisor is not None and self.supervisor.mode in ("BLOCKED", "RECOVERING"):
             return None
+        # Bootstrap owns the starter sequence. Once its Gurg step is marked
+        # done, the opportunistic fallback must not ask Gurg a second time
+        # merely because the character remains in room 1732 at level <= 5.
+        starter_smithy_step = self.db.get_bootstrap_step("starter_smithy")
+        if starter_smithy_step and str(starter_smithy_step.get("status") or "").lower() == "done":
+            return None
         try:
             level = int(player_state.get("level") or 0)
             room_vnum = int(player_state.get("room_vnum") or 0)
