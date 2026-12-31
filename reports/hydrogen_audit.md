@@ -2329,3 +2329,21 @@ Follow-up review found that _inspect_knat_room builds joined_blob from both fres
 PR #52 was strengthened to require a live-presence phrase for Theodore in the current room_lines before updating his mobile last-seen record or treating him as the shopkeeper. Cached mobs_seen alone no longer asserts he is currently present. A regression seeds a stale cached Theodore sighting but supplies a fresh 'An empty street.' observation and asserts no list/catalogue call occurs. The positive Theodore-only test still checks that a fresh 'is standing here' line triggers catalogue_shop.
 
 **Current PR #52 head:** d4cfcff01c5385712788d37223b37d72872b5c79. Open, draft, unmerged. No exact-head CI run found; tests unexecuted/unverified. No live seller tracking verified.
+
+
+## Batch 49 — December 30, 2026: CI failure triage and current verification state
+
+### PR #49 compile failure and correction
+
+Workflow run 52882734104 tested the earlier PR #49 merge head 6fcf1340332eccdfa64c1004e8e8e40d8526abd9 (feature head 85a20c8616835ae5d1bb5d0545b7b11c03ac8393). TypeScript tests/typecheck/build all passed, but Python compilation failed before tests with IndentationError in dod_bot_pkg/supplies.py at line 255. The failure was caused by an incorrect block replacement in execute_buy_exact. I reconstructed the entire function with the original try/except/fallback control flow and explicit confirmation/refusal checks. Current PR #49 head is 038b8d723936105230d61698867248f8d54dd14f. No workflow run was found for this corrected head at the recorded check, so the correction is not yet CI-verified. Do not report PR #49 as passing.
+
+### PR #52 verification
+
+Workflow run 52883072873 corresponds to PR #52 head d4cfcff01c5385712788d37223b37d72872b5c79. Python source compilation passed; the full Python regression suite was still in progress at the recorded check. TypeScript tests, typecheck and production build all passed. This run predates the latest subsequent changes only if the PR head has moved beyond d4cfcff; the current PR #52 head must be checked before treating it as exact-head evidence.
+
+### Other current states
+
+- PR #30 exact-head CI run 52880611180 completed successfully across the offline-integration job, including the complete Python suite and evidence-ledger checks. No live MUD travel verified.
+- PR #36 and PR #45 have no exact-head workflow run found; keep unverified.
+- PR #49 latest head 038b8d723936105230d61698867248f8d54dd14f; corrected compile failure awaiting CI.
+- PR #52 latest head d4cfcff01c5385712788d37223b37d72872b5c79; Python tests still running in run 52883072873 at this check.
