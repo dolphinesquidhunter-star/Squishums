@@ -619,6 +619,15 @@ class BootstrapManager:
             try:
                 synced_key = await self.mapper.sync_current_room(current_area=str(area_hint))
                 if synced_key:
+                    # Trust only the response captured by this sync call. Never
+                    # reconstruct "live" exits from persisted room.exits_raw.
+                    captured_look = getattr(self.mapper, "last_look_lines", None)
+                    if captured_look is not None:
+                        return [
+                            strip_ansi(line).strip()
+                            for line in captured_look
+                            if strip_ansi(line).strip()
+                        ]
                     row = self.db.get_room(synced_key)
                     if row and row.get("raw_ansi_look"):
                         lines = [
