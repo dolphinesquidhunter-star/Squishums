@@ -116,6 +116,8 @@ class TestQuestSolverPart2(unittest.TestCase):
 
         self.db.record_mob_spawn("Mayor Aldric", r_mayor, 5002, "Midgaard")
         self.db.record_mob_spawn("goblin scout", r_sq, 5001, "Midgaard")
+        self.db.upsert_mob("Captain Vex", aggro=False, mob_level=20)
+        self.db.record_mob_spawn("Captain Vex", r_sq, 5001, "Midgaard")
         self.db.upsert_help_topic("QUESTS", 0, ["QUESTS"], "QUESTS", body_plain="Syntax: quests")
 
         self.db.update_character_vitals(
@@ -165,6 +167,9 @@ class TestQuestSolverPart2(unittest.TestCase):
                 if goblin_kills["n"] < 2:
                     return ["goblin scout is DEAD!!", "Quest progress: 1/2"]
                 return ["goblin scout is DEAD!!", "Quest completed! Reward: 1000 exp and 3 qp."]
+            if cmd == "kill vex":
+                # An unrelated mob's death line must not advance Captain Vex's quest.
+                return ["A goblin scout is DEAD!!"]
             return []
 
         gate = CommandGate(self.db, transport, clock=self.clock)
@@ -204,6 +209,33 @@ class TestQuestSolverPart2(unittest.TestCase):
         r4b = asyncio.run(qm.run_quest_step(target_quest="Kill 2 goblin scout in Midgaard", mapper=mapper))
         self.assertTrue(r4b["completed"])
         self.assertEqual(r4b["progress"], 2)
+
+        # A generic DEAD!! line for another mob is not proof that Captain Vex died.
+        self.db.upsert_quest_record(
+            name="Slay Captain Vex in Midgaard",
+            raw_line="Slay Captain Vex in Midgaard.",
+            status="pending",
+            objective_type="mob",
+            target_mob="Captain Vex",
+            target_area="Midgaard",
+            quest_type="kill_mob",
+            requirements={
+                "quest_type": "kill_mob",
+                "target_mob": "Captain Vex",
+                "target_count": 1,
+            },
+            steps=[{"step": "kill_mob", "target": "Captain Vex", "count": 1, "done": False}],
+            current_step_index=0,
+        )
+        r5 = asyncio.run(
+            qm.run_quest_step(target_quest="Slay Captain Vex in Midgaard", mapper=mapper)
+        )
+        self.assertTrue(r5["executed"])
+        self.assertFalse(r5["completed"])
+        self.assertEqual(r5["progress"], 0)
+        vex_quest = self.db.get_quest("Slay Captain Vex in Midgaard")
+        self.assertIsNotNone(vex_quest)
+        self.assertEqual(vex_quest["status"], "in_progress")
 
         qmetrics = learning.get_quest_metrics()
         self.assertEqual(qmetrics["quests_completed"], 4)
