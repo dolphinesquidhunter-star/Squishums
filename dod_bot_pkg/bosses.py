@@ -585,17 +585,27 @@ class BossEngine:
         base_lvl = mob_dict.get("mob_level")
         if base_lvl is None:
             base_lvl = parsed_lvl
-        if base_lvl is None:
-            base_lvl = mob_dict.get("kill_level")
+        # mobs.kill_level and wins/flees/deaths are shared aggregate fields;
+        # combat updates from another character (or imported data) can alter
+        # them. Only this character/class's own encounter history may adjust
+        # the base consider/mob level.
         if base_lvl is None:
             return None
-
+        fights = self.db.get_boss_fights(mob_name, limit=200)
+        if fights:
+            outcomes = [str(row.get("outcome") or "").strip().lower() for row in fights]
+        else:
+            logs = self.db.get_combat_logs(mob_name=mob_name, limit=200)
+            outcomes = [str(row.get("result") or "").strip().lower() for row in logs]
+        wins = sum(1 for outcome in outcomes if outcome == "victory")
+        flees = sum(1 for outcome in outcomes if outcome in ("fled", "flee", "recalled", "loss"))
+        deaths = sum(1 for outcome in outcomes if outcome == "death")
         weak_info = self.compute_weak_gear_handicap(st)
         return compute_historical_kill_level(
             int(base_lvl),
-            wins=int(mob_dict.get("wins_count") or 0),
-            flees=int(mob_dict.get("flees_count") or 0),
-            deaths=int(mob_dict.get("deaths_count") or 0),
+            wins=wins,
+            flees=flees,
+            deaths=deaths,
             hitroll=weak_info["hitroll"],
             weapon_ratio=float(weak_info["weapon_ratio"]),
         )
@@ -653,14 +663,11 @@ class BossEngine:
             if arch_deaths > 0 or arch_flees > 0:
                 archive_loss_risk = min(2.0, arch_deaths * 0.6 + arch_flees * 0.3)
 
-        base_kill_lvl = (
-            mob_level
-            if mob_level is not None
-            else (mob_dict.get("kill_level") if mob_dict.get("kill_level") is not None else archive_level)
-        )
-        mob_wins = int(mob_dict.get("wins_count") or 0)
-        mob_flees = int(mob_dict.get("flees_count") or 0)
-        mob_deaths = int(mob_dict.get("deaths_count") or 0)
+        # mob_dict.kill_level is written from aggregate combat history and
+        # cannot safely serve as this character's historical baseline.
+        base_kill_lvl = mob_level if mob_level is not None else archive_level
+        # wins/flees/deaths on the shared mobs row are aggregate catalog data,
+        # not evidence about this character's combat readiness.
 
         level_diff = (int(mob_level) - char_lvl) if mob_level is not None else 0
         if level_diff >= 5:
@@ -813,14 +820,11 @@ class BossEngine:
             else:
                 expected_burst = 15
 
-        eff_wins = max(victories, mob_wins)
-        eff_flees = max(flees, mob_flees)
-        eff_deaths = max(deaths, mob_deaths)
         hist_kill_lvl = compute_historical_kill_level(
             int(base_kill_lvl) if base_kill_lvl is not None else None,
-            wins=eff_wins,
-            flees=eff_flees,
-            deaths=eff_deaths,
+            wins=victories,
+            flees=flees,
+            deaths=deaths,
             hitroll=weak_info["hitroll"],
             weapon_ratio=float(weak_info["weapon_ratio"]),
         )
