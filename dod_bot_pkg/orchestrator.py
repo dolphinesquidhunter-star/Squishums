@@ -2072,7 +2072,7 @@ class BotOrchestrator:
                     or not outcome.get("ran")
                     or int(outcome.get("killed") or 0) == 0
                 ):
-                    self.db.set_kv("variety_cycle_recommended_for", None)
+                    self.db.set_class_kv("variety_cycle_recommended_for", None)
             else:
                 from dod_bot_pkg.combat import CombatEngine
 
