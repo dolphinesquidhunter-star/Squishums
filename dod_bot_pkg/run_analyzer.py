@@ -311,16 +311,20 @@ class RunAnalyzer:
             copper_gained = copper_delta
             gold_gained = gold_delta
 
-        cmd_row = self.db.conn.execute(
-            """
-            SELECT
-                COUNT(*) AS total,
-                COALESCE(SUM(CASE WHEN outcome != 'ok' THEN 1 ELSE 0 END), 0) AS fails
-            FROM command_log
-            WHERE id > ?
-            """,
-            (start_cmd_id,),
-        ).fetchone()
+        command_columns = {
+            c["name"] for c in self.db.conn.execute("PRAGMA table_info(command_log)").fetchall()
+        }
+        cmd_row = None
+        if {"char_key", "class_key"}.issubset(command_columns):
+            cmd_row = self.db.conn.execute(
+                """
+                SELECT COUNT(*) AS total,
+                       COALESCE(SUM(CASE WHEN outcome != 'ok' THEN 1 ELSE 0 END), 0) AS fails
+                FROM command_log
+                WHERE id > ? AND char_key = ? AND class_key = ?
+                """,
+                (start_cmd_id, run_char_key, run_class_key),
+            ).fetchone()
         commands_sent = int(cmd_row["total"]) if cmd_row else 0
         command_failures = int(cmd_row["fails"]) if cmd_row else 0
         failure_rate = round(float(command_failures) / float(commands_sent), 4) if commands_sent > 0 else 0.0
@@ -475,9 +479,20 @@ class RunAnalyzer:
             raw_texts.extend(str(x) for x in recent_lines)
         joined_raw = "\n".join(raw_texts)
 
-        cmd_rows = self.db.conn.execute(
-            "SELECT command, outcome, response_excerpt FROM command_log ORDER BY id DESC LIMIT 20"
-        ).fetchall()
+        command_columns = {
+            c["name"] for c in self.db.conn.execute("PRAGMA table_info(command_log)").fetchall()
+        }
+        cmd_rows = []
+        if {"char_key", "class_key"}.issubset(command_columns):
+            active_char_key = str(st.get("char_name") or "").strip().lower() or "__unassigned__"
+            active_class_key = str(st.get("class_name") or "").strip().lower() or "__unassigned__"
+            cmd_rows = self.db.conn.execute(
+                """
+                SELECT command, outcome, response_excerpt FROM command_log
+                WHERE char_key = ? AND class_key = ? ORDER BY id DESC LIMIT 20
+                """,
+                (active_char_key, active_class_key),
+            ).fetchall()
         cmds = [dict(r) for r in cmd_rows]
 
         active_state = self.db.get_character_state()
