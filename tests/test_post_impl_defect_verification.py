@@ -106,7 +106,7 @@ class TestArea1QuestPriority(unittest.TestCase):
             room_area="Hobgoblin Keep",
             room_key=r_town,
         )
-        self.db.set_kv("active_hunt_target", "hobgoblin")
+        self.db.set_class_kv("active_hunt_target", "hobgoblin")
         self.db.set_kv("active_hunt_area", "Hobgoblin Keep")
         self.db.upsert_mob("hobgoblin", mob_level=4)
         self.db.record_mob_spawn("hobgoblin", r_town, 1716, "Hobgoblin Keep")
@@ -168,7 +168,7 @@ class TestArea1QuestPriority(unittest.TestCase):
             room_area="Hobgoblin Keep",
             room_key=r_town,
         )
-        self.db.set_kv("active_hunt_target", "orc thief")
+        self.db.set_class_kv("active_hunt_target", "orc thief")
         self.db.set_kv("active_hunt_area", "Hobgoblin Keep")
         self.db.upsert_quest_record(
             "Slay Yigos",
