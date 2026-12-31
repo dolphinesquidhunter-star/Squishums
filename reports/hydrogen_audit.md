@@ -2284,3 +2284,12 @@ Follow-up trace found the same fail-open purchase accounting in resupply_remote_
 
 **Suggested fix:** Persist seller last-seen timestamp and source room; apply a conservative TTL to wandering-seller room/stock data; on arrival confirm the seller is actually present and refresh 'list' before using cached prices/stock. If absent or stock changed, update the observation and search alternate known rooms instead of repeatedly targeting the stale room. Add tests for seller movement, stale stock, absent seller, refreshed price/currency, and safe fallback.
 
+
+
+## Batch 46 — December 30, 2026: include Knat shopping in purchase-confirmation repair
+
+Follow-up audit of the Knat survey path found a further direct-buy bypass in dod_bot_pkg/ladder.py, KnatSurveyManager._attempt_shop_purchase. It called CommandGate.send('buy ...') and, if outcome was 'ok' and no short refusal phrase matched, debited funds and wrote a purchased budget entry. A generic 'Ok.' response therefore could still be recorded as a successful Knat shop purchase even after the other paths were fixed.
+
+PR #49 now routes Knat purchases through execute_buy_exact and the shared explicit confirmation/refusal checks. Added a regression with a shop in the current room and generic 'Ok.' replies; it asserts no debit and a refused budget entry. PR #49 now covers SuppliesManager restock, local/remote food, remote water/heal/light, and Knat shop purchases.
+
+**Current PR #49 head:** 85a20c8616835ae5d1bb5d0545b7b11c03ac8393. Open, draft, unmerged. No exact-head CI run found; tests remain unexecuted/unverified. No live purchase verified.
