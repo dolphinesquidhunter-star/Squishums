@@ -232,7 +232,12 @@ class DevResearchAndPhaseTransitionTests(unittest.TestCase):
     def tearDown(self) -> None:
         self._tmp.cleanup()
 
-    def _make_brain(self, mud_port: int, **brain_kwargs: object) -> BotBrain:
+    def _make_brain(
+        self,
+        mud_port: int,
+        *,
+        allow_dev_telnet_autonomous_test: bool = False,
+    ) -> BotBrain:
         cfg = BotConfig(
             db_path=str(self.db_path),
             profiles_path=str(self.profiles_path),
@@ -242,7 +247,10 @@ class DevResearchAndPhaseTransitionTests(unittest.TestCase):
             non_combat_min_delay=0.0,
             non_combat_max_delay=0.0,
         )
-        brain = BotBrain(cfg, **brain_kwargs)
+        brain = BotBrain(
+            cfg,
+            allow_dev_telnet_autonomous_test=allow_dev_telnet_autonomous_test,
+        )
         brain.capture_idle_timeout = 1.5
         brain.capture_post_line_idle_timeout = 0.2
         return brain
