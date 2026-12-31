@@ -1667,7 +1667,10 @@ class SelfImprover:
             "window": window,
             "evaluated": evaluated,
             "started": started,
-            "active_experiments": self.db.get_strategy_experiments(status="active"),
+            "active_experiments": [
+                exp for exp in self.db.get_strategy_experiments(status="active")
+                if str(exp.get("scope") or "").strip().lower() == sc
+            ],
         }
 
     # ------------------------------------------------------------------
