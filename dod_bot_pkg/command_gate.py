@@ -684,7 +684,7 @@ class CommandGate:
             raise FailedActionError(
                 "failed_action: transport outcome unconfirmed; reconcile live state before retry"
             )
-        if not lines:
+        if not lines or not any(strip_ansi(str(line)).strip() for line in lines):
             self._record_unconfirmed_transport(
                 display_cmd, cmd_norm, cd_key, fp, now, raw_seq_start, unknown_before, pre_state,
                 "empty_response_outcome_unknown",
