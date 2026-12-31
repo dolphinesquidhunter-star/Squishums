@@ -100,6 +100,12 @@ GUARD_MOB_RE = re.compile(
     re.IGNORECASE,
 )
 BLACKSMITH_RE = re.compile(r"\b(?:blacksmith|smithy|forge|armourer|armorer|weaponsmith|smith)\b", re.IGNORECASE)
+BLACKSMITH_REPAIR_CONFIRM_RE = re.compile(
+    r"\b(?:repairs?\s+(?:your|the|a|an)\b|mends?\s+(?:your|the|a|an)\b|"
+    r"fixes?\s+(?:your|the|a|an)\b|(?:you|he|she)\s+(?:repair|repairs|mend|mends|fix|fixes)\s+(?:your|the|a|an)\b|"
+    r"good as new|fully repaired|successfully repaired|restored to (?:good|full|working) condition)\b",
+    re.IGNORECASE,
+)
 BANK_RE = re.compile(r"\b(?:bank|banker|vault|teller|money\s+changer)\b", re.IGNORECASE)
 TRAINER_RE = re.compile(r"\b(?:trainer|guildmaster|guild\s+master|instructor|master\s+of)\b", re.IGNORECASE)
 THEODORE_RE = re.compile(r"\btheodore\s+dobbins\b", re.IGNORECASE)
@@ -1987,9 +1993,7 @@ class KnatSurveyManager:
             try:
                 res = await self.gate.send("repair all", cooldown_key=f"knat:repair:{rm_key}")
                 joined = "\n".join(strip_ansi(l) for l in res.lines).lower()
-                ok_rep = res.outcome == "ok" and not any(
-                    p in joined for p in ("cannot afford", "can't afford", "not enough", "don't have", "what?", "nothing")
-                )
+                ok_rep = res.outcome == "ok" and bool(BLACKSMITH_REPAIR_CONFIRM_RE.search(joined))
                 if ok_rep:
                     self.db.set_kv("repair_needed", False)
                     self.db.set_kv("repair_severe", False)
