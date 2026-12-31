@@ -915,7 +915,10 @@ class TestAreaLadderAndKnatSurvey(unittest.TestCase):
             room_area="Knat",
             room_key=room_key,
         )
-        stack = self._build_stack(lambda _cmd: ["Ok."])
+        async def transport(_cmd: str) -> list[str]:
+            return ["Ok."]
+
+        stack = self._build_stack(transport)
         stack["eq"].best_known_loadout = lambda *_args, **_kwargs: {
             "wield": {
                 "item_key": "balanced_steel_longsword",
@@ -968,7 +971,10 @@ class TestAreaLadderAndKnatSurvey(unittest.TestCase):
             room_area="Knat",
             room_key=room_key,
         )
-        stack = self._build_stack(lambda _cmd: ["Ok."])
+        async def transport(_cmd: str) -> list[str]:
+            return ["Ok."]
+
+        stack = self._build_stack(transport)
 
         async def refuse_purchase(**_kwargs):
             return {"bought": False, "reason": "insufficient_gold"}
