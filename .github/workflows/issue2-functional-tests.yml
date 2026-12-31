@@ -13,6 +13,7 @@ on:
       - src/lib/driveAuth.ts
       - tests/test_zero_importer_contract.py
       - dod_bot_pkg/brain.py
+      - dod_bot_pkg/learning.py
       - dod_bot_pkg/catalogue.py
       - dod_bot_pkg/quest_catalog.py
       - dod_bot_pkg/knowledge.py
@@ -75,6 +76,7 @@ on:
       - tests/test_db_verify.py
       - tests/test_player_claim_submission.py
       - dod_bot_pkg/brain.py
+      - dod_bot_pkg/learning.py
       - dod_bot_pkg/catalogue.py
       - dod_bot_pkg/quest_catalog.py
       - dod_bot_pkg/config.py
