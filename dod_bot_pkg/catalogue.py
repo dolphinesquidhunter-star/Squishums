@@ -1300,6 +1300,27 @@ class CatalogueManager:
         out: list[dict[str, Any]] = []
         for row in summary["areas"]:
             a_name = str(row["area"])
+            # Coverage gaps are not permission to send a low-level character
+            # into an area above its documented level range. Use the area's
+            # recommended minimum first, then a verified area-ladder minimum
+            # when the help-derived range is unavailable.
+            area_meta = self.db.get_area(a_name) or {}
+            min_level = area_meta.get("rec_min_level")
+            try:
+                min_level = int(min_level) if min_level is not None else None
+            except (TypeError, ValueError):
+                min_level = None
+            if min_level is None and hasattr(self.db, "get_area_ladder"):
+                ladder_rows = self.db.get_area_ladder(a_name)
+                verified_ranges = [
+                    int(r["min_level"])
+                    for r in ladder_rows
+                    if bool(r.get("verified")) and r.get("min_level") is not None
+                ]
+                if verified_ranges:
+                    min_level = max(verified_ranges)
+            if min_level is not None and min_level > lvl + 2:
+                continue
             if exclude_danger and (a_name.lower() in danger_areas or "ankheg" in a_name.lower()):
                 continue
             # Also skip areas with rooms flagged dangerous ONLY (if all known rooms in area are dangerous)
