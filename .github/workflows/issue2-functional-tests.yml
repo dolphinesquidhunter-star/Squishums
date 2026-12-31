@@ -6,6 +6,7 @@ on:
       - chatgpt/issue2-functional-work-2026-12-30
       - chatgpt/cartobot-index-runtime-bridge-pr11-20261230
       - chatgpt/critical-safety-repairs-20261230
+      - chatgpt/fix-exact-destination-verification-20261230
     paths:
       - .github/workflows/issue2-functional-tests.yml
       - dod_bot_pkg/bootstrap.py
@@ -75,7 +76,11 @@ on:
     branches:
       - main
       - chatgpt/issue2-functional-work-2026-12-30
+      - chatgpt/critical-safety-repairs-20261230
     paths:
+      - dod_bot_pkg/mapper.py
+      - tests/test_area_ladder_and_knat.py
+      - .github/workflows/issue2-functional-tests.yml
       - src/components/GoogleDriveDbImporter.tsx
       - src/lib/driveImport.ts
       - src/lib/driveImport.test.ts

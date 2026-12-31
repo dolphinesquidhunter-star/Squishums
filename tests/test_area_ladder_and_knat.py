@@ -853,5 +853,72 @@ class TestAreaLadderAndKnatSurvey(unittest.TestCase):
         self.assertFalse(bool(self.db.get_kv("repair_needed")))
 
 
+    def test_exact_room_target_is_not_satisfied_by_another_room_in_same_area(self) -> None:
+        origin = self.db.upsert_room(920, "Origin", "Knat", visited=True)
+        wrong = self.db.upsert_room(921, "Wrong Room", "Tropical Forest", visited=True)
+        self.db.update_character_vitals(
+            room_vnum=920, room_title="Origin", room_area="Knat", room_key=origin
+        )
+
+        async def transport(_cmd: str) -> list[str]:
+            return ["Ok."]
+
+        for method in ("walk_path", "portal", "transport"):
+            with self.subTest(method=method):
+                stack = self._build_stack(transport)
+                mapper = stack["mapper"]
+                mapper.current_room_key = origin
+                self.db.update_character_vitals(
+                    room_vnum=921, room_title="Wrong Room",
+                    room_area="Tropical Forest", room_key=wrong,
+                )
+                mapper.current_room_key = origin
+                mapper.plan_travel_methods = lambda **_kwargs: [{
+                    "method": method,
+                    "feasible": True,
+                    "goal_room_key": "exact-target",
+                    "dest_room_key": "different-room",
+                    "dest_area": "Tropical Forest",
+                    "command": "enter portal",
+                }]
+
+                calls: list[str] = []
+
+                async def wrong_walk(_goal: str, **_kwargs):
+                    calls.append("walk")
+                    # A stale/misreported navigation result must not override
+                    # the current room identity observed in the database.
+                    return {"arrived": True, "room_key": "exact-target"}
+
+                async def wrong_portal(_command: str):
+                    calls.append("portal")
+                    return {
+                        "traversed": True,
+                        "room_key": wrong,
+                        "dest_area": "Tropical Forest",
+                    }
+
+                async def wrong_transport(_plan):
+                    calls.append("transport")
+                    return {
+                        "verified": True,
+                        "room_key": wrong,
+                        "dest_area": "Tropical Forest",
+                    }
+
+                mapper.navigate_to = wrong_walk
+                mapper.traverse_portal = wrong_portal
+                mapper.board_transport = wrong_transport
+
+                result = asyncio.run(
+                    mapper.travel_to_destination(
+                        destination_area="Tropical Forest",
+                        goal_room_key="exact-target",
+                    )
+                )
+                self.assertFalse(result["arrived"])
+                self.assertEqual(calls, [] if method != "walk_path" else ["walk"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -3973,34 +3973,56 @@ class WorldMapper:
             m = p.get("method")
             if m == "walk_path" and p.get("goal_room_key"):
                 res_nav = await self.navigate_to(str(p["goal_room_key"]), max_steps=max_steps)
-                if res_nav.get("arrived") or (
-                    destination_area and str(self.db.get_character_state().get("room_area") or "").lower() == destination_area.lower()
-                ):
+                # An exact room target takes precedence over a broader area
+                # hint. Reaching another room in the same area is not arrival.
+                walk_state = self.db.get_character_state()
+                walk_room_key = str(walk_state.get("room_key") or self.current_room_key or "")
+                if goal_room_key:
+                    walk_target_match = bool(res_nav.get("arrived") and walk_room_key == goal_room_key)
+                else:
+                    walk_target_match = bool(
+                        destination_area
+                        and str(walk_state.get("room_area") or "").lower() == destination_area.lower()
+                    )
+                if walk_target_match:
                     return {"arrived": True, "method": "walk_path", **res_nav}
             elif m == "portal" and (
-                (destination_area and str(p.get("dest_area") or "").lower() == destination_area.lower())
-                or (goal_room_key and p.get("dest_room_key") == goal_room_key)
-                or not p.get("dest_area")
+                p.get("dest_room_key") == goal_room_key
+                if goal_room_key
+                else bool(
+                    destination_area
+                    and str(p.get("dest_area") or "").lower() == destination_area.lower()
+                )
             ):
                 pres = await self.traverse_portal(str(p["command"]))
-                if pres.get("traversed"):
-                    if (
-                        (goal_room_key and pres.get("room_key") == goal_room_key)
-                        or (destination_area and str(pres.get("dest_area") or "").lower() == destination_area.lower())
-                    ):
-                        return {"arrived": True, "method": "portal", **pres}
+                portal_arrival_matches = (
+                    pres.get("room_key") == goal_room_key
+                    if goal_room_key
+                    else bool(
+                        destination_area
+                        and str(pres.get("dest_area") or "").lower() == destination_area.lower()
+                    )
+                )
+                if pres.get("traversed") and portal_arrival_matches:
+                    return {"arrived": True, "method": "portal", **pres}
             elif m == "transport" and (
-                (destination_area and str(p.get("dest_area") or "").lower() == destination_area.lower())
-                or (goal_room_key and p.get("dest_room_key") == goal_room_key)
+                p.get("dest_room_key") == goal_room_key
+                if goal_room_key
+                else bool(
+                    destination_area
+                    and str(p.get("dest_area") or "").lower() == destination_area.lower()
+                )
             ):
                 tres = await self.board_transport(p)
-                if tres.get("verified") and (
-                    (goal_room_key and tres.get("room_key") == goal_room_key)
-                    or (
+                transport_arrival_matches = (
+                    tres.get("room_key") == goal_room_key
+                    if goal_room_key
+                    else bool(
                         destination_area
                         and str(tres.get("dest_area") or "").lower() == destination_area.lower()
                     )
-                ):
+                )
+                if tres.get("verified") and transport_arrival_matches:
                     return {"arrived": True, "method": "transport", **tres}
 
         # Try ladder route hint when starting from/recalling to hub (e.g. Knat)
