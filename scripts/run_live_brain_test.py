@@ -13,7 +13,11 @@ import json
 import os
 import time
 import traceback
+import sys
 from pathlib import Path
+
+# Ensure repository-root packages resolve when invoked as a script from scripts/.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from typing import Any
 
 from dod_bot_pkg.config import BotConfig
