@@ -376,7 +376,7 @@ class TestSystemIntegration(unittest.TestCase):
             target_area="Temple of Knat",
             requirements={"quest_type": "kill_n_mobs", "target_count": 2, "progress_count": 0},
         )
-        self.brain.db.set_kv("active_hunt_target", "A cave bat")
+        self.brain.db.set_class_kv("active_hunt_target", "A cave bat")
         self.brain.db.set_kv("active_buffs", ["sanctuary"])
 
         # 1) Victory updates hunting ring, spawn state, quest count, and mastery snapshot
@@ -396,7 +396,7 @@ class TestSystemIntegration(unittest.TestCase):
             {"mob_name": "A cave bat", "result": "fled", "xp_gained": 0},
             source="test",
         )
-        self.assertIsNone(self.brain.db.get_kv("active_hunt_target"))
+        self.assertIsNone(self.brain.db.get_class_kv("active_hunt_target"))
         area_row = self.brain.db.conn.execute(
             "SELECT deaths_recent_count FROM areas WHERE LOWER(name) = 'temple of knat'"
         ).fetchone()
@@ -468,10 +468,10 @@ class TestSystemIntegration(unittest.TestCase):
 
     def test_06_knowledge_discovery_and_lesson_propagation(self) -> None:
         self._seed_room_pair()
-        self.brain.db.set_kv("active_hunt_target", "A ghost rat")
+        self.brain.db.set_class_kv("active_hunt_target", "A ghost rat")
         # 1) Server failure line triggers LessonFixEngine + lesson_recorded -> clears phantom target
         self.brain.on_incoming_line("They aren't here.", "They aren't here.")
-        self.assertIsNone(self.brain.db.get_kv("active_hunt_target"))
+        self.assertIsNone(self.brain.db.get_class_kv("active_hunt_target"))
         self.assertGreaterEqual(self.brain.integration.get_summary()["event_counts"].get("lesson_recorded", 0), 1)
         self.assertGreaterEqual(self.brain.integration.get_summary()["event_counts"].get("action_failed", 0), 1)
 
@@ -538,7 +538,7 @@ class TestSystemIntegration(unittest.TestCase):
     def test_09_multi_profile_isolation_loriska_and_vaelorik(self) -> None:
         # Populate Loriska-specific state + transient caches
         self.brain.db.set_kv("flee_avoid_mobs", {"a scary troll": {"char_level": 3}})
-        self.brain.db.set_kv("active_hunt_target", "A cellar rat")
+        self.brain.db.set_class_kv("active_hunt_target", "A cellar rat")
         self.brain.db.set_kv("practice_sync_meta:cleric", {"level": 3, "synced": True})
         self.brain.combat._ensure_fight("A small cellar rat", "rat")
         self.brain.gate._cooldowns["test:loriska_cd"] = (2, self.clock() + 120.0)
@@ -553,7 +553,7 @@ class TestSystemIntegration(unittest.TestCase):
         self.assertEqual(st_vael.get("char_name"), "Vaelorik")
         # Zero leakage of Loriska KV or transient caches into Vaelorik
         self.assertIsNone(self.brain.db.get_kv("flee_avoid_mobs"))
-        self.assertIsNone(self.brain.db.get_kv("active_hunt_target"))
+        self.assertIsNone(self.brain.db.get_class_kv("active_hunt_target"))
         self.assertIsNone(self.brain.db.get_kv("practice_sync_meta:cleric"))
         self.assertIsNone(self.brain.combat.active_fight)
         self.assertEqual(self.brain.gate._cooldowns, {})
@@ -561,13 +561,13 @@ class TestSystemIntegration(unittest.TestCase):
 
         # Give Vaelorik distinct state, then switch back to Loriska and verify Loriska restored intact
         self.brain.db.update_character_vitals(char_name="Vaelorik", class_name="Vampire", level=7)
-        self.brain.db.set_kv("active_hunt_target", "A vampire bat")
+        self.brain.db.set_class_kv("active_hunt_target", "A vampire bat")
 
         self.brain.use_character_session(_make_session("Loriska", "Cleric"))
         st_lor = self.brain.db.get_character_state()
         self.assertEqual(st_lor.get("char_name"), "Loriska")
         self.assertEqual(int(st_lor.get("level") or 0), 3)
-        self.assertEqual(self.brain.db.get_kv("active_hunt_target"), "A cellar rat")
+        self.assertEqual(self.brain.db.get_class_kv("active_hunt_target"), "A cellar rat")
         self.assertEqual(self.brain.db.get_kv("flee_avoid_mobs"), {"a scary troll": {"char_level": 3}})
         self.assertEqual(self.brain.db.get_kv("practice_sync_meta:cleric"), {"level": 3, "synced": True})
 
