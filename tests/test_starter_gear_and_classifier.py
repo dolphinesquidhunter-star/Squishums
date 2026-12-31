@@ -97,6 +97,7 @@ class TestStarterChestAndSmithy(unittest.TestCase):
             'a fine fur cloak': ('about', 2, 1, {}),
             'a pair of soft leather boots': ('feet', 1, 3, {'moves': 100}),
             'a bracelet of defense': ('wrist', 2, 2, {}),
+            'an iron bracer': ('wrist', 2, 2, {}),
             'an iron breastplate': ('body', 5, 2, {}),
             'the visor of hilorex': ('eyes', 1, 2, {'intelligence': 1, 'wisdom': 1}),
             'the eye of hilorex': ('light', 1, 0, {'save_vs_spell': -1}),
