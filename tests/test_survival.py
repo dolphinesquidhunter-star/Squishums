@@ -382,6 +382,7 @@ class TestRemoteResupplyPurchaseConfirmation(unittest.TestCase):
             gold=100,
             total_copper=10000,
             inventory_count=1,
+            last_prompt="[100/100hp 120/120m 200/200mv Room: <#1716> ] >",
         )
 
     def tearDown(self) -> None:
