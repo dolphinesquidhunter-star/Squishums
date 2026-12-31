@@ -1087,6 +1087,7 @@ class WorldMapper:
         self.map_builder = MudletMapBuilder(self.db)
         self.backtrack_stack: list[str] = self.db.get_kv("mapper_backtrack_stack", [])
         self.current_room_key: Optional[str] = self.db.get_character_state().get("room_key")
+        self.last_look_lines: list[str] = []
         self.last_stop_reason: Optional[str] = None
         # (room_key, room_vnum) -> (monotonic_ts, resolved_area_or_none)
         self._where_area_cache: dict[tuple[str, Any], tuple[float, Optional[str]]] = {}
@@ -1392,6 +1393,7 @@ class WorldMapper:
                     return matches[0]["room_key"]
 
         ok, _, lines, vnum = await self._run_via_gate("look", cooldown_key="mapper:look")
+        self.last_look_lines = [strip_ansi(line) for line in (lines or [])]
         if self.is_stopped() or not ok:
             return None
 
@@ -1416,6 +1418,7 @@ class WorldMapper:
                         parsed2 = parse_look_block(res2.lines, fallback_area=current_area)
                         if self._is_usable_look_parse(parsed2, joined2):
                             lines = res2.lines
+                            self.last_look_lines = [strip_ansi(line) for line in (lines or [])]
                             joined_look_low = joined2
                             parsed = parsed2
                             vnum = self.db.get_character_state().get("room_vnum")
