@@ -59,6 +59,8 @@ on:
       - .github/workflows/issue2-functional-tests.yml
       - dod_bot_pkg/quests.py
       - tests/test_quest_solver.py
+      - tests/test_nestor_books_and_commands.py
+      - tests/test_gear_bank_survival_upgrades.py
   pull_request:
     branches:
       - main
@@ -101,6 +103,8 @@ on:
 
       - dod_bot_pkg/quests.py
       - tests/test_quest_solver.py
+      - tests/test_nestor_books_and_commands.py
+      - tests/test_gear_bank_survival_upgrades.py
 permissions:
   contents: read
 
