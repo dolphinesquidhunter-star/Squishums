@@ -935,7 +935,8 @@ def build_saved_progress_report(
             return {"found": False, "char_name": char_name}
         ck = prof["char_key"]
         hyps = db.list_research_hypotheses(char_key=ck, limit=100)
-        strats = db.list_research_strategy_stats(char_key=ck, limit=50)
+        class_race_key = f"{str(prof.get('race') or 'unknown').strip() or 'unknown'} / {str(prof.get('class_name') or 'unknown').strip() or 'unknown'}"
+        strats = db.list_research_strategy_stats(char_key=ck, class_race_key=class_race_key, limit=50)
         steps = db.list_progression_steps(ck, limit=include_recent_steps)
         raw_obs = db.list_raw_research_observations(char_key=ck, limit=500)
         total_rooms = int(db.conn.execute("SELECT COUNT(*) AS c FROM rooms").fetchone()["c"])
@@ -1628,6 +1629,7 @@ class ResearchProgressionController:
         a = assessment or self.assess_character()
         strat_rows = self.brain.db.list_research_strategy_stats(
             char_key=self.char_key,
+            class_race_key=str(a.get("class_race_key") or ""),
             level_band=a["level_band"],
             limit=200,
         )
@@ -2402,7 +2404,12 @@ class ResearchProgressionController:
         died: bool,
         lesson: str,
     ) -> dict[str, Any]:
-        rows = self.brain.db.list_research_strategy_stats(char_key=self.char_key, level_band=level_band, limit=200)
+        rows = self.brain.db.list_research_strategy_stats(
+            char_key=self.char_key,
+            class_race_key=class_race_key,
+            level_band=level_band,
+            limit=200,
+        )
         prev = next((r for r in rows if r["strategy_key"] == strategy_key), None)
         attempts = int((prev or {}).get("attempts") or 0) + 1
         successes = int((prev or {}).get("successes") or 0) + (1 if outcome in ("succeeded", "partial") else 0)
