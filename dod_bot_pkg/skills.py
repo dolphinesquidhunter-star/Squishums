@@ -433,15 +433,8 @@ class SkillsManager:
         return float(time.time())
 
     def is_stat_training_backed_off(self) -> bool:
-        if bool(self.db.get_kv("stat_training_disabled", False)):
-            return True
-        parsed_train = self.parse_help_train()
-        if parsed_train.get("disabled"):
-            self.db.set_kv("stat_training_disabled", True)
-            return True
-        clk = getattr(self.gate, "_clock", None)
-        now = clk() if clk is not None else time.monotonic()
-        return now < self._train_stats_backoff_until
+        """The game's TRAIN stat command is permanently unavailable."""
+        return True
 
     def is_skill_training_backed_off(self) -> bool:
         clk = getattr(self.gate, "_clock", None)
@@ -1608,174 +1601,14 @@ class SkillsManager:
         mapper: Optional[Any] = None,
         max_trains: int = 20,
     ) -> dict[str, Any]:
-        """Read `help train`, go to verified class trainer, and spend train_points by class priority."""
-        st = self.db.get_character_state()
-        cls = st.get("class_name")
-        train_pts = int(st.get("train_points") or 0)
-        if not cls:
-            return {"trained": [], "train_points": train_pts, "reason": "missing_character_state"}
-        if train_pts <= 0:
-            return {"trained": [], "train_points": 0, "reason": "no_train_points"}
-
-        await self.ensure_train_help_read()
-        parsed_help = self.parse_help_train()
-        verified_stats: list[str] = list(parsed_help.get("stats") or [])
-        clk = getattr(self.gate, "_clock", None)
-        now_t = clk() if clk is not None else time.monotonic()
-        if parsed_help.get("disabled"):
-            self.db.set_kv("stat_training_disabled", True)
-            self._train_stats_backoff_until = now_t + 31_536_000.0
-            return {
-                "trained": [],
-                "train_points": train_pts,
-                "disabled": True,
-                "reason": "help_train_disabled",
-            }
-        if not parsed_help.get("verified") or not verified_stats:
-            self._train_stats_backoff_until = now_t + 120.0
-            return {"trained": [], "train_points": train_pts, "reason": "help_train_unverified"}
-
-        trainer = await self.find_class_trainer(class_name=cls, from_room_key=st.get("room_key"))
-        if trainer is None:
-            self._train_stats_backoff_until = now_t + 120.0
-            return {"trained": [], "train_points": train_pts, "reason": "trainer_not_found"}
-
-        if st.get("room_key") != trainer.room_key:
-            moved = await self.travel_to_trainer(trainer, mapper=mapper)
-            if not moved:
-                self._train_stats_backoff_until = now_t + 120.0
-                return {"trained": [], "train_points": train_pts, "reason": "travel_failed"}
-
-        # Optional `train` inspection to read live sessions / available options
-        try:
-            tres0 = await self.gate.send("train", cooldown_key="skills:train_list")
-            if tres0.outcome == "ok" and tres0.lines:
-                joined0 = "\n".join(strip_ansi(l) for l in tres0.lines)
-                if TRAIN_NO_SESSIONS_RE.search(joined0):
-                    self.db.update_character_vitals(train_points=0)
-                    return {"trained": [], "train_points": 0, "reason": "no_train_points"}
-                m_left = TRAIN_LEFT_RE.search(joined0)
-                if m_left and any(w in joined0.lower() for w in ("train", "session")):
-                    train_pts = int(m_left.group(1))
-                    self.db.update_character_vitals(train_points=train_pts)
-                    if train_pts <= 0:
-                        return {"trained": [], "train_points": 0, "reason": "no_train_points"}
-        except FailedActionError:
-            pass
-
-        cls_parts = split_class_names(cls) or [cls]
-        merged_pref: list[str] = []
-        # Interleave priority positions across all classes in a multi-class combo
-        max_len = max(
-            len(CLASS_TRAIN_PRIORITY.get(c.strip().lower(), ("str", "con", "dex", "hp")))
-            for c in cls_parts
-        )
-        for pos in range(max_len):
-            for c in cls_parts:
-                seq = CLASS_TRAIN_PRIORITY.get(c.strip().lower(), ("str", "con", "dex", "hp"))
-                if pos < len(seq) and seq[pos] not in merged_pref:
-                    merged_pref.append(seq[pos])
-        ordered_stats = [s for s in merged_pref if s in verified_stats]
-        for s in verified_stats:
-            if s not in ordered_stats:
-                ordered_stats.append(s)
-
-        if not ordered_stats:
-            return {"trained": [], "train_points": train_pts, "reason": "no_verified_priority_stats"}
-
-        trained_summary: list[dict[str, Any]] = []
-        maxed_stats: set[str] = set()
-        spent = 0
-
-        for stat_kw in ordered_stats:
-            while train_pts > 0 and spent < max_trains and stat_kw not in maxed_stats:
-                cd_key = f"skills:train:{stat_kw}"
-                if self.gate.is_on_cooldown(cd_key):
-                    break
-                try:
-                    res = await self.gate.send(f"train {stat_kw}", cooldown_key=cd_key)
-                except FailedActionError:
-                    break
-                if res.outcome != "ok":
-                    maxed_stats.add(stat_kw)
-                    break
-
-                joined = "\n".join(strip_ansi(l) for l in res.lines)
-                if TRAIN_NO_SESSIONS_RE.search(joined):
-                    train_pts = 0
-                    self.db.update_character_vitals(train_points=0)
-                    break
-                if TRAIN_MAXED_RE.search(joined):
-                    maxed_stats.add(stat_kw)
-                    break
-
-                m_left = TRAIN_LEFT_RE.search(joined)
-                m_gain = TRAIN_GAIN_RE.search(joined)
-                if m_gain or "increases" in joined.lower() or "you train" in joined.lower():
-                    spent += 1
-                    if m_left and any(w in joined.lower() for w in ("train", "session")):
-                        train_pts = int(m_left.group(1))
-                    else:
-                        train_pts = max(0, train_pts - 1)
-                    updates: dict[str, Any] = {"train_points": train_pts}
-                    col = TRAIN_STAT_STATE_COL.get(stat_kw)
-                    if col:
-                        st_now = self.db.get_character_state()
-                        cur_v = st_now.get(col)
-                        if cur_v is not None and col not in ("hp_max", "resource_max"):
-                            updates[col] = int(cur_v) + 1
-                    self.db.update_character_vitals(**updates)
-                    trained_summary.append({"stat": stat_kw, "train_points_left": train_pts})
-                else:
-                    for raw in res.lines:
-                        clean = strip_ansi(raw).strip()
-                        if clean:
-                            self.db.log_unknown_line(
-                                raw_ansi=raw,
-                                plain_text=clean,
-                                context_mode="skills_train",
-                                room_vnum=st.get("room_vnum"),
-                                in_combat=bool(st.get("in_combat")),
-                            )
-                    break
-            if train_pts <= 0 or spent >= max_trains:
-                break
-
-        if not trained_summary and int(self.db.get_character_state().get("train_points") or 0) > 0:
-            self._train_stats_backoff_until = now_t + 120.0
-        else:
-            self._train_stats_backoff_until = 0.0
-
+        """Stat TRAIN is disabled by Dawn of Demise; stat changes come from objects."""
+        state = self.db.get_character_state()
         return {
-            "trained": trained_summary,
-            "trainer_room": trainer.room_key,
-            "train_points": self.db.get_character_state().get("train_points"),
-            "maxed": sorted(maxed_stats),
-            "reason": "ok",
+            "trained": [],
+            "train_points": int(state.get("train_points") or 0),
+            "disabled": True,
+            "reason": "train_command_disabled_by_game",
         }
-
-    def _defer_skills(
-        self,
-        skills_list: list[dict[str, Any]],
-        *,
-        char_name: str,
-        class_name: str,
-        reason: str,
-        backoff_sec: float = 120.0,
-    ) -> None:
-        defer_until = self._now_utc() + float(backoff_sec)
-        for sk in skills_list:
-            self.db.record_skill_practice_outcome(
-                char_name=char_name,
-                class_name=class_name,
-                skill_name=sk["name"],
-                failed_reason=reason,
-                deferred_until_utc=defer_until,
-                skill_type=sk["type"],
-                unlocked_level=int(sk["level"]),
-                adept_pct=int(sk["adept_pct"]),
-                category=sk["category"],
-            )
 
     async def train_unlocked_skills(
         self,
@@ -1790,25 +1623,16 @@ class SkillsManager:
         cls = st.get("class_name")
         cname = st.get("char_name") or "Player"
         lvl = st.get("level")
-        train_pts = int(st.get("train_points") or 0)
         if not cls or lvl is None:
             return {"trained": [], "practice_points": st.get("practice_points"), "reason": "missing_character_state"}
 
         pts_init = st.get("practice_points")
         if pts_init is not None and int(pts_init) <= 0:
-            if train_pts > 0 and not self.is_stat_training_backed_off():
-                stat_res = await self.train_stats_at_trainer(mapper=mapper)
-                return {
-                    "trained": [],
-                    "stats_trained": stat_res.get("trained", []),
-                    "train_result": stat_res,
-                    "practice_points": 0,
-                    "train_points": stat_res.get("train_points"),
-                    "reason": "no_practice_points",
-                }
             return {
                 "trained": [],
+                "stats_trained": [],
                 "practice_points": 0,
+                "train_points": int(st.get("train_points") or 0),
                 "reason": "no_practice_points",
             }
 
@@ -1820,37 +1644,21 @@ class SkillsManager:
             respect_practice_cap=True,
         )
         if to_train and not trip_candidates:
-            # All remaining skills have hit observed trainer caps; avoid wasted trainer trip
-            if train_pts > 0 and not self.is_stat_training_backed_off():
-                stat_res = await self.train_stats_at_trainer(mapper=mapper)
-                return {
-                    "trained": [],
-                    "stats_trained": stat_res.get("trained", []),
-                    "train_result": stat_res,
-                    "practice_points": st.get("practice_points"),
-                    "train_points": stat_res.get("train_points"),
-                    "reason": "all_at_practice_cap",
-                }
+            # All remaining skills have hit observed trainer caps; avoid wasted trainer trip.
             return {
                 "trained": [],
+                "stats_trained": [],
                 "practice_points": st.get("practice_points"),
+                "train_points": int(st.get("train_points") or 0),
                 "reason": "all_at_practice_cap",
             }
 
         if (not to_train) or self.is_skill_training_backed_off():
-            if train_pts > 0 and not self.is_stat_training_backed_off():
-                stat_res = await self.train_stats_at_trainer(mapper=mapper)
-                return {
-                    "trained": [],
-                    "stats_trained": stat_res.get("trained", []),
-                    "train_result": stat_res,
-                    "practice_points": st.get("practice_points"),
-                    "train_points": stat_res.get("train_points"),
-                    "reason": "stats_only" if not to_train else str(stat_res.get("reason") or "skill_backed_off"),
-                }
             return {
                 "trained": [],
+                "stats_trained": [],
                 "practice_points": st.get("practice_points"),
+                "train_points": int(st.get("train_points") or 0),
                 "reason": "all_adept" if not to_train else "skill_training_backed_off",
             }
 
@@ -1934,11 +1742,10 @@ class SkillsManager:
         st_after = self.db.get_character_state()
         pts = st_after.get("practice_points")
         if pts is not None and int(pts) <= 0:
-            stat_res = await self.train_stats_at_trainer(mapper=mapper) if int(st_after.get("train_points") or 0) > 0 else {}
             self.build_combat_rotation(class_name=cls)
             return {
                 "trained": [],
-                "stats_trained": stat_res.get("trained", []),
+                "stats_trained": [],
                 "practice_points": 0,
                 "train_points": st_after.get("train_points"),
                 "reason": "no_practice_points",
@@ -2222,9 +2029,9 @@ class SkillsManager:
             if pts is not None and int(pts) <= 0:
                 break
 
-        stat_res: dict[str, Any] = {}
-        if int(self.db.get_character_state().get("train_points") or 0) > 0 and not trainer_missing_here:
-            stat_res = await self.train_stats_at_trainer(mapper=mapper)
+        # Stat TRAIN points are intentionally left untouched; the game only allows
+        # attribute changes through objects, not the obsolete TRAIN command.
+        stat_res: dict[str, Any] = {"trained": [], "disabled": True, "reason": "train_command_disabled_by_game"}
 
         # Auto re-plan combat rotation whenever training completes
         if trained_summary:
