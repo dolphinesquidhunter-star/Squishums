@@ -683,6 +683,58 @@ class TestAreaLadderAndKnatSurvey(unittest.TestCase):
         self.assertIn("Current Heal Stock: 5", txt)
         self.assertIn("Budget Spent:", txt)
 
+    def test_knat_purchase_requires_matching_handoff_and_never_retries_ambiguous_ack(self) -> None:
+        room_key = self.db.upsert_room(32, "Nestor's Shop", "Knat", visited=True)
+        self.db.update_character_vitals(
+            char_name="Kaelen", class_name="Warrior", level=10,
+            hp_cur=200, hp_max=200, gold=250, total_copper=25000,
+            charisma=14, room_vnum=32, room_title="Nestor's Shop",
+            room_area="Knat", room_key=room_key,
+        )
+        commands: list[str] = []
+
+        async def ambiguous_transport(cmd: str) -> list[str]:
+            commands.append(cmd)
+            return ["Ok."]
+
+        knat = self._build_stack(ambiguous_transport)["knat"]
+        first = asyncio.run(
+            knat._attempt_shop_purchase(
+                item_name="a loaf of bread", keyword="bread", price=5,
+                currency="gold", category="food", shop_room_key=room_key,
+                gold_floor=50, max_refused=3,
+            )
+        )
+        second = asyncio.run(
+            knat._attempt_shop_purchase(
+                item_name="a loaf of bread", keyword="bread", price=5,
+                currency="gold", category="food", shop_room_key=room_key,
+                gold_floor=50, max_refused=3,
+            )
+        )
+        self.assertEqual(first["reason"], "ambiguous_purchase_confirmation")
+        self.assertEqual(second["reason"], "ambiguous_purchase_requires_reconciliation")
+        self.assertEqual(commands, ["buy bread"])
+        self.assertEqual(self.db.get_character_state()["gold"], 250)
+        self.assertEqual(self.db.get_knat_budget_logs()[-1]["status"], "ambiguous")
+
+        # A matching shopkeeper handoff is valid purchase evidence.
+        async def handoff_transport(cmd: str) -> list[str]:
+            commands.append(cmd)
+            return ["Nestor hands you a waterskin for 2 copper."]
+
+        knat2 = self._build_stack(handoff_transport)["knat"]
+        bought = asyncio.run(
+            knat2._attempt_shop_purchase(
+                item_name="a waterskin", keyword="waterskin", price=2,
+                currency="copper", category="water", shop_room_key=room_key,
+                gold_floor=50, max_refused=3,
+            )
+        )
+        self.assertTrue(bought["bought"])
+        self.assertEqual(commands[-1], "buy waterskin")
+        self.assertEqual(self.db.get_character_state()["total_copper"], 24998)
+
     def test_chest_room_reference_to_smithy_is_not_catalogued_as_blacksmith_or_shop(self) -> None:
         room_key = self.db.upsert_room(
             27,
