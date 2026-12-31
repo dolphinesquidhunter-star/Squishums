@@ -2481,7 +2481,11 @@ class BotOrchestrator:
             if (
                 steps == 0
                 and not move_failed
-                and action not in ("move_to_mob_room", "discover_mob", "traverse_portal", "board_transport", "room_trigger")
+                and action not in (
+                    "move_to_mob_room", "discover_mob", "traverse_portal",
+                    "board_transport", "room_trigger", "relocate_zone",
+                    "sweep_low_coverage",
+                )
                 and not self.is_stopped()
             ):
                 steps = await self.mapper.explore(max_steps=1)
