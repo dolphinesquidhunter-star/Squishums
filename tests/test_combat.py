@@ -98,6 +98,8 @@ class TestCombatEngine(unittest.TestCase):
         self.assertTrue(all(r["result"] == "victory" for r in logs))
         self.assertEqual(logs[0]["xp_gained"], 401)
         self.assertEqual(logs[-1]["xp_gained"], 420)
+        recent = self.db.get_combat_logs(limit=5)
+        self.assertEqual([row["xp_gained"] for row in recent], [416, 417, 418, 419, 420])
         self.assertTrue(all(r["rounds"] >= 2 for r in logs))
         self.assertTrue(all(r["damage_dealt_events"] >= 2 for r in logs))
 
