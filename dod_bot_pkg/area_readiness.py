@@ -729,7 +729,9 @@ class AreaReadinessManager:
         elif not heals_ok:
             action = "restock_heals"
         elif not resources_ok:
-            if low_bp:
+            if low_hp and (hp_cur is None or hp_max is None or int(hp_max) <= 0):
+                action = "alert_prompt_max_hp"
+            elif low_bp:
                 action = "refill_bp"
             elif low_hp and spell_casts > 0 and not uses_bp:
                 action = "cast_heal"
@@ -897,7 +899,7 @@ class AreaReadinessManager:
             max_dmg = max(12, int(round(avg_dmg * 1.5)))
             avg_res = (sum(ress) / len(ress)) if ress else (12.0 if res_cur is not None else 0.0)
         else:
-            # hp_max is unknown and no clean combat telemetry exists: treat current HP as healthy until score/logs populate it
+            # Keep report estimates neutral; the hard hp_unknown gate below prevents leveling.
             avg_dmg = 0.0
             max_dmg = 0
             avg_res = (sum(ress) / len(ress)) if ress else 0.0

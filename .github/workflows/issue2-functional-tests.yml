@@ -5,6 +5,7 @@ on:
     branches:
       - chatgpt/issue2-functional-work-2026-12-30
       - chatgpt/cartobot-index-runtime-bridge-pr11-20261230
+      - chatgpt/area-hp-telemetry-recovery-20261230
     paths:
       - src/components/GoogleDriveDbImporter.tsx
       - src/lib/driveImport.ts
