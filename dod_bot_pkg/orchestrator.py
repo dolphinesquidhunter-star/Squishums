@@ -2134,6 +2134,8 @@ class BotOrchestrator:
                     if not pick.get("found"):
                         outcome = {
                             "hunting": False,
+                            "executed": False,
+                            "outcome": "no_target",
                             "reason": pick.get("reason", "no_fresh_target"),
                             "pick": pick,
                         }
@@ -2143,6 +2145,8 @@ class BotOrchestrator:
                     ):
                         outcome = {
                             "hunting": False,
+                            "executed": False,
+                            "outcome": "no_target",
                             "reason": "requested_target_not_freshly_verified",
                             "requested_mob": requested_mob,
                             "verified_mob": picked_name,
