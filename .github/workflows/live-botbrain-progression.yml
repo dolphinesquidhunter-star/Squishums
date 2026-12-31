@@ -69,7 +69,8 @@ jobs:
             --max-idle-seconds 240 \
             --max-commands 180 \
             --max-total-commands 240 \
-            --max-deaths 0
+            --max-deaths 0 \
+            --poll-interval 1
 
       - name: Upload sanitized progression evidence and isolated database
         if: always()
