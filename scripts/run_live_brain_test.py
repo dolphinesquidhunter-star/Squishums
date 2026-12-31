@@ -170,6 +170,13 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
             },
             "room_record": brain.db.get_room(room_key) if room_key else None,
         }
+        report["character_state"] = {
+            key: brain.db.get_character_state().get(key)
+            for key in (
+                "char_name", "level", "class_name", "race", "hp_cur", "hp_max",
+                "mv_cur", "mv_max", "room_vnum", "room_title", "room_area",
+            )
+        }
         # Acquire the complete server-advertised help corpus, not just a small
         # hand-picked sample. HLIST is level-ranged; 115 is the game's top
         # mortal/immortal catalogue ceiling used by this project's crawler.
