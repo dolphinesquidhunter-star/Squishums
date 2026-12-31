@@ -2458,3 +2458,30 @@ Exact PR #52 head `d4cfcff01c5385712788d37223b37d72872b5c79` run 52883072873: Py
 **Correction commit:** `0d2a4366e77a690d9182bab227ea15031fb6b769`. PR #52 head 0d2a4366e77a690d9182bab227ea15031fb6b769. Exact-head workflow run 52884791410 queued/in progress at time of ledger update; Python compilation was in progress. No result yet.
 
 These are not live MUD tests. Neither PR is merged. The new test fixtures correct assumptions to match the intended behavior; the next CI run must prove the fixes do not introduce further regressions.
+
+
+## Batch 52 — December 31, 2026: importer path dependency trace and quest-completion false-positive surface
+
+### F-050-02 expanded — exact importer references and the missing local DB evidence
+
+Source trace on `dawn-of-demise-world-knowledge` confirms:
+- `dod_bot_pkg/brain.py:1872` defines `assimilate_repository_knowledge()`. It dynamically calls `skills.import_slist_capture` at 1887–1894, `egg_importer.import_egg_knowledge` at 1913–1928, `cartobot_importer.import_cartobot_bundle` at 1939–1957, and `cartobot_sync.sync_if_due()` at 1966. It also seeds empirical and Cartobot claims and syncs WorldIntel into KnowledgeManager.
+- The method is defined but no invocation was found elsewhere in `brain.py` in this trace. Therefore it is a callable ingestion/remote-sync path, not evidence that it automatically runs at every startup.
+- `dod_bot_pkg/knowledge.py:2071` exposes `import_cartobot_bundle()` and dynamically imports the Cartobot importer at 2078; `import_egg_file()` dynamically imports the egg importer at 2116. A second `import_cartobot_bundle()` implementation appears around line 4202, so the class/module has duplicated import API surface that needs reconciliation.
+- `dod_bot_pkg/skills.py:2857` defines `import_slist_capture()` which parses a local captured SLIST text file and upserts skills.
+- `dod_bot_pkg/cartobot_web.py:1545` exposes `sync_if_due()`; `brain.py:1966` invokes it from assimilation. This is a remote fetch/sync path and conflicts with strict local-only runtime if reachable from gameplay.
+- `dod_bot_pkg/knowledge_access.py` explicitly documents a read-only runtime facade over the already-open local SQLite DB and says runtime consumers must not trigger file importers, remote Cartobot fetches, or schema mutations. This is the architecture the user requested.
+
+**Important distinction:** `egg_importer.py`, `cartobot_importer.py`, and `skills.import_slist_capture` are still source parsers that convert local source artifacts into SQLite rows. They do not need to be called by the live bot once the DB has been fully seeded. `db_import_verify.py` is a read-only verifier, not a runtime importer. However, their wrapper methods and `assimilate_repository_knowledge()` leave an executable route back into ingestion and remote synchronization. This is a real architecture deviation even though automatic startup invocation was not found.
+
+**Completeness blocker:** `dod_master.db` is gitignored/not present in the repository tree or the accessible Library search results for this batch. Thus I cannot inspect the actual user-local DB's table counts, class SLIST coverage, help bodies, map/world claims, source hashes, import ledger or provenance. Deleting the parsers now could discard the only repeatable path for missing knowledge. Correct sequence: (1) obtain a read-only snapshot/export of the actual DB, (2) inventory every required domain and compare it to source artifacts, (3) prove row-level completeness and source provenance, (4) ensure runtime is read-only/local, (5) remove importer modules, wrapper APIs, assimilation method, remote sync and importer-only tests/CLI references. No DB was opened, changed, or copied in this batch.
+
+### F-050-03 — Questmaster completion currently accepts generic reward text as proof
+
+**Severity:** S2 High | **Evidence:** Static source trace and existing tests.
+
+`QuestManager.complete_questmaster_quest()` (`dod_bot_pkg/quests.py:1911+`) sets `success=True` not only for `QUEST_COMPLETE_RE`, but also for any response containing `congratulations`, `you receive`, `quest points`, or `reward`. It then calls `_complete_quest()` and marks the selected active quest complete. Existing test `tests/test_quest_unification.py` intentionally uses `Questmaster congratulates you! You receive 25 quest points...` as its positive fixture, so any tightening must preserve actual questmaster confirmation while distinguishing unrelated reward/congratulation lines.
+
+The user reports that DoD broadcasts quest completion publicly to all players. `BotBrain.process_parsed_event()` (`dod_bot_pkg/brain.py:2090+`) is the passive line/event path and has access to the active character and `self.quests`, but no call to QuestManager observes public quest-completion announcements. The existing `QUEST_COMPLETE_RE` at `dod_bot_pkg/quests.py:79` is currently used against command-response captures; no passive observer was found.
+
+**Recommended repair:** Add a passive observer that receives each incoming line, records exact raw/plain evidence and timestamp, verifies the announced character equals the active character, extracts the quest title when available, and only completes a single unambiguous active quest. Ignore announcements for other players, duplicates and ambiguous title-less messages. Preserve explicit questmaster completion as a separate confirmation channel but narrow generic reward heuristics. Need one exact live announcement line from the user's MUD log before authoring the production regex; no sample in the accessible repository/log files was found during this batch. No quest observer code changed yet.
