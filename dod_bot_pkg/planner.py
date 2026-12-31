@@ -1215,6 +1215,19 @@ class TaskPlanner:
                 metadata={**bag_cand, "action": "equip_from_bag"},
             )
 
+        if (
+            self.knat_survey is not None
+            and hasattr(self.knat_survey, "needs_knat_shopping")
+            and self.knat_survey.needs_knat_shopping()
+        ):
+            return PlannedTask(
+                task_type="survey",
+                category="equipment",
+                reason="Using surveyed Knat shops for supplies and known equipment upgrades",
+                target="Knat",
+                metadata={"action": "knat_shopping"},
+            )
+
         phase_gating = self.enforce_catalogue_phase or bool(
             self.db.get_kv("catalogue_phase_gating_enabled")
         )
