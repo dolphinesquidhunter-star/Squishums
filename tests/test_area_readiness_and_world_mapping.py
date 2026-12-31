@@ -326,6 +326,38 @@ class TestAreaReadinessGatesAndFrontiers(unittest.TestCase):
         self.assertFalse(low_mana_res["continue"])
         self.assertEqual(low_mana_res["recommended_action"], "rest")
 
+    def test_area_readiness_ignores_other_characters_combat_history(self) -> None:
+        self._setup_equipped_lv12_cleric()
+        # Another character's poor combat/resource performance in the same area
+        # must not be used to estimate Vera's two-pull readiness.
+        self.db.update_character_vitals(
+            char_name="Other", class_name="Warrior", level=12,
+            hp_cur=40, hp_max=180, resource_cur=5, resource_max=150,
+        )
+        for _ in range(4):
+            self.db.insert_combat_log(
+                mob_name="valley wolf",
+                room_key="10::Trail::Green Valley",
+                room_vnum=10,
+                area="Green Valley",
+                actions=["kill wolf"],
+                damage_dealt_events=2,
+                damage_taken=160,
+                resource_type="mana",
+                resource_used=140,
+                resource_gained=0,
+                time_to_kill_sec=4.0,
+                rounds=2,
+                xp_gained=200,
+                result="victory",
+            )
+        self.db.update_character_vitals(
+            char_name="Vera", class_name="Cleric", level=12,
+            hp_cur=150, hp_max=180, resource_cur=150, resource_max=150,
+        )
+        result = self.mgr.evaluate_resources_to_continue_leveling("Green Valley", "valley wolf")
+        self.assertTrue(result["continue"], result["reasons"])
+
     def test_pick_next_area_frontier_skips_unready_areas(self) -> None:
         self._setup_equipped_lv12_cleric()
         self.db.upsert_area("Hilorex", "Hilorex 1-5", rec_min_level=1, rec_max_level=5, avg_mob_level=2)
