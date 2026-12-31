@@ -10,6 +10,7 @@ from dod_bot_pkg.parser import (
     StreamParser,
     parse_help_class_block,
     parse_hlist_block,
+    parse_container_contents,
     parse_slist_block,
     parse_socials_headers,
     strip_ansi,
@@ -20,6 +21,26 @@ class TestDoDParser(unittest.TestCase):
     def test_ansi_strip(self) -> None:
         raw = "\x1b[1;31m[41/41hp 58/129m 220/220mv Room: <#1716> ] >\x1b[0m"
         self.assertEqual(strip_ansi(raw), "[41/41hp 58/129m 220/220mv Room: <#1716> ] >")
+
+    def test_container_contents_parses_suffix_quantity_as_count(self) -> None:
+        parsed = parse_container_contents([
+            "a chest of armor contains:",
+            "    a lantern",
+            "    leather leggings (5)",
+            "    a leather belt (5)",
+            "    The Visor of Hilorex (5)",
+            "    an iron bracer (4)",
+        ])
+        self.assertEqual(
+            parsed["items"],
+            [
+                {"count": 1, "name": "a lantern"},
+                {"count": 5, "name": "leather leggings"},
+                {"count": 5, "name": "a leather belt"},
+                {"count": 5, "name": "The Visor of Hilorex"},
+                {"count": 4, "name": "an iron bracer"},
+            ],
+        )
 
     def test_normal_prompts_all_resource_types(self) -> None:
         parser = StreamParser()
