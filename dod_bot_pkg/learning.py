@@ -377,6 +377,8 @@ class LearningEngine:
         for r in kills:
             d = dict(r)
             mob = str(d.get("mob_name") or "unknown").strip()
+            if int(d.get("xp_gained") or 0) <= 0 or self.db.is_mob_zero_xp(mob, effective_level):
+                continue
             area = str(d.get("area") or "Unknown Area").strip() or "Unknown Area"
             area_low = area.lower()
             area_kill_counts[area_low] = area_kill_counts.get(area_low, 0) + 1
