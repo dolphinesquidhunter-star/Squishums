@@ -148,10 +148,11 @@ The full Python suite on the earlier `c69d70b` head ran 579 tests and reported *
 - Bootstrap report assertion expecting the obsolete “skipped: no item data” text after identify facts are now seeded: updated in `3200d19`.
 
 The following issues from that suite still require explicit retest and, where they persist, repair:
-1. Help archive idempotency: the restart test expected one archived RECALL body but found two. Inspect duplicate capture/archive paths and enforce content-hash idempotency without discarding genuinely distinct bodies.
-2. Gurg retry count: the dynamic starter test expected three requests but observed four. Trace the retry/cooldown boundary and reconcile whether the fourth request is an actual duplicate request or an incorrect test expectation.
-3. The smithy equipment-verification test previously failed because the code skipped the `equipment` query after a rejected `wield`; source repair `637681c` addresses this, but the test must be rerun.
-4. The simulated fresh-start test found three Warrior starter-weapon rows instead of one; source repair `f7df2de` adds deduplication, but the test must be rerun.
+1. **RECLASSIFIED / test fixed:** The RECALL restart test expected one row but correctly received two different immutable bodies (the stale repository copy and the live server response). The table has `UNIQUE(primary_keyword, body_sha256)`; retaining distinct hashes is intended. Test now asserts that both versions survive restart in commit `6408e1d`.
+2. **SOURCE REPAIR COMMITTED / retest pending:** The Gurg test observed a fourth `say I need a weapon` after bootstrap had already completed the smithy step. The opportunistic starter-room fallback now defers when `starter_smithy` is already done (commit `56d3666`), with an explicit no-fourth-request regression in `6f25329`.
+3. **SOURCE REPAIR COMMITTED / retest pending:** The smithy equipment-verification test previously failed because the code skipped the `equipment` query after a rejected `wield`; source repair `637681c` addresses this.
+4. **SOURCE REPAIR COMMITTED / retest pending:** The simulated fresh-start test found three Warrior starter-weapon rows instead of one; source repair `f7df2de` adds deduplication.
+5. **RECLASSIFIED / test fixed:** The starter-chest test ran the chest routine twice and observed `times_seen=2`, but expected 1. Since `times_seen` counts observations and the renewable chest was actually inspected twice, the source behavior is correct. The test now asserts two observations for all 13 items (commit `ab2a96b`).
 
 The latest exhaustive validation run on the main diagnostic branch (#93 / `52912275069`, SHA `7eec0a4`) was still running its Python suite at the last poll. The chest-timeout repair branch's validation run #94 / `52912886723` was queued at checkpoint time. Neither is a pass until the completed job log and uploaded evidence are inspected.
 
@@ -193,3 +194,19 @@ The latest exhaustive validation run on the main diagnostic branch (#93 / `52912
 - `8473962ee075b2cf6c8e5a9249d72db7fcef0dfe` — handle resuming from the chest by stopping as soon as Avatar is verified.
 
 **Status:** Implemented with regression coverage committed; automated execution and live Testi verification are pending. The current live run #96 checked out the earlier `8bee052` commit and therefore does not contain this new return step. The next serialized live run must be on this repair branch/head and show the actual room names/exits, backtrack commands, Avatar arrival, upward exit, westward movement, mob discovery, and first successful kill. Do not count a simulated fixture as live proof.
+
+
+## LIVE-019 — Latest full-suite failure triage and correction
+
+**Evidence:** Earlier exhaustive validation run #93 / `52912275069` (commit `7eec0a4`) executed 580 Python tests in 464.756 seconds and reported three failures. Its web-workbench job passed server tests, TypeScript checks, and production build.
+
+| Failure in run #93 | Root cause | Disposition |
+|---|---|---|
+| `test_full_phase1_research_reconnect_crawl_experiment_and_phase2_lockout` expected one RECALL archive row after restart, but two were present. | Two distinct bodies were deliberately archived: the stale repository body and the new live body. Both must survive; identical bodies are already deduplicated by `UNIQUE(primary_keyword, body_sha256)`. | Test corrected to require both distinct versions after restart in `6408e1d`. |
+| `test_naked_lv1_in_hilorex_abbr_exits_sync_room_and_gurg_gt_45s_retry` observed four `say I need a weapon` commands instead of three. | Bootstrap and the opportunistic starter-room fallback could both call Gurg. | Source guard `56d3666` makes the opportunistic path defer after the bootstrap smithy step is done; regression added in `6f25329`. Verify in the latest full suite. |
+| `test_starter_chest_takes_one_each_max_3_kw_handles_dual_slots_and_restrictions` expected `times_seen=1` after invoking the chest routine twice, but observed 2. | `times_seen` increments on each observation. The test deliberately ran two separate chest looks; this was correct observation telemetry, not duplicate physical stock. | Test corrected to require `times_seen=2` for each of the 13 items in `ab2a96b`. |
+
+**Validation sequence:**
+- Run #97 / `52913417132` is testing the pre-Avatar-return repair head `6408e1de`; it must complete to establish whether the Gurg guard and archive assertion work.
+- Run #102 / `52913860742` is queued behind #97 and validates the return-to-Avatar route implementation and the two-observation assertion.
+- Do not call the route test or any of these repairs validated until the corresponding full-suite output has completed successfully.
