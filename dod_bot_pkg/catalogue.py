@@ -1103,9 +1103,7 @@ class CatalogueManager:
         }
         kills_by_mob: dict[str, int] = {}
         kills_by_area: dict[str, int] = {}
-        for r in self.db.conn.execute(
-            "SELECT mob_name, area, COUNT(*) AS c FROM kill_history GROUP BY mob_name, area"
-        ).fetchall():
+        for r in self.db.get_character_class_kill_counts():
             m_low = str(r["mob_name"]).lower()
             c = int(r["c"] or 0)
             kills_by_mob[m_low] = kills_by_mob.get(m_low, 0) + c

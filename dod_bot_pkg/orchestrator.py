@@ -2809,8 +2809,7 @@ class BotOrchestrator:
             and int(hp_max_c) > 0
             and int(hp_cur_c) >= int(hp_max_c)
         )
-        k_row_c = self.db.conn.execute("SELECT COUNT(*) AS c FROM kill_history").fetchone()
-        kill_cnt_c = int(k_row_c["c"]) if k_row_c else 0
+        kill_cnt_c = self.db.count_character_class_kills(player_state=after_state)
         if (
             kill_cnt_c >= 10
             and full_hp_for_crawl

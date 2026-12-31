@@ -686,9 +686,7 @@ class ActivePlaySupervisor:
         }
 
     def _snapshot_metrics(self, player_state: dict[str, Any]) -> dict[str, Any]:
-        kills = int(
-            (self.db.conn.execute("SELECT COUNT(*) AS c FROM kill_history").fetchone() or {"c": 0})["c"]
-        )
+        kills = self.db.count_character_class_kills(player_state=player_state)
         rooms = int(
             (self.db.conn.execute("SELECT COUNT(*) AS c FROM rooms").fetchone() or {"c": 0})["c"]
         )
