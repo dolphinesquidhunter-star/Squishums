@@ -4494,105 +4494,32 @@ class CombatEngine:
         candidate_easy_mobs: list[dict[str, Any]],
         retest_target_fn: Optional[Callable[[], Awaitable[int]]] = None,
     ) -> dict[str, Any]:
-        """Hunt ~25 alignment-safe easy mobs to reset repeat-kill XP penalty, then re-test main target."""
-        kill_goal = self._effective_variety_kill_target()
-        safe_candidates = [
-            m for m in candidate_easy_mobs
-            if m.get("name", "").lower() != target_mob.lower()
-            and self.is_mob_alignment_safe(m.get("mob_alignment"))
-        ]
-        if not safe_candidates:
-            self.db.record_variety_cycle(
-                target_mob=target_mob,
-                baseline_xp=baseline_xp,
-                trigger_xp=trigger_xp,
-                mobs_killed_count=0,
-                easy_mobs=[],
-                post_test_xp=None,
-                xp_recovered=False,
-                notes="No alignment-safe easy mobs available.",
-            )
-            return {"ran": False, "killed": 0, "xp_recovered": False}
+        """Fail closed until variety-cycle kills use room-verified target acquisition.
 
-        killed_names: list[str] = []
-        idx = 0
-        consecutive_failures = 0
-        max_attempts = max(kill_goal * 3, len(safe_candidates) * 4)
-        while len(killed_names) < kill_goal and idx < max_attempts:
-            mob = safe_candidates[idx % len(safe_candidates)]
-            idx += 1
-            kw = mob.get("keyword") or self._keyword_from_mob(mob["name"])
-            cd_key = f"variety:kill:{kw}:{idx}"
-            try:
-                res = await self.gate.send(f"kill {kw}", cooldown_key=cd_key)
-            except FailedActionError:
-                consecutive_failures += 1
-                if consecutive_failures >= len(safe_candidates):
-                    break
-                continue
-
-            if res.outcome != "ok":
-                consecutive_failures += 1
-                if consecutive_failures >= len(safe_candidates):
-                    break
-                continue
-
-            saw_kill = False
-            for line in res.lines:
-                evts = self.feed_line(line)
-                if any(e.get("kind") in ("combat_kill", "combat_xp") for e in evts):
-                    saw_kill = True
-            joined_v = " ".join(strip_ansi(l).strip().lower() for l in (res.lines or []) if strip_ansi(l).strip())
-            if saw_kill or "is dead" in joined_v or "receive " in joined_v and "experience" in joined_v:
-                consecutive_failures = 0
-                killed_names.append(mob["name"])
-            else:
-                consecutive_failures += 1
-                if consecutive_failures >= max(3, len(safe_candidates)):
-                    break
-
-        post_xp: Optional[int] = None
-        if retest_target_fn is not None:
-            post_xp = await retest_target_fn()
-        else:
-            kw = self._keyword_from_mob(target_mob)
-            try:
-                rres = await self.gate.send(f"kill {kw}", cooldown_key="variety:retest")
-                for line in rres.lines:
-                    for item in self.feed_line(line):
-                        if item.get("kind") == "combat_xp":
-                            post_xp = int(item["xp"])
-            except FailedActionError:
-                pass
-
-        recovered = bool(
-            post_xp is not None
-            and (
-                post_xp >= baseline_xp * self.config.xp_penalty_ratio
-                or post_xp > trigger_xp * 1.25
-            )
-        )
-        # Adapt target count from results: if 25 didn't recover, step up; if recovered cleanly, keep 25
-        if recovered:
-            self.db.set_kv("variety_cycle_learned_kills", len(killed_names))
-        else:
-            self.db.set_kv("variety_cycle_learned_kills", min(40, kill_goal + 5))
-
+        Candidate records are historical route hints, not proof that a mob is
+        present in the current room. The previous implementation issued direct
+        kill commands for every candidate and credited unrelated kill events to
+        the candidate being attempted. That bypassed pick_target/consider and
+        could attack the wrong mob. Do not dispatch any command here.
+        """
         self.db.record_variety_cycle(
             target_mob=target_mob,
             baseline_xp=baseline_xp,
             trigger_xp=trigger_xp,
-            mobs_killed_count=len(killed_names),
-            easy_mobs=list(dict.fromkeys(killed_names)),
-            post_test_xp=post_xp,
-            xp_recovered=recovered,
-            notes=f"Killed {len(killed_names)}/{kill_goal} safe mobs; post_xp={post_xp}",
+            mobs_killed_count=0,
+            easy_mobs=[],
+            post_test_xp=None,
+            xp_recovered=False,
+            notes=(
+                "Cycle deferred: requires room-verified target acquisition, "
+                "fresh consider, and encounter-to-target identity matching."
+            ),
         )
         return {
-            "ran": True,
-            "killed": len(killed_names),
-            "post_test_xp": post_xp,
-            "xp_recovered": recovered,
+            "ran": False,
+            "killed": 0,
+            "xp_recovered": False,
+            "reason": "requires_room_verified_combat_pipeline",
         }
 
     # ------------------------------------------------------------------
