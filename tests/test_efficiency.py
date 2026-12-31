@@ -110,6 +110,7 @@ class TestEfficiencyPart1(unittest.TestCase):
             room_area="Vale", room_key=room,
         )
         self.db.record_kill("a test rat", room, 4200, "Vale", xp_gained=900, time_to_kill_sec=5.0)
+        self.db.record_kill("a noxp wisp", room, 4200, "Vale", xp_gained=0, time_to_kill_sec=2.0)
         self.db.record_perf_metric("travel", 120.0, area="Vale", command="north")
         self.db.record_mob_zero_xp("a noxp wisp", 10)
         self.db.set_kv("mob_align_deltas", {"a test rat": -15})
@@ -134,6 +135,7 @@ class TestEfficiencyPart1(unittest.TestCase):
         self.db.switch_active_character_snapshot("Alden")
         alden_rank = {row["mob_name"]: row for row in le.rank_targets_by_xp_per_minute(player_level=10)}
         self.assertEqual(alden_rank["a test rat"]["raw_avg_xp"], 900.0)
+        self.assertEqual(alden_rank["a test rat"]["travel_share_sec"], 60.0)
         self.assertEqual(le._perf_totals_by_area()[0]["vale"], 120.0)
         self.assertEqual(self.db.get_top_time_sinks()[0]["total_sec"], 120.0)
         self.assertEqual(self.db.get_kv("mob_align_deltas"), {"a test rat": -15})
