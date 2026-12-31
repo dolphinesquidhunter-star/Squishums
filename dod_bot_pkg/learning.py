@@ -840,7 +840,7 @@ class LearningEngine:
                 f"recent_xp/hr={cur_m['recent_xp_per_hour']}); switching to '{best_area}'"
             )
 
-        self.db.set_kv("recommended_hunting_area", best_area if should_switch else (cur or best_area))
+        self.db.set_class_kv("recommended_hunting_area", best_area if should_switch else (cur or best_area))
         return ZoneChoice(
             recommended_area=best_area,
             should_switch=should_switch,
