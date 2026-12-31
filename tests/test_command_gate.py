@@ -124,6 +124,30 @@ class TestCommandGate(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(outcomes, ["unconfirmed", "blocked_unconfirmed_repeat"])
             db.close()
 
+    async def test_unconfirmed_guard_is_isolated_between_characters(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            db = BotDatabase(os.path.join(tmp, "gate-character.db"))
+            db.update_character_vitals(char_name="Ayla", class_name="Cleric", room_vnum=1716, hp_cur=41)
+            sent: list[str] = []
+
+            async def transport(cmd: str) -> list[str]:
+                sent.append(cmd)
+                return []
+
+            gate = CommandGate(db, transport)
+            with self.assertRaises(FailedActionError):
+                await gate.send("cast heal", respect_cooldown=False)
+            db.update_character_vitals(char_name="Beryl", class_name="Ranger")
+            with self.assertRaises(FailedActionError):
+                await gate.send("cast heal", respect_cooldown=False)
+            self.assertEqual(sent, ["cast heal", "cast heal"])
+
+            db.update_character_vitals(char_name="Ayla", class_name="Cleric")
+            with self.assertRaises(FailedActionError):
+                await gate.send("cast heal", respect_cooldown=False)
+            self.assertEqual(sent, ["cast heal", "cast heal"])
+            db.close()
+
     async def test_transport_exception_is_not_reported_as_success(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             db = BotDatabase(os.path.join(tmp, "gate-exception.db"))
