@@ -896,7 +896,7 @@ class SelfImprover:
                     evaluated_at=now_iso,
                 )
                 existing_lesson = self.db.get_process_lesson_by_key(
-                    f"exp:{domain}:{hyp}"
+                    f"exp:{domain}:{hyp}:{exp_scope}"
                 )
                 prev_conf = (
                     float(existing_lesson["confidence"]) if existing_lesson else 0.60
@@ -904,7 +904,7 @@ class SelfImprover:
                 self.db.upsert_process_lesson(
                     domain=domain,
                     scope=exp_scope,
-                    lesson_key=f"exp:{domain}:{hyp}",
+                    lesson_key=f"exp:{domain}:{hyp}:{exp_scope}",
                     trigger_condition=f"self_improver:{domain}:{hyp}",
                     action={param_key: new_val, "hypothesis": hyp},
                     confidence=min(0.95, prev_conf + 0.12),
@@ -934,7 +934,7 @@ class SelfImprover:
                 )
                 self._set_cooldown(domain, exp_scope, hyp)
                 existing_lesson = self.db.get_process_lesson_by_key(
-                    f"exp:{domain}:{hyp}"
+                    f"exp:{domain}:{hyp}:{exp_scope}"
                 )
                 prev_conf = (
                     float(existing_lesson["confidence"]) if existing_lesson else 0.50
@@ -942,7 +942,7 @@ class SelfImprover:
                 self.db.upsert_process_lesson(
                     domain=domain,
                     scope=exp_scope,
-                    lesson_key=f"exp:{domain}:{hyp}",
+                    lesson_key=f"exp:{domain}:{hyp}:{exp_scope}",
                     trigger_condition=f"self_improver:{domain}:{hyp}",
                     action={"reverted_to": old_val, "rejected_hypothesis": hyp},
                     confidence=max(0.10, prev_conf - 0.15),
@@ -1233,7 +1233,7 @@ class SelfImprover:
             self.db.upsert_process_lesson(
                 domain="navigation_efficiency",
                 scope=sc,
-                lesson_key="travel_sink_local_loops_or_recall",
+                lesson_key=f"travel_sink_local_loops_or_recall:{sc}",
                 trigger_condition="perf_metrics top sink is travel",
                 action={
                     "prefer_longer_local_loops": True,
