@@ -2363,3 +2363,13 @@ Workflow run 52883072873 corresponds to PR #52 head d4cfcff01c5385712788d37223b3
 
 **Status:** PR #54 open, draft, unmerged; head SHA 3a325c94c191f478938fc6f5b559cd0a39592008. Regression committed but not executed; exact-head CI pending/unverified. No live multi-mob fight verified.
 
+
+
+## Batch 51 — December 30, 2026: latest CI progress after repairs
+
+- PR #49 corrected head 038b8d723936105230d61698867248f8d54dd14f: workflow run 52883214302. Python compilation passed; Python regression suite is still running. TypeScript tests, typecheck and production build passed. The earlier IndentationError was on the previous head and is corrected at this head; do not mark the full PR green until the Python job finishes.
+- PR #52 head d4cfcff01c5385712788d37223b37d72872b5c79: workflow run 52883072873. Python compilation passed; Python regression suite still running. TypeScript tests, typecheck and production build passed.
+- PR #54 head 3a325c94c191f478938fc6f5b559cd0a39592008: workflow run 52883506884. Python compilation passed; Python regression suite still running. TypeScript tests, typecheck and production build passed.
+- PR #30 exact-head full offline-integration run 52880611180 remains successful.
+- PR #36 and PR #45 still have no exact-head workflow run found. Keep unverified.
+- PR #44 audit-ledger branch is currently mergeable; open/draft/unmerged. The ledger now includes Batches 41–51.
