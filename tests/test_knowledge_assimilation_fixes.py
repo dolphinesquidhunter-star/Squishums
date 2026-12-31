@@ -652,7 +652,13 @@ class KnowledgeAssimilationFixesTests(unittest.TestCase):
                 "cb_ast_gear_wear_and_numbered_repair",
                 "cb_ast_warmup_cramps_disambiguation",
                 "cb_ast_move_refusal_and_kill_answer",
+                "cb_ast_smaug_alignment_pull_inferred",
+                "cb_world_home_isle_hubs",
+                "cb_world_blackmoor_shops_and_services",
                 "cb_world_daikomu_and_fillers_l80",
+                "cb_hazard_scotia_paladin",
+                "cb_documented_flood_guard",
+                "cb_unverified_regional_bank_tax_and_crowmarsh_closure",
             }
             self.assertTrue(legacy_only.issubset(legacy_keys))
 
@@ -661,6 +667,7 @@ class KnowledgeAssimilationFixesTests(unittest.TestCase):
             self.assertTrue(current["active_source3_import"])
             self.assertEqual(current["cartobot_3_status"], "present_as_extracted_sources")
             self.assertEqual(current["importer_version"], cb_imp.CARTOBOT_IMPORTER_VERSION)
+            self.assertGreater(current["claims_deactivated_missing_from_source3"], 0)
 
             active_claims = cb_imp.query_imported_cartobot_knowledge(brain.knowledge, limit=1000)
             active_keys = {((c.get("metadata") or {}).get("import_key")) for c in active_claims}
