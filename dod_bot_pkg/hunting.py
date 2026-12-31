@@ -867,7 +867,7 @@ class HuntingManager:
         """Select safest highest-XP/min mob in room, confirm via `consider`, and set `active_hunt_target`."""
         rk = player_state.get("room_key")
         lvl = int(player_state.get("level") or 1)
-        last_recheck_lvl = self.db.get_kv("last_outleveled_recheck_level")
+        last_recheck_lvl = self.db.get_class_kv("last_outleveled_recheck_level")
         if last_recheck_lvl is None or lvl > int(last_recheck_lvl):
             self.recheck_outleveled_targets(lvl)
         if rk and hasattr(self.db, "is_room_no_combat") and self.db.is_room_no_combat(rk):
@@ -1094,7 +1094,7 @@ class HuntingManager:
         bare = re.sub(r"^(?:a|an|the)\s+", "", clean, flags=re.IGNORECASE).strip().lower()
         eff_lvl = int(level if level is not None else (self.db.get_character_state().get("level") or 1))
         cap = self.compute_killtrack_size(eff_lvl)
-        ring = self._normalize_killtrack_ring(self.db.get_kv("killtrack_fifo_ring"))
+        ring = self._normalize_killtrack_ring(self.db.get_class_kv("killtrack_fifo_ring"))
         now_u = self._now_utc()
         matched: Optional[dict[str, Any]] = None
         for entry in ring:
@@ -1109,7 +1109,7 @@ class HuntingManager:
             ring.append(matched)
         if len(ring) > cap:
             ring = ring[-cap:]
-        self.db.set_kv("killtrack_fifo_ring", ring)
+        self.db.set_class_kv("killtrack_fifo_ring", ring)
         cnt = int(matched["count"])
         return {"mob": bare, "count": cnt, "cap": cap, "exhausted": cnt >= 16}
 
@@ -1118,7 +1118,7 @@ class HuntingManager:
         bare = re.sub(r"^(?:a|an|the)\s+", "", clean, flags=re.IGNORECASE).strip().lower()
         if not bare:
             return 0
-        ring = self._normalize_killtrack_ring(self.db.get_kv("killtrack_fifo_ring"))
+        ring = self._normalize_killtrack_ring(self.db.get_class_kv("killtrack_fifo_ring"))
         return sum(int(item.get("count") or 1) for item in ring if item.get("mob") == bare)
 
     def is_mob_killtrack_exhausted(self, mob_name: str, *, threshold: int = 16) -> bool:
@@ -1219,9 +1219,9 @@ class HuntingManager:
         """Re-evaluate previously avoided mobs after leveling up (preserving permanent/zero-XP avoids)."""
         st = self.db.get_character_state()
         eff_lvl = int(new_level if new_level is not None else (st.get("level") or 1))
-        self.db.set_kv("last_outleveled_recheck_level", eff_lvl)
+        self.db.set_class_kv("last_outleveled_recheck_level", eff_lvl)
 
-        flee_map = self.db.get_kv("flee_avoid_mobs")
+        flee_map = self.db.get_class_kv("flee_avoid_mobs")
         unlocked: list[str] = []
         if isinstance(flee_map, dict) and flee_map:
             kept: dict[str, Any] = {}
@@ -1238,7 +1238,7 @@ class HuntingManager:
                 else:
                     kept[str(m_key)] = f_entry
             if unlocked:
-                self.db.set_kv("flee_avoid_mobs", kept)
+                self.db.set_class_kv("flee_avoid_mobs", kept)
 
         recheck_eligible: list[str] = []
         rows = self.db.conn.execute(
