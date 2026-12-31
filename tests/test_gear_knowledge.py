@@ -550,6 +550,7 @@ class TestGearAndKnowledgePart3(unittest.TestCase):
                 mob_name="Goblin",
                 room_key=r_cave,
                 already_in_inventory=False,
+                from_corpse=True,
             )
         )
         self.assertTrue(res["picked_up"])
