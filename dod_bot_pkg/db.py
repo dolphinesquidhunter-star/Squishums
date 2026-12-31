@@ -9688,6 +9688,61 @@ class BotDatabase:
     def get_class_kv(self, key: str, default: Any = None) -> Any:
         return self.get_kv(self._class_kv_key(key), default)
 
+    def get_character_class_xp_baseline(
+        self, mob_name: str, *, player_state: Optional[dict[str, Any]] = None
+    ) -> Optional[dict[str, Any]]:
+        """Return only this character/class/current-level observed XP baseline."""
+        state = player_state if player_state is not None else self.get_character_state()
+        char_name = str(state.get("char_name") or "").strip().lower()
+        class_name = str(state.get("class_name") or "").strip().lower()
+        level = state.get("level")
+        if not char_name or not class_name or level is None:
+            return None
+        try:
+            level = int(level)
+        except (TypeError, ValueError):
+            return None
+        if level <= 0:
+            return None
+        exists = self.conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='mob_xp_baselines_by_character_class'"
+        ).fetchone()
+        if not exists:
+            return None
+        row = self.conn.execute(
+            """SELECT avg_xp, samples, updated_at FROM mob_xp_baselines_by_character_class
+               WHERE LOWER(mob_name) = LOWER(?) AND char_key = ? AND class_key = ? AND player_level = ?""",
+            (str(mob_name).strip(), char_name, class_name, level),
+        ).fetchone()
+        return dict(row) if row else None
+
+    def get_latest_character_class_kill(
+        self, mob_name: str, *, player_state: Optional[dict[str, Any]] = None
+    ) -> Optional[dict[str, Any]]:
+        """Return a kill observation only for the active character/class/current level."""
+        state = player_state if player_state is not None else self.get_character_state()
+        char_name = str(state.get("char_name") or "").strip().lower()
+        class_name = str(state.get("class_name") or "").strip().lower()
+        level = state.get("level")
+        if not char_name or not class_name or level is None:
+            return None
+        try:
+            level = int(level)
+        except (TypeError, ValueError):
+            return None
+        if level <= 0:
+            return None
+        columns = {r["name"] for r in self.conn.execute("PRAGMA table_info(kill_history)").fetchall()}
+        if not {"char_key", "class_key", "player_level"}.issubset(columns):
+            return None
+        row = self.conn.execute(
+            """SELECT * FROM kill_history
+               WHERE LOWER(mob_name) = LOWER(?) AND char_key = ? AND class_key = ? AND player_level = ?
+               ORDER BY id DESC LIMIT 1""",
+            (str(mob_name).strip(), char_name, class_name, level),
+        ).fetchone()
+        return dict(row) if row else None
+
     def insert_combat_log(
         self,
         *,
