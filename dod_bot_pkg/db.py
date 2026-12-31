@@ -3840,10 +3840,12 @@ class BotDatabase:
         state = self.get_character_state()
         char_name = str(state.get("char_name") or "").strip()
         class_name = str(state.get("class_name") or "").strip()
-        self.conn.execute(
-            "UPDATE mob_encounters SET char_key = ?, class_key = ? WHERE id = ?",
-            (char_name.lower() if char_name else None, class_name.lower() if class_name else None, int(cur.lastrowid)),
-        )
+        encounter_columns = {row["name"] for row in self.conn.execute("PRAGMA table_info(mob_encounters)").fetchall()}
+        if {"char_key", "class_key"}.issubset(encounter_columns):
+            self.conn.execute(
+                "UPDATE mob_encounters SET char_key = ?, class_key = ? WHERE id = ?",
+                (char_name.lower() if char_name else None, class_name.lower() if class_name else None, int(cur.lastrowid)),
+            )
         if commit:
             self.conn.commit()
         return int(cur.lastrowid)
@@ -4361,10 +4363,12 @@ class BotDatabase:
         state = self.get_character_state()
         char_name = str(state.get("char_name") or "").strip()
         class_name = str(state.get("class_name") or "").strip()
-        self.conn.execute(
-            "UPDATE raw_logs SET char_key = ?, class_key = ? WHERE id = ?",
-            (char_name.lower() if char_name else None, class_name.lower() if class_name else None, int(cur.lastrowid)),
-        )
+        raw_columns = {row["name"] for row in self.conn.execute("PRAGMA table_info(raw_logs)").fetchall()}
+        if {"char_key", "class_key"}.issubset(raw_columns):
+            self.conn.execute(
+                "UPDATE raw_logs SET char_key = ?, class_key = ? WHERE id = ?",
+                (char_name.lower() if char_name else None, class_name.lower() if class_name else None, int(cur.lastrowid)),
+            )
         self.conn.commit()
         return int(cur.lastrowid)
 
@@ -4484,10 +4488,12 @@ class BotDatabase:
         state = self.get_character_state()
         char_name = str(state.get("char_name") or "").strip()
         class_name = str(state.get("class_name") or "").strip()
-        self.conn.execute(
-            "UPDATE command_log SET char_key = ?, class_key = ? WHERE id = ?",
-            (char_name.lower() if char_name else None, class_name.lower() if class_name else None, int(cur.lastrowid)),
-        )
+        command_columns = {row["name"] for row in self.conn.execute("PRAGMA table_info(command_log)").fetchall()}
+        if {"char_key", "class_key"}.issubset(command_columns):
+            self.conn.execute(
+                "UPDATE command_log SET char_key = ?, class_key = ? WHERE id = ?",
+                (char_name.lower() if char_name else None, class_name.lower() if class_name else None, int(cur.lastrowid)),
+            )
         self.conn.commit()
         return int(cur.lastrowid)
 
@@ -9578,10 +9584,12 @@ class BotDatabase:
         state = self.get_character_state()
         char_name = str(state.get("char_name") or "").strip()
         class_name = str(state.get("class_name") or "").strip()
-        self.conn.execute(
-            "UPDATE combat_logs SET char_key = ?, class_key = ? WHERE id = ?",
-            (char_name.lower() if char_name else None, class_name.lower() if class_name else None, int(cur.lastrowid)),
-        )
+        combat_columns = {row["name"] for row in self.conn.execute("PRAGMA table_info(combat_logs)").fetchall()}
+        if {"char_key", "class_key"}.issubset(combat_columns):
+            self.conn.execute(
+                "UPDATE combat_logs SET char_key = ?, class_key = ? WHERE id = ?",
+                (char_name.lower() if char_name else None, class_name.lower() if class_name else None, int(cur.lastrowid)),
+            )
         self.conn.commit()
         return int(cur.lastrowid)
 
