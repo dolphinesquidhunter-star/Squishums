@@ -1223,6 +1223,8 @@ class KnatSurveyManager:
                                     source_room_key=room_key,
                                     price=int(it.get("price") or 15),
                                 )
+                    # A newly observed shop invalidates a prior one-time shopping completion.
+                    self.db.set_kv("knat_shopping_done", False)
                     recorded_entities.append(f"{role_name}:{keeper}")
 
         return {"stopped": False, "entities": recorded_entities}
@@ -1841,7 +1843,12 @@ class KnatSurveyManager:
 
         self.write_knat_report()
         _, gold_after = self._effective_copper_and_gold()
-        self.db.set_kv("knat_shopping_done", True)
+        self.db.set_kv("knat_shopping_last_attempt_utc", self._now_utc())
+        retryable_skips = [
+            item for item in skipped
+            if not str(item.get("reason") or "").startswith("heal_stock_")
+        ]
+        self.db.set_kv("knat_shopping_done", not retryable_skips)
         return {
             "purchased": purchased,
             "skipped": skipped,
@@ -1859,6 +1866,9 @@ class KnatSurveyManager:
         if not bool(self.db.get_kv("knat_survey_done")):
             return False
         if bool(self.db.get_kv("knat_shopping_done")):
+            return False
+        last_attempt = self.db.get_kv("knat_shopping_last_attempt_utc")
+        if last_attempt is not None and (self._now_utc() - float(last_attempt)) < 1800.0:
             return False
         row = self.db.conn.execute(
             """
