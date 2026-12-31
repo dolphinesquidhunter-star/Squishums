@@ -52,6 +52,8 @@ on:
       - tests/test_combat.py
       - tests/test_catalogue.py
       - tests/test_phase2a_combat_intelligence.py
+      - tests/test_area_readiness_and_world_mapping.py
+      - dod_bot_pkg/area_readiness.py
       - tests/test_quest_unification.py
       - tests/test_self_improver.py
       - dod_bot_pkg/self_improver.py
@@ -107,6 +109,8 @@ on:
       - tests/test_combat.py
       - tests/test_catalogue.py
       - tests/test_phase2a_combat_intelligence.py
+      - tests/test_area_readiness_and_world_mapping.py
+      - dod_bot_pkg/area_readiness.py
       - tests/test_quest_unification.py
       - tests/test_self_improver.py
       - dod_bot_pkg/self_improver.py
