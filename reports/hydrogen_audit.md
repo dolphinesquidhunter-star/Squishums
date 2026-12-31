@@ -2241,3 +2241,24 @@ Next trace: quest execution's other completion paths (kill/fetch/visit/speak/col
 - PR #36 head 4b332dd64df6d42bf130fcbc3e99ea8061f347c7: no pull_request workflow run found at the recorded check. Keep validation status unverified.
 - PR #45 head 2756f58eeba97299caffeb4b4b0d8fee7570a508: no pull_request workflow run found at the recorded check. The new quest-completion regression has not yet executed; keep validation status unverified.
 - PR #44 audit-ledger branch now contains Batch 41, Batch 42, and this Batch 43 update. PR #44 remains open and unmerged; the audit ledger is preserved in its branch/PR, not yet merged into dawn-of-demise-world-knowledge.
+
+
+## Batch 44 — December 30, 2026: consumable purchase confirmation audit
+
+### F-044-01 — Ambiguous shop replies can create phantom purchases and debit tracked funds
+
+**Severity:** S2 High | **Evidence:** Static source trace + regression added; execution pending.
+
+**Sources:** dod_bot_pkg/supplies.py, execute_buy_exact and SuppliesManager.restock_supplies; dod_bot_pkg/survival.py, SurvivalPlanner.satisfy_hunger local-shop purchase path.
+
+**Confirmed behavior:** execute_buy_exact used SHOP_BUY_CONFIRM_RE and SHOP_BUY_REFUSE_RE to decide whether to try the keyword fallback after a multi-word exact-name attempt. However, on the final candidate (or a one-candidate purchase), it returned the CommandGate result even when the response was empty, generic ('Ok.'), or otherwise unrecognized. The callers treated any non-null result with outcome='ok' and no refusal text as a successful purchase: SuppliesManager debited funds and incremented the consumable count; SurvivalPlanner debited food cost before attempting to eat. Thus an ambiguous server reply could create phantom stock and/or charge the tracked wallet without purchase evidence.
+
+**Repair:** PR #49 makes execute_buy_exact return a purchase result only when the response matches the explicit purchase-confirmation regex. Explicit refusal responses remain available to callers; the exact-name-to-keyword fallback remains. Tests assert generic 'Ok.' replies do not count as purchases and a 'You buy ...' reply does.
+
+**Status:** Fix committed on chatgpt/fix-unconfirmed-shop-purchases-20261230; draft PR #49 open, unmerged. Head SHA 39b1a9f3fe023e11915deb51502bcdf22c6abdec. Regression tests added but not executed in this environment; exact-head CI pending/unverified. No live purchase verified.
+
+### Food and supply path notes
+
+- SurvivalPlanner has an explicit hunger priority chain: inventory food, safe floor food, Avatar of Hilorex, local affordable shop food (12 copper cap), create-food skill, cooked body part, then safe remote resupply. Local shop offers are limited to the current room and safe verified one-step neighbors; remote resupply depends on known shop_items and room/exit knowledge.
+- Shopkeeper relationships are represented in shops/shop_items and populated by CatalogueManager.catalogue_shop after a live 'list' command. A shop record alone is not evidence the NPC can be reached or that the listed stock is current; verify the room key, safe route, current list and successful purchase.
+- Continue auditing how the crawler/planner discovers wandering sellers (including Theodore Dobbins), whether their location and stock observations expire, and whether a previously seen seller can be reacquired without repeating a full crawl.
