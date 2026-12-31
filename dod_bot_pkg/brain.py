@@ -286,6 +286,7 @@ class BotBrain:
         require_existing_db: bool = False,
         verify_db_integrity: bool = False,
         require_populated_knowledge: bool = False,
+        allow_dev_telnet_autonomous_test: bool = False,
     ) -> None:
         self.config = config or BotConfig()
         self._clock = clock or time.monotonic
@@ -296,6 +297,10 @@ class BotBrain:
         self._require_existing_db: bool = bool(require_existing_db)
         self._verify_db_integrity: bool = bool(verify_db_integrity)
         self._require_populated_knowledge: bool = bool(require_populated_knowledge)
+        # Explicit CI-only opt-in: allow the normal autonomous orchestrator to use
+        # the authenticated direct Telnet research socket. Production defaults
+        # remain Mudlet-only; this flag is never enabled by ordinary startup.
+        self._allow_dev_telnet_autonomous_test: bool = bool(allow_dev_telnet_autonomous_test)
         self._shutdown_event: Optional[asyncio.Event] = None
         self.db = BotDatabase(
             self.config.db_path,
@@ -1099,7 +1104,7 @@ class BotBrain:
         if getattr(self, "verifier", None) is not None and self.verifier.is_running():
             return "autonomous_verification"
         if self.runtime_phase == "dev_research" and not self.is_mudlet_gameplay_locked():
-            return "dev_research"
+            return "dev_telnet_autonomous_test" if self._allow_dev_telnet_autonomous_test and self.orchestrator.running else "dev_research"
         return "mudlet_gameplay"
 
     def get_operational_status_payload(self) -> dict[str, Any]:
@@ -2051,8 +2056,12 @@ class BotBrain:
         if self.kill_switch_active or not self.is_bridge_connected():
             return
         if self.active_transport_mode() == "dev_telnet_research" or self.runtime_phase == "dev_research":
-            logger.warning("Blocked autonomous gameplay start during development-only direct Telnet research phase.")
-            return
+            if not self._allow_dev_telnet_autonomous_test:
+                logger.warning("Blocked autonomous gameplay start during development-only direct Telnet research phase.")
+                return
+            if self.active_transport_mode() != "dev_telnet_research" or self.is_mudlet_gameplay_locked():
+                logger.warning("Blocked test-mode autonomous start without an exclusive authenticated research transport.")
+                return
         self.startup_knowledge_summary = self.inspect_persistent_knowledge()
         enforce_readiness = bool(
             self._require_populated_knowledge
