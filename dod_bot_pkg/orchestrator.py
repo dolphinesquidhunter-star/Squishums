@@ -1900,6 +1900,13 @@ class BotOrchestrator:
                 elif src_type == "shop" and item_name:
                     kw = self.equipment.derive_item_keyword(item_name)
                     shop_key = str(meta.get("shop_key") or f"{dest_room or 'unknown'}::{src_name or 'shop'}")
+                    # A previous ambiguous debit blocks new purchases. Try one
+                    # authoritative score refresh before entering the guarded
+                    # buy path; if the marker remains, the manager refuses.
+                    if self.db.get_kv("wallet_reconciliation_required") and self.supplies is not None:
+                        refresh_score = getattr(self.supplies, "ensure_score_stats", None)
+                        if callable(refresh_score):
+                            await refresh_score(force=True)
                     buy_out = await self.equipment.buy_shop_item_guarded(
                         shop_key,
                         item_name,
