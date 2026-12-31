@@ -400,6 +400,9 @@ class TestEquipmentManager(unittest.TestCase):
         surv = SurvivalPlanner(self.db, gate, clock=self.clock)
         eq = EquipmentManager(self.db, gate, surv)
 
+        wishlist = eq.build_gear_wishlist()
+        shop_candidate = next(w for w in wishlist if w["item_name"] == "a fine electrum breastplate")
+        self.assertEqual(shop_candidate["shop_key"], shop_key)
         self.assertIsNone(eq.find_reachable_gear_upgrade(min_upgrade_value=1.0))
         self.db.update_character_vitals(total_copper=50, gold=0)
         candidate = eq.find_reachable_gear_upgrade(min_upgrade_value=1.0)
