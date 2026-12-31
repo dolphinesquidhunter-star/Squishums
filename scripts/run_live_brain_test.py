@@ -219,6 +219,17 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
         report["help_crawl"] = help_crawl
         report["knowledge_readiness_after_crawl"] = brain.inspect_persistent_knowledge()
         report["world_intelligence_after_crawl"] = brain.world_intel.get_summary()
+        # Snapshot the exact first decision and its attached knowledge context
+        # before starting the loop, so the report proves what guidance the
+        # planner had available when choosing training/equipment/leveling.
+        first_plan = brain.planner.plan_next_task(brain.db.get_character_state())
+        report["pre_autonomy_plan"] = {
+            "task_type": first_plan.task_type,
+            "category": first_plan.category,
+            "reason": first_plan.reason,
+            "target": first_plan.target,
+            "metadata": first_plan.metadata,
+        }
 
         # Continue on the SAME authenticated socket: enable the explicitly
         # test-only autonomous path, run BotBrain's normal startup sequence,
