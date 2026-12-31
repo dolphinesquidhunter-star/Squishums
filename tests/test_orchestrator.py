@@ -214,7 +214,7 @@ class TestOrchestratorAndLogin(unittest.TestCase):
 
         self.assertEqual(result["task"], "starter_chest")
         self.assertEqual(fake_eq.calls, ["starter_chest"])
-        self.assertEqual(fake_plan.calls, 0)
+        self.assertEqual(fake_plan.calls, 1)
 
     def test_low_level_planner_routes_to_starter_chest_from_known_room_graph(self) -> None:
         start_key = self.db.upsert_room(1730, "Magical Room", "Hobgoblin Keep")
