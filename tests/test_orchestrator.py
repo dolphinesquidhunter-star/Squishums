@@ -109,6 +109,14 @@ class FakeEquipment:
         self.calls.append("refresh_want_list")
         return []
 
+    async def run_starter_chest_step(self) -> dict[str, Any]:
+        self.calls.append("starter_chest")
+        return {"ok": True, "items_taken": ["starter sword"]}
+
+    async def run_starter_smithy_step(self) -> dict[str, Any]:
+        self.calls.append("starter_smithy")
+        return {"sent": True, "wielded": False}
+
 
 class FakeMapper:
     def __init__(self) -> None:
@@ -153,6 +161,56 @@ class TestOrchestratorAndLogin(unittest.TestCase):
     def tearDown(self) -> None:
         self.db.close()
         self.tmp.cleanup()
+
+    def test_low_level_starter_room_actions_run_before_normal_planning(self) -> None:
+        self.db.upsert_room(1731, "Underground Hideout", "Hobgoblin Keep")
+        self.db.update_character_vitals(
+            char_name="Testi",
+            level=2,
+            class_name="Angel",
+            room_vnum=1731,
+            room_area="Hobgoblin Keep",
+            hp_cur=38,
+            hp_max=38,
+            resource_cur=106,
+            resource_max=106,
+            mv_cur=110,
+            mv_max=110,
+        )
+        self.db.set_kv("starter_chest_empty_verified", False)
+        sent: list[str] = []
+
+        async def transport(cmd: str) -> list[str]:
+            sent.append(cmd)
+            return []
+
+        gate = CommandGate(self.db, transport, clock=self.clock)
+        fake_surv = FakeSurvival()
+        fake_comb = FakeCombat()
+        fake_sk = FakeSkills()
+        fake_eq = FakeEquipment()
+        fake_map = FakeMapper()
+        fake_cat = FakeCatalogue()
+        fake_plan = FakePlanner([PlannedTask(task_type="hunting", category="hunting", reason="Hunt", target="rat")])
+        orch = BotOrchestrator(
+            db=self.db,
+            gate=gate,
+            survival=fake_surv,
+            combat=fake_comb,
+            skills=fake_sk,
+            equipment=fake_eq,
+            mapper=fake_map,
+            catalogue=fake_cat,
+            planner=fake_plan,
+            clock=self.clock,
+        )
+        orch.start("#botstart")
+
+        result = asyncio.run(orch.step_once())
+
+        self.assertEqual(result["task"], "starter_chest")
+        self.assertEqual(fake_eq.calls, ["starter_chest"])
+        self.assertEqual(fake_plan.calls, 0)
 
     def test_planner_and_orchestrator_priority_survival_before_hunting(self) -> None:
         # Both active hunt target AND survival corpse/bp/hunger exist -> survival must win
