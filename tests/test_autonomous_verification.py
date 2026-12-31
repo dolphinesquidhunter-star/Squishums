@@ -535,6 +535,9 @@ class TestAutonomousVerification(unittest.TestCase):
             self.assertEqual([row["test_id"] for row in run_entries], ["perception.score_stats"])
             # With no Mudlet connection, the live test must be BLOCKED, never falsely PASS.
             self.assertEqual(run_entries[0]["status"], "BLOCKED")
+            report_text = Path(result["report_path"]).read_text(encoding="utf-8")
+            self.assertIn("Selected Test Scope : perception.score_stats", report_text)
+            self.assertNotIn("combat.controlled_live_observation", report_text)
 
         try:
             asyncio.run(scenario())
