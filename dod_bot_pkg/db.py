@@ -5989,16 +5989,16 @@ class BotDatabase:
         key = self._norm_avoid_mob_name(mob_name)
         if not key:
             return
-        cur = self.get_kv("flee_avoid_mobs")
+        cur = self.get_class_kv("flee_avoid_mobs")
         mapping = dict(cur) if isinstance(cur, dict) else {}
         mapping[key] = int(flee_level if flee_level is not None else 1)
-        self.set_kv("flee_avoid_mobs", mapping)
+        self.set_class_kv("flee_avoid_mobs", mapping)
 
     def is_mob_flee_avoided(self, mob_name: str, current_level: Optional[int]) -> bool:
         key = self._norm_avoid_mob_name(mob_name)
         if not key:
             return False
-        cur = self.get_kv("flee_avoid_mobs")
+        cur = self.get_class_kv("flee_avoid_mobs")
         if not isinstance(cur, dict) or key not in cur:
             return False
         flee_lvl = int(cur[key])
@@ -6010,16 +6010,16 @@ class BotDatabase:
         key = self._norm_avoid_mob_name(mob_name)
         if not key:
             return
-        cur = self.get_kv("zero_xp_mobs")
+        cur = self.get_class_kv("zero_xp_mobs")
         mapping = dict(cur) if isinstance(cur, dict) else {}
         mapping[key] = int(player_level if player_level is not None else 1)
-        self.set_kv("zero_xp_mobs", mapping)
+        self.set_class_kv("zero_xp_mobs", mapping)
 
     def is_mob_zero_xp(self, mob_name: str, current_level: Optional[int]) -> bool:
         key = self._norm_avoid_mob_name(mob_name)
         if not key:
             return False
-        cur = self.get_kv("zero_xp_mobs")
+        cur = self.get_class_kv("zero_xp_mobs")
         if not isinstance(cur, dict) or key not in cur:
             return False
         rec_lvl = int(cur[key])
