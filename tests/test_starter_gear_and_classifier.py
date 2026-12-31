@@ -144,6 +144,37 @@ class TestStarterChestAndSmithy(unittest.TestCase):
         # Verify CommandGate was not asked to send more than 3 keyword attempts per item (Visor took 2: hilorex -> visor)
         self.assertLessEqual(len(r1_visor_gets) + len(r1_visor_wears), 3)
 
+    def test_starter_chest_generic_ok_does_not_confirm_item_transfer(self) -> None:
+        sent: list[str] = []
+
+        async def fake_transport(cmd: str) -> list[str]:
+            sent.append(cmd)
+            if cmd == "look in chest":
+                return ["a chest of armor contains:", "( 1) a plain starter shirt"]
+            if cmd == "get shirt chest":
+                return ["Ok."]
+            if cmd == "equipment":
+                return ["You are using:"]
+            return ["Ok."]
+
+        gate = CommandGate(self.db, fake_transport)
+        surv = SurvivalPlanner(self.db, gate)
+        eq = EquipmentManager(self.db, gate, surv)
+
+        result = asyncio.run(eq.run_starter_chest_step(container_keyword="chest"))
+
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["listed_count"], 1)
+        self.assertEqual(result["items_taken"], [])
+        self.assertNotIn("wear shirt", sent)
+        self.assertEqual(self.db.get_equipped_gear(), [])
+        lessons = self.db.get_lesson(
+            "equipment:academy:1731::Armor Room::Academy of Hilorex:psionicist:L2",
+            "kw:a plain starter shirt:shirt",
+        )
+        self.assertEqual(lessons["success_count"], 0)
+        self.assertGreaterEqual(lessons["fail_count"], 1)
+
     def test_starter_smithy_ignores_gurg_greeting_enforces_30s_cooldown_and_wields_weapon(self) -> None:
         clock_now = [100.0]
         sent: list[str] = []
