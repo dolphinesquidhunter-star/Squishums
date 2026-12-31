@@ -348,6 +348,14 @@ class BootstrapManager:
             if not det.get("wielded"):
                 reasons.append("starter_smithy_not_wielded")
 
+        avatar_row = steps_by_name.get("return_to_avatar")
+        if avatar_row and str(avatar_row.get("status") or "").lower() == "done":
+            _, room_title, room_text, _ = self._current_room_info()
+            if not self.is_avatar_of_hilorex_room_match(room_title, room_text):
+                reasons.append(
+                    f"return_to_avatar_not_verified_at_avatar:got='{room_title}'"
+                )
+
         return len(reasons) == 0, reasons
 
     def next_pending_step(self) -> Optional[str]:
