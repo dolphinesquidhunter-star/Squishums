@@ -51,7 +51,7 @@ class TestSupervisorAndHunting(unittest.TestCase):
         self.db.update_character_vitals(char_name="Ayla", class_name="Warrior", level=10)
         hm = HuntingManager(db=self.db, gate=None, clock=self.clock)
         now = hm._now_utc()
-        hm.mark_consider_seen("a cave rat", now_utc=now)
+        hm.record_consider_timestamp("a cave rat", now_utc=now)
         self.db.set_class_kv("active_hunt_target", "a cave rat")
         self.db.set_class_kv("active_hunt_keyword", "rat")
         self.assertFalse(hm.is_consider_stale("a cave rat", max_age_sec=3600))
