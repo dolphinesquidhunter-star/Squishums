@@ -4405,6 +4405,11 @@ class SurvivalPlanner:
         dmg_samples: list[float] = []
         res_samples: list[float] = []
         has_encounter_dmgs = False
+        st_identity = self.db.get_character_state()
+        char_key = str(st_identity.get("char_name") or "").strip().lower()
+        class_key = str(st_identity.get("class_name") or "").strip().lower()
+        clog_columns = {r["name"] for r in self.db.conn.execute("PRAGMA table_info(combat_logs)").fetchall()}
+        encounter_columns = {r["name"] for r in self.db.conn.execute("PRAGMA table_info(mob_encounters)").fetchall()}
 
         if target_mob:
             enc_rows = [
@@ -4432,14 +4437,17 @@ class SurvivalPlanner:
                 elif legacy_dmgs and confounded_cnt == 0:
                     dmg_samples = legacy_dmgs[:10]
 
-            clog_rows = self.db.conn.execute(
-                """
-                SELECT damage_taken, resource_used FROM combat_logs
-                WHERE LOWER(mob_name) = LOWER(?) AND result = 'victory'
-                ORDER BY id DESC LIMIT 10
-                """,
-                (target_mob.strip(),),
-            ).fetchall()
+            clog_rows = []
+            if char_key and class_key and {"char_key", "class_key"}.issubset(clog_columns):
+                clog_rows = self.db.conn.execute(
+                    """
+                    SELECT damage_taken, resource_used FROM combat_logs
+                    WHERE LOWER(mob_name) = LOWER(?) AND result = 'victory'
+                      AND char_key = ? AND class_key = ?
+                    ORDER BY id DESC LIMIT 10
+                    """,
+                    (target_mob.strip(), char_key, class_key),
+                ).fetchall()
             if clog_rows:
                 res_samples = [float(r["resource_used"] or 0) for r in clog_rows]
                 if not has_encounter_dmgs and not dmg_samples:
@@ -4447,14 +4455,17 @@ class SurvivalPlanner:
         if not has_encounter_dmgs and not dmg_samples and not res_samples:
             area = st.get("room_area")
             if area:
-                area_enc = self.db.conn.execute(
-                    """
-                    SELECT * FROM mob_encounters
-                    WHERE LOWER(area) = LOWER(?) AND LOWER(outcome) = 'victory'
-                    ORDER BY utc_epoch DESC, id DESC LIMIT 25
-                    """,
-                    (area,),
-                ).fetchall()
+                area_enc = []
+                if char_key and class_key and {"char_key", "class_key"}.issubset(encounter_columns):
+                    area_enc = self.db.conn.execute(
+                        """
+                        SELECT * FROM mob_encounters
+                        WHERE LOWER(area) = LOWER(?) AND LOWER(outcome) = 'victory'
+                          AND char_key = ? AND class_key = ?
+                        ORDER BY utc_epoch DESC, id DESC LIMIT 25
+                        """,
+                        (area, char_key, class_key),
+                    ).fetchall()
                 if area_enc:
                     has_encounter_dmgs = True
                     clean_dmgs = []
@@ -4476,14 +4487,17 @@ class SurvivalPlanner:
                     elif legacy_dmgs and confounded_cnt == 0:
                         dmg_samples = legacy_dmgs[:15]
 
-                clog_rows = self.db.conn.execute(
-                    """
-                    SELECT damage_taken, resource_used FROM combat_logs
-                    WHERE LOWER(area) = LOWER(?) AND result = 'victory'
-                    ORDER BY id DESC LIMIT 15
-                    """,
-                    (area,),
-                ).fetchall()
+                clog_rows = []
+                if char_key and class_key and {"char_key", "class_key"}.issubset(clog_columns):
+                    clog_rows = self.db.conn.execute(
+                        """
+                        SELECT damage_taken, resource_used FROM combat_logs
+                        WHERE LOWER(area) = LOWER(?) AND result = 'victory'
+                          AND char_key = ? AND class_key = ?
+                        ORDER BY id DESC LIMIT 15
+                        """,
+                        (area, char_key, class_key),
+                    ).fetchall()
                 if clog_rows:
                     res_samples = [float(r["resource_used"] or 0) for r in clog_rows]
                     if not has_encounter_dmgs and not dmg_samples:
@@ -4576,7 +4590,8 @@ class SurvivalPlanner:
     ) -> dict[str, Any]:
         """Compute buff refresh lead seconds from adaptive params + verified empirical durations
         (strictly ignoring untested help claims and player_supplied observations)."""
-        row = self.db.get_adaptive_params(scope)
+        scoped_key = self.db.get_character_class_scope_key(scope) or scope
+        row = self.db.get_adaptive_params(scoped_key)
         extra = (row.get("extra") if row else None) or {}
         margin = max(10.0, min(90.0, float(extra.get("buff_refresh_margin_sec", 25.0))))
         verified_dur: Optional[float] = None
