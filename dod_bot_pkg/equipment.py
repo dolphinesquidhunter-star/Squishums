@@ -3673,6 +3673,9 @@ class EquipmentManager:
                     outcome="unconfirmed_pickup",
                     success=False,
                 )
+                # Do not try alternate keywords after an ambiguous success-shaped
+                # response: the first get may already have transferred one copy.
+                break
 
             if not got_kw:
                 continue
