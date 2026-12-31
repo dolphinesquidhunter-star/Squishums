@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import sqlite3
 import unittest
+
+from dod_bot_pkg.mapper import WorldMapper
 from typing import Any
 
 from scripts.run_live_brain_test import monitor_until_target_level
@@ -62,6 +65,11 @@ class _FakeClock:
 
 
 class LiveBrainTestRunnerTests(unittest.TestCase):
+    def test_live_runner_uses_supported_mapper_sync_interface(self) -> None:
+        parameters = inspect.signature(WorldMapper.sync_current_room).parameters
+        self.assertIn("current_area", parameters)
+        self.assertNotIn("observed_lines", parameters)
+
     def test_command_cap_stops_orchestrator_and_engages_kill_switch(self) -> None:
         brain = _FakeBrain()
         orchestrator = _FakeOrchestrator()
