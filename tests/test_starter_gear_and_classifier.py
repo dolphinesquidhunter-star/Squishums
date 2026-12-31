@@ -179,6 +179,11 @@ class TestStarterChestAndSmithy(unittest.TestCase):
         self.assertIn("neck_2", r1["items_equipped"])
         self.assertIn("wrist", r1["items_equipped"])
         self.assertIn("wrist_2", r1["items_equipped"])
+        persisted_slots = {row['slot'] for row in self.db.get_equipped_gear()}
+        self.assertIn('neck', persisted_slots)
+        self.assertIn('neck_2', persisted_slots)
+        self.assertIn('legs', persisted_slots)
+        self.assertIn('feet', persisted_slots)
 
         # Restriction recorded for Psionicist and skipped on second run
         restrictions = self.db.get_item_restrictions("Psionicist")
