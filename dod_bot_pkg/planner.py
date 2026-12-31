@@ -804,12 +804,15 @@ class TaskPlanner:
         if not start_key:
             return None
 
-        chest_empty = bool(self.db.get_kv("starter_chest_empty_verified"))
+        chest_processed = bool(
+            self.db.get_kv("starter_chest_processed")
+            or self.db.get_kv("starter_chest_empty_verified")  # legacy state compatibility
+        )
         has_weapon = bool(
             self.db.get_equipped_gear("wield")
             or self.db.get_equipped_gear("dual_wield")
         )
-        if not chest_empty:
+        if not chest_processed:
             goal_vnum = 1731
             goal_name = "starter chest"
         elif not has_weapon:
