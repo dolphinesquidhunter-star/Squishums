@@ -2350,10 +2350,10 @@ class CombatEngine:
                             notes="prompt_dropped_out_of_combat",
                         )
 
-                entry_ctx = self.db.get_kv("last_room_entry")
+                entry_ctx = self.db.get_class_kv("last_room_entry")
                 if isinstance(entry_ctx, dict) and entry_ctx.get("round_open"):
                     entry_ctx["round_open"] = False
-                    self.db.set_kv("last_room_entry", entry_ctx)
+                    self.db.set_class_kv("last_room_entry", entry_ctx)
 
                 emitted.append({"kind": evt.kind, "hp_pct": self.last_hp_pct, "resource_pct": self.last_resource_pct})
                 continue
@@ -2413,10 +2413,10 @@ class CombatEngine:
                     continue
 
             if evt.kind == "combat_outgoing":
-                entry_ctx = self.db.get_kv("last_room_entry")
+                entry_ctx = self.db.get_class_kv("last_room_entry")
                 if isinstance(entry_ctx, dict) and entry_ctx.get("round_open"):
                     entry_ctx["round_open"] = False
-                    self.db.set_kv("last_room_entry", entry_ctx)
+                    self.db.set_class_kv("last_room_entry", entry_ctx)
                 target = evt.data.get("target", "unknown mob")
                 fight = self._ensure_fight(target)
                 self._add_enemy(fight, target)
@@ -2434,11 +2434,11 @@ class CombatEngine:
             if evt.kind == "combat_incoming":
                 attacker = evt.data.get("attacker", "unknown mob")
                 bot_started = bool(self.active_fight and self.active_fight.damage_dealt_events > 0)
-                entry_ctx = self.db.get_kv("last_room_entry")
+                entry_ctx = self.db.get_class_kv("last_room_entry")
                 entry_open = bool(isinstance(entry_ctx, dict) and entry_ctx.get("round_open"))
                 if entry_open:
                     entry_ctx["round_open"] = False
-                    self.db.set_kv("last_room_entry", entry_ctx)
+                    self.db.set_class_kv("last_room_entry", entry_ctx)
                     if not bot_started:
                         self.catalogue.detect_entry_aggro(
                             attacker,
@@ -3223,7 +3223,7 @@ class CombatEngine:
             str(
                 mob_name
                 or (self.active_fight.mob_name if self.active_fight else "")
-                or (self.db.get_kv("active_hunt_target") or "")
+                or (self.db.get_class_kv("active_hunt_target") or "")
                 or target_keyword
             )
         ).strip()
@@ -3646,8 +3646,8 @@ class CombatEngine:
                     if self.active_fight is not None:
                         self._finalize_fight("interrupted", notes="no_combat_room")
                     self.db.update_character_vitals(in_combat=0)
-                    self.db.set_kv("active_hunt_target", None)
-                    self.db.set_kv("active_hunt_keyword", None)
+                    self.db.set_class_kv("active_hunt_target", None)
+                    self.db.set_class_kv("active_hunt_keyword", None)
                     return {
                         "action": cmd,
                         "outcome": "safe_room_blocked",
@@ -3712,8 +3712,8 @@ class CombatEngine:
                     if self.active_fight is not None:
                         self._finalize_fight("interrupted", notes="target_not_here")
                     self.db.update_character_vitals(in_combat=0)
-                    self.db.set_kv("active_hunt_target", None)
-                    self.db.set_kv("active_hunt_keyword", None)
+                    self.db.set_class_kv("active_hunt_target", None)
+                    self.db.set_class_kv("active_hunt_keyword", None)
                     return {
                         "action": cmd,
                         "outcome": "target_not_here",
@@ -3790,8 +3790,8 @@ class CombatEngine:
                             if self._target_refusal_counts[tkey] >= 2:
                                 if hasattr(self.db, "record_mob_permanent_avoid"):
                                     self.db.record_mob_permanent_avoid(eff_mob_name, joined_res.strip()[:120])
-                                self.db.set_kv("active_hunt_target", None)
-                                self.db.set_kv("active_hunt_keyword", None)
+                                self.db.set_class_kv("active_hunt_target", None)
+                                self.db.set_class_kv("active_hunt_keyword", None)
                                 return {
                                     "action": cmd,
                                     "outcome": "target_refused_avoided",
