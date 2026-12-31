@@ -4340,7 +4340,7 @@ class BotDatabase:
 
     def _migrate_character_combat_history(self) -> None:
         """Tag encounter/boss history with the character and class that produced it."""
-        for table in ("mob_encounters", "boss_fights", "combat_logs"):
+        for table in ("mob_encounters", "boss_fights", "combat_logs", "blood_stats"):
             existing = {
                 row["name"] for row in self.conn.execute(f"PRAGMA table_info({table})").fetchall()
             }
@@ -4355,6 +4355,9 @@ class BotDatabase:
         )
         self.conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_combat_logs_character_class ON combat_logs(char_key, class_key, mob_name, id)"
+        )
+        self.conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_blood_stats_character_class ON blood_stats(char_key, class_key, mob, id)"
         )
 
     def _migrate_mob_spawns_columns(self) -> None:
@@ -11526,41 +11529,70 @@ class BotDatabase:
         incident_flag: bool = False,
         notes: Optional[str] = None,
     ) -> int:
-        cur = self.conn.execute(
-            """
-            INSERT INTO blood_stats (
-                skill, mob, area, room_key, bp_before, bp_after, bp_gain,
-                hp_gain, duration_sec, incident_flag, notes, time
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                skill.strip().lower(),
-                mob.strip(),
-                area,
-                room_key,
-                bp_before,
-                bp_after,
-                int(bp_gain),
-                int(hp_gain),
-                round(float(duration_sec), 3),
-                1 if incident_flag else 0,
-                notes,
-                utc_now_iso(),
-            ),
+        state = self.get_character_state()
+        char_name = str(state.get("char_name") or "").strip()
+        class_name = str(state.get("class_name") or "").strip()
+        columns = {
+            row["name"] for row in self.conn.execute("PRAGMA table_info(blood_stats)").fetchall()
+        }
+        values = (
+            skill.strip().lower(), mob.strip(), area, room_key, bp_before, bp_after,
+            int(bp_gain), int(hp_gain), round(float(duration_sec), 3),
+            1 if incident_flag else 0, notes, utc_now_iso(),
         )
+        if {"char_key", "class_key"}.issubset(columns):
+            cur = self.conn.execute(
+                """
+                INSERT INTO blood_stats (
+                    skill, mob, area, room_key, bp_before, bp_after, bp_gain,
+                    hp_gain, duration_sec, incident_flag, notes, time, char_key, class_key
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (*values, char_name.lower() if char_name else None,
+                 class_name.lower() if class_name else None),
+            )
+        else:
+            cur = self.conn.execute(
+                """
+                INSERT INTO blood_stats (
+                    skill, mob, area, room_key, bp_before, bp_after, bp_gain,
+                    hp_gain, duration_sec, incident_flag, notes, time
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                values,
+            )
         self.conn.commit()
         return int(cur.lastrowid)
 
+    def _active_blood_history_filter(self) -> tuple[str, list[Any]]:
+        columns = {
+            row["name"] for row in self.conn.execute("PRAGMA table_info(blood_stats)").fetchall()
+        }
+        if not {"char_key", "class_key"}.issubset(columns):
+            return "", []
+        state = self.get_character_state()
+        char_name = str(state.get("char_name") or "").strip()
+        class_name = str(state.get("class_name") or "").strip()
+        if not char_name or not class_name:
+            return "", []
+        return "char_key = ? AND class_key = ?", [char_name.lower(), class_name.lower()]
+
     def get_blood_stats(self, limit: int = 200) -> list[dict[str, Any]]:
+        where, identity = self._active_blood_history_filter()
+        if not where:
+            return []
         rows = self.conn.execute(
-            "SELECT * FROM blood_stats ORDER BY id DESC LIMIT ?",
-            (int(limit),),
+            f"SELECT * FROM blood_stats WHERE {where} ORDER BY id DESC LIMIT ?",
+            (*identity, int(limit)),
         ).fetchall()
         return [dict(r) for r in rows]
 
     def get_best_blood_sources(self, limit: int = 25) -> list[dict[str, Any]]:
+        where, identity = self._active_blood_history_filter()
+        if not where:
+            return []
         rows = self.conn.execute(
-            """
+            f"""
             SELECT skill,
                    mob,
                    COALESCE(area, 'Unknown Area') AS area,
@@ -11570,22 +11602,42 @@ class BotDatabase:
                    AVG(hp_gain) AS avg_hp_gain,
                    AVG(duration_sec) AS avg_duration_sec
             FROM blood_stats
+            WHERE {where}
             GROUP BY skill, mob, COALESCE(area, 'Unknown Area')
             ORDER BY avg_bp_gain DESC, samples DESC
             LIMIT ?
             """,
-            (int(limit),),
+            (*identity, int(limit)),
         ).fetchall()
         return [dict(r) for r in rows]
 
-    def get_blood_near_buffer_incidents(self, limit: int = 50) -> list[dict[str, Any]]:
+    def get_blood_skill_summary(self) -> list[dict[str, Any]]:
+        where, identity = self._active_blood_history_filter()
+        if not where:
+            return []
         rows = self.conn.execute(
-            """
+            f"""
+            SELECT skill, COUNT(*) AS samples, AVG(bp_gain) AS avg_gain, MAX(bp_gain) AS max_gain
+            FROM blood_stats
+            WHERE {where} AND skill != 'buffer_guard'
+            GROUP BY skill
+            ORDER BY avg_gain DESC
+            """,
+            tuple(identity),
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+    def get_blood_near_buffer_incidents(self, limit: int = 50) -> list[dict[str, Any]]:
+        where, identity = self._active_blood_history_filter()
+        if not where:
+            return []
+        rows = self.conn.execute(
+            f"""
             SELECT * FROM blood_stats
-            WHERE incident_flag = 1
+            WHERE {where} AND incident_flag = 1
             ORDER BY id DESC LIMIT ?
             """,
-            (int(limit),),
+            (*identity, int(limit)),
         ).fetchall()
         return [dict(r) for r in rows]
 

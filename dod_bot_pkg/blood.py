@@ -865,15 +865,7 @@ class BloodManager:
 
         sources = self.db.get_best_blood_sources(limit=30)
         incidents = self.db.get_blood_near_buffer_incidents(limit=25)
-        skill_rows = self.db.conn.execute(
-            """
-            SELECT skill, COUNT(*) AS samples, AVG(bp_gain) AS avg_gain, MAX(bp_gain) AS max_gain
-            FROM blood_stats
-            WHERE skill != 'buffer_guard'
-            GROUP BY skill
-            ORDER BY avg_gain DESC
-            """
-        ).fetchall()
+        skill_rows = self.db.get_blood_skill_summary()
 
         lines: list[str] = [
             "Dawn of Demise — Blood Management Report",
