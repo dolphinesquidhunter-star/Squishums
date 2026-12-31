@@ -469,9 +469,15 @@ class TestBootstrapAndDataGates(unittest.TestCase):
         self.assertEqual(boot.next_pending_step(), "finalize")
 
     def test_route_verification_fails_step_on_room_mismatch_and_suppresses_stuck(self) -> None:
-        r_magic = self.db.upsert_room(1729, "Magical Room", "Academy of Hilorex", description="Mana flows fast.", visited=True)
-        r_wrong = self.db.upsert_room(9999, "Dusty Closet", "Nowhere", description="Empty broom closet.", visited=True)
-        self.db.upsert_room_exit(from_room_key=r_magic, direction="northeast", to_room_key=r_wrong, to_vnum=9999, verified=True)
+        self._seed_hobgoblin_starter_cartobot_corridor()
+        r_start = self.db.upsert_room(
+            1729, "Training Room", "Hobgoblin Keep",
+            description="Practice your arsenal here.", visited=True,
+        )
+        r_wrong = self.db.upsert_room(
+            9999, "Dusty Closet", "Nowhere",
+            description="Empty broom closet.", visited=True,
+        )
         self.db.update_character_vitals(
             char_name="Novice",
             class_name="Mage",
@@ -483,10 +489,10 @@ class TestBootstrapAndDataGates(unittest.TestCase):
             resource_max=100,
             mv_cur=100,
             mv_max=100,
-            room_key=r_magic,
+            room_key=r_start,
             room_vnum=1729,
-            room_title="Magical Room",
-            room_area="Academy of Hilorex",
+            room_title="Training Room",
+            room_area="Hobgoblin Keep",
         )
         self.db.set_kv("hilorex_say_no_done", True)
 
@@ -494,12 +500,12 @@ class TestBootstrapAndDataGates(unittest.TestCase):
             if cmd == "help start":
                 return HELP_START_SAMPLE.strip().splitlines()
             if cmd == "look":
-                cur = self.db.get_character_state().get("room_vnum")
-                if cur == 9999:
-                    return ["Dusty Closet", "Empty broom closet.", "Exits: southwest."]
-                return ["Magical Room", "Mana flows fast.", "Exits: northeast."]
-            if cmd == "northeast":
-                self.db.update_character_vitals(room_key=r_wrong, room_vnum=9999, room_title="Dusty Closet")
+                return ["Training Room", "Practice your arsenal here.", "Exits: east"]
+            if cmd == "east":
+                self.db.update_character_vitals(
+                    room_key=r_wrong, room_vnum=9999,
+                    room_title="Dusty Closet", room_area="Nowhere",
+                )
                 return ["Dusty Closet", "Empty broom closet.", "Exits: southwest."]
             return []
 
@@ -510,7 +516,8 @@ class TestBootstrapAndDataGates(unittest.TestCase):
         eq = EquipmentManager(self.db, gate, surv, catalogue=cat, clock=self._clock)
         mapper = WorldMapper(self.db, gate, clock=self._clock)
         boot = BootstrapManager(
-            self.db, gate, mapper, eq, skills, surv, clock=self._clock, report_path=self.report_path
+            self.db, gate, mapper, eq, skills, surv,
+            clock=self._clock, report_path=self.report_path,
         )
         combat = CombatEngine(self.db, gate, surv, cat, clock=self._clock)
         planner = TaskPlanner(self.db, surv, combat, skills, eq)
@@ -538,10 +545,10 @@ class TestBootstrapAndDataGates(unittest.TestCase):
         async def run() -> None:
             r1 = await orch.step_once()  # starter_guide
             self.assertEqual(r1["outcome"]["step"], "starter_guide")
-            r2 = await orch.step_once()  # route_to_chest -> fails cleanly on room mismatch!
+            r2 = await orch.step_once()  # route_to_chest -> detects mapped destination mismatch
             self.assertEqual(r2["outcome"]["step"], "route_to_chest")
             self.assertEqual(r2["outcome"]["status"], "failed")
-            self.assertIn("route_mismatch", r2["outcome"]["reason"])
+            self.assertIn("mapped_route_room_mismatch", r2["outcome"]["reason"])
 
         asyncio.run(run())
         step_row = self.db.get_bootstrap_step("route_to_chest")
