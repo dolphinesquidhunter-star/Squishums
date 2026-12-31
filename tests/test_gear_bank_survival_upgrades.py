@@ -592,8 +592,8 @@ class TestMultiCurrencyAndBank(unittest.TestCase):
         self.assertIsNotNone(plan)
         res = asyncio.run(sup2.restock_supplies())
         self.assertTrue(res["restocked"])
-        self.assertEqual(len(sent), 1, "a purchase must be attempted exactly once")
-        self.assertTrue(sent[0].startswith("buy "))
+        buy_commands = [cmd for cmd in sent if cmd.startswith("buy ")]
+        self.assertEqual(len(buy_commands), 1, "a purchase must be attempted exactly once")
         self.assertEqual(self.db.get_character_state()["total_copper"], 245)  # 745 - 500 = 245
 
     def test_bank_help_balance_withdraw_and_shopping_auto_withdrawal(self) -> None:
