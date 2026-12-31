@@ -4350,7 +4350,7 @@ class BotDatabase:
 
     def _migrate_character_combat_history(self) -> None:
         """Tag encounter/boss history with the character and class that produced it."""
-        for table in ("mob_encounters", "boss_fights", "combat_logs"):
+        for table in ("mob_encounters", "boss_fights", "combat_logs", "command_log"):
             existing = {
                 row["name"] for row in self.conn.execute(f"PRAGMA table_info({table})").fetchall()
             }
@@ -4365,6 +4365,9 @@ class BotDatabase:
         )
         self.conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_combat_logs_character_class ON combat_logs(char_key, class_key, mob_name, id)"
+        )
+        self.conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_command_log_character_class ON command_log(char_key, class_key, id)"
         )
 
     def _migrate_mob_spawns_columns(self) -> None:
@@ -4611,22 +4614,35 @@ class BotDatabase:
         cooldown_seconds: float = 0.0,
         error_detail: Optional[str] = None,
     ) -> int:
-        cur = self.conn.execute(
-            """
-            INSERT INTO command_log (
-                ts, command, fingerprint_json, outcome, response_excerpt, cooldown_seconds, error_detail
-            ) VALUES (?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                utc_now_iso(),
-                command,
-                json.dumps(list(fingerprint)),
-                outcome,
-                response_excerpt,
-                cooldown_seconds,
-                error_detail,
-            ),
-        )
+        state = self.get_character_state()
+        char_name = str(state.get("char_name") or "").strip()
+        class_name = str(state.get("class_name") or "").strip()
+        char_key = char_name.lower() if char_name else "__unassigned__"
+        class_key = class_name.lower() if class_name else "__unassigned__"
+        columns = {
+            row["name"] for row in self.conn.execute("PRAGMA table_info(command_log)").fetchall()
+        }
+        if {"char_key", "class_key"}.issubset(columns):
+            cur = self.conn.execute(
+                """
+                INSERT INTO command_log (
+                    ts, command, fingerprint_json, outcome, response_excerpt,
+                    cooldown_seconds, error_detail, char_key, class_key
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (utc_now_iso(), command, json.dumps(list(fingerprint)), outcome,
+                 response_excerpt, cooldown_seconds, error_detail, char_key, class_key),
+            )
+        else:
+            cur = self.conn.execute(
+                """
+                INSERT INTO command_log (
+                    ts, command, fingerprint_json, outcome, response_excerpt, cooldown_seconds, error_detail
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (utc_now_iso(), command, json.dumps(list(fingerprint)), outcome,
+                 response_excerpt, cooldown_seconds, error_detail),
+            )
         self.conn.commit()
         return int(cur.lastrowid)
 
