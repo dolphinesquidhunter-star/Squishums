@@ -4718,8 +4718,10 @@ class EquipmentManager:
         if (
             cur_wield is not None
             and self._is_equipped_slot_two_handed(cur_wield)
-            and desired_hand
-            and not desired_hand.get("wield", {}).get("two_handed")
+            # Never remove the current 2H weapon for a shield/hold-only target:
+            # the replacement set must include a verified main-hand weapon.
+            and desired_hand.get("wield") is not None
+            and not desired_hand["wield"].get("two_handed")
         ):
             cur_hand_score = sum(float(cur_gear[s]["score"]) for s in hand_slots if s in cur_gear)
             desired_hand_score = sum(float(v["score"]) for v in desired_hand.values())
