@@ -9704,6 +9704,18 @@ class BotDatabase:
     def get_class_kv(self, key: str, default: Any = None) -> Any:
         return self.get_kv(self._class_kv_key(key), default)
 
+    def get_character_class_scope_key(
+        self, scope: str = "global", *, player_state: Optional[dict[str, Any]] = None
+    ) -> Optional[str]:
+        """Return an adaptive scope unique to the active character and class."""
+        state = player_state if player_state is not None else self.get_character_state()
+        char_key = str(state.get("char_name") or "").strip().lower()
+        class_key = str(state.get("class_name") or "").strip().lower()
+        if not char_key or not class_key:
+            return None
+        raw_scope = str(scope or "global").strip().lower() or "global"
+        return f"character_class:{char_key}:{class_key}|{raw_scope}"
+
     def get_character_class_xp_baseline(
         self, mob_name: str, *, player_state: Optional[dict[str, Any]] = None
     ) -> Optional[dict[str, Any]]:
@@ -13257,13 +13269,29 @@ class BotDatabase:
             "extra": {},
             "matched_scopes": [],
         }
-        candidates = ["global"]
-        if class_name and str(class_name).strip():
-            candidates.append(f"class:{str(class_name).strip().lower()}")
-        if area and str(area).strip():
-            candidates.append(f"area:{str(area).strip().lower()}")
-        if mob_name and str(mob_name).strip():
-            candidates.append(f"mob:{str(mob_name).strip().lower()}")
+        scoped_global = self.get_character_class_scope_key("global")
+        if scoped_global:
+            candidates = [scoped_global]
+            if class_name and str(class_name).strip():
+                scoped = self.get_character_class_scope_key(f"class:{str(class_name).strip().lower()}")
+                if scoped:
+                    candidates.append(scoped)
+            if area and str(area).strip():
+                scoped = self.get_character_class_scope_key(f"area:{str(area).strip().lower()}")
+                if scoped:
+                    candidates.append(scoped)
+            if mob_name and str(mob_name).strip():
+                scoped = self.get_character_class_scope_key(f"mob:{str(mob_name).strip().lower()}")
+                if scoped:
+                    candidates.append(scoped)
+        else:
+            candidates = ["global"]
+            if class_name and str(class_name).strip():
+                candidates.append(f"class:{str(class_name).strip().lower()}")
+            if area and str(area).strip():
+                candidates.append(f"area:{str(area).strip().lower()}")
+            if mob_name and str(mob_name).strip():
+                candidates.append(f"mob:{str(mob_name).strip().lower()}")
 
         for sc in candidates:
             row = self.get_adaptive_params(sc)
