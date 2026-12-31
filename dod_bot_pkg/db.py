@@ -11611,6 +11611,22 @@ class BotDatabase:
         ).fetchall()
         return [dict(r) for r in rows]
 
+    def get_blood_skill_summary(self) -> list[dict[str, Any]]:
+        where, identity = self._active_blood_history_filter()
+        if not where:
+            return []
+        rows = self.conn.execute(
+            f"""
+            SELECT skill, COUNT(*) AS samples, AVG(bp_gain) AS avg_gain, MAX(bp_gain) AS max_gain
+            FROM blood_stats
+            WHERE {where} AND skill != 'buffer_guard'
+            GROUP BY skill
+            ORDER BY avg_gain DESC
+            """,
+            tuple(identity),
+        ).fetchall()
+        return [dict(row) for row in rows]
+
     def get_blood_near_buffer_incidents(self, limit: int = 50) -> list[dict[str, Any]]:
         where, identity = self._active_blood_history_filter()
         if not where:
