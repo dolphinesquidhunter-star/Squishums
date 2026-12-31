@@ -14287,8 +14287,10 @@ class BotDatabase:
             state = self.get_character_state()
             char_name = str(state.get("char_name") or "").strip()
             class_name = str(state.get("class_name") or "").strip()
+            if not char_name or not class_name:
+                return []
             clauses.extend(["char_key = ?", "class_key = ?"])
-            params.extend([char_name.lower() if char_name else None, class_name.lower() if class_name else None])
+            params.extend([char_name.lower(), class_name.lower()])
         where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
         sql = f"SELECT * FROM mob_encounters {where} ORDER BY utc_epoch DESC, id DESC"
         if limit is not None:
