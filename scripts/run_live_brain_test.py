@@ -148,14 +148,13 @@ async def monitor_until_target_level(
                 telemetry["decision_trace_count"],
                 telemetry["combat_log_count"],
             )
-            if activity_signature != last_activity_signature:
+            activity_changed = activity_signature != last_activity_signature
+            if activity_changed:
                 last_activity_signature = activity_signature
                 last_activity_at = float(clock())
-            if activity_signature != last_activity_signature or elapsed - last_snapshot_at >= snapshot_interval:
-                record_snapshot(elapsed, state, telemetry)
-            # Always take a periodic sample, even when the character state is
-            # unchanged, so an idle loop is visible in the artifact.
-            elif elapsed - last_snapshot_at >= snapshot_interval:
+            # Record meaningful changes immediately and unchanged state on a
+            # periodic cadence so an idle loop remains visible in the artifact.
+            if activity_changed or elapsed - last_snapshot_at >= snapshot_interval:
                 record_snapshot(elapsed, state, telemetry)
             reached = level >= target_level
             if reached:
@@ -475,6 +474,28 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
         level_target_verified = bool(
             score_ok and int(authoritative_state.get("level") or 0) >= int(args.target_level)
         )
+        # The autonomous loop and the validation SCORE query must never
+        # compete for the same authenticated Telnet socket. Stop/cancel the
+        # BotBrain loop without engaging the global kill switch before asking
+        # the server to independently confirm the target level.
+        report["orchestrator_stopped_after_target"] = False
+        if report["level_progression"].get("target_reached"):
+            loop_task = getattr(orch, "_loop_task", None)
+            orch.stop("level_target_observed_before_score_refresh", kill_switch=False)
+            report["orchestrator_stopped_after_target"] = True
+            if loop_task is not None and not loop_task.done():
+                try:
+                    await asyncio.wait_for(
+                        asyncio.gather(loop_task, return_exceptions=True),
+                        timeout=5.0,
+                    )
+                except Exception:
+                    pass
+            score_ok, score_updates = await brain._inspect_score_step()
+            authoritative_state = brain.db.get_character_state()
+            level_target_verified = bool(
+                score_ok and int(authoritative_state.get("level") or 0) >= int(args.target_level)
+            )
         report["level_progression"]["score_refresh_ok"] = bool(score_ok)
         report["level_progression"]["score_updates"] = score_updates
         report["level_progression"]["authoritative_state"] = authoritative_state
@@ -578,9 +599,9 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
         autonomous_actions_observed = bool(commands_during_window > 0 and decisions_during_window > 0)
         report["autonomous_actions_observed"] = autonomous_actions_observed
         report["level_target_verified"] = level_target_verified
-        report["autonomous_completed_full_window"] = bool(
+        report["autonomous_progression_completed"] = bool(
             autonomous_started
-            and report["autonomous_end"]["running"]
+            and report.get("orchestrator_stopped_after_target")
             and not report["autonomous_end"]["paused_stuck"]
             and report["autonomous_end"]["transport_connected"]
             and report["autonomous_end"]["authenticated"]
@@ -588,7 +609,7 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
         )
         report["status"] = (
             "level_target_reached"
-            if level_target_verified and report["autonomous_completed_full_window"]
+            if level_target_verified and report["autonomous_progression_completed"]
             else "level_target_reached_but_autonomy_health_failed"
             if level_target_verified
             else "level_target_not_reached"
