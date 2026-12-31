@@ -178,6 +178,32 @@ class TestCommandGate(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(sent, ["buy bread", "buy bread"])
             db.close()
 
+    async def test_unconfirmed_guard_normalizes_quoted_and_unquoted_commands(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            db = BotDatabase(os.path.join(tmp, "gate-command-normalize.db"))
+            db.update_character_vitals(char_name="Ayla", class_name="Cleric")
+            sent: list[str] = []
+
+            async def transport(cmd: str) -> list[str]:
+                sent.append(cmd)
+                return []
+
+            gate = CommandGate(db, transport)
+            with self.assertRaises(FailedActionError):
+                await gate.send("buy 'bread'", respect_cooldown=False)
+
+            restarted_gate = CommandGate(db, transport)
+            with self.assertRaises(FailedActionError):
+                await restarted_gate.send("buy bread", respect_cooldown=False)
+            self.assertEqual(sent, ["buy 'bread'"])
+            self.assertTrue(
+                restarted_gate.resolve_unconfirmed_command_as_not_executed(
+                    "buy bread",
+                    evidence="Fresh inventory and score prove bread was not purchased.",
+                )
+            )
+            db.close()
+
     async def test_unassigned_pending_guard_survives_identity_resolution(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             db = BotDatabase(os.path.join(tmp, "gate-unassigned.db"))
