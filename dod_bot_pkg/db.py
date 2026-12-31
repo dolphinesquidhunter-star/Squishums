@@ -14609,7 +14609,7 @@ class BotDatabase:
         if not all_rows:
             # Conservative fallback for pre-existing callers/tests that only seeded boss_fights / combat_logs
             bf_rows = self.get_boss_fights(mob_name, limit=50)
-            cl_rows = self.get_combat_logs(mob_name=mob_name, limit=50)
+            cl_rows = self.get_combat_logs(mob_name=mob_name, limit=50, newest_first=True)
             if bf_rows:
                 used_legacy_fallback = True
                 for bf in bf_rows:
