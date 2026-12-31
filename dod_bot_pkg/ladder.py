@@ -1071,6 +1071,23 @@ class KnatSurveyManager:
 
         recorded_entities: list[str] = []
         joined_blob = "\n".join([title, desc] + room_lines + mobs_seen)
+        # The starter chest room is literally described as being "before the Smithy".
+        # Do not turn that directional reference into a false blacksmith/shop location.
+        pre_smithy_reference = bool(
+            re.search(r"\bbefore\s+the\s+smithy\b", f"{title}\n{desc}", re.IGNORECASE)
+            or (
+                re.search(r"\bplain\s+underground\s+room\b", title, re.IGNORECASE)
+                and re.search(r"\bsmithy\b", joined_blob, re.IGNORECASE)
+            )
+        )
+        explicit_smithy_presence = bool(
+            re.search(
+                r"\b(?:gurg|cyclopean\s+blacksmith|blacksmith|weaponsmith|weapon\s+smith|armourer|armorer)\b",
+                joined_blob,
+                re.IGNORECASE,
+            )
+        )
+        context_only_smithy_reference = pre_smithy_reference and not explicit_smithy_presence
 
         # 1. Quest clerk
         clerk = detect_quest_clerk_info(room_lines or [joined_blob])
@@ -1094,7 +1111,7 @@ class KnatSurveyManager:
             recorded_entities.append(f"quest_clerk:{clerk['mob_name']}")
 
         # 2. Blacksmith / Bank / Trainer / Theodore Dobbins / Nestor
-        if BLACKSMITH_RE.search(joined_blob):
+        if BLACKSMITH_RE.search(joined_blob) and not context_only_smithy_reference:
             self.db.upsert_knat_entity(
                 entity_key=f"blacksmith::{room_key}",
                 name=title or "Knat Blacksmith",
@@ -1163,7 +1180,8 @@ class KnatSurveyManager:
 
         # 4. Shop & Nestor (`list` via catalogue with Charisma)
         is_nestor_here = bool(NESTOR_RE.search(joined_blob))
-        if is_nestor_here or SHOP_HINT_RE.search(joined_blob):
+        shop_hint = bool(SHOP_HINT_RE.search(joined_blob)) and not context_only_smithy_reference
+        if is_nestor_here or shop_hint:
             keeper = "Nestor" if is_nestor_here else (title or f"Shopkeeper_{r_vnum or room_key}")
             if not is_nestor_here:
                 for m_line in mobs_seen:
