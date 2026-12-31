@@ -2590,7 +2590,7 @@ class BotOrchestrator:
                 and not self.is_stopped()
                 and not meta_top.get("blocked_boss")
             ):
-                if action == "relocate_zone" and plan.target and hasattr(self.gate, "_cooldowns"):
+                if action in ("relocate_zone", "sweep_low_coverage") and plan.target and hasattr(self.gate, "_cooldowns"):
                     self.gate._cooldowns[
                         f"planner:unreachable_zone:{str(plan.target).strip().lower()}"
                     ] = (1, self._clock() + 120.0)
