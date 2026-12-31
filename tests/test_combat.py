@@ -283,74 +283,56 @@ class TestCombatEngine(unittest.TestCase):
         self.assertEqual(rec_sup["method"], "supplicate")
         self.assertIn("supplicate corpse", sent)
 
-    def test_variety_cycle_triggers_on_xp_drop_respects_alignment_and_logs_recovery(self) -> None:
-        # Seed alignment rule for Demon (must remain evil: align <= -350)
-        self.db.conn.execute(
-            """
-            INSERT INTO alignment_rules (scope_type, scope_name, min_align, max_align, source_help_topic, updated_at)
-            VALUES ('class', 'Demon', -1000, -350, 'DEMON', 'now')
-            """
-        )
-        self.db.conn.commit()
-
-        # Establish baseline XP of 1000 for 'a big eel' across 3 kills
-        for _ in range(3):
-            self.db.record_kill("a big eel", self.room_key, 2100, "Sunken Fen", xp_gained=1000)
-
-        penalized, baseline = (False, 0.0)
+    def test_variety_cycle_fails_closed_without_room_verified_target_pipeline(self) -> None:
         sent: list[str] = []
-        kill_seq = 0
 
         async def transport(cmd: str) -> list[str]:
-            nonlocal kill_seq
             sent.append(cmd)
-            kill_seq += 1
             return [
-                "Your slash MUTILATES target!",
                 "target is DEAD!!",
                 "You receive 150 experience points.",
-                f"[1000/1000hp 100/100bp {500 - (kill_seq % 10)}/500mv Room: <#2100> ] >",
+                "[1000/1000hp 100/100bp 500mv Room: <#2100> ] >",
             ]
 
         gate = CommandGate(self.db, transport, clock=self.clock)
         surv = SurvivalPlanner(self.db, gate, clock=self.clock)
         engine = CombatEngine(self.db, gate, surv, clock=self.clock)
-
-        penalized, baseline = engine.detect_xp_penalty("a big eel", xp_gained=200)
-        self.assertTrue(penalized)
-        self.assertAlmostEqual(baseline, 1000.0)
-
-        # Include an EVIL mob ('imp') which Demon shouldn't kill (would raise align toward good)
-        # and alignment-safe GOOD mobs ('angelic sprite', 'temple paladin', 'sun bunny')
         candidates = [
-            {"name": "a wicked imp", "keyword": "imp", "mob_alignment": "evil"},
-            {"name": "a sun bunny", "keyword": "bunny", "mob_alignment": "good"},
-            {"name": "a meek villager", "keyword": "villager", "mob_alignment": "good"},
-            {"name": "a white dove", "keyword": "dove", "mob_alignment": "good"},
+            {
+                "name": "a sun bunny",
+                "keyword": "bunny",
+                "mob_alignment": "good",
+                "room_key": "historical-room-2",
+                "path": [("north", "historical-room-2")],
+            }
         ]
+        retest_called = False
 
         async def mock_retest() -> int:
-            return 980  # XP recovered near baseline!
+            nonlocal retest_called
+            retest_called = True
+            return 980
 
-        vc_res = asyncio.run(
+        result = asyncio.run(
             engine.run_variety_cycle(
                 target_mob="a big eel",
-                baseline_xp=baseline,
+                baseline_xp=1000,
                 trigger_xp=200,
                 candidate_easy_mobs=candidates,
                 retest_target_fn=mock_retest,
             )
         )
-        self.assertTrue(vc_res["ran"])
-        self.assertEqual(vc_res["killed"], 25)
-        self.assertTrue(vc_res["xp_recovered"])
-        self.assertFalse(any("imp" in c for c in sent))
 
+        self.assertFalse(result["ran"])
+        self.assertEqual(result["killed"], 0)
+        self.assertEqual(result["reason"], "requires_room_verified_combat_pipeline")
+        self.assertEqual(sent, [])
+        self.assertFalse(retest_called)
         rows = self.db.conn.execute("SELECT * FROM variety_cycles").fetchall()
         self.assertEqual(len(rows), 1)
-        self.assertEqual(rows[0]["mobs_killed_count"], 25)
-        self.assertEqual(rows[0]["xp_recovered"], 1)
-        self.assertEqual(rows[0]["post_test_xp"], 980)
+        self.assertEqual(rows[0]["mobs_killed_count"], 0)
+        self.assertEqual(rows[0]["xp_recovered"], 0)
+        self.assertIsNone(rows[0]["post_test_xp"])
 
     def test_demon_vampire_bp_never_reaches_zero_and_learns_absorb(self) -> None:
         sent: list[str] = []
