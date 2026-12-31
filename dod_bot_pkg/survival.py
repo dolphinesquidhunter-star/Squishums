@@ -4456,8 +4456,6 @@ class SurvivalPlanner:
                     dmg_samples = [float(r["damage_taken"] or 0) for r in clog_rows]
         if not has_encounter_dmgs and not dmg_samples and not res_samples:
             area = st.get("room_area")
-            char_key = str(st.get("char_name") or "").strip().lower()
-            class_key = str(st.get("class_name") or "").strip().lower()
             if area and char_key and class_key:
                 encounter_columns = {
                     row["name"] for row in self.db.conn.execute("PRAGMA table_info(mob_encounters)").fetchall()
@@ -4474,8 +4472,6 @@ class SurvivalPlanner:
                     ).fetchall()
                 else:
                     area_enc = []
-            else:
-                area_enc = []
                 if area_enc:
                     has_encounter_dmgs = True
                     clean_dmgs = []
@@ -4501,7 +4497,7 @@ class SurvivalPlanner:
                 combat_columns = {
                     row["name"] for row in self.db.conn.execute("PRAGMA table_info(combat_logs)").fetchall()
                 }
-                if char_key and class_key and {"char_key", "class_key"}.issubset(combat_columns):
+                if {"char_key", "class_key"}.issubset(combat_columns):
                     clog_rows = self.db.conn.execute(
                         """
                         SELECT damage_taken, resource_used FROM combat_logs
