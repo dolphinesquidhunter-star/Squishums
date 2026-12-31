@@ -110,6 +110,23 @@ class KnowledgeAssimilationFixesTests(unittest.TestCase):
                 blocked = cb_imp.cartobot_3_source_status()
             self.assertEqual(blocked["cartobot_3_status"], "manifest_mismatch_blocked")
 
+        # If source3 is absent, legacy source1 material is listed for provenance but
+        # is not selected automatically.
+        with tempfile.TemporaryDirectory() as ztmp:
+            root = Path(ztmp)
+            mod = root / "dod_bot_pkg" / "cartobot_importer.py"
+            mod.parent.mkdir(parents=True, exist_ok=True)
+            mod.write_text("# stub\\n", encoding="utf-8")
+            (root / "public" / "assets" / "aistudio").mkdir(parents=True, exist_ok=True)
+            (root / "public" / "assets" / "aistudio" / "cartobot_source_bundle_1__4dd07eea.txt").write_text(
+                "legacy bundle", encoding="utf-8"
+            )
+            with patch.object(cb_imp, "__file__", str(mod)):
+                with self.assertRaises(FileNotFoundError):
+                    cb_imp.resolve_cartobot_bundle_path()
+                absent = cb_imp.cartobot_3_source_status()
+            self.assertEqual(absent["cartobot_3_status"], "absent_legacy_available_not_active")
+
     def test_02_assimilate_repository_knowledge_preloads_all_slist_classes_and_ledger(self) -> None:
         cfg = BotConfig(db_path=self.db_path)
         brain = BotBrain(config=cfg, clock=self.mono, wall_clock=self.wall)
