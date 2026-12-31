@@ -3538,11 +3538,15 @@ class QuestManager:
             if NON_PROGRESS_ERROR_RE.search(joined_k):
                 self._record_cmd_failure(qname, cmd_kill, "mob_not_here")
                 return {"ok": False, "reason": "mob_not_here", "command": cmd_kill, "lines": k_lines}
-            killed = bool(
-                "dead!!" in joined_k.lower()
-                or f"{target_mob.lower()} is dead" in joined_k.lower()
-                or QUEST_COMPLETE_RE.search(joined_k)
+            target_dead_line = any(
+                ("dead!!" in line.lower() or re.search(r"\\bis dead\\b", line.lower()))
+                and (
+                    target_mob.lower() in line.lower()
+                    or bool(re.search(rf"\\b{re.escape(mob_kw)}\\b", line.lower()))
+                )
+                for line in joined_k.splitlines()
             )
+            killed = bool(target_dead_line or QUEST_COMPLETE_RE.search(joined_k))
             return {
                 "ok": True,
                 "killed": killed,
@@ -3605,7 +3609,7 @@ class QuestManager:
 
         all_lines: list[str] = []
         cmds_used: list[str] = []
-        prev_victory_ts = (eff_combat.last_victory_info or {}).get("ended_ts") if hasattr(eff_combat, "last_victory_info") else None
+        prev_victory_info = getattr(eff_combat, "last_victory_info", None)
         last_cmd = f"kill {mob_kw}"
         saw_mob_kill = False
         terminal_outcome = "ongoing"
@@ -3694,15 +3698,33 @@ class QuestManager:
 
             # Check victory signals across lines or CombatEngine active_fight / last_victory_info state
             cur_victory = getattr(eff_combat, "last_victory_info", None)
-            victory_updated = bool(
-                cur_victory is not None and cur_victory.get("ended_ts") != prev_victory_ts
+            def _victory_name_matches_target(actual_name: Any) -> bool:
+                actual_norm = re.sub(r"[^a-z0-9]+", " ", str(actual_name or "").lower()).strip()
+                target_norm = re.sub(r"[^a-z0-9]+", " ", target_mob.lower()).strip()
+                return bool(
+                    actual_norm
+                    and (
+                        actual_norm == target_norm
+                        or actual_norm.endswith(" " + target_norm)
+                        or target_norm.endswith(" " + actual_norm)
+                        or mob_kw in actual_norm.split()
+                    )
+                )
+
+            target_dead_line = any(
+                ("dead!!" in line.lower() or re.search(r"\\bis dead\\b", line.lower()))
+                and (
+                    target_mob.lower() in line.lower()
+                    or bool(re.search(rf"\\b{re.escape(mob_kw)}\\b", line.lower()))
+                )
+                for line in joined_step.splitlines()
             )
-            if (
-                "dead!!" in joined_step.lower()
-                or f"{target_mob.lower()} is dead" in joined_step.lower()
-                or QUEST_COMPLETE_RE.search(joined_step)
-                or victory_updated
-            ):
+            victory_updated = bool(
+                cur_victory is not None
+                and cur_victory is not prev_victory_info
+                and _victory_name_matches_target(cur_victory.get("mob_name"))
+            )
+            if target_dead_line or QUEST_COMPLETE_RE.search(joined_step) or victory_updated:
                 saw_mob_kill = True
                 terminal_outcome = "victory"
                 # Ensure CombatEngine doesn't leave an open fight after kill line without XP line
@@ -3716,9 +3738,14 @@ class QuestManager:
                 terminal_outcome = "death"
                 break
             if eff_combat.active_fight is None and not self.db.get_character_state().get("in_combat") and step_out == "ok":
-                # Fight closed cleanly during this round
-                saw_mob_kill = True
-                terminal_outcome = "victory"
+                # A closed fight counts for this quest only when its recorded victim
+                # is the requested mob; an unrelated victory is not quest progress.
+                victory_info = getattr(eff_combat, "last_victory_info", None) or {}
+                if _victory_name_matches_target(victory_info.get("mob_name")):
+                    saw_mob_kill = True
+                    terminal_outcome = "victory"
+                else:
+                    terminal_outcome = "unverified_victory"
                 break
 
         # Record skill performance post-fight when CombatEngine isn't wired with Brain's on_fight_finished
@@ -4347,7 +4374,7 @@ class QuestManager:
             if m_prog:
                 progress_count = int(m_prog.group(1))
                 target_count = int(m_prog.group(2))
-            elif c_res.get("killed") or f"{target_mob.lower()} is dead" in joined_k.lower() or "dead!!" in joined_k.lower():
+            elif c_res.get("killed") or f"{target_mob.lower()} is dead" in joined_k.lower():
                 progress_count += 1
 
             req["progress_count"] = progress_count
@@ -4368,7 +4395,7 @@ class QuestManager:
                     "commands": c_res.get("commands"),
                 }
             if (
-                (c_res.get("killed") or "dead!!" in joined_k.lower() or f"{target_mob.lower()} is dead" in joined_k.lower())
+                (c_res.get("killed") or f"{target_mob.lower()} is dead" in joined_k.lower())
                 and progress_count >= target_count
             ):
                 if self._has_pending_turn_in(steps):
