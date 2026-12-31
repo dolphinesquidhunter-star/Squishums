@@ -812,5 +812,51 @@ class TestAreaLadderAndKnatSurvey(unittest.TestCase):
 
 
 
+    def test_cached_theodore_sighting_does_not_claim_mobile_seller_is_present(self) -> None:
+        room_key = self.db.upsert_room(
+            22,
+            "Knat Side Street",
+            "Knat",
+            description="A quiet cobbled street.",
+            mobs_seen=["Theodore Dobbins is standing here."],
+            visited=True,
+        )
+        self.db.update_character_vitals(
+            char_name="Kaelen",
+            class_name="Warrior",
+            level=10,
+            hp_cur=100,
+            hp_max=100,
+            charisma=14,
+            gold=100,
+            room_vnum=22,
+            room_title="Knat Side Street",
+            room_area="Knat",
+            room_key=room_key,
+            last_prompt="[100/100hp 100/100mana 100/100mv Room: <#22> ] >",
+        )
+        sent: list[str] = []
+
+        async def transport(cmd: str) -> list[str]:
+            sent.append(cmd)
+            return ["Ok."]
+
+        stack = self._build_stack(transport)
+        asyncio.run(
+            stack["knat"]._inspect_knat_room(
+                room_key,
+                lines=["An empty street."],
+                start_hp=100,
+            )
+        )
+        self.assertNotIn("list", sent)
+        shop = self.db.conn.execute(
+            "SELECT * FROM shops WHERE shopkeeper = 'Theodore Dobbins' AND room_key = ?",
+            (room_key,),
+        ).fetchone()
+        self.assertIsNone(shop)
+
+
+
 if __name__ == "__main__":
     unittest.main()
