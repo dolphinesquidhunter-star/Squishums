@@ -685,5 +685,44 @@ class TestRunAnalyzerAndTacticalTuning(unittest.TestCase):
         self.assertEqual(self.db.get_mastery_snapshots(), [])
 
 
+    def test_rest_threshold_ignores_other_characters_combat_costs(self) -> None:
+        self.db.update_character_vitals(
+            char_name="Beryl", class_name="Warrior", level=50,
+            hp_cur=100, hp_max=100, mv_cur=100, mv_max=100,
+            resource_type="rage", resource_cur=100, resource_max=100,
+            room_area="Vale",
+        )
+        self.db.record_mob_encounter(
+            mob_name="a red dragon", outcome="victory", area="Vale",
+            player_level=50, player_max_hp=100, rounds=4,
+            damage_taken=95, max_burst=95, clean_damage_taken=95,
+            clean_max_burst=95, measurement_confidence="clean",
+        )
+        self.db.insert_combat_log(
+            mob_name="a red dragon", room_key=None, room_vnum=None, area="Vale",
+            actions=["slash"], damage_dealt_events=1, damage_taken=95,
+            resource_type="rage", resource_used=90, resource_gained=0,
+            time_to_kill_sec=5.0, rounds=4, xp_gained=500, result="victory",
+        )
+
+        self.db.update_character_vitals(
+            char_name="Ayla", class_name="Cleric", level=10,
+            hp_cur=120, hp_max=180, mv_cur=120, mv_max=120,
+            resource_type="mana", resource_cur=150, resource_max=150,
+            room_area="Vale",
+        )
+        async def noop(_cmd: str) -> list[str]:
+            return []
+        gate = CommandGate(self.db, noop, clock=self.clock)
+        survival = SurvivalPlanner(self.db, gate, clock=self.clock, run_analyzer=self.analyzer)
+
+        target_result = survival.compute_rest_threshold("a red dragon")
+        area_result = survival.compute_rest_threshold()
+        self.assertFalse(target_result["needs_rest"])
+        self.assertFalse(area_result["needs_rest"])
+        self.assertEqual(target_result["target_hp"], 99)
+        self.assertEqual(area_result["target_hp"], 99)
+
+
 if __name__ == "__main__":
     unittest.main()
