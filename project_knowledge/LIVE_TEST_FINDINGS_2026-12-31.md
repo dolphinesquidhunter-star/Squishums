@@ -46,3 +46,24 @@ Character state at the time of capture:
 - Every command outcome, including blocked, failed, and unknown responses, remains evidence.
 - Live observations, offline replay, and inferred facts remain separately labeled.
 - Do not mark autonomous play, progression, combat, economy, death/recovery, or remort as live-verified until the real BotBrain execution path demonstrates them.
+
+
+## Starter chest and equipment findings — user-provided identify evidence
+
+The starter chest is **renewable** and reports four copies of each stock item. It must not be modeled as a finite chest and must not require an empty response before progression. The user supplied identify-spell facts for 12 items; the existing chest fixture lists 13 types because it also contains an iron bracer, for which identify facts have not yet been supplied.
+
+| ID | Severity | Finding / evidence | Repair committed | Verification |
+|---|---|---|---|---|
+| LIVE-008 | Critical / progression | The chest is renewable. Empty-state logic is semantically wrong and can keep the planner revisiting room 1731. | Existing branch logic now records `starter_chest_processed` and a renewable-stock snapshot when a populated stock listing is observed; planner uses that state to route onward to Gurg's smithy. | Offline regression exists; latest live retest pending. |
+| LIVE-009 | High / false positive | `run_starter_chest_step` treated any CommandGate `outcome == "ok"` as successful pickup, even when the MUD replied with a refusal. It then attempted to wear an item that was never acquired. | Require explicit positive pickup text (`you get`, `you take`, `you pick up`, or `you retrieve`) before recording an item in `items_taken` or attempting wear. Commit `5a887de10db16d573bd8782914c8bfa8c2221c41`. | New refusal regression committed; CI run not yet returned. |
+| LIVE-010 | High / knowledge use | Chest entries were inserted as unidentified placeholders even though identify facts were supplied. This prevented the scoring system from using AC, wear slots, stat bonuses, and movement/save effects. | Persist the supplied identify facts on the canonical item record, including armor class, wear slot, weight, level, constitution/intelligence/wisdom/movement/save-vs-spell modifiers and special properties. Commits `90cc8a4b72f1dd1ce017205303329e5397a8178a`, `51aa3d43d7d4035cc0a5ba6b418c67b5269aeda8`. | Added per-item database assertions for 12 supplied items; CI run pending. |
+| LIVE-011 | High / runtime integration | The chest routine returned the MUD equipment listing but did not reconcile the observed loadout into the persistent `equipped_gear` table. Planner could therefore continue to believe slots were empty or score against stale equipment. | Reconcile the authoritative equipment listing, score matched known items, persist equipped slots, and clear stale slots absent from the live listing. Commit `b85f621b8056709b6ea8a400b85408e8d4b5f907`. | Added persistent-slot assertions; CI/live verification pending. |
+
+### Supplied starter item facts captured
+
+- Armor: leather leggings (legs, AC 2); leather belt (waist, AC 2, constitution +1); necklace of protection (neck, AC 2); medallion of defense (neck, AC 2); leather gloves (hands, AC 2); plain basinet (head, AC 2, intelligence +1); fine fur cloak (about, AC 1); soft leather boots (feet, AC 3, moves +100); bracelet of defense (wrist, AC 2); iron breastplate (body, AC 2); Visor of Hilorex (eyes, AC 2, intelligence +1, wisdom +1).
+- Light: Eye of Hilorex (save vs spell -1).
+- All supplied items are level 1. The belt, basinet, boots and visor have magic properties; the Eye of Hilorex glows and is magical.
+- All listed weights and zero values are preserved in the identify-facts mapping.
+
+The supplied identify data is treated as explicit user-provided source evidence, not as a live server observation. Live inventory/equipment responses must still confirm what Testi actually acquires and wears.
