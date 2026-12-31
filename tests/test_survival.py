@@ -422,7 +422,7 @@ class TestRemoteResupplyPurchaseConfirmation(unittest.TestCase):
         self.assertEqual(int(self.db.get_character_state().get("total_copper") or 0), before_copper)
         self.assertFalse(any(cmd.startswith(("drink ", "eat ", "hold ")) for cmd in sent))
         self.assertFalse(any(r.get("item_key") == "scroll_wehesl" for r in self.db.get_all_consumables(include_empty=True)))
-        self.assertIsNone(self.db.get_equipped_gear("light"))
+        self.assertEqual([], self.db.get_equipped_gear("light"))
 
 
 
