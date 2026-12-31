@@ -485,9 +485,11 @@ class TestMasterReconciliationRegressions(unittest.TestCase):
         )
 
     def test_cartobot_disk_8545_deltas_poison_warmup_and_killtrack_100(self) -> None:
-        # 1. Cartobot importer supplements embedded bundle with newer 8,545L disk cartobot files
+        # 1. The authoritative source3 bundle already contains dodbot.py;
+        # source1 disk supplements must not override it.
         imp = import_cartobot_bundle(self.db)
-        self.assertIn("cartobot/dodbot.py", imp.get("disk_supplements") or [])
+        self.assertTrue(imp.get("active_source3_import"))
+        self.assertEqual(imp.get("disk_supplements") or [], [])
         disk_claims = query_imported_cartobot_knowledge(self.db, origin="cartobot_tested", limit=500)
         keys = {(c.get("metadata") or {}).get("import_key") for c in disk_claims}
         self.assertIn("cb_disk_wants_poison_light_fly", keys)
