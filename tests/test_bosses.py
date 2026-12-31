@@ -209,11 +209,18 @@ class TestBossEnginePart2(unittest.TestCase):
             attribute_to_current_character=False,
         )
         self.db.conn.execute(
+            """INSERT INTO combat_logs
+               (ts, mob_name, actions_json, result, char_key, class_key)
+               VALUES (?, ?, '[]', 'death', '__unassigned__', '__unassigned__')""",
+            ("2026-12-30T00:00:00+00:00", "a red dragon"),
+        )
+        self.db.conn.execute(
             "UPDATE character_state SET char_name = NULL, class_name = NULL WHERE id = 1"
         )
         self.db.conn.commit()
         self.assertEqual(self.db.get_mob_encounters("a red dragon"), [])
         self.assertEqual(self.db.get_boss_fights("a red dragon"), [])
+        self.assertEqual(self.db.get_combat_logs("a red dragon"), [])
         self.assertIsNone(self.db.get_latest_loss_for_mob("a red dragon"))
         profile = self.db.get_mob_combat_profile("a red dragon", player_level=30, gear_score=100.0)
         self.assertFalse(profile["has_encounter_records"])
