@@ -98,6 +98,11 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
     }
     session: DevTelnetResearchSession | None = None
     try:
+        # Load repository-derived empirical, Cartobot, egg, and full slist
+        # knowledge into the same isolated database before live observations.
+        # This is the actual reference corpus the decision systems will query.
+        report["repository_knowledge_assimilation"] = brain.assimilate_repository_knowledge()
+        report["knowledge_readiness_before_live"] = brain.inspect_persistent_knowledge()
         tcp = await probe_tcp_endpoint(args.host, args.port, timeout_sec=args.connect_timeout)
         report["tcp_probe"] = tcp
         readiness = check_dev_research_readiness(brain, env=os.environ)
