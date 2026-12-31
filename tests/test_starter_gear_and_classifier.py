@@ -171,6 +171,8 @@ class TestStarterChestAndSmithy(unittest.TestCase):
                 ]
             if cmd == "wield dagger":
                 return ["You wield a finely tempered iron dagger."]
+            if cmd == "equipment":
+                return ["You are using:", "<wielded> a finely tempered iron dagger"]
             return []
 
         gate = CommandGate(self.db, fake_transport, clock=lambda: clock_now[0])
@@ -213,6 +215,34 @@ class TestStarterChestAndSmithy(unittest.TestCase):
         self.assertEqual(row["wear_location"], "wield")
         self.assertEqual(row["name"], "a finely tempered iron dagger")
 
+
+    def test_starter_smithy_does_not_record_transport_ok_refusal_as_equipped(self) -> None:
+        sent: list[str] = []
+
+        async def fake_transport(cmd: str) -> list[str]:
+            sent.append(cmd)
+            if cmd == "say I need a weapon":
+                return ["Gurg gives you a finely tempered iron dagger."]
+            if cmd == "inventory":
+                return ["You are carrying:", "  a finely tempered iron dagger"]
+            if cmd.startswith("wield "):
+                # CommandGate outcome is still "ok" because the MUD replied,
+                # but this is a gameplay refusal, not a successful equip.
+                return ["You cannot wield that."]
+            if cmd == "equipment":
+                return ["You are using:", "Nothing."]
+            return []
+
+        gate = CommandGate(self.db, fake_transport)
+        surv = SurvivalPlanner(self.db, gate)
+        eq = EquipmentManager(self.db, gate, surv)
+
+        result = asyncio.run(eq.run_starter_smithy_step())
+
+        self.assertTrue(result["sent"])
+        self.assertFalse(result["wielded"])
+        self.assertEqual(self.db.get_equipped_gear("wield"), [])
+        self.assertIn("equipment", sent)
 
 class TestLineClassificationAndUnknownDedup(unittest.TestCase):
     def setUp(self) -> None:
