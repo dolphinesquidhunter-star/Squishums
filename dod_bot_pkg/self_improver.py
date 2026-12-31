@@ -107,6 +107,8 @@ class SelfImprover:
     @staticmethod
     def _parse_scope(scope: str) -> tuple[Optional[str], Optional[str]]:
         sc = scope.strip()
+        if sc.lower().startswith("character_class:") and "|" in sc:
+            sc = sc.split("|", 1)[1].strip()
         low = sc.lower()
         if low.startswith("area:"):
             return sc.split(":", 1)[1].strip(), None
@@ -126,9 +128,18 @@ class SelfImprover:
         """Query Phase 2C mob_encounters + combat_rounds first, falling back to combat_logs if absent."""
         area_filter, mob_filter = self._parse_scope(scope)
 
+        state = self.db.get_character_state()
+        char_key = str(state.get("char_name") or "").strip().lower()
+        class_key = str(state.get("class_name") or "").strip().lower()
+        if not char_key or not class_key:
+            return []
+
         def _query_phase2c() -> list[dict[str, Any]]:
-            clauses: list[str] = []
-            params: list[Any] = []
+            columns = {r["name"] for r in self.db.conn.execute("PRAGMA table_info(mob_encounters)").fetchall()}
+            if not {"char_key", "class_key"}.issubset(columns):
+                return []
+            clauses: list[str] = ["char_key = ?", "class_key = ?"]
+            params: list[Any] = [char_key, class_key]
             if after_id is not None:
                 clauses.append("id > ?")
                 params.append(int(after_id))
@@ -218,8 +229,11 @@ class SelfImprover:
             return out
 
         def _query_legacy() -> list[dict[str, Any]]:
-            clauses: list[str] = []
-            params: list[Any] = []
+            columns = {r["name"] for r in self.db.conn.execute("PRAGMA table_info(combat_logs)").fetchall()}
+            if not {"char_key", "class_key"}.issubset(columns):
+                return []
+            clauses: list[str] = ["char_key = ?", "class_key = ?"]
+            params: list[Any] = [char_key, class_key]
             if after_id is not None:
                 clauses.append("id > ?")
                 params.append(int(after_id))
@@ -266,8 +280,16 @@ class SelfImprover:
         before_or_eq_id: Optional[int] = None,
         limit_rows: Optional[int] = None,
     ) -> float:
-        clauses = ["LOWER(metric_type) = 'rest'"]
-        params: list[Any] = []
+        state = self.db.get_character_state()
+        char_key = str(state.get("char_name") or "").strip().lower()
+        class_key = str(state.get("class_name") or "").strip().lower()
+        if not char_key or not class_key:
+            return 0.0
+        columns = {r["name"] for r in self.db.conn.execute("PRAGMA table_info(perf_metrics)").fetchall()}
+        if not {"char_key", "class_key"}.issubset(columns):
+            return 0.0
+        clauses = ["LOWER(metric_type) = 'rest'", "char_key = ?", "class_key = ?"]
+        params: list[Any] = [char_key, class_key]
         if after_id is not None:
             clauses.append("id > ?")
             params.append(int(after_id))
@@ -1593,10 +1615,18 @@ class SelfImprover:
         target_mob: Optional[str] = None,
     ) -> dict[str, Any]:
         """Observe recent runs/combats/sinks, evaluate active trials, and start bounded new trials."""
-        sc = scope.strip().lower() if scope else "global"
-        if sc == "global" and target_mob:
-            # Prefer global for broad stability unless explicitly scoped
-            pass
+        requested_scope = scope.strip().lower() if scope else "global"
+        sc = self.db.get_character_class_scope_key(requested_scope)
+        if not sc:
+            return {
+                "scope": requested_scope,
+                "storage_scope": None,
+                "window": self._compute_window_metrics([], rest_sec=0.0),
+                "evaluated": [],
+                "started": [],
+                "active_experiments": [],
+                "reason": "active_character_class_required",
+            }
 
         evaluated = self._evaluate_active_experiments(scope=sc)
 
@@ -1632,7 +1662,8 @@ class SelfImprover:
                 started.append(exp_kh)
 
         return {
-            "scope": sc,
+            "scope": requested_scope,
+            "storage_scope": sc,
             "window": window,
             "evaluated": evaluated,
             "started": started,

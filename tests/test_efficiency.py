@@ -147,6 +147,24 @@ class TestEfficiencyPart1(unittest.TestCase):
         self.assertEqual(self.db.get_class_kv("bottleneck_levels"), [10, 11])
         self.assertEqual(self.db.get_class_kv("top_time_sinks_actions"), [{"action": "travel"}])
 
+    def test_incomplete_class_xp_baseline_schema_fails_closed(self) -> None:
+        self.db.update_character_vitals(char_name="Alden", class_name="Warrior", level=10)
+        self.db.conn.execute("DROP TABLE mob_xp_baselines_by_character_class")
+        self.db.conn.execute(
+            """CREATE TABLE mob_xp_baselines_by_character_class (
+                mob_name TEXT, char_key TEXT, class_key TEXT,
+                player_level INTEGER, avg_xp REAL, samples INTEGER
+            )"""
+        )
+        self.db.record_kill(
+            "a schema-test rat", None, None, "Vale", xp_gained=900, time_to_kill_sec=10.0
+        )
+        self.assertIsNone(self.db.get_character_class_xp_baseline("a schema-test rat"))
+        row = self.db.conn.execute(
+            "SELECT COUNT(*) AS c FROM kill_history WHERE LOWER(mob_name)=LOWER('a schema-test rat')"
+        ).fetchone()
+        self.assertEqual(row["c"], 1)
+
     def test_hunting_xp_evaluation_uses_only_active_character_class_and_level(self) -> None:
         async def transport(_cmd: str) -> list[str]:
             return []
