@@ -11555,6 +11555,34 @@ class BotDatabase:
         weapon_type: Optional[str] = None,
         weapon_skill: Optional[str] = None,
     ) -> int:
+        # The same starter weapon may be observed by both the equipment
+        # routine and bootstrap resume/reconciliation. Keep one canonical
+        # record per character/class/weapon instead of multiplying evidence.
+        existing = self.conn.execute(
+            """
+            SELECT id FROM starter_weapons
+            WHERE COALESCE(LOWER(char_name), '') = COALESCE(LOWER(?), '')
+              AND LOWER(class_name) = LOWER(?)
+              AND LOWER(weapon_name) = LOWER(?)
+            ORDER BY id DESC LIMIT 1
+            """,
+            (char_name, class_name.strip(), weapon_name.strip()),
+        ).fetchone()
+        if existing:
+            row_id = int(existing["id"])
+            self.conn.execute(
+                """
+                UPDATE starter_weapons
+                SET weapon_type = COALESCE(?, weapon_type),
+                    weapon_skill = COALESCE(?, weapon_skill),
+                    reply_text = CASE WHEN TRIM(?) <> '' THEN ? ELSE reply_text END,
+                    captured_at = ?
+                WHERE id = ?
+                """,
+                (weapon_type, weapon_skill, reply_text, reply_text, utc_now_iso(), row_id),
+            )
+            self.conn.commit()
+            return row_id
         cur = self.conn.execute(
             """
             INSERT INTO starter_weapons (
