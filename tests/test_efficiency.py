@@ -117,12 +117,24 @@ class TestEfficiencyPart1(unittest.TestCase):
         warrior_value = manager.evaluate_mob_value("a test rat")
         self.assertEqual(warrior_value["xp_source"], "measured")
         self.assertEqual(warrior_value["measured_xp_per_min"], 5400.0)
+        self.assertEqual(self.db.count_character_class_kills(), 1)
+        self.assertEqual(self.db.get_character_class_kill_counts()[0]["c"], 1)
+        self.db.insert_farm_stat(
+            mob_name="Ankheg", char_class="Warrior", char_level=10, kills=2,
+            xp_gained=1400, duration_sec=60, hp_lost=50, heals_used=1,
+        )
+        self.assertEqual(len(self.db.get_farm_stats("Ankheg")), 1)
 
         # Same character, remorted into a new class at the same level.
         self.db.update_character_vitals(char_name="Alden", class_name="Ranger", level=10)
+        self.assertEqual(self.db.count_character_class_kills(), 0)
+        self.assertEqual(self.db.get_character_class_kill_counts(), [])
+        self.assertEqual(self.db.get_farm_stats("Ankheg"), [])
+        self.db.record_kill("a test rat", room, 4300, "Vale", xp_gained=100, time_to_kill_sec=10.0)
         ranger_value = manager.evaluate_mob_value("a test rat")
-        self.assertEqual(ranger_value["xp_source"], "untested")
-        self.assertIsNone(ranger_value["measured_xp_per_min"])
+        self.assertEqual(ranger_value["xp_source"], "measured")
+        self.assertEqual(ranger_value["measured_xp_per_min"], 600.0)
+        self.assertEqual(self.db.count_character_class_kills(), 1)
         self.assertIsNone(ranger_value["estimated_xp_per_min"])
 
     def test_kill_xp_perf_and_zero_xp_memory_are_isolated_per_character(self) -> None:
