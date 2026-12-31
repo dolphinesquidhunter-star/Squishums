@@ -2438,3 +2438,23 @@ Exact current PR #49 head `038b8d723936105230d61698867248f8d54dd14f` run 5288321
 Exact PR #52 head `d4cfcff01c5385712788d37223b37d72872b5c79` run 52883072873: Python compilation passed; 565 tests ran; one failure: `test_knat_hub_services_via_orchestrator_and_brain` expected `repair all`, but the observed command list was `['score', 'look', 'east', 'look', 'score', 'list']`. This is not yet isolated to the new Theodore/survey changes; inspect why the hub repair action is bypassed or delayed under the new survey path. TypeScript tests, typecheck and production build passed.
 
 **Integration status:** PR #30 remains the only one in this group with the zero-importer contract and full Python suite passing. PR #36/#45/#49/#52 are unmerged and must be rebuilt on the correct branch lineage before they are eligible for review. No live MUD verification is claimed.
+
+
+## Batch 51 — December 31, 2026: CI regression triage for purchase confirmation and Knat refresh
+
+### PR #49 — purchase confirmation hardening
+
+**Exact CI evidence:** Run 52883214302 at merge head 064a49f9c868319f65c8e8fd2db6273b45af7bcb; TypeScript tests/typecheck/build passed, Python compilation passed, but 566 Python tests ran with 2 failures.
+
+1. `test_knat_shopping_priority_gold_floor_refusal_cap_and_report`: the fixture returned a generic `You buy ...` confirmation for the exact-name command `buy 'cursed trinket'`, while only the fallback keyword command had a refusal response. The new exact-name-first behavior therefore correctly accepted the fixture's success response; the old assertion was testing the old command sequence. Fixture corrected to return the explicit refusal for both exact-name and keyword commands and count all matching attempts. This preserves the safety behavior under test: at most three explicit refusals.
+2. `test_07_electrum_in_bank_slicing_type_skip_and_night_shop_cooldown`: `execute_buy_exact` classified `Come back later, we are closed for the night.` as a generic refusal and never set the `shop_closed` result, so the caller did not install the five-minute shop cooldown. Added a dedicated `SHOP_BUY_CLOSED_RE` checked before generic refusal; helper now returns `shop_closed=True`, allowing restock to set the cooldown.
+
+**Correction commit(s):** `a5f856435497604512ab415e2e1beadf17333397` and `8569d4859be618d388af82c24b53e2657c97556f`. PR #49 head 8569d4859be618d388af82c24b53e2657c97556f. New exact-head workflow run 52884784182 queued/in progress at time of ledger update; Python compilation passed and full regression suite was running. Do not claim pass until terminal result.
+
+### PR #52 — mobile Knat survey refresh
+
+**Exact CI evidence:** Run 52883072873 at head d4cfcff01c5385712788d37223b37d72872b5c79; Python compilation passed, but 565 tests ran with 1 failure: `test_knat_hub_services_via_orchestrator_and_brain` expected repair to execute after setting only `knat_survey_done=True`. The new TTL intentionally treats a legacy done flag with no timestamp as stale and restarts the survey. The test fixture was corrected to set `knat_survey_last_completed_ts` to the manager's current UTC clock, expressing the intended precondition that the survey is fresh.
+
+**Correction commit:** `0d2a4366e77a690d9182bab227ea15031fb6b769`. PR #52 head 0d2a4366e77a690d9182bab227ea15031fb6b769. Exact-head workflow run 52884791410 queued/in progress at time of ledger update; Python compilation was in progress. No result yet.
+
+These are not live MUD tests. Neither PR is merged. The new test fixtures correct assumptions to match the intended behavior; the next CI run must prove the fixes do not introduce further regressions.
