@@ -57,6 +57,8 @@ async def monitor_until_target_level(
     target_level: int = 5,
     max_seconds: float = 14_400.0,
     max_idle_seconds: float = 900.0,
+    max_commands: int = 180,
+    max_deaths: int = 0,
     poll_interval: float = 5.0,
     snapshot_interval: float = 30.0,
     clock: Any = time.monotonic,
@@ -70,6 +72,8 @@ async def monitor_until_target_level(
     target_level = max(1, int(target_level))
     max_seconds = max(0.0, float(max_seconds))
     max_idle_seconds = max(0.0, float(max_idle_seconds))
+    max_commands = max(1, int(max_commands))
+    max_deaths = max(0, int(max_deaths))
     poll_interval = max(0.25, float(poll_interval))
     snapshot_interval = max(poll_interval, float(snapshot_interval))
     started = float(clock())
@@ -84,6 +88,9 @@ async def monitor_until_target_level(
             "command_log_count": _safe_progress_count(brain.db, "command_log"),
             "decision_trace_count": _safe_progress_count(brain.db, "decision_traces"),
             "combat_log_count": _safe_progress_count(brain.db, "combat_logs"),
+            "death_count": int(brain.db.conn.execute(
+                "SELECT COUNT(*) FROM combat_logs WHERE LOWER(COALESCE(result, '')) = 'death'"
+            ).fetchone()[0]),
             "level_up_events": _safe_progress_count(brain.db, "level_up_events"),
         }
         return state, telemetry
@@ -96,7 +103,16 @@ async def monitor_until_target_level(
         telemetry["command_log_count"],
         telemetry["decision_trace_count"],
         telemetry["combat_log_count"],
+        telemetry["death_count"],
     )
+    baseline_command_count = telemetry["command_log_count"]
+    baseline_death_count = telemetry["death_count"]
+
+    def stop_for_limit(reason: str) -> None:
+        try:
+            orchestrator.stop(reason, kill_switch=True)
+        except Exception:
+            pass
 
     def record_snapshot(elapsed: float, current: dict[str, Any], metrics: dict[str, Any]) -> None:
         nonlocal last_snapshot_at
@@ -131,10 +147,12 @@ async def monitor_until_target_level(
             remaining = max_seconds - elapsed
             if remaining <= 0:
                 stop_reason = "maximum_duration_reached"
+                stop_for_limit("live_test_duration_limit")
                 break
             idle_for = max(0.0, float(clock()) - last_activity_at)
             if idle_for >= max_idle_seconds:
                 stop_reason = "no_autonomous_activity_timeout"
+                stop_for_limit("live_test_idle_limit")
                 break
             await sleep(min(poll_interval, remaining, max(0.25, max_idle_seconds - idle_for)))
             state, telemetry = capture()
@@ -147,6 +165,7 @@ async def monitor_until_target_level(
                 telemetry["command_log_count"],
                 telemetry["decision_trace_count"],
                 telemetry["combat_log_count"],
+                telemetry["death_count"],
             )
             activity_changed = activity_signature != last_activity_signature
             if activity_changed:
@@ -156,6 +175,16 @@ async def monitor_until_target_level(
             # periodic cadence so an idle loop remains visible in the artifact.
             if activity_changed or elapsed - last_snapshot_at >= snapshot_interval:
                 record_snapshot(elapsed, state, telemetry)
+            commands_used = max(0, telemetry["command_log_count"] - baseline_command_count)
+            deaths_during_window = max(0, telemetry["death_count"] - baseline_death_count)
+            if deaths_during_window > max_deaths:
+                stop_reason = "death_limit_reached"
+                stop_for_limit("live_test_death_limit")
+                break
+            if commands_used >= max_commands:
+                stop_reason = "command_limit_reached"
+                stop_for_limit("live_test_command_limit")
+                break
             reached = level >= target_level
             if reached:
                 stop_reason = "target_level_reached"
@@ -178,6 +207,10 @@ async def monitor_until_target_level(
         "elapsed_seconds": round(elapsed, 1),
         "max_seconds": max_seconds,
         "max_idle_seconds": max_idle_seconds,
+        "max_commands": max_commands,
+        "max_deaths": max_deaths,
+        "commands_used": max(0, final_telemetry["command_log_count"] - baseline_command_count),
+        "deaths_during_window": max(0, final_telemetry["death_count"] - baseline_death_count),
         "poll_interval_seconds": poll_interval,
         "orchestrator_running_at_end": bool(getattr(orchestrator, "running", False)),
         "paused_stuck_at_end": bool(getattr(orchestrator, "paused_stuck", False)),
@@ -451,6 +484,8 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
                 target_level=args.target_level,
                 max_seconds=args.max_level_seconds,
                 max_idle_seconds=args.max_idle_seconds,
+                max_commands=args.max_commands,
+                max_deaths=args.max_deaths,
             )
         else:
             report["level_progression"] = {
@@ -524,8 +559,8 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
         # Do not let bulk help ingestion consume the session before the
         # level-5 acceptance gate is reached. Run it only after authoritative
         # SCORE confirmation; otherwise preserve the failure transcript/DB.
-        if level_target_verified:
-            print("LIVE_TEST: level target verified; beginning deferred HLIST crawl", flush=True)
+        if level_target_verified and args.crawl_after_target:
+            print("LIVE_TEST: level target verified; beginning explicitly requested HLIST crawl", flush=True)
             try:
                 help_crawl = await session.run_hlist_crawl(
                     max_level=115,
@@ -544,7 +579,7 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
             help_crawl = {
                 "is_complete": False,
                 "deferred": True,
-                "reason": "level_5_acceptance_not_reached",
+                "reason": "progression_gate_only" if level_target_verified else "level_target_not_reached",
             }
             report["help_crawl"] = help_crawl
         baseline_state = report["autonomous_baseline"]["character_state"]
@@ -703,6 +738,9 @@ def main() -> int:
     parser.add_argument("--target-level", type=int, default=5)
     parser.add_argument("--max-level-seconds", type=float, default=14_400.0)
     parser.add_argument("--max-idle-seconds", type=float, default=900.0)
+    parser.add_argument("--max-commands", type=int, default=180)
+    parser.add_argument("--max-deaths", type=int, default=0)
+    parser.add_argument("--crawl-after-target", action="store_true")
     args = parser.parse_args()
     report = asyncio.run(run(args))
     out = Path("artifacts/live-botbrain-test-report.json")
