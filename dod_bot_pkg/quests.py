@@ -3539,10 +3539,10 @@ class QuestManager:
                 self._record_cmd_failure(qname, cmd_kill, "mob_not_here")
                 return {"ok": False, "reason": "mob_not_here", "command": cmd_kill, "lines": k_lines}
             target_dead_line = any(
-                ("dead!!" in line.lower() or re.search(r"\\bis dead\\b", line.lower()))
+                ("dead!!" in line.lower() or re.search(r"\bis dead\b", line.lower()))
                 and (
                     target_mob.lower() in line.lower()
-                    or bool(re.search(rf"\\b{re.escape(mob_kw)}\\b", line.lower()))
+                    or bool(re.search(rf"\b{re.escape(mob_kw)}\b", line.lower()))
                 )
                 for line in joined_k.splitlines()
             )
@@ -3712,10 +3712,10 @@ class QuestManager:
                 )
 
             target_dead_line = any(
-                ("dead!!" in line.lower() or re.search(r"\\bis dead\\b", line.lower()))
+                ("dead!!" in line.lower() or re.search(r"\bis dead\b", line.lower()))
                 and (
                     target_mob.lower() in line.lower()
-                    or bool(re.search(rf"\\b{re.escape(mob_kw)}\\b", line.lower()))
+                    or bool(re.search(rf"\b{re.escape(mob_kw)}\b", line.lower()))
                 )
                 for line in joined_step.splitlines()
             )
