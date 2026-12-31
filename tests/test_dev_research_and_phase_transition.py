@@ -20,7 +20,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 from dod_bot_pkg.brain import BotBrain
 from dod_bot_pkg.command_gate import FailedActionError
