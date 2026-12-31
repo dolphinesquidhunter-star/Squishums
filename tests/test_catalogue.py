@@ -293,9 +293,6 @@ class TestCatalogue(unittest.TestCase):
         )
 
 
-if __name__ == "__main__":
-    unittest.main()
-
     def test_lowest_coverage_sweep_respects_area_level_requirements(self) -> None:
         gate = CommandGate(self.db, lambda c: asyncio.sleep(0, result=[]), clock=self.clock)
         surv = SurvivalPlanner(self.db, gate, clock=self.clock)
@@ -335,3 +332,6 @@ if __name__ == "__main__":
         self.assertIn("Hobgoblin Keep", selected_names)
         self.assertIn("Unrated Frontier", selected_names)
 
+
+if __name__ == "__main__":
+    unittest.main()
