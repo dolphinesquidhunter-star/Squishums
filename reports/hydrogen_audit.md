@@ -2207,3 +2207,12 @@ Confirmed accounting defect: when a server-confirmed purchase cost exceeded the 
 - `tests/test_equipment.py`: added tests for marking a cached wallet stale when confirmed purchase cost exceeds it, and for forcing a score refresh despite cached Intelligence/Charisma.
 - Changed files: `dod_bot_pkg/equipment.py`, `dod_bot_pkg/supplies.py`, `dod_bot_pkg/orchestrator.py`, `tests/test_equipment.py`.
 - Verification: tests added, not yet run in a completed CI job. No live score refresh or shop purchase was performed. If the SuppliesManager is absent or score output omits total copper, the stale marker intentionally remains visible rather than inventing a corrected balance.
+
+
+## Batch 46 — inventory readback before shop-item identification
+Confirmed orchestration gap: a positive purchase acknowledgement immediately triggered identification and equipping without checking whether the purchased item appeared in the character's current inventory. Added a readback gate so a purchase acknowledgement alone cannot cause downstream item processing.
+- `dod_bot_pkg/equipment.py`: added `verify_inventory_item()`, which sends the existing `inventory` command through CommandGate, parses the result with the established inventory parser, and matches the requested item's significant name tokens against lines from that fresh server response. A previously retained snapshot after a false-empty/desynchronized response is explicitly not accepted as fresh proof.
+- `dod_bot_pkg/orchestrator.py`: after a confirmed shop purchase, require the inventory readback to show the item before calling `identify_item()` or `equip_if_upgrade()`. If absent or the readback fails, record `purchase_confirmed_inventory_unverified` and skip identification/equipping.
+- `tests/test_equipment.py`: added positive fresh-inventory and false-empty-retained-snapshot regressions.
+- Changed files: `dod_bot_pkg/equipment.py`, `dod_bot_pkg/orchestrator.py`, `tests/test_equipment.py`.
+- Verification: tests added; not yet run in a completed CI job. No live shop transaction or inventory readback was performed. Item naming differences between shop catalogues and live inventory remain a server-compatibility risk; false negatives intentionally stop equip rather than guessing.
