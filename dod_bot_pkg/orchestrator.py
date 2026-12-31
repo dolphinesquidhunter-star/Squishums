@@ -1502,11 +1502,16 @@ class BotOrchestrator:
             await self.push_status_if_changed()
             return {"executed": True, "task": self.current_task, "reason": self.current_reason, "outcome": lad_res}
 
-        starter_action = await self._run_starter_room_equipment_action(player_state)
-        if starter_action is not None:
-            return starter_action
-
         plan = self.planner.plan_next_task(player_state)
+        survival_priority_tasks = {
+            "corpse_recovery", "roaming_retreat", "bp_refill", "hunger",
+            "thirst", "rest", "cast_heal", "alert_prompt_max_hp",
+            "supplies_restock",
+        }
+        if plan is None or plan.task_type not in survival_priority_tasks:
+            starter_action = await self._run_starter_room_equipment_action(player_state)
+            if starter_action is not None:
+                return starter_action
         if plan is None or plan.task_type == "idle":
             if self.supervisor is not None and self.supervisor.mode == "BLOCKED":
                 cur_area = str(player_state.get("room_area") or "").strip().lower()
