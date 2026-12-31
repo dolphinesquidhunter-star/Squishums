@@ -525,7 +525,7 @@ class CommandGate:
         self._unconfirmed_fingerprints.pop((store_key, cmd_norm), None)
         self.db.set_kv(store_key, pending_map)
         self.db.log_command_outcome(
-            command.strip(),
+            str(command or "").strip(),
             self.current_fingerprint(),
             "reconciled_not_executed",
             error_detail=proof[:500],
