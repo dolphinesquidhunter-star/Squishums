@@ -90,6 +90,7 @@ on:
       - dod_bot_pkg/knowledge.py
       - dod_bot_pkg/cartobot_web.py
       - dod_bot_pkg/skills.py
+      - tests/test_skills.py
       - dod_bot_pkg/db_verify.py
       - tests/test_db_verify.py
       - tests/test_player_claim_submission.py
