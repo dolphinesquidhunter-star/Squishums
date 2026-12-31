@@ -200,6 +200,11 @@ SHOP_BUY_REFUSE_RE = re.compile(
     r"closed\s+for\s+the\s+night)\b",
     re.IGNORECASE,
 )
+SHOP_BUY_CLOSED_RE = re.compile(
+    r"\b(?:shop\s+is\s+closed|sorry,\s+we\s+are\s+closed|we\s+are\s+closed|"
+    r"closed\s+for\s+the\s+night|come\s+back\s+later)\b",
+    re.IGNORECASE,
+)
 
 
 def buy_exact_phrase(item_name: Optional[str], keyword: str) -> str:
@@ -259,6 +264,8 @@ async def execute_buy_exact(
         joined = "\n".join(strip_ansi(l) for l in (res.lines or []))
         if SHOP_BUY_CONFIRM_RE.search(joined):
             return res, cmd, False
+        if SHOP_BUY_CLOSED_RE.search(joined):
+            return res, cmd, True
         if SHOP_BUY_REFUSE_RE.search(joined):
             return res, cmd, False
         if has_fallback:
