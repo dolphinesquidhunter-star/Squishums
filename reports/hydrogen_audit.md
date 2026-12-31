@@ -2238,3 +2238,15 @@ Reviewed the Batch 46–47 purchase path and found four concrete edge cases:
 Regression tests added in `tests/test_equipment.py` for shorter inventory aliases, confirmed purchase with unknown price, no purchase while reconciliation is pending, and comma-separated purchase price. Existing test also checks forced score refresh clears the marker.
 Changed files: `dod_bot_pkg/equipment.py`, `dod_bot_pkg/orchestrator.py`, `tests/test_equipment.py`.
 Verification: changes are committed to `dawn-of-demise-world-knowledge`; no completed CI run has yet been observed for this batch. The preceding workflow run for the last reviewed commit was cancelled. No live shop transaction, score refresh, or inventory readback was performed. A stale marker intentionally blocks further purchases until a fresh score response includes total copper.
+
+
+## Batch 49 — CI regression triage, quest confirmation, and gear-source persistence
+CI run 52895677231 completed: Python compilation passed; the Python suite ran 585 tests and failed with 8 failures and 1 error. TypeScript tests, typecheck, and production build passed. The failures were inspected individually rather than treating the run as green.
+Repairs made:
+- db.py: persisted shop_key in gear_wishlist, including an additive migration for existing databases. EquipmentManager.build_gear_wishlist() already supplied the field, but the table and persistence methods silently discarded it; this caused test_electrum_shop_price_uses_fifty_copper_in_gear_reachability to fail with a missing key.
+- equipment.py: corpse-first pickup is now selected only when from_corpse=True. Merely passing mob_name records loot provenance; it does not prove the item is still on the corpse. This restores ordinary ground-pickup behavior while retaining explicit corpse fallback. The carry-management test fixture now accepts the single best-phrase buy command, consistent with the intentional no-retry protection from Batch 43.
+- quests.py: questmaster completion no longer treats a bare mention of reward or quest points as proof of completion. It requires an explicit completion/reward receipt. Turn-in and deliver-item paths no longer treat the bare phrase you give as sufficient completion evidence.
+- tests/test_quest_confirmation_guards.py: added negative and positive questmaster acknowledgement tests.
+- equipment.py: repair confirmation now recognizes explicit server statements such as Orun repairs it and Borin repairs all of your damaged equipment; these are positive confirmations, not generic Ok replies.
+- docs/file_moves.json: refreshed the tracked Git blob hash and byte size for reports/hydrogen_audit.md, fixing the evidence-inventory consistency failure caused by updating the report.
+Remaining CI failures from that run include Cartobot import category expectations (world_area) and a legacy disk-supplement assertion. Those need reconciliation against the authoritative Cartobot source bundle and its intended source-precedence rules, not blind restoration of stale source-1 facts. Verification of this batch awaits the next CI run. No live MUD actions were performed.
