@@ -1798,10 +1798,14 @@ class CombatEngine:
                 command=fight.last_action_cmd,
                 detail={"xp": xp_val, "rounds": rds_val},
             )
-        try:
-            self.catalogue.flush_pending_kill()
-        except Exception:
-            pass
+        # If victory was recognized from the kill line before the XP line arrived,
+        # retain CatalogueManager's pending kill so a following XP event can attach
+        # to it. A subsequent prompt or kill still flushes an unconfirmed zero-XP row.
+        if not (result == "victory" and not fight.xp_observed):
+            try:
+                self.catalogue.flush_pending_kill()
+            except Exception:
+                pass
         summary_payload = {
             "mob_name": fight.mob_name,
             "actions": list(fight.actions),

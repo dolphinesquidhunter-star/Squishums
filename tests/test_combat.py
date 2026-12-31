@@ -6,6 +6,7 @@ from pathlib import Path
 
 from dod_bot_pkg.combat import CombatActionSpec, CombatConfig, CombatEngine
 from dod_bot_pkg.command_gate import CommandGate
+from dod_bot_pkg.catalogue import CatalogueManager
 from dod_bot_pkg.db import BotDatabase
 from dod_bot_pkg.mapper import WorldMapper
 from dod_bot_pkg.survival import SurvivalPlanner
@@ -282,6 +283,66 @@ class TestCombatEngine(unittest.TestCase):
         self.assertEqual(rec_sup["outcome"], "recovered")
         self.assertEqual(rec_sup["method"], "supplicate")
         self.assertIn("supplicate corpse", sent)
+
+    def test_late_xp_after_out_of_combat_prompt_updates_pending_kill(self) -> None:
+        gate = CommandGate(
+            self.db,
+            lambda cmd: asyncio.sleep(0, result=[]),
+            clock=self.clock,
+        )
+        survival = SurvivalPlanner(self.db, gate, clock=self.clock)
+        catalogue = CatalogueManager(self.db, gate, survival, clock=self.clock)
+        engine = CombatEngine(
+            self.db,
+            gate,
+            survival,
+            catalogue=catalogue,
+            clock=self.clock,
+        )
+
+        # The kill and out-of-combat prompt arrive before the XP line.
+        engine.replay_lines([
+            "Your slash MUTILATES a swamp eel!",
+            "a swamp eel is DEAD!!",
+            "[1000/1000hp 100/100bp 500/500mv Room: <#2100> ] >",
+        ])
+        self.assertIsNone(engine.active_fight)
+        self.assertIsNotNone(catalogue._pending_kill)
+        self.assertEqual(
+            self.db.conn.execute("SELECT COUNT(*) FROM kill_history").fetchone()[0],
+            0,
+        )
+
+        # The delayed XP event must complete the pending kill, not be discarded.
+        engine.replay_lines(["You receive 45 experience points."])
+        self.assertIsNone(catalogue._pending_kill)
+        rows = self.db.conn.execute(
+            "SELECT xp_gained FROM kill_history WHERE LOWER(mob_name) LIKE '%swamp eel%'"
+        ).fetchall()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(int(rows[0]["xp_gained"]), 45)
+        baseline = self.db.conn.execute(
+            "SELECT avg_xp, samples FROM mob_xp_baselines WHERE LOWER(mob_name) LIKE '%swamp eel%'"
+        ).fetchone()
+        self.assertIsNotNone(baseline)
+        self.assertEqual(int(baseline["samples"]), 1)
+        self.assertEqual(float(baseline["avg_xp"]), 45.0)
+
+        # If XP never arrives, the following out-of-combat prompt must still
+        # flush the unresolved kill instead of retaining it indefinitely.
+        engine.replay_lines([
+            "Your slash MUTILATES a bog rat!",
+            "a bog rat is DEAD!!",
+            "[1000/1000hp 100/100bp 500/500mv Room: <#2100> ] >",
+        ])
+        self.assertIsNotNone(catalogue._pending_kill)
+        engine.replay_lines(["[1000/1000hp 100/100bp 500/500mv Room: <#2100> ] >"])
+        self.assertIsNone(catalogue._pending_kill)
+        unresolved = self.db.conn.execute(
+            "SELECT xp_gained FROM kill_history WHERE LOWER(mob_name) LIKE '%bog rat%'"
+        ).fetchall()
+        self.assertEqual(len(unresolved), 1)
+        self.assertEqual(int(unresolved[0]["xp_gained"]), 0)
 
     def test_variety_cycle_fails_closed_without_room_verified_target_pipeline(self) -> None:
         sent: list[str] = []
