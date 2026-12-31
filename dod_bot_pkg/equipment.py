@@ -3842,20 +3842,23 @@ class EquipmentManager:
             # the action. Verify the authoritative equipment listing before
             # marking the starter weapon as equipped.
             verified_wield_name: Optional[str] = None
-            if wield_attempted:
-                try:
-                    eqres = await self.gate.send(
-                        "equipment",
-                        cooldown_key="equipment:smithy:verify_wield",
-                        respect_cooldown=False,
-                    )
-                    if eqres.outcome == "ok":
-                        equipped_now = self.parse_equipment_output(eqres.lines or [])
-                        verified_wield_name = equipped_now.get("wield")
-                        if not verified_wield_name:
-                            self.db.remove_equipped_gear("wield")
-                except FailedActionError:
-                    pass
+            # Always query authoritative equipment after a weapon attempt.
+            # CommandGate may classify a MUD refusal as a failed action and
+            # raise before wield_attempted is set; the equipment listing is
+            # still the source of truth and must be checked either way.
+            try:
+                eqres = await self.gate.send(
+                    "equipment",
+                    cooldown_key="equipment:smithy:verify_wield",
+                    respect_cooldown=False,
+                )
+                if eqres.outcome == "ok":
+                    equipped_now = self.parse_equipment_output(eqres.lines or [])
+                    verified_wield_name = equipped_now.get("wield")
+                    if not verified_wield_name:
+                        self.db.remove_equipped_gear("wield")
+            except FailedActionError:
+                pass
 
             def _normalized_gear_name(value: str) -> str:
                 cleaned = re.sub(r"^(?:a|an|the)\s+", "", str(value or "").strip().lower())
