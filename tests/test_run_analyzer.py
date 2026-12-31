@@ -656,5 +656,34 @@ class TestRunAnalyzerAndTacticalTuning(unittest.TestCase):
         self.assertEqual(analysis["evidence"]["incoming_actors"], [])
 
 
+    def test_death_analyses_and_mastery_snapshots_are_character_scoped(self) -> None:
+        self.db.update_character_vitals(char_name="Ayla", class_name="Cleric", level=10)
+        self.db.insert_death_analysis(
+            char_name="Ayla", class_name="Cleric", level=10,
+            mob_name="an orc thief", primary_cause="missed_heal_window",
+        )
+        self.db.insert_mastery_snapshot({"char_name": "Ayla", "level": 10, "overall_mastery_pct": 12.0})
+
+        self.db.update_character_vitals(char_name="Beryl", class_name="Warrior", level=20)
+        self.db.insert_death_analysis(
+            char_name="Beryl", class_name="Warrior", level=20,
+            mob_name="a red dragon", primary_cause="burst_oneshot",
+        )
+        self.db.insert_mastery_snapshot({"char_name": "Beryl", "level": 20, "overall_mastery_pct": 50.0})
+
+        self.db.update_character_vitals(char_name="Ayla", class_name="Cleric", level=10)
+        self.assertEqual(
+            [row["mob_name"] for row in self.db.get_death_analyses()],
+            ["an orc thief"],
+        )
+        self.assertEqual(
+            [row["char_name"] for row in self.db.get_mastery_snapshots()],
+            ["Ayla"],
+        )
+        self.db.update_character_vitals(char_name=None, class_name=None, level=None)
+        self.assertEqual(self.db.get_death_analyses(), [])
+        self.assertEqual(self.db.get_mastery_snapshots(), [])
+
+
 if __name__ == "__main__":
     unittest.main()
