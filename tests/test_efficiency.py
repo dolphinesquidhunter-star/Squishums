@@ -123,6 +123,8 @@ class TestEfficiencyPart1(unittest.TestCase):
         le = LearningEngine(self.db, clock=self.clock)
         beryl_rank = {row["mob_name"]: row for row in le.rank_targets_by_xp_per_minute(player_level=10)}
         self.assertEqual(beryl_rank["a test rat"]["raw_avg_xp"], 100.0)
+        beryl_zones = {row["area"]: row for row in le.rank_zones_by_xp_per_minute(player_level=10)}
+        self.assertEqual(beryl_zones["Vale"]["raw_avg_xp"], 100.0)
         self.assertEqual(le._perf_totals_by_area()[0]["vale"], 5.0)
         self.assertEqual(self.db.get_top_time_sinks()[0]["total_sec"], 5.0)
         self.assertIsNone(self.db.get_kv("mob_align_deltas"))
