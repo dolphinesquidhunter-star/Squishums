@@ -244,17 +244,18 @@ def compute_cartobot_effective_source_hash(
     bundle_path: Optional[str | Path] = None,
     bundle_hash: Optional[str] = None,
 ) -> str:
-    """Hash the resolved Cartobot bundle plus on-disk /cartobot/dodbot.py & README.md supplements."""
+    """Hash the active Cartobot source set, including verified extracted source3 files."""
     bpath = resolve_cartobot_bundle_path(bundle_path)
+    if bpath.name == SOURCE3_MANIFEST_NAME:
+        verified = _verified_cartobot_3_sources(bpath.parent.parent)
+        if verified is None:
+            raise ValueError("Cartobot (3) extracted-source manifest failed verification")
+        manifest_path, manifest, sections = verified
+        return _cartobot_3_manifest_bundle_hash(manifest_path, manifest, sections)
+
     base_hash = bundle_hash
     if base_hash is None:
-        if bpath.name == SOURCE3_MANIFEST_NAME:
-            verified = _verified_cartobot_3_sources(bpath.parent.parent)
-            if verified is None:
-                raise ValueError("Cartobot (3) extracted-source manifest failed verification")
-            manifest_path, manifest, sections = verified
-            base_hash = _cartobot_3_manifest_bundle_hash(manifest_path, manifest, sections)
-        elif bpath.exists():
+        if bpath.exists():
             base_hash = hashlib.sha256(bpath.read_bytes()).hexdigest()
         else:
             base_hash = "missing"
@@ -271,7 +272,6 @@ def compute_cartobot_effective_source_hash(
                 fhash = hashlib.sha256(disk_file.read_bytes()).hexdigest()
                 parts.append(f"{rel}:{fhash}")
     return hashlib.sha256("|".join(parts).encode("utf-8")).hexdigest()
-
 
 
 def split_bundle_sections(raw_text: str) -> dict[str, dict[str, Any]]:
@@ -1746,6 +1746,7 @@ def import_cartobot_bundle(
     else:
         raise TypeError(f"Expected KnowledgeManager or BotDatabase, got {type(target).__name__}")
 
+    source3_effective_hash: Optional[str] = None
     if zip_bytes is not None:
         bpath = Path(zip_path) if zip_path is not None else Path("cartobot-src.zip")
         bundle_hash = hashlib.sha256(zip_bytes).hexdigest()
@@ -1766,7 +1767,8 @@ def import_cartobot_bundle(
             if verified is None:
                 raise ValueError("Cartobot (3) extracted-source manifest failed verification")
             manifest_path, manifest, sections = verified
-            bundle_hash = _cartobot_3_manifest_bundle_hash(manifest_path, manifest, sections)
+            bundle_hash = hashlib.sha256(manifest_path.read_bytes()).hexdigest()
+            source3_effective_hash = _cartobot_3_manifest_bundle_hash(manifest_path, manifest, sections)
             bundle_text = "\n".join(s["content"] for s in sections.values())
         elif bpath.suffix.lower() == ".zip":
             raw_zip = bpath.read_bytes()
@@ -1783,13 +1785,16 @@ def import_cartobot_bundle(
         if bundle_path is None or (bpath.exists() and bpath.resolve() == DEFAULT_CARTOBOT_BUNDLE_PATH.resolve()):
             disk_supplements = supplement_sections_from_disk_cartobot(sections)
 
-    effective_parts = [f"bundle:{bundle_hash}"]
-    root_dir = Path(__file__).resolve().parent.parent
-    for rel in disk_supplements:
-        df = root_dir / rel
-        if df.exists():
-            effective_parts.append(f"{rel}:{hashlib.sha256(df.read_bytes()).hexdigest()}")
-    effective_source_hash = hashlib.sha256("|".join(effective_parts).encode("utf-8")).hexdigest()
+    if source3_effective_hash is not None:
+        effective_source_hash = source3_effective_hash
+    else:
+        effective_parts = [f"bundle:{bundle_hash}"]
+        root_dir = Path(__file__).resolve().parent.parent
+        for rel in disk_supplements:
+            df = root_dir / rel
+            if df.exists():
+                effective_parts.append(f"{rel}:{hashlib.sha256(df.read_bytes()).hexdigest()}")
+        effective_source_hash = hashlib.sha256("|".join(effective_parts).encode("utf-8")).hexdigest()
     c3_status = cartobot_3_source_status()
     if zip_bytes is None and bpath.name == "cartobot-src (3).zip":
         c3_status = {
@@ -1875,7 +1880,7 @@ def import_cartobot_bundle(
             source_entity=clean_subj,
             source_text=src_text,
             source_text_hash=sha256_text(src_text),
-            source_doc_hash=bundle_hash,
+            source_doc_hash=(effective_source_hash if source3_effective_hash is not None else bundle_hash),
             parser_version=CARTOBOT_IMPORTER_VERSION,
             applicable_class=scalar["applicable_class"],
             applicable_race=scalar["applicable_race"],
@@ -1895,6 +1900,7 @@ def import_cartobot_bundle(
                 "importer_version": CARTOBOT_IMPORTER_VERSION,
                 "bundle_path": str(bpath.name),
                 "bundle_hash": bundle_hash,
+                "effective_source_hash": effective_source_hash,
                 "cartobot_source_file": rec["source_file"],
                 "source_lines": rec["source_lines"],
                 "knowledge_origin": origin,
