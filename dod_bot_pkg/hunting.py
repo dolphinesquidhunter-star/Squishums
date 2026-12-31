@@ -867,12 +867,12 @@ class HuntingManager:
         """Select safest highest-XP/min mob in room, confirm via `consider`, and set `active_hunt_target`."""
         rk = player_state.get("room_key")
         lvl = int(player_state.get("level") or 1)
-        last_recheck_lvl = self.db.get_kv("last_outleveled_recheck_level")
+        last_recheck_lvl = self.db.get_class_kv("last_outleveled_recheck_level")
         if last_recheck_lvl is None or lvl > int(last_recheck_lvl):
             self.recheck_outleveled_targets(lvl)
         if rk and hasattr(self.db, "is_room_no_combat") and self.db.is_room_no_combat(rk):
-            self.db.set_kv("active_hunt_target", None)
-            self.db.set_kv("active_hunt_keyword", None)
+            self.db.set_class_kv("active_hunt_target", None)
+            self.db.set_class_kv("active_hunt_keyword", None)
             dest = self.find_mob_room_destination(player_state)
             return {
                 "found": False,
@@ -885,8 +885,8 @@ class HuntingManager:
             mobs_here, player_state, room_key=rk
         )
         if bystander_reason:
-            self.db.set_kv("active_hunt_target", None)
-            self.db.set_kv("active_hunt_keyword", None)
+            self.db.set_class_kv("active_hunt_target", None)
+            self.db.set_class_kv("active_hunt_keyword", None)
             dest = self.find_mob_room_destination(player_state)
             return {
                 "found": False,
@@ -994,8 +994,8 @@ class HuntingManager:
             if far_stronger_detected or chosen_kw is None:
                 continue
 
-            self.db.set_kv("active_hunt_target", mob_name)
-            self.db.set_kv("active_hunt_keyword", chosen_kw)
+            self.db.set_class_kv("active_hunt_target", mob_name)
+            self.db.set_class_kv("active_hunt_keyword", chosen_kw)
             return {
                 "found": True,
                 "mob_name": mob_name,
@@ -1012,8 +1012,8 @@ class HuntingManager:
             }
 
         # Clear stale target if current room had none usable
-        self.db.set_kv("active_hunt_target", None)
-        self.db.set_kv("active_hunt_keyword", None)
+        self.db.set_class_kv("active_hunt_target", None)
+        self.db.set_class_kv("active_hunt_keyword", None)
         dest = self.find_mob_room_destination(player_state)
         return {
             "found": False,
@@ -1219,7 +1219,7 @@ class HuntingManager:
         """Re-evaluate previously avoided mobs after leveling up (preserving permanent/zero-XP avoids)."""
         st = self.db.get_character_state()
         eff_lvl = int(new_level if new_level is not None else (st.get("level") or 1))
-        self.db.set_kv("last_outleveled_recheck_level", eff_lvl)
+        self.db.set_class_kv("last_outleveled_recheck_level", eff_lvl)
 
         flee_map = self.db.get_kv("flee_avoid_mobs")
         unlocked: list[str] = []
@@ -2097,7 +2097,7 @@ class HuntingManager:
         if self.area_readiness is not None:
             res_chk = self.area_readiness.evaluate_resources_to_continue_leveling(
                 area_name=cur_area or None,
-                target_mob=self.db.get_kv("active_hunt_target"),
+                target_mob=self.db.get_class_kv("active_hunt_target"),
             )
             if not res_chk.get("continue", True):
                 return {
