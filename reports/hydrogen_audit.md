@@ -2905,3 +2905,51 @@ On the current zero-importer Cartobot runtime bridge base `ab2abd2dfe95d9be3f706
 - PR #57/#58 remain stale/diverged from the current PR #55 lineage as recorded in Batch 59. Do not merge those heads without reconciliation.
 - No live MUD behavior, live purchase, level 1–100 progression, or remort completion is established by these offline runs.
 
+
+
+## Batch 61 — December 30, 2026: stacked-branch CI triage and kill/transport hardening
+
+### F-061-01 — Character-scoped unknown-command guard must survive class/remort changes
+
+**Severity:** S1 Critical | **Status:** Corrected on PR #53 branch; exact-head CI queued/in progress.
+
+A final safety review found that scoping the pending unknown-command guard by both character and class would allow a same-character class change/remort to create a new namespace and retransmit an action whose previous outcome was still unknown. This is unsafe because an earlier purchase/cast/movement does not become unexecuted when the character changes class.
+
+**Correction:** `_unconfirmed_store_key()` now keys pending outcomes by character identity only, preserving the guard across class/remort changes while keeping different characters isolated. Added a regression that creates an unconfirmed purchase, changes the same character from Cleric to Mage, and verifies the restarted gate still blocks the duplicate. This supersedes Batch 60's earlier wording that described the key as character+class scoped.
+
+PR #53 current head: `a5dc55ce32a1f598da5d65b5fb52b1211e63c21e`. Exact-head pull_request run `52890954645` was in progress and push run `52890961236` queued at the latest check. Earlier intermediate runs remain running; none of these are yet a passing exact-head result.
+
+### F-061-02 — PR #26 baseline has a hard SQL defect; PR #55 includes the correction
+
+**Severity:** S1 Critical | **Evidence:** Exact-head CI and source comparison.
+
+A diagnostic audit branch from PR #26 head `ced8c4d419d86929c633caf1ff171dec8660f3f3` ran the persistent-knowledge/planner integration group. It failed in `test_personal_mob_guidance_is_scoped_to_active_character_and_class`: `BotDatabase.record_mob_encounter()` raises `sqlite3.OperationalError: 45 values for 44 columns`. This establishes that the PR #26 baseline is not integration-green. The PR #55 lineage includes the SQL arity correction (present before head `1016373c5d5367339e878235b024544c664dfd98`), and the PR #55 full-suite run proceeded past the focused group.
+
+The same audit found that PR #26 removed `BotDatabase.get_rating_scale()`, which exists on `main` and is still required by `test_quest_catalog`. Restored the API on PR #55 with deterministic `numeric_rank, rating_word` ordering, commit `9131ca122b314b420748be03b4a346e2bd97d1ac`. Also updated the stale currency-policy test to call `SurvivalPlanner._has_hilorex_copper_or_unobserved()` rather than a method no longer owned by `SuppliesManager`; the test and workflow path filter are in PR #55 head `f2f06453a31dcc819d44899de0768bdf0fd95231`.
+
+**Full-suite caution:** PR #55 head `1016373c5d5367339e878235b024544c664dfd98` ran 639 tests and reported 21 failures plus 6 errors. The error list included the missing `get_rating_scale()` API, now restored, and a stale test call to the currency-policy helper, now corrected. Other failures included combat telemetry/replay, legacy migration, target ranking, rest behavior, remote resupply, quest unification, and system integration. Exact-head rerun `52890676433` on PR #55 head `f2f06453a31dcc819d44899de0768bdf0fd95231` was in progress at the latest check. Do not treat PR #55 as green until that run completes and every remaining failure is triaged.
+
+### F-061-03 — PR #60 first full-suite run exposed a test fixture error and inherited supply-test drift
+
+PR #60 first exact-head full-suite run `52889837016` ran 616 tests and reported 2 failures plus 2 errors:
+- The new turn-in regression supplied unsupported `target_npc` to `upsert_quest_record()`. Removed that test-only argument; the NPC is already specified by the turn-in step and `requirements.return_npc`.
+- The currency policy test still called the helper on `SuppliesManager`; corrected it to use `SurvivalPlanner`.
+- The multi-currency restock and remote-resupply tests did not provide the live `list`/inventory responses now required by fail-closed shop purchasing. Ported the tested shop-list and inventory refresh fixtures from the PR #59 lineage.
+
+PR #60 current head: `35b542b9b8eaa1c07b32e41c7b8811535d945d95`. Exact-head push run `52890843414` and pull_request run `52890837318` were in progress at the latest check. The previous failure remains historical; only the new exact-head run can validate these corrections.
+
+### F-061-04 — PR #61 exact target identity is required for quest kill credit
+
+PR #61 removes generic `dead!!` as sufficient evidence in both quest combat paths. A death line now counts only when its mob label, after article/verb normalization, exactly matches the requested target; a CombatEngine victory also has to be newly recorded and name that exact target. Added a regression for a Captain Vex quest where the only death message is for a goblin scout. The same change removes the outer generic-death fallback that could otherwise re-credit an unrelated kill.
+
+The PR #61 branch also carries the corrected currency-policy and shop-inventory test fixtures so its full suite is not blocked by unrelated stale test expectations. Current head: `5ada6a379f0d009e2cc0cb6531b736d50902f20e`; exact-head push run `52891025395` and pull_request run `52891014361` were queued at the latest check. Earlier run `52890202502` failed on the same three inherited supply-test issues before those fixture corrections; it did not report a failure in the new kill-attribution assertion.
+
+### Updated branch integration status
+
+- PR #53: draft, mergeable; current head `a5dc55ce32a1f598da5d65b5fb52b1211e63c21e`; exact-head CI pending.
+- PR #55: draft, mergeable; current head `f2f06453a31dcc819d44899de0768bdf0fd95231`; full-suite rerun pending after API/test corrections.
+- PR #59: exact-head full offline integration run `52889343276` passed.
+- PR #60: draft, mergeable; current head `35b542b9b8eaa1c07b32e41c7b8811535d945d95`; exact-head CI pending after test corrections.
+- PR #61: draft, mergeable; current head `5ada6a379f0d009e2cc0cb6531b736d50902f20e`; exact-head CI pending.
+- PR #57/#58 remain stale/diverged from current PR #55 lineage. No merges or live-game claims are made here.
+
