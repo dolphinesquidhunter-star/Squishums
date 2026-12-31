@@ -315,6 +315,15 @@ class TestBootstrapAndDataGates(unittest.TestCase):
             description="Practice your arsenal here.",
             visited=True,
         )
+        stale_destination = self.db.upsert_room(
+            1716, "Underground Hideout", "Hobgoblin Keep",
+            description="A quiet hideout.", visited=True,
+        )
+        # A previously verified database edge must not override the current LOOK.
+        self.db.upsert_room_exit(
+            from_room_key=room_key, direction="east",
+            to_room_key=stale_destination, verified=True,
+        )
         self.db.update_character_vitals(
             char_name="Testi",
             class_name="Angel",
@@ -698,7 +707,7 @@ class TestBootstrapAndDataGates(unittest.TestCase):
         self.assertEqual(result["status"], "failed")
         self.assertFalse(any(cmd in ("northeast", "southwest") for cmd in sent))
 
-    def test_move_to_smithy_refuses_to_move_when_northeast_exit_is_unverified(self) -> None:
+    def test_move_to_smithy_refuses_stale_verified_exit_absent_from_live_look(self) -> None:
         room_key = self.db.upsert_room(
             1731, "Plain Underground Room, before the Smithy", "Academy of Hilorex",
             description="A small iron chest sits here.", visited=True,
@@ -709,7 +718,7 @@ class TestBootstrapAndDataGates(unittest.TestCase):
         )
         self.db.upsert_room_exit(
             from_room_key=room_key, direction="northeast",
-            to_room_key=smithy_key, verified=False,
+            to_room_key=smithy_key, verified=True,
         )
         self.db.update_character_vitals(
             char_name="Novice", class_name="Warrior", level=1,
@@ -721,13 +730,20 @@ class TestBootstrapAndDataGates(unittest.TestCase):
 
         async def transport(cmd: str) -> list[str]:
             sent.append(cmd)
-            return ["Ok."]
+            if cmd == "look":
+                return [
+                    "Plain Underground Room, before the Smithy",
+                    "A small iron chest sits here.",
+                    "Exits: southwest",
+                ]
+            return ["Unexpected movement"]
 
         gate = CommandGate(self.db, transport, clock=self._clock)
         boot = BootstrapManager(self.db, gate, None, None, None, None, clock=self._clock)
         result = asyncio.run(boot._step_move_to_smithy())
         self.assertEqual(result["status"], "failed")
-        self.assertFalse(any(cmd in ("northeast", "southwest") for cmd in sent))
+        self.assertIn("smithy_route_mismatch:no_live_northeast_exit", result["reason"])
+        self.assertEqual(sent, ["look"])
 
     def test_full_bootstrap_chest_smithy_inventory_delta_recall_resume_and_report(self) -> None:
         # Test 3 distinct Gurg prose replies across 3 fresh characters (Cleric mace, Demon dagger, Warrior sword)
