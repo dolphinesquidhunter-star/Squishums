@@ -294,7 +294,7 @@ class LearningEngine:
             row["name"]
             for row in self.db.conn.execute("PRAGMA table_info(perf_metrics)").fetchall()
         }
-        if "char_key" not in columns:
+        if not {"char_key", "class_key"}.issubset(columns):
             return travel_by_area, rest_by_area
         for row in self.db.conn.execute(
             """
