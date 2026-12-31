@@ -33,18 +33,32 @@ from dod_bot_pkg.dev_research import (
 )
 from dod_bot_pkg.brain import BotBrain
 from dod_bot_pkg.mapper import parse_where_area
+from scripts.build_master_db import build_master_database
 
 
 async def run(args: argparse.Namespace) -> dict[str, Any]:
     db_path = Path(args.db).resolve()
     db_path.parent.mkdir(parents=True, exist_ok=True)
+    # Build the same complete, verified master DB that Squishums is intended
+    # to consume, rather than testing against an empty or partial CI database.
+    master_db_build = build_master_database(
+        output_path=db_path,
+        root_dir=Path(__file__).resolve().parents[1],
+        backup_existing=False,
+    )
     cfg = BotConfig(
         db_path=str(db_path),
         profiles_path=args.profiles,
         credentials_path=args.credentials,
         env_file=args.env_file,
     )
-    brain = BotBrain(cfg, allow_dev_telnet_autonomous_test=True)
+    brain = BotBrain(
+        cfg,
+        require_existing_db=True,
+        verify_db_integrity=True,
+        require_populated_knowledge=True,
+        allow_dev_telnet_autonomous_test=True,
+    )
     # BotBrain's normal startup loader intentionally reads local profiles/.env.
     # The CI runner receives its research credentials as process environment
     # variables, so explicitly bind that one authorized research identity here.
@@ -89,6 +103,7 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
         "target": "tdod.org:4000",
         "runner": "GitHub Actions",
         "brain_loaded": True,
+        "master_db_build": master_db_build,
         "transport": "repository DevTelnetResearchSession + TelnetLineClient",
         "command_path": "BotBrain CommandGate",
         "minimum_command_interval_seconds": 2.0,
