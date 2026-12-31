@@ -2998,3 +2998,45 @@ These are test corrections to match the new storage contract; they do not assign
 - **PR #57/#58:** Still stale/diverged from current PR #55 lineage. No merge is recommended until they are reconciled.
 - No live MUD purchase, live quest completion, actual kill attribution, level 1–100 progression, or remort completion is established by these CI runs.
 
+
+
+## Batch 63 — December 30, 2026: reconcile stale character-scope branches into PR #55
+
+### F-063-01 — Survival rest thresholds bypassed the canonical character/class telemetry accessors
+
+**Severity:** S1 cross-character contamination risk | **Status:** Corrected on PR #55 branch; exact-head CI running.
+
+The stale PR #57 branch identified direct SQL in `SurvivalPlanner.compute_rest_threshold()` for combat logs and area-level mob encounters. Although the queries manually attempted to filter `char_key` and `class_key`, they duplicated database scope logic and could diverge from the fail-closed accessors/migration behavior.
+
+**Repair:** Ported the PR #57 refactor into PR #55. Target-mob and area fallback telemetry now use `db.get_combat_logs()` and `db.get_mob_encounters(include_partial=True)`, which enforce the active character/class scope and return no personal history when identity is unresolved. Added the PR #57 regression that seeds a second character with extreme damage/resource usage in the same area and verifies Kael's rest HP/resource thresholds remain unchanged. Commits `7aee66234ba98aef972f75cb03936842cb7a7c20` and `6b7be6c13055d6b3adeebc7057441dcb876019f9`.
+
+### F-063-02 — Self-improvement experiment lessons and active experiment lists were not isolated by character/class
+
+**Severity:** S1 cross-character learning contamination risk | **Status:** Corrected on PR #55 branch; exact-head CI running.
+
+The stale PR #58 branch found that experiment lesson keys used only `exp:{domain}:{hypothesis}`, so two characters/classes evaluating the same hypothesis could overwrite or increase confidence in the same lesson. `review_and_refine()` also returned all active experiments rather than only those in the current scope.
+
+**Repair:** Ported PR #58's changes into PR #55:
+- Include the resolved `exp_scope` in both experiment lesson lookup and lesson persistence keys.
+- Include the character/class scope in the travel-sink lesson key.
+- Filter returned active experiments to the current scope.
+- Ported the regression covering two characters of the same class, a remort to a second class, and unresolved identity; updated expected scoped lesson keys.
+
+Commits `982de95729f2aef657b38cfca93c50863fd8d568`, `e10c188effa23e69f9f180b077b175d1c2efd9af`, and `7d6fa3bc34d4119142d7aa077f541442ffc74330`. PR #57/#58 changes are now represented on the current PR #55 working branch, but their original PRs remain stale/diverged and are not merged.
+
+### F-063-03 — CI log volume obstructed failure triage
+
+PR #53 and PR #55 complete-suite logs were too large to retrieve through the job-log reader (one response exceeded 121 MB). Changed the complete Python suite step on both branches to capture output to `full-suite.log`, emit a compact grep summary of failure/error headers and tracebacks, then print the last 120 lines while preserving the original test exit code. This is an observability-only CI improvement; it does not mask failures.
+
+PR #53 workflow commits: `12b6af0c83cbc3334ec1be3c90ca8a960c381d89`, `64dc5b824a96c678484f9d9c472c4eb7e0f48ae8`.
+PR #55 workflow commits: `090740bdc20bcf2f916a9b1128fec24ca4589074`, `f62aca5c5f6f1678c214187f08e26588b7c4958f`.
+
+### Updated exact-head verification
+
+- **PR #60:** Both push and pull_request runs `52890843414` and `52890837318` passed (29 successful steps each).
+- **PR #61:** Both push and pull_request runs `52891048909` and `52891041682` passed (29 successful steps each).
+- **PR #53:** Current head `64dc5b824a96c678484f9d9c472c4eb7e0f48ae8`; exact-head runs `52892199576` and `52892191675` in progress. Previous head `a5dc55c` failed the full-suite step after the targeted CommandGate tests passed; the new compact log is intended to expose the remaining failure names.
+- **PR #55:** Current head `7d6fa3bc34d4119142d7aa077f541442ffc74330`; exact-head runs `52892525631` and `52892424841` in progress. The current branch includes the PR #57 survival scope refactor, PR #58 self-improver scope refactor, riddle hardening, and the test fixture/schema updates from Batches 61–62.
+- **PR #59:** Exact-head offline integration passed.
+- **No live MUD behavior or 1–100/remort completion is established.** All green checks above are offline tests.
+
