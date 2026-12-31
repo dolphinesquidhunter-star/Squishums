@@ -679,5 +679,66 @@ class TestOrchestratorAndLogin(unittest.TestCase):
         self.assertTrue(any("already playing" in r["plain_text"] for r in rows))
 
 
+
+    def test_failed_low_coverage_sweep_does_not_explore_unrelated_room(self) -> None:
+        self.db.upsert_room(1729, "Training Room", "Hobgoblin Keep")
+        self.db.update_character_vitals(
+            char_name="Testi",
+            level=2,
+            class_name="Angel",
+            room_vnum=1729,
+            room_title="Training Room",
+            room_area="Hobgoblin Keep",
+            room_key="1729::Training Room::Hobgoblin Keep",
+            hp_cur=38,
+            hp_max=38,
+            resource_cur=106,
+            resource_max=106,
+            mv_cur=210,
+            mv_max=210,
+        )
+        sent: list[str] = []
+
+        async def transport(cmd: str) -> list[str]:
+            sent.append(cmd)
+            return []
+
+        gate = CommandGate(self.db, transport, clock=self.clock)
+
+        class ZeroStepMapper(FakeMapper):
+            async def explore(self, max_steps: int = 1) -> int:
+                self.calls.append(f"explore:{max_steps}")
+                return 0
+
+        mapper = ZeroStepMapper()
+        orch = BotOrchestrator(
+            db=self.db,
+            gate=gate,
+            survival=FakeSurvival(),
+            combat=FakeCombat(),
+            skills=FakeSkills(),
+            equipment=FakeEquipment(),
+            mapper=mapper,
+            catalogue=FakeCatalogue(),
+            planner=FakePlanner([
+                PlannedTask(
+                    task_type="travel",
+                    category="hunting",
+                    reason="Sweep low-coverage area",
+                    target="Abandoned City of Calis",
+                    metadata={"action": "sweep_low_coverage"},
+                )
+            ]),
+            clock=self.clock,
+        )
+        orch.start("#botstart")
+
+        result = asyncio.run(orch.step_once())
+
+        self.assertEqual(result["task"], "travel")
+        self.assertNotIn("explore:1", mapper.calls)
+        self.assertTrue(gate.is_on_cooldown("planner:unreachable_zone:abandoned city of calis"))
+        self.assertEqual(self.db.get_character_state()["room_vnum"], 1729)
+
 if __name__ == "__main__":
     unittest.main()
