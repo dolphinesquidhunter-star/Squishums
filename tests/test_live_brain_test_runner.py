@@ -16,6 +16,7 @@ class _FakeDB:
         self.conn.execute("CREATE TABLE decision_traces (seq INTEGER PRIMARY KEY)")
         self.conn.execute("CREATE TABLE combat_logs (id INTEGER PRIMARY KEY, result TEXT)")
         self.conn.execute("CREATE TABLE level_up_events (id INTEGER PRIMARY KEY)")
+        self.conn.execute("CREATE TABLE death_analyses (id INTEGER PRIMARY KEY)")
         self.state: dict[str, Any] = {
             "level": 2,
             "xp_cur": 2000,
@@ -89,6 +90,37 @@ class LiveBrainTestRunnerTests(unittest.TestCase):
         self.assertEqual(result["stop_reason"], "command_limit_reached")
         self.assertEqual(result["commands_used"], 2)
         self.assertEqual(orchestrator.stop_reason, "live_test_command_limit")
+        self.assertTrue(orchestrator.kill_switch)
+        self.assertFalse(orchestrator.running)
+
+    def test_death_analysis_record_also_trips_death_cap(self) -> None:
+        brain = _FakeBrain()
+        orchestrator = _FakeOrchestrator()
+
+        def record_death_analysis() -> None:
+            brain.db.conn.execute("INSERT INTO death_analyses DEFAULT VALUES")
+            brain.db.conn.commit()
+
+        clock = _FakeClock(record_death_analysis)
+        result = asyncio.run(
+            monitor_until_target_level(
+                brain,
+                orchestrator,
+                target_level=3,
+                max_seconds=10,
+                max_idle_seconds=10,
+                max_commands=180,
+                max_deaths=0,
+                poll_interval=1,
+                snapshot_interval=1,
+                clock=clock,
+                sleep=clock.sleep,
+            )
+        )
+        self.assertFalse(result["target_reached"])
+        self.assertEqual(result["stop_reason"], "death_limit_reached")
+        self.assertEqual(result["deaths_during_window"], 1)
+        self.assertEqual(orchestrator.stop_reason, "live_test_death_limit")
         self.assertTrue(orchestrator.kill_switch)
         self.assertFalse(orchestrator.running)
 
