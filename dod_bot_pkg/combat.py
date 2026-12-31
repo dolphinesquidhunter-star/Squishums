@@ -4477,7 +4477,7 @@ class CombatEngine:
         return True
 
     def _effective_variety_kill_target(self) -> int:
-        learned = self.db.get_kv("variety_cycle_learned_kills")
+        learned = self.db.get_class_kv("variety_cycle_learned_kills")
         if isinstance(learned, int) and learned >= 10:
             return learned
         return self.config.variety_kill_target
