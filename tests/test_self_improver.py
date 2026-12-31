@@ -458,5 +458,40 @@ class TestSelfImprover(unittest.TestCase):
         self.assertGreaterEqual(float(prod_entry["until_utc"]), 1_000_000_000.0)
 
 
+    def test_combat_window_queries_only_active_character_and_class(self) -> None:
+        self.db.update_character_vitals(char_name="Ayla", class_name="Cleric", level=10)
+        self.db.record_mob_encounter(
+            mob_name="an orc thief", outcome="victory", xp_gained=100,
+            damage_taken=5, max_burst=5, measurement_confidence="clean",
+        )
+        self.db.insert_combat_log(
+            mob_name="an orc thief", room_key=None, room_vnum=None, area="Vale",
+            actions=["bash"], damage_dealt_events=1, damage_taken=5,
+            resource_type="mana", resource_used=2, resource_gained=0,
+            time_to_kill_sec=4.0, rounds=2, xp_gained=100, result="victory",
+        )
+
+        self.db.update_character_vitals(char_name="Beryl", class_name="Warrior", level=20)
+        self.db.record_mob_encounter(
+            mob_name="a red dragon", outcome="death", xp_gained=0,
+            damage_taken=900, max_burst=900, measurement_confidence="clean",
+        )
+        self.db.insert_combat_log(
+            mob_name="a red dragon", room_key=None, room_vnum=None, area="Vale",
+            actions=["slash"], damage_dealt_events=1, damage_taken=900,
+            resource_type="rage", resource_used=2, resource_gained=0,
+            time_to_kill_sec=1.0, rounds=1, xp_gained=0, result="death",
+        )
+
+        self.db.update_character_vitals(char_name="Ayla", class_name="Cleric", level=10)
+        phase2c = self.improver._query_combat_logs(source_mode="phase2c")
+        legacy = self.improver._query_combat_logs(source_mode="legacy")
+        self.assertEqual([row["mob_name"] for row in phase2c], ["an orc thief"])
+        self.assertEqual([row["mob_name"] for row in legacy], ["an orc thief"])
+
+        self.db.update_character_vitals(char_name=None, class_name=None, level=None)
+        self.assertEqual(self.improver._query_combat_logs(), [])
+
+
 if __name__ == "__main__":
     unittest.main()
