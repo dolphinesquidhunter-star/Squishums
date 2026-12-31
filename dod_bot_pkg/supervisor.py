@@ -347,8 +347,8 @@ class LessonFixEngine:
                 result["worked"] = True
 
         elif action_name == "rescan_room_and_pick_another_target":
-            self.db.set_kv("active_hunt_target", None)
-            self.db.set_kv("active_hunt_keyword", None)
+            self.db.set_class_kv("active_hunt_target", None)
+            self.db.set_class_kv("active_hunt_keyword", None)
             result["needs_rescan"] = True
             result["worked"] = True
 
@@ -1225,8 +1225,8 @@ class ActivePlaySupervisor:
 
         # L4: Change strategy (area / target / approach) after repeated failures
         if lvl == 4:
-            self.db.set_kv("active_hunt_target", None)
-            self.db.set_kv("active_hunt_keyword", None)
+            self.db.set_class_kv("active_hunt_target", None)
+            self.db.set_class_kv("active_hunt_keyword", None)
             new_area = None
             cur_area = str(player_state.get("room_area") or "").strip().lower()
             rows = self.db.conn.execute(
