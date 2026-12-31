@@ -108,11 +108,20 @@ class TestStarterChestAndSmithy(unittest.TestCase):
             self.assertEqual(row['wear_location'], slot)
             self.assertEqual(row['weight'], weight)
             self.assertEqual(row['level'], 1)
-            self.assertIn(('armor', str(armor)), row['stats'])
+            self.assertIn(('armor class', str(armor)), row['stats'])
             for stat, value in stats.items():
                 self.assertIn((stat, str(value)), row['stats'])
         count = self.db.conn.execute('SELECT COUNT(*) FROM items').fetchone()[0]
         self.assertEqual(count, len(facts))
+        gate = CommandGate(self.db, lambda cmd: asyncio.sleep(0, result=[]))
+        manager = EquipmentManager(self.db, gate, SurvivalPlanner(self.db, gate))
+        belt = next(item for item in self.db.find_items_by_name_or_keyword('a leather belt') if item['name'] == 'a leather belt')
+        evaluation = manager.score_item(belt, class_name='Angel', level=2)
+        self.assertTrue(evaluation.identified)
+        self.assertTrue(evaluation.usable)
+        self.assertGreater(evaluation.score, 0.0)
+        self.assertIn('constitution', evaluation.breakdown)
+
 
     def test_starter_chest_takes_one_each_max_3_kw_handles_dual_slots_and_restrictions(self) -> None:
         sent: list[str] = []
