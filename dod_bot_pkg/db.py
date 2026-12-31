@@ -9381,10 +9381,16 @@ class BotDatabase:
                 (now, clean_name, room_key, room_vnum, area, xp_gained,
                  time_to_kill_sec, damage_taken, mob_alignment),
             )
-        baseline_table = self.conn.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='mob_xp_baselines_by_character_class'"
-        ).fetchone()
-        if xp_gained > 0 and player_level is not None and baseline_table:
+        baseline_columns = {
+            row["name"] for row in self.conn.execute(
+                "PRAGMA table_info(mob_xp_baselines_by_character_class)"
+            ).fetchall()
+        }
+        baseline_required = {
+            "mob_name", "char_key", "class_key", "player_level",
+            "avg_xp", "samples", "updated_at",
+        }
+        if xp_gained > 0 and player_level is not None and baseline_required.issubset(baseline_columns):
             row = self.conn.execute(
                 """
                 SELECT avg_xp, samples FROM mob_xp_baselines_by_character_class
@@ -9724,7 +9730,7 @@ class BotDatabase:
                 "PRAGMA table_info(mob_xp_baselines_by_character_class)"
             ).fetchall()
         }
-        if not {"mob_name", "char_key", "class_key", "player_level", "avg_xp", "samples"}.issubset(baseline_columns):
+        if not {"mob_name", "char_key", "class_key", "player_level", "avg_xp", "samples", "updated_at"}.issubset(baseline_columns):
             return None
         row = self.conn.execute(
             """SELECT avg_xp, samples, updated_at FROM mob_xp_baselines_by_character_class
