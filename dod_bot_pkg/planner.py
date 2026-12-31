@@ -2,9 +2,10 @@
 
 Determines the single highest-priority next action strictly in order:
 1. Survival & recovery (corpse timer, bp/resource refill, hunger, thirst)
-2. Training (unlocked untrained skills when trainer/practice points available)
-3. Equipment (carry/weight relief, unidentified items, upgrade evaluation)
-4. Hunting & travel (active combat, variety cycle, hunting/exploration)
+2. Low-level starter gear bootstrap (mapped chest and smithy)
+3. Training (unlocked untrained skills when trainer/practice points available)
+4. Equipment (carry/weight relief, unidentified items, upgrade evaluation)
+5. Hunting & travel (active combat, variety cycle, hunting/exploration)
 """
 
 from __future__ import annotations
