@@ -473,7 +473,7 @@ class CommandGate:
     def _normalize_unconfirmed_command(command: str) -> str:
         text = str(command or "").strip().lower().replace("’", "'").replace("‘", "'")
         text = text.replace("'", "").replace('"', "")
-        return re.sub(r"\\s+", " ", text).strip()
+        return re.sub(r"\s+", " ", text).strip()
 
     def _record_unconfirmed_transport(
         self,
