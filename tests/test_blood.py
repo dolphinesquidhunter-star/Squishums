@@ -225,10 +225,12 @@ class TestBloodManagement(unittest.TestCase):
         )
         self.assertEqual(len(self.db.get_blood_stats()), 1)
         self.assertEqual(self.db.get_best_blood_sources()[0]["avg_bp_gain"], 25.0)
+        self.assertEqual(self.db.get_blood_skill_summary()[0]["skill"], "taedium")
 
         self.db.update_character_vitals(char_name="AltHunter", class_name="Warrior", level=20)
         self.assertEqual(self.db.get_blood_stats(), [])
         self.assertEqual(self.db.get_best_blood_sources(), [])
+        self.assertEqual(self.db.get_blood_skill_summary(), [])
         self.assertEqual(self.db.get_blood_near_buffer_incidents(), [])
 
         self.db.record_blood_stat(
@@ -236,6 +238,7 @@ class TestBloodManagement(unittest.TestCase):
             area="Green Pastures", room_key=self.r_pasture,
         )
         self.assertEqual([r["mob"] for r in self.db.get_best_blood_sources()], ["a field mouse"])
+        self.assertEqual(self.db.get_blood_skill_summary()[0]["skill"], "warrior_refill")
         self.db.update_character_vitals(char_name="Dracul", class_name="Vampire", level=60)
         self.assertEqual([r["mob"] for r in self.db.get_best_blood_sources()], ["a plump rabbit"])
 
