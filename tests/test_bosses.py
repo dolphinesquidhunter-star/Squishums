@@ -203,6 +203,45 @@ class TestBossEnginePart2(unittest.TestCase):
         self.db.conn.commit()
         self.assertEqual(self.db.get_boss_fights("a red dragon"), [])
 
+    def test_unassigned_combat_history_is_not_returned_as_personal_history(self) -> None:
+        # Imported/legacy rows with NULL provenance remain available to explicit
+        # world-history inspection, but never become a personal readiness profile.
+        self.db.conn.execute(
+            """INSERT INTO mob_encounters
+               (ts, utc_epoch, mob_name, norm_mob_name, outcome, char_key, class_key)
+               VALUES (?, ?, ?, ?, ?, NULL, NULL)""",
+            ("2026-12-30T00:00:00+00:00", 1_750_000_000.0,
+             "a red dragon", "red dragon", "death"),
+        )
+        self.db.conn.execute(
+            """INSERT INTO boss_fights
+               (ts, clock_ts, mob_name, outcome, char_key, class_key)
+               VALUES (?, ?, ?, ?, NULL, NULL)""",
+            ("2026-12-30T00:00:00+00:00", 1_750_000_000.0,
+             "a red dragon", "death"),
+        )
+        self.db.conn.execute(
+            """INSERT INTO combat_logs
+               (ts, mob_name, result, char_key, class_key)
+               VALUES (?, ?, ?, ?, ?)""",
+            ("2026-12-30T00:00:00+00:00", "a red dragon", "death",
+             "__unassigned__", "__unassigned__"),
+        )
+        self.db.conn.commit()
+
+        self.db.update_character_vitals(char_name="", class_name="")
+        self.assertEqual(self.db.get_mob_encounters("a red dragon"), [])
+        self.assertEqual(self.db.get_boss_fights("a red dragon"), [])
+        self.assertIsNone(self.db.get_latest_loss_for_mob("a red dragon"))
+        self.assertEqual(self.db.get_combat_logs(mob_name="a red dragon"), [])
+        self.assertFalse(
+            self.db.get_mob_combat_profile("a red dragon", player_level=1, gear_score=0.0)
+            ["has_encounter_records"]
+        )
+        self.assertEqual(
+            len(self.db.get_mob_encounters("a red dragon", include_other_characters=True)), 1
+        )
+
     def test_dynamic_flee_threshold_rises_with_burst_and_heal_before_flee(self) -> None:
         self.assertEqual(BossEngine.compute_dynamic_flee_hp_pct(10, 200), 0.35)
         self.assertEqual(BossEngine.compute_dynamic_flee_hp_pct(55, 200), 0.55)
