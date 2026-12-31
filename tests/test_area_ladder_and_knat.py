@@ -714,6 +714,7 @@ class TestAreaLadderAndKnatSurvey(unittest.TestCase):
             return ["Ok."]
 
         stack = self._build_stack(transport)
+        self.db.set_kv("knat_shopping_done", True)
         result = asyncio.run(
             stack["knat"]._inspect_knat_room(
                 room_key,
@@ -723,6 +724,7 @@ class TestAreaLadderAndKnatSurvey(unittest.TestCase):
         )
 
         self.assertIn("list", commands)
+        self.assertFalse(self.db.get_kv("knat_shopping_done"))
         self.assertTrue(any(str(x).startswith("shop:") for x in result["entities"]))
         rows = self.db.conn.execute(
             "SELECT si.item_name, s.shopkeeper FROM shop_items si JOIN shops s ON s.shop_key = si.shop_key"
@@ -767,6 +769,7 @@ class TestAreaLadderAndKnatSurvey(unittest.TestCase):
             room_key=room_key,
         )
         stack = self._build_stack(lambda _cmd: ["Ok."])
+        stack["sup"].needs_restock = lambda: None
 
         plan = stack["planner"].plan_next_task(self.db.get_character_state())
         self.assertEqual(plan.task_type, "survey")
