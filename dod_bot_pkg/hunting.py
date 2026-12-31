@@ -871,8 +871,8 @@ class HuntingManager:
         if last_recheck_lvl is None or lvl > int(last_recheck_lvl):
             self.recheck_outleveled_targets(lvl)
         if rk and hasattr(self.db, "is_room_no_combat") and self.db.is_room_no_combat(rk):
-            self.db.set_kv("active_hunt_target", None)
-            self.db.set_kv("active_hunt_keyword", None)
+            self.db.set_class_kv("active_hunt_target", None)
+            self.db.set_class_kv("active_hunt_keyword", None)
             dest = self.find_mob_room_destination(player_state)
             return {
                 "found": False,
@@ -885,8 +885,8 @@ class HuntingManager:
             mobs_here, player_state, room_key=rk
         )
         if bystander_reason:
-            self.db.set_kv("active_hunt_target", None)
-            self.db.set_kv("active_hunt_keyword", None)
+            self.db.set_class_kv("active_hunt_target", None)
+            self.db.set_class_kv("active_hunt_keyword", None)
             dest = self.find_mob_room_destination(player_state)
             return {
                 "found": False,
@@ -994,8 +994,8 @@ class HuntingManager:
             if far_stronger_detected or chosen_kw is None:
                 continue
 
-            self.db.set_kv("active_hunt_target", mob_name)
-            self.db.set_kv("active_hunt_keyword", chosen_kw)
+            self.db.set_class_kv("active_hunt_target", mob_name)
+            self.db.set_class_kv("active_hunt_keyword", chosen_kw)
             return {
                 "found": True,
                 "mob_name": mob_name,
@@ -1012,8 +1012,8 @@ class HuntingManager:
             }
 
         # Clear stale target if current room had none usable
-        self.db.set_kv("active_hunt_target", None)
-        self.db.set_kv("active_hunt_keyword", None)
+        self.db.set_class_kv("active_hunt_target", None)
+        self.db.set_class_kv("active_hunt_keyword", None)
         dest = self.find_mob_room_destination(player_state)
         return {
             "found": False,
@@ -1130,18 +1130,18 @@ class HuntingManager:
         bare = re.sub(r"^(?:a|an|the)\s+", "", clean, flags=re.IGNORECASE).strip().lower()
         if not bare:
             return
-        ts_map = self.db.get_kv("mob_consider_ts")
+        ts_map = self.db.get_class_kv("mob_consider_ts")
         if not isinstance(ts_map, dict):
             ts_map = {}
         ts_map[bare] = float(now_utc if now_utc is not None else self._now_utc())
-        self.db.set_kv("mob_consider_ts", ts_map)
+        self.db.set_class_kv("mob_consider_ts", ts_map)
 
     def is_consider_stale(self, mob_name: str, *, max_age_sec: float = 3600.0) -> bool:
         clean = clean_mob_name_from_presence(mob_name) or str(mob_name or "").strip()
         bare = re.sub(r"^(?:a|an|the)\s+", "", clean, flags=re.IGNORECASE).strip().lower()
         if not bare:
             return True
-        ts_map = self.db.get_kv("mob_consider_ts")
+        ts_map = self.db.get_class_kv("mob_consider_ts")
         if not isinstance(ts_map, dict) or bare not in ts_map:
             return True
         try:
@@ -2097,7 +2097,7 @@ class HuntingManager:
         if self.area_readiness is not None:
             res_chk = self.area_readiness.evaluate_resources_to_continue_leveling(
                 area_name=cur_area or None,
-                target_mob=self.db.get_kv("active_hunt_target"),
+                target_mob=self.db.get_class_kv("active_hunt_target"),
             )
             if not res_chk.get("continue", True):
                 return {
