@@ -129,7 +129,7 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
             brain,
             host=args.host,
             port=args.port,
-            auto_reconnect=False,
+            auto_reconnect=True,
             connect_timeout_sec=args.connect_timeout,
             login_timeout_sec=args.login_timeout,
         )
