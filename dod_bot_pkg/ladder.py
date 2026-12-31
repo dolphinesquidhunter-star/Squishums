@@ -1791,8 +1791,9 @@ class KnatSurveyManager:
                 else:
                     skipped.append({"item": offer["item_name"], "category": cat_name, "reason": res.get("reason")})
 
-        # Priority 4: best_known_loadout upgrades (ONLY if heal stock >= eff_heals)
-        if heal_stock < eff_heals:
+        # Priority 4: best_known_loadout upgrades. Preserve heal-stock priority when
+        # a known heal source exists, but do not let a nonexistent heal shop block weapons/armor.
+        if heal_stock < eff_heals and heal_offers:
             skipped.append({"item": "loadout_upgrades", "category": "loadout", "reason": f"heal_stock_{heal_stock}_below_{eff_heals}"})
         elif self.equipment is not None:
             st = self.db.get_character_state()
