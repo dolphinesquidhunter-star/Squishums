@@ -419,7 +419,9 @@ class TestCompletionistMastery(unittest.TestCase):
         ra.prune_transient_logs()
         after_snaps = self.db.get_mastery_snapshots(limit=50)
         self.assertEqual(len(after_snaps), len(before_snaps))
-        self.assertIsNotNone(self.db.get_kv("mastery_metrics"))
+        self.assertIsNotNone(self.db.get_class_kv("mastery_metrics"))
+        self.db.update_character_vitals(class_name="Ranger", level=1)
+        self.assertIsNone(self.db.get_class_kv("mastery_metrics"))
 
     def test_survival_gates_still_beat_endgame_and_midlevel_fallback_works(self) -> None:
         r_town = self.db.upsert_room(1000, "Sunvale Plaza", "Sunvale", visited=True)
