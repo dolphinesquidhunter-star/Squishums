@@ -158,7 +158,16 @@ jobs:
       - name: Compile modified runtime modules
         run: python -m py_compile dod_bot_pkg/config.py dod_bot_pkg/db.py dod_bot_pkg/brain.py dod_bot_pkg/planner.py dod_bot_pkg/persistent_knowledge.py dod_bot_pkg/repository_index_adapter.py dod_bot_pkg/__init__.py dod_bot_pkg/equipment.py dod_bot_pkg/catalogue.py dod_bot_pkg/quest_catalog.py dod_bot_pkg/skills.py dod_bot_pkg/cartobot_web.py dod_bot_pkg/db_verify.py dod_bot_pkg/sim_world_dod.py dod_bot_pkg/survival.py tests/test_db_verify.py tests/test_player_claim_submission.py scripts/build_evidence_inventory.py tests/test_evidence_inventory.py tests/test_zero_importer_contract.py tests/test_survival.py tests/test_skills.py tests/test_persistent_knowledge.py tests/test_repository_index_runtime_adapter.py tests/test_planner_historical_vendor_context.py tests/test_equipment.py
       - name: Run complete Python test suite
-        run: timeout 600s python -m unittest discover -s tests -v
+        shell: bash
+        run: |
+          set +e
+          timeout 600s python -m unittest discover -s tests -v > full-suite.log 2>&1
+          test_status=$?
+          echo "=== Python unittest failure summary ==="
+          grep -E '^(FAIL|ERROR):|^Ran [0-9]+ tests|^FAILED \\(|^OK \\(|^Traceback|^AssertionError|^ImportError|^AttributeError|^TypeError|^sqlite3\\.' full-suite.log | tail -n 300 || true
+          echo "=== Last 120 lines of full suite log ==="
+          tail -n 120 full-suite.log || true
+          exit "$test_status"
       - name: Validate the 21-group evidence ledger
         run: python scripts/validate_issue2_criterion_ledger.py --root "$GITHUB_WORKSPACE"
       - name: Compile the ledger validator
