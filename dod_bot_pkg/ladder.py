@@ -1071,6 +1071,8 @@ class KnatSurveyManager:
 
         recorded_entities: list[str] = []
         joined_blob = "\n".join([title, desc] + room_lines + mobs_seen)
+        # Mobile seller presence must come from this fresh room observation, not cached mobs_seen.
+        is_theodore_here = any(THEODORE_RE.search(line) for line in room_lines)
 
         # 1. Quest clerk
         clerk = detect_quest_clerk_info(room_lines or [joined_blob])
@@ -1124,7 +1126,7 @@ class KnatSurveyManager:
             )
             recorded_entities.append("trainer")
 
-        if THEODORE_RE.search(joined_blob):
+        if is_theodore_here:
             self.db.upsert_knat_entity(
                 entity_key="theodore_dobbins",
                 name="Theodore Dobbins",
@@ -1163,7 +1165,6 @@ class KnatSurveyManager:
 
         # 4. Shop & Nestor (`list` via catalogue with Charisma)
         is_nestor_here = bool(NESTOR_RE.search(joined_blob))
-        is_theodore_here = bool(THEODORE_RE.search(joined_blob))
         if is_nestor_here or is_theodore_here or SHOP_HINT_RE.search(joined_blob):
             keeper = (
                 "Nestor"
