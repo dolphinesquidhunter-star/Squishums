@@ -112,7 +112,7 @@ SPELL_LINE_RE = re.compile(r"Spell\s+\d+\s*:\s*([^\n\r]+)", re.IGNORECASE)
 LEVEL_VAL_RE = re.compile(r"level\s+(?:is\s+)?(\d+)", re.IGNORECASE)
 PRICE_VAL_RE = re.compile(r"value\s+(?:is\s+)?(\d+)", re.IGNORECASE)
 SHOP_LIST_PRICE_RE = re.compile(
-    r"\[\s*(\d+)\s+(\d+)\s+([^\]]+)\]\s*(.+)$"
+    r"\[\s*(\d+)\s+([\d,]+)\s+([^\]]+)\]\s*(.+)$"
 )
 
 HEAL_KEYWORDS = (
@@ -1262,7 +1262,7 @@ class SuppliesManager:
                 entries.append(
                     {
                         "level": int(m.group(1)),
-                        "price": int(m.group(2)),
+                        "price": int(m.group(2).replace(",", "")),
                         "item_name": m.group(4).strip(),
                         "raw": raw,
                     }
