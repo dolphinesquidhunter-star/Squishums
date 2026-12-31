@@ -2225,3 +2225,5 @@ The user clarified that a shopkeeper handing the character an item is meaningful
 - `tests/test_equipment.py`: replaced the overly broad rejection test with a receipt-handoff rejection and a positive test for the shopkeeper handing over the requested backpack.
 - Supersedes Batch 44's overly strict claim that only "You buy" is valid.
 - Verification: tests committed but not yet run in a completed CI job. No live shop/quest handoff was performed.
+
+- Batch 47 source review found over-escaped backslashes in the newly added raw regex literals; corrected the shop delivery matcher and item-token matching literals. CI must still verify behavior.
