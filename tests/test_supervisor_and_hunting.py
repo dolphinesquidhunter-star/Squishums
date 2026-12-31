@@ -49,7 +49,7 @@ class TestSupervisorAndHunting(unittest.TestCase):
 
     def test_active_hunt_and_consider_memory_isolated_across_remort_classes(self) -> None:
         self.db.update_character_vitals(char_name="Ayla", class_name="Warrior", level=10)
-        hm = HuntingManager(db=self.db, gate=None, clock=self.clock)
+        hm = HuntingManager(db=self.db, gate=None, wall_clock=self.clock)
         now = hm._now_utc()
         hm.record_consider_timestamp("a cave rat", now_utc=now)
         self.db.set_class_kv("active_hunt_target", "a cave rat")
