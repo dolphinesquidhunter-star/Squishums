@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       run_readonly_inspection:
-        description: "Authenticate and run read-only score/look/where/quests/exits/affected/commands/areas/inventory/equipment/worth/time/weather/slist/statreport/who/balance/group/deities inspection when secrets are configured"
+        description: "Authenticate, inspect live state, map the current room, and acquire the complete HLIST/HELP corpus when secrets are configured"
         required: true
         type: boolean
         default: true
@@ -31,7 +31,7 @@ permissions:
 jobs:
   live-botbrain-test:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 60
     env:
       PYTHONUNBUFFERED: "1"
       DOD_MUD_HOST: tdod.org
