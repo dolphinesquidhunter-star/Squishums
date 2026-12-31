@@ -3629,6 +3629,7 @@ class BotDatabase:
             self._migrate_character_xp_metrics()
             self._migrate_character_progression_metrics()
             self._migrate_character_combat_history()
+            self._migrate_character_command_log()
             self._migrate_knowledge_tables()
             self._migrate_discovery_tables()
             self._ensure_search_fts()
@@ -4367,6 +4368,18 @@ class BotDatabase:
             "CREATE INDEX IF NOT EXISTS idx_combat_logs_character_class ON combat_logs(char_key, class_key, mob_name, id)"
         )
 
+    def _migrate_character_command_log(self) -> None:
+        """Attribute command outcomes to the character and class that issued them."""
+        existing = {
+            row["name"] for row in self.conn.execute("PRAGMA table_info(command_log)").fetchall()
+        }
+        for column in ("char_key", "class_key"):
+            if column not in existing:
+                self.conn.execute(f"ALTER TABLE command_log ADD COLUMN {column} TEXT")
+        self.conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_command_log_character_class ON command_log(char_key, class_key, id)"
+        )
+
     def _migrate_mob_spawns_columns(self) -> None:
         existing = {
             row["name"]
@@ -4611,24 +4624,56 @@ class BotDatabase:
         cooldown_seconds: float = 0.0,
         error_detail: Optional[str] = None,
     ) -> int:
-        cur = self.conn.execute(
-            """
-            INSERT INTO command_log (
-                ts, command, fingerprint_json, outcome, response_excerpt, cooldown_seconds, error_detail
-            ) VALUES (?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                utc_now_iso(),
-                command,
-                json.dumps(list(fingerprint)),
-                outcome,
-                response_excerpt,
-                cooldown_seconds,
-                error_detail,
-            ),
+        state = self.get_character_state()
+        char_name = str(state.get("char_name") or "").strip()
+        class_name = str(state.get("class_name") or "").strip()
+        columns = {
+            row["name"] for row in self.conn.execute("PRAGMA table_info(command_log)").fetchall()
+        }
+        values = (
+            utc_now_iso(), command, json.dumps(list(fingerprint)), outcome,
+            response_excerpt, cooldown_seconds, error_detail,
         )
+        if {"char_key", "class_key"}.issubset(columns):
+            cur = self.conn.execute(
+                """
+                INSERT INTO command_log (
+                    ts, command, fingerprint_json, outcome, response_excerpt,
+                    cooldown_seconds, error_detail, char_key, class_key
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (*values, char_name.lower() if char_name else None,
+                 class_name.lower() if class_name else None),
+            )
+        else:
+            cur = self.conn.execute(
+                """
+                INSERT INTO command_log (
+                    ts, command, fingerprint_json, outcome, response_excerpt, cooldown_seconds, error_detail
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                values,
+            )
         self.conn.commit()
         return int(cur.lastrowid)
+
+    def get_command_logs(self, limit: int = 50, *, newest_first: bool = True) -> list[dict[str, Any]]:
+        columns = {
+            row["name"] for row in self.conn.execute("PRAGMA table_info(command_log)").fetchall()
+        }
+        if not {"char_key", "class_key"}.issubset(columns):
+            return []
+        state = self.get_character_state()
+        char_name = str(state.get("char_name") or "").strip()
+        class_name = str(state.get("class_name") or "").strip()
+        if not char_name or not class_name:
+            return []
+        order = "DESC" if newest_first else "ASC"
+        rows = self.conn.execute(
+            f"SELECT * FROM command_log WHERE char_key = ? AND class_key = ? ORDER BY id {order} LIMIT ?",
+            (char_name.lower(), class_name.lower(), int(limit)),
+        ).fetchall()
+        return [dict(row) for row in rows]
 
     def get_food_items(self) -> list[dict[str, Any]]:
         rows = self.conn.execute("SELECT * FROM food_items ORDER BY name ASC").fetchall()
