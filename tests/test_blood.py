@@ -192,6 +192,32 @@ class TestBloodManagement(unittest.TestCase):
         self.assertEqual(choice["mob_name"], "a plump rabbit")
         self.assertEqual(choice["keyword"], "rabbit")
 
+    def test_other_characters_blood_gain_is_not_safety_evidence(self) -> None:
+        _, _, blood, _, _, _, _, _ = self._make_stack(
+            lambda _cmd: asyncio.sleep(0, result=[])
+        )
+        self.db.record_blood_stat(
+            skill="taedium", mob="an unknown cave beast", bp_gain=30,
+            area="Shadow Vault", room_key=self.r_start,
+        )
+        self.db.update_character_vitals(
+            char_name="AltHunter", class_name="Warrior", level=20,
+        )
+        safe, reason = blood.is_safe_weak_mob("an unknown cave beast", char_level=20)
+        self.assertFalse(safe)
+        self.assertEqual(reason, "level_and_consider_unverified")
+
+        # A low-damage victory recorded for this active identity is valid evidence.
+        self.db.insert_combat_log(
+            mob_name="an unknown cave beast", room_key=self.r_start,
+            room_vnum=100, area="Shadow Vault", actions=["kill"],
+            damage_dealt_events=1, damage_taken=12, resource_type="mana",
+            resource_used=0, resource_gained=0, time_to_kill_sec=3.0,
+            rounds=1, xp_gained=10, result="victory",
+        )
+        safe, reason = blood.is_safe_weak_mob("an unknown cave beast", char_level=20)
+        self.assertTrue(safe, reason)
+
     def test_bp_delta_parsed_after_success_text_and_logged_to_blood_stats(self) -> None:
         async def transport(cmd: str) -> list[str]:
             if cmd.startswith("taedium"):
