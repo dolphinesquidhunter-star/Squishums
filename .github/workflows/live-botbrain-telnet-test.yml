@@ -19,11 +19,6 @@ on:
       - tests/**
       - scripts/run_live_brain_test.py
       - .github/workflows/live-botbrain-telnet-test.yml
-    paths:
-      - dod_bot_pkg/**
-      - tests/**
-      - scripts/run_live_brain_test.py
-      - .github/workflows/live-botbrain-telnet-test.yml
 
 concurrency:
   group: squishums-single-live-game-session
