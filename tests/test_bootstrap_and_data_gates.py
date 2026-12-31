@@ -141,6 +141,49 @@ class TestBootstrapAndDataGates(unittest.TestCase):
         self.assertFalse(boot.can_acquire_hilorex_gear())
         self.assertFalse(boot.should_run())
 
+    def test_skipped_chest_after_failed_route_is_terminal_not_retried_forever(self) -> None:
+        room_key = self.db.upsert_room(
+            1729,
+            "Training Room",
+            "Hobgoblin Keep",
+            description="Practice your arsenal here. Exits: east",
+            visited=True,
+        )
+        self.db.update_character_vitals(
+            char_name="Testi",
+            class_name="Angel",
+            level=2,
+            hp_cur=38,
+            hp_max=38,
+            room_key=room_key,
+            room_vnum=1729,
+            room_title="Training Room",
+            room_area="Hobgoblin Keep",
+        )
+        self.db.upsert_bootstrap_step("starter_guide", "done")
+        self.db.upsert_bootstrap_step(
+            "route_to_chest",
+            "failed",
+            reason="route_mismatch:no_verified_northeast_exit_from:Training Room",
+        )
+        self.db.upsert_bootstrap_step(
+            "starter_chest",
+            "skipped",
+            reason="skipped:route_to_chest_failed",
+        )
+        boot = BootstrapManager(
+            self.db,
+            gate=None,
+            mapper=None,
+            equipment=None,
+            skills=None,
+            survival=None,
+            clock=self._clock,
+        )
+
+        self.assertEqual(boot.next_pending_step(), "move_to_smithy")
+        self.assertNotEqual(boot.next_pending_step(), "starter_chest")
+
     def test_bootstrap_runs_for_partially_equipped_novice_missing_weapon(self) -> None:
         room_key = self.db.upsert_room(
             1729,
