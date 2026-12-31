@@ -331,7 +331,7 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
                         "telnet_capture_events", "research_sessions", "research_raw_observations",
                         "unknown_lines", "knowledge_claims", "verification_ledger",
                         "hlist_manifest", "help_topics", "rooms", "room_exits",
-                        "equipped_gear", "inventory_items", "combat_logs",
+                        "equipped_gear", "items", "combat_logs",
                     )
                 },
             }
