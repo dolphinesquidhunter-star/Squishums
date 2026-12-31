@@ -11,6 +11,14 @@ on:
   push:
     branches:
       - diagnostics/live-telnet-probe-20261230
+  pull_request:
+    branches:
+      - main
+    paths:
+      - dod_bot_pkg/**
+      - tests/**
+      - scripts/run_live_brain_test.py
+      - .github/workflows/live-botbrain-telnet-test.yml
     paths:
       - dod_bot_pkg/**
       - tests/**
