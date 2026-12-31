@@ -700,6 +700,60 @@ class TestEquipmentManager(unittest.TestCase):
         self.assertEqual(self.db.get_character_state()["total_copper"], 9_900)
 
 
+    def test_inventory_verification_accepts_keyword_when_catalogue_name_is_longer(self) -> None:
+        async def transport(cmd: str) -> list[str]:
+            return ["You are carrying (1/20):", "a leather backpack"]
+
+        gate = CommandGate(self.db, transport, clock=self.clock)
+        eq = EquipmentManager(self.db, gate, SurvivalPlanner(self.db, gate, clock=self.clock))
+        result = asyncio.run(eq.verify_inventory_item("a sturdy leather backpack", "backpack"))
+        self.assertTrue(result["verified"])
+
+    def test_confirmed_purchase_without_price_marks_wallet_stale(self) -> None:
+        async def transport(cmd: str) -> list[str]:
+            return ["The shopkeeper hands you a sturdy leather backpack."]
+
+        self.db.update_character_vitals(total_copper=10_000)
+        gate = CommandGate(self.db, transport, clock=self.clock)
+        eq = EquipmentManager(self.db, gate, SurvivalPlanner(self.db, gate, clock=self.clock))
+        result = asyncio.run(eq.buy_shop_item_guarded(
+            "test-shop", "a sturdy leather backpack", "backpack"
+        ))
+        self.assertTrue(result["bought"])
+        self.assertTrue(result["wallet_reconciliation_required"])
+        self.assertEqual(self.db.get_kv("wallet_reconciliation_required")["reason"], "purchase_price_unavailable")
+        self.assertEqual(self.db.get_character_state()["total_copper"], 10_000)
+
+    def test_purchase_is_blocked_while_wallet_reconciliation_is_pending(self) -> None:
+        sent: list[str] = []
+        async def transport(cmd: str) -> list[str]:
+            sent.append(cmd)
+            return ["The shopkeeper hands you a sturdy leather backpack."]
+
+        self.db.set_kv("wallet_reconciliation_required", {"reason": "purchase_price_unavailable"})
+        gate = CommandGate(self.db, transport, clock=self.clock)
+        eq = EquipmentManager(self.db, gate, SurvivalPlanner(self.db, gate, clock=self.clock))
+        result = asyncio.run(eq.buy_shop_item_guarded(
+            "test-shop", "a sturdy leather backpack", "backpack", expected_price=50
+        ))
+        self.assertFalse(result["bought"])
+        self.assertEqual(result["reason"], "wallet_reconciliation_required")
+        self.assertEqual(sent, [])
+
+    def test_shop_buy_parses_comma_separated_price(self) -> None:
+        async def transport(cmd: str) -> list[str]:
+            return ["You buy a sturdy leather backpack for 1,000 gold."]
+
+        self.db.update_character_vitals(total_copper=200_000)
+        gate = CommandGate(self.db, transport, clock=self.clock)
+        eq = EquipmentManager(self.db, gate, SurvivalPlanner(self.db, gate, clock=self.clock))
+        result = asyncio.run(eq.buy_shop_item_guarded(
+            "test-shop", "a sturdy leather backpack", "backpack", expected_price=1
+        ))
+        self.assertTrue(result["bought"])
+        self.assertEqual(result["paid_copper"], 100_000)
+        self.assertEqual(self.db.get_character_state()["total_copper"], 100_000)
+
     def test_shop_buy_marks_wallet_stale_when_confirmed_cost_exceeds_cached_balance(self) -> None:
         async def transport(cmd: str) -> list[str]:
             return ["You buy a sturdy leather backpack for 2 gold."]
