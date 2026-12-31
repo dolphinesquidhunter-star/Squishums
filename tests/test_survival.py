@@ -97,6 +97,43 @@ class TestSurvivalPlanner(unittest.TestCase):
         self.assertEqual(result["target_res"], 42)
         self.assertFalse(result["needs_rest"])
 
+    def test_survival_state_isolated_when_switching_characters(self) -> None:
+        original = {
+            "thirst": 17.0,
+            "updated_utc": 1_800_000_000.0,
+            "refused_until_utc": 1_800_000_100.0,
+        }
+        self.db.set_kv("stomach_state", original)
+        self.db.set_kv("blind_food_skip_until", {"bread": 1_800_000_100.0})
+        self.db.set_kv("tend_mind_start_utc", 1_800_000_000.0)
+        self.db.set_kv("tend_mind_backoff_until", 1_800_003_600.0)
+        self.db.set_kv("last_tend_mind_resupply_utc", 1_800_000_000.0)
+        self.db.set_kv("last_tend_mind_score_utc", 1_800_000_000.0)
+        self.db.set_kv("favor_farming", True)
+        self.db.set_kv("currency_breakdown", {"gold": 12})
+        self.db.set_kv("last_fled_from_room_key", "1716::Temple Square::Midgaard")
+
+        self.db.switch_active_character_snapshot("AltSurvivor")
+        for key in (
+            "stomach_state", "blind_food_skip_until", "tend_mind_start_utc",
+            "tend_mind_backoff_until", "last_tend_mind_resupply_utc",
+            "last_tend_mind_score_utc", "favor_farming", "currency_breakdown",
+            "last_fled_from_room_key",
+        ):
+            self.assertIsNone(self.db.get_kv(key), key)
+
+        self.db.set_kv("stomach_state", {"thirst": 45.0, "updated_utc": 1_800_000_000.0})
+        self.db.switch_active_character_snapshot("TestBot")
+        self.assertEqual(self.db.get_kv("stomach_state"), original)
+        self.assertEqual(self.db.get_kv("blind_food_skip_until"), {"bread": 1_800_000_100.0})
+        self.assertEqual(self.db.get_kv("tend_mind_start_utc"), 1_800_000_000.0)
+        self.assertEqual(self.db.get_kv("tend_mind_backoff_until"), 1_800_003_600.0)
+        self.assertEqual(self.db.get_kv("last_tend_mind_resupply_utc"), 1_800_000_000.0)
+        self.assertEqual(self.db.get_kv("last_tend_mind_score_utc"), 1_800_000_000.0)
+        self.assertTrue(self.db.get_kv("favor_farming"))
+        self.assertEqual(self.db.get_kv("currency_breakdown"), {"gold": 12})
+        self.assertEqual(self.db.get_kv("last_fled_from_room_key"), "1716::Temple Square::Midgaard")
+
     def test_seeded_food_items_present(self) -> None:
         foods = {r["name"]: r["eat_keyword"] for r in self.db.get_food_items()}
         for name, kw, _ in SEED_FOOD_ITEMS:
