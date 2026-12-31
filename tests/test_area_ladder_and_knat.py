@@ -749,6 +749,14 @@ class TestAreaLadderAndKnatSurvey(unittest.TestCase):
         self.db.upsert_shop_item(
             stale_shop, "a scroll reading 'wehesl'", 50, "silver", 1, "1", "50 silver wehesl",
         )
+        self.db.set_kv("knat_survey_done", True)
+
+        async def transport(_cmd: str) -> list[str]:
+            return ["Ok."]
+
+        knat = self._build_stack(transport)["knat"]
+        self.assertIsNone(knat.get_knat_hub_room("blacksmith"))
+        self.assertFalse(knat.needs_knat_shopping())
 
         smithy_room = self.db.upsert_room(
             29, "Borin's Forge", "Knat",
@@ -774,12 +782,6 @@ class TestAreaLadderAndKnatSurvey(unittest.TestCase):
         self.db.upsert_shop_item(
             actual_shop, "a scroll reading 'wehesl'", 15, "gold", 1, "unlimited", "15 gold wehesl",
         )
-        self.db.set_kv("knat_survey_done", True)
-
-        async def transport(_cmd: str) -> list[str]:
-            return ["Ok."]
-
-        knat = self._build_stack(transport)["knat"]
         self.assertEqual(knat.get_knat_hub_room("blacksmith"), smithy_room)
         self.assertTrue(knat.needs_knat_shopping())
         offers = knat._get_knat_shop_rows()
