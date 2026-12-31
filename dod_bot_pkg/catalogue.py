@@ -1277,6 +1277,8 @@ class CatalogueManager:
         exclude_danger: bool = True,
         limit: int = 10,
     ) -> list[dict[str, Any]]:
+        if int(limit) <= 0:
+            return []
         st = self.db.get_character_state()
         lvl = int(level if level is not None else (st.get("level") or 1))
         bracket = self.level_to_bracket(lvl)
@@ -1298,27 +1300,38 @@ class CatalogueManager:
         no_combat_kv = self.db.get_kv("no_combat_rooms") or {}
         no_combat_keys = {str(k) for k, v in no_combat_kv.items() if v} if isinstance(no_combat_kv, dict) else set()
         out: list[dict[str, Any]] = []
-        for row in summary["areas"]:
+        current_room_key = str(st.get("room_key") or "").strip()
+        current_area = str(st.get("room_area") or "").strip().lower()
+        ordered_areas = sorted(
+            summary["areas"],
+            key=lambda r: (
+                int(r.get("kills_logged") or 0),
+                int(r.get("mobs_with_drops_logged") or 0),
+                int(r.get("items_known") or 0),
+                str(r.get("area") or ""),
+            ),
+        )
+        for row in ordered_areas:
             a_name = str(row["area"])
             # Coverage gaps are not permission to send a low-level character
             # into an area above its documented level range. Use the area's
-            # recommended minimum first, then a verified area-ladder minimum
-            # when the help-derived range is unavailable.
+            # recommended minimum and any verified area-ladder minimum.
             area_meta = self.db.get_area(a_name) or {}
-            min_level = area_meta.get("rec_min_level")
+            min_levels: list[int] = []
             try:
-                min_level = int(min_level) if min_level is not None else None
+                if area_meta.get("rec_min_level") is not None:
+                    min_levels.append(int(area_meta["rec_min_level"]))
             except (TypeError, ValueError):
-                min_level = None
-            if min_level is None and hasattr(self.db, "get_area_ladder"):
+                pass
+            if hasattr(self.db, "get_area_ladder"):
                 ladder_rows = self.db.get_area_ladder(a_name)
-                verified_ranges = [
-                    int(r["min_level"])
-                    for r in ladder_rows
-                    if bool(r.get("verified")) and r.get("min_level") is not None
-                ]
-                if verified_ranges:
-                    min_level = max(verified_ranges)
+                for ladder_row in ladder_rows:
+                    if bool(ladder_row.get("verified")) and ladder_row.get("min_level") is not None:
+                        try:
+                            min_levels.append(int(ladder_row["min_level"]))
+                        except (TypeError, ValueError):
+                            pass
+            min_level = max(min_levels) if min_levels else None
             if min_level is not None and min_level > lvl + 2:
                 continue
             unreachable_key = f"planner:unreachable_zone:{a_name.strip().lower()}"
@@ -1326,6 +1339,57 @@ class CatalogueManager:
                 continue
             if exclude_danger and (a_name.lower() in danger_areas or "ankheg" in a_name.lower()):
                 continue
+            if current_room_key:
+                # Do not "sweep" the room we are already standing in. The
+                # verified-exit exploration phase owns local frontiers.
+                if current_area and a_name.strip().lower() == current_area:
+                    continue
+                # A coverage gap is actionable only if the target area is
+                # reachable in the unified map. Cartobot edges are advisory:
+                # the orchestrator re-verifies each individual step live.
+                from dod_bot_pkg.mapper import find_shortest_path
+
+                live_rows = self.db.conn.execute(
+                    """
+                    SELECT room_key, vnum FROM rooms
+                    WHERE LOWER(area) = LOWER(?)
+                      AND dangerous = 0
+                      AND aggro_on_entry = 0
+                    ORDER BY vnum ASC
+                    """,
+                    (a_name,),
+                ).fetchall()
+                live_by_vnum = {
+                    int(r["vnum"]): str(r["room_key"])
+                    for r in live_rows
+                    if r["vnum"] is not None
+                }
+                target_keys = [str(r["room_key"]) for r in live_rows]
+                if hasattr(self.db, "list_cartobot_rooms"):
+                    for cr in self.db.list_cartobot_rooms(area=a_name):
+                        vnum = int(cr["vnum"])
+                        target_key = live_by_vnum.get(vnum) or (
+                            f"{vnum}::{cr['name']}::{cr['area']}"
+                        )
+                        if target_key not in target_keys:
+                            target_keys.append(target_key)
+                route = None
+                for target_key in target_keys[:10]:
+                    route = find_shortest_path(
+                        self.db,
+                        current_room_key,
+                        target_key,
+                        avoid_dangerous=True,
+                        char_level=lvl,
+                        allow_cartobot=True,
+                        include_unverified=True,
+                    )
+                    if route is not None:
+                        break
+                if route is None:
+                    continue
+            else:
+                route = None
             # Also skip areas with rooms flagged dangerous ONLY (if all known rooms in area are dangerous)
             if exclude_danger:
                 non_danger_rows = self.db.conn.execute(
@@ -1341,10 +1405,15 @@ class CatalogueManager:
                 if total_r and int(total_r["c"] or 0) > 0 and int(row.get("mobs_known") or 0) == 0:
                     if non_danger_rows and all(str(nr["room_key"]) in no_combat_keys for nr in non_danger_rows):
                         continue
-            out.append(row)
+            selected = dict(row)
+            if current_room_key and route is not None:
+                selected["path"] = list(route)
+                selected["uses_cartobot"] = True
+            out.append(selected)
+            if len(out) >= max(0, int(limit)):
+                break
 
-        out.sort(key=lambda r: (r["kills_logged"], r["mobs_with_drops_logged"], r["items_known"], r["area"]))
-        return out[:limit]
+        return out
 
     def write_catalogue_report(
         self, path: Optional[str | Path] = None
