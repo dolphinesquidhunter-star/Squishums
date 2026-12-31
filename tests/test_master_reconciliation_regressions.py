@@ -484,7 +484,7 @@ class TestMasterReconciliationRegressions(unittest.TestCase):
             91,
         )
 
-    def test_cartobot_disk_8545_deltas_poison_warmup_and_killtrack_100(self) -> None:
+    def test_cartobot_source3_precedence_and_local_poison_warmup_killtrack(self) -> None:
         # 1. The authoritative source3 bundle already contains dodbot.py;
         # source1 disk supplements must not override it.
         imp = import_cartobot_bundle(self.db)
@@ -492,11 +492,17 @@ class TestMasterReconciliationRegressions(unittest.TestCase):
         self.assertEqual(imp.get("disk_supplements") or [], [])
         disk_claims = query_imported_cartobot_knowledge(self.db, origin="cartobot_tested", limit=500)
         keys = {(c.get("metadata") or {}).get("import_key") for c in disk_claims}
-        self.assertIn("cb_disk_wants_poison_light_fly", keys)
-        self.assertIn("cb_disk_hit_margin_and_killtrack_100", keys)
-        self.assertIn("cb_disk_warmup_and_combat_skills", keys)
-        self.assertIn("cb_disk_align_barred_and_negative_hit_dam", keys)
-        self.assertIn("cb_disk_worn_pay_stay_rotation", keys)
+        # Source3 is authoritative: source1 disk supplements must not be
+        # silently imported under legacy keys. The gameplay checks below test
+        # the local poison/warmup behavior independently of legacy provenance.
+        for legacy_key in (
+            "cb_disk_wants_poison_light_fly",
+            "cb_disk_hit_margin_and_killtrack_100",
+            "cb_disk_warmup_and_combat_skills",
+            "cb_disk_align_barred_and_negative_hit_dam",
+            "cb_disk_worn_pay_stay_rotation",
+        ):
+            self.assertNotIn(legacy_key, keys)
 
         # 2. DoD standalone poison tick cues detected by CombatEngine & wake SLEEP_HAZARD_RE
         gate = CommandGate(self.db, lambda _c: asyncio.sleep(0, result=[]), clock=self.clock)
