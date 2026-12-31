@@ -2217,6 +2217,68 @@ class EquipmentManager:
             items=inv_items,
         )
 
+    async def verify_inventory_item(
+        self,
+        item_name: str,
+        item_keyword: str,
+    ) -> dict[str, Any]:
+        """Refresh inventory and verify the requested item appears in this response."""
+        try:
+            res = await self.gate.send(
+                "inventory",
+                cooldown_key="equipment:inventory_verify",
+                respect_cooldown=False,
+            )
+        except FailedActionError as exc:
+            return {"verified": False, "reason": str(exc), "items": []}
+
+        if res.outcome != "ok" or not res.lines:
+            return {
+                "verified": False,
+                "reason": "inventory_refresh_failed",
+                "outcome": res.outcome,
+                "items": [],
+            }
+
+        snapshot = self.parse_inventory_output(res.lines)
+        target = strip_ansi(item_name or "").lower()
+        target = re.sub(r"^\\s*(?:a|an|the|some)\\s+", "", target)
+        target_tokens = [
+            token for token in re.findall(r"[a-z0-9]+", target)
+            if token not in {"a", "an", "the", "some", "of", "and"}
+        ]
+        keyword = re.sub(r"[^a-z0-9]+", "", str(item_keyword or "").lower())
+
+        # Only lines from this fresh server response can establish presence.
+        # parse_inventory_output may intentionally retain a prior snapshot on
+        # a suspicious empty response, so that retained data is not proof.
+        fresh_item_lines: list[str] = []
+        for raw in res.lines:
+            clean = strip_ansi(raw).strip()
+            low = clean.lower()
+            if not clean or CARRY_COUNT_RE.search(clean) or CARRY_PLAIN_RE.search(clean):
+                continue
+            if low.startswith("you are carrying"):
+                continue
+            if low.rstrip(".!") in ("nothing", "nothing at all") or low in ("(empty)", "empty"):
+                continue
+            if WEIGHT_LIMIT_RE.search(clean):
+                continue
+            fresh_item_lines.append(low)
+
+        def matches(line: str) -> bool:
+            if len(target_tokens) >= 2:
+                return all(re.search(rf"\\b{re.escape(token)}\\b", line) for token in target_tokens)
+            return bool(keyword and re.search(rf"\\b{re.escape(keyword)}\\b", line))
+
+        found = any(matches(line) for line in fresh_item_lines)
+        return {
+            "verified": found,
+            "reason": "item_present" if found else "item_not_seen_in_inventory",
+            "items": snapshot.items,
+            "fresh_item_lines": fresh_item_lines,
+        }
+
     def can_carry_more(self, additional_items: int = 1, additional_weight: int = 0) -> bool:
         st = self.db.get_character_state()
         c_cur = int(st.get("inventory_count") or 0)
