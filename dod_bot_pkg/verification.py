@@ -744,6 +744,7 @@ class VerificationCoordinator:
             report_dir=report_dir,
             executed_count=executed_count,
             skipped_resumed=skipped_resumed,
+            selected_test_ids=selected_test_ids,
         )
         summary_payload = {
             "executed_count": executed_count,
@@ -2165,8 +2166,12 @@ class VerificationCoordinator:
         report_dir: Optional[str | Path] = None,
         executed_count: int = 0,
         skipped_resumed: int = 0,
+        selected_test_ids: Optional[tuple[str, ...] | list[str]] = None,
     ) -> dict[str, Any]:
         ledger = self.db.get_verification_ledger()
+        if selected_test_ids is not None:
+            selected_set = set(selected_test_ids)
+            ledger = [row for row in ledger if row.get("test_id") in selected_set]
         run_info = self.db.get_verification_run(run_id) if run_id else self.db.get_latest_verification_run()
         st = self.db.get_character_state()
 
@@ -2214,6 +2219,7 @@ class VerificationCoordinator:
             f"Kill Switch (#stop) : active={self.brain.kill_switch_active}, user_tripped={bool(getattr(self.brain, '_user_botstop_tripped', False))}",
             f"Character Summary   : {char_label} | Class={char_class} | Level={char_lvl}",
             f"Tests Executed/Skip : executed={executed_count}, resumed_skipped_pass={skipped_resumed}",
+            f"Selected Test Scope : {', '.join(selected_test_ids) if selected_test_ids is not None else 'all registered tests'}",
             "",
             "NOTE ON RESULT SEPARATION:",
             "- [live_mud]     results reflect commands sent through Mudlet to Dawn of Demise.",
