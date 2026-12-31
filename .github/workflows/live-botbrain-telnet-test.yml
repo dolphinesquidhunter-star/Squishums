@@ -32,7 +32,7 @@ jobs:
       PYTHONUNBUFFERED: "1"
       DOD_MUD_HOST: tdod.org
       DOD_MUD_PORT: "4000"
-      DOD_RESEARCH_CHAR_NAME: ${{ secrets.DOD_RESEARCH_CHAR_NAME }}
+      DOD_RESEARCH_CHAR_NAME: ${{ secrets.DOD_RESEARCH_CHAR_NAME || 'Testi' }}
       DOD_RESEARCH_CHAR_PASSWORD: ${{ secrets.DOD_RESEARCH_CHAR_PASSWORD }}
     steps:
       - name: Check out Squishums
