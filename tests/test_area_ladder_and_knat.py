@@ -789,6 +789,63 @@ class TestAreaLadderAndKnatSurvey(unittest.TestCase):
         self.assertEqual(offers[0]["room_key"], shop_room)
         self.assertEqual(offers[0]["shopkeeper"], "Nestor")
 
+    def test_theodore_dobbins_is_catalogued_as_a_wandering_shopkeeper(self) -> None:
+        room_key = self.db.upsert_room(
+            31,
+            "Knat Market Square",
+            "Knat",
+            description="Theodore Dobbins wanders through the market.",
+            mobs_seen=["Theodore Dobbins strolls past."],
+            visited=True,
+        )
+        self.db.update_character_vitals(
+            char_name="Kaelen",
+            class_name="Warrior",
+            level=10,
+            hp_cur=200,
+            hp_max=200,
+            charisma=14,
+            gold=300,
+            room_vnum=31,
+            room_title="Knat Market Square",
+            room_area="Knat",
+            room_key=room_key,
+        )
+        commands: list[str] = []
+
+        async def transport(cmd: str) -> list[str]:
+            commands.append(cmd)
+            if cmd == "list":
+                return [
+                    "[Lv Price] Item",
+                    "[ 1 1 copper] (unlimited) a loaf of bread",
+                    "[ 1 2 copper] (unlimited) a waterskin",
+                ]
+            return ["Ok."]
+
+        knat = self._build_stack(transport)["knat"]
+        result = asyncio.run(
+            knat._inspect_knat_room(
+                room_key,
+                lines=["Theodore Dobbins strolls past."],
+                start_hp=200,
+            )
+        )
+
+        self.assertIn("list", commands)
+        self.assertIn("theodore_dobbins", result["entities"])
+        self.assertIn("shop:Theodore Dobbins", result["entities"])
+        shop = self.db.conn.execute(
+            "SELECT shopkeeper, room_key FROM shops WHERE room_key = ?",
+            (room_key,),
+        ).fetchone()
+        self.assertIsNotNone(shop)
+        self.assertEqual(shop["shopkeeper"], "Theodore Dobbins")
+        items = self.db.conn.execute(
+            "SELECT item_name FROM shop_items"
+        ).fetchall()
+        self.assertEqual({row["item_name"] for row in items}, {"a loaf of bread", "a waterskin"})
+
     def test_blacksmith_only_room_is_catalogued_as_a_weapon_shop(self) -> None:
         room_key = self.db.upsert_room(
             21,
