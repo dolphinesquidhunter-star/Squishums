@@ -316,6 +316,9 @@ class TestCatalogue(unittest.TestCase):
             source="verified_test",
             verified=True,
         )
+        # This test isolates level/cooldown filtering; leave location unset so
+        # reachable-route filtering is covered by the dedicated test below.
+        self.db.update_character_vitals(char_name="CatTester", room_key="", room_area="")
         cat.refresh_catalogue_coverage = lambda **kwargs: {
             "areas": [
                 {"area": "Abandoned City of Calis", "kills_logged": 0, "mobs_with_drops_logged": 0, "items_known": 0, "mobs_known": 2},
