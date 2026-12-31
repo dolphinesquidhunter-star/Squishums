@@ -151,6 +151,7 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
             {
                 "command": item.get("command"),
                 "outcome": item.get("outcome"),
+                "error": item.get("error"),
                 "provenance": item.get("provenance"),
                 "plain_lines": list(item.get("plain_lines") or [])[:60],
             }
