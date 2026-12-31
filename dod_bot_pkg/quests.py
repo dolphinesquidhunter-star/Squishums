@@ -3889,14 +3889,7 @@ class QuestManager:
             if NON_PROGRESS_ERROR_RE.search(joined_t):
                 self._record_cmd_failure(qname, cmd_turn, "turn_in_failed")
                 return {"executed": False, "quest": qname, "step": "turn_in", "reason": "turn_in_failed"}
-            if (
-                QUEST_COMPLETE_RE.search(joined_t)
-                or "thank you" in joined_t.lower()
-                or "you give " in joined_t.lower()
-                or "reward" in joined_t.lower()
-                or "congratulations" in joined_t.lower()
-                or "quest points" in joined_t.lower()
-            ):
+            if QUEST_COMPLETE_RE.search(joined_t):
                 turn_step["done"] = True
                 rew = self._extract_reward_from_text(joined_t, quest.get("rewards_text")) or "quest_turned_in"
                 self._complete_quest(quest, rewards_text=rew)
@@ -3906,6 +3899,24 @@ class QuestManager:
                     "completed": True,
                     "step": "turn_in",
                     "rewards": rew,
+                    "command": cmd_turn,
+                }
+            low_turn = joined_t.lower()
+            if any(
+                marker in low_turn
+                for marker in ("thank you", "you give ", "reward", "congratulations", "quest points")
+            ):
+                # A generic item handoff/acknowledgement is not proof that this
+                # specific quest was completed. Stop retrying and require review.
+                reason = "turn_in_acknowledged_without_explicit_quest_completion"
+                self.db.mark_quest_needs_review(qname, reason)
+                return {
+                    "executed": True,
+                    "quest": qname,
+                    "completed": False,
+                    "needs_review": True,
+                    "step": "turn_in",
+                    "reason": reason,
                     "command": cmd_turn,
                 }
             return {"executed": True, "quest": qname, "completed": False, "step": "turn_in", "command": cmd_turn}
