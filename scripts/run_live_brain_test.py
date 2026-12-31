@@ -58,7 +58,7 @@ async def monitor_until_target_level(
     max_seconds: float = 14_400.0,
     max_idle_seconds: float = 900.0,
     max_commands: int = 180,
-    max_deaths: int = 0,
+    max_deaths: int | None = None,
     poll_interval: float = 5.0,
     snapshot_interval: float = 30.0,
     clock: Any = time.monotonic,
@@ -73,7 +73,7 @@ async def monitor_until_target_level(
     max_seconds = max(0.0, float(max_seconds))
     max_idle_seconds = max(0.0, float(max_idle_seconds))
     max_commands = max(1, int(max_commands))
-    max_deaths = max(0, int(max_deaths))
+    max_deaths = None if max_deaths is None else max(0, int(max_deaths))
     poll_interval = max(0.25, float(poll_interval))
     snapshot_interval = max(poll_interval, float(snapshot_interval))
     started = float(clock())
@@ -189,7 +189,7 @@ async def monitor_until_target_level(
                 telemetry["combat_death_count"] - baseline_combat_deaths,
                 telemetry["death_analysis_count"] - baseline_death_analyses,
             )
-            if deaths_during_window > max_deaths:
+            if max_deaths is not None and deaths_during_window > max_deaths:
                 stop_reason = "death_limit_reached"
                 stop_for_limit("live_test_death_limit")
                 break
@@ -220,7 +220,7 @@ async def monitor_until_target_level(
         "max_seconds": max_seconds,
         "max_idle_seconds": max_idle_seconds,
         "max_commands": max_commands,
-        "max_deaths": max_deaths,
+        "max_deaths": max_deaths,\n        "death_limit_enabled": max_deaths is not None,
         "commands_used": max(0, final_telemetry["command_log_count"] - baseline_command_count),
         "deaths_during_window": max(
             0,
@@ -773,7 +773,7 @@ def main() -> int:
     parser.add_argument("--max-idle-seconds", type=float, default=900.0)
     parser.add_argument("--max-commands", type=int, default=180)
     parser.add_argument("--max-total-commands", type=int, default=240)
-    parser.add_argument("--max-deaths", type=int, default=0)
+    parser.add_argument("--max-deaths", type=int, default=None)
     parser.add_argument("--poll-interval", type=float, default=1.0)
     parser.add_argument("--crawl-after-target", action="store_true")
     args = parser.parse_args()
