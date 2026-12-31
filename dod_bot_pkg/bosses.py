@@ -1459,7 +1459,7 @@ class BossEngine:
                 logger.warning("Boss readiness FAILED for '%s': %s", mob_name, "; ".join(reasons))
             else:
                 logger.debug("Boss readiness FAILED for '%s': %s", mob_name, "; ".join(reasons))
-            self.db.set_kv(
+            self.db.set_class_kv(
                 "boss_readiness_blocked",
                 {
                     "mob_name": mob_name,
@@ -1471,9 +1471,9 @@ class BossEngine:
                 },
             )
         else:
-            existing_blk = self.db.get_kv("boss_readiness_blocked")
+            existing_blk = self.db.get_class_kv("boss_readiness_blocked")
             if isinstance(existing_blk, dict) and existing_blk.get("mob_name", "").lower() == mob_name.lower():
-                self.db.set_kv("boss_readiness_blocked", None)
+                self.db.set_class_kv("boss_readiness_blocked", None)
 
         return {
             "ready": ready,
