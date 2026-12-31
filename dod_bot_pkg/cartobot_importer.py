@@ -1846,6 +1846,92 @@ def _build_extracted_records(
                 effects=rec["effects"],
             )
 
+    if not include_legacy_source1_records:
+        add(
+            "cb3_world_area_avoid_ranges",
+            domain="world_area",
+            subject="Cartobot (3) documented area and VNUM avoidance ranges",
+            predicate="level_gated_area_avoidance",
+            knowledge_origin="cartobot_tested",
+            source_file="cartobot/README.md",
+            source_lines="L355-407",
+            source_text=(
+                "Cartobot (3) records explicit area closures by level: Lost Civilization temple shadow guardian (#249) through L16; "
+                "Town of Knat (#80000-#80061) through L16; Vanisias Vengeance (#9600-#9699) through L25; Blackmoor (#16800-17059) "
+                "through L18; Fields of the Jihad (#5629-5660) through L30; Misty Grove of Draywin (#7000-7199) through L25; "
+                "Sanctuary Lake (#9733-9768) permanently; Orc Holdings (#3177-3179) through L25; Valley of the Rose (#4968-5082) "
+                "through L25; Perawindale/Tamwich (#14100-14148) through L25; High Magus Tower checkpoint range (#18072-18094) "
+                "through L28; Old Citadel Ruins (#1197-1299) through L30; Becklineon Castle (#70100-70199) through L35."
+            ),
+            effects={
+                "avoid_ranges": [
+                    {"area": "Lost Civilization temple shadow guardian", "vnum_min": 249, "vnum_max": 249, "avoid_until_level": 16},
+                    {"area": "Town of Knat", "vnum_min": 80000, "vnum_max": 80061, "avoid_until_level": 16},
+                    {"area": "Vanisias Vengeance", "vnum_min": 9600, "vnum_max": 9699, "avoid_until_level": 25},
+                    {"area": "Town of Blackmoor", "vnum_min": 16800, "vnum_max": 17059, "avoid_until_level": 18},
+                    {"area": "Fields of the Jihad", "vnum_min": 5629, "vnum_max": 5660, "avoid_until_level": 30},
+                    {"area": "Misty Grove of Draywin", "vnum_min": 7000, "vnum_max": 7199, "avoid_until_level": 25},
+                    {"area": "Sanctuary Lake", "vnum_min": 9733, "vnum_max": 9768, "permanent": True},
+                    {"area": "Orc Holdings ogre football rooms", "vnum_min": 3177, "vnum_max": 3179, "avoid_until_level": 25},
+                    {"area": "Valley of the Rose", "vnum_min": 4968, "vnum_max": 5082, "avoid_until_level": 25},
+                    {"area": "Perawindale and Tamwich camp", "vnum_min": 14100, "vnum_max": 14148, "avoid_until_level": 25},
+                    {"area": "High Magus Tower checkpoint range", "vnum_min": 18072, "vnum_max": 18094, "avoid_until_level": 28},
+                    {"area": "Old Citadel Ruins", "vnum_min": 1197, "vnum_max": 1299, "avoid_until_level": 30},
+                    {"area": "Becklineon Castle", "vnum_min": 70100, "vnum_max": 70199, "avoid_until_level": 35},
+                ],
+                "source3_readme_lines": [355, 407],
+                "empirical_locally_verified": False,
+            },
+        )
+        add(
+            "cb3_transportation_voyage_rules",
+            domain="transportation",
+            subject="Cartobot (3) ferryman and ship voyage routes",
+            predicate="voyage_fare_and_destination_rules",
+            knowledge_origin="cartobot_tested",
+            source_file="cartobot/README.md",
+            source_lines="L253-270",
+            source_text=(
+                "Cartobot (3) waits until exploration is exhausted and the configured voyage minimum level is reached, pays a known ferryman "
+                "(example: give 50 cp drarec for Blackmoor), explores the ship area, and sails only to unmapped areas or areas with reachable "
+                "unexplored exits or permitted hunt areas. Umeaf's return passage to Myrlith Isle costs 1 electrum. Trips are rate-limited "
+                "to one per 10 minutes per fare and take about one minute."
+            ),
+            effects={
+                "example_blackmoor_fare_cp": 50,
+                "myrlith_return_fare_ep": 1,
+                "ship_area": "Maidens Voyage - Part 1",
+                "voyage_min_level_default": 10,
+                "ship_exploration_min_level": 16,
+                "per_fare_cooldown_sec": 600,
+                "approx_trip_duration_sec": 60,
+                "destination_requires_unmapped_or_unexplored_or_permitted_hunt_area": True,
+            },
+        )
+        add(
+            "cb3_loot_and_gear_sources",
+            domain="loot_and_gear",
+            subject="Cartobot (3) item identification, shop stock, mob drops, and gear acquisition",
+            predicate="item_source_and_equipment_lifecycle",
+            knowledge_origin="cartobot_tested",
+            source_file="cartobot/README.md",
+            source_lines="L88-116, L160-180, L194-240, L287-299",
+            source_text=(
+                "Cartobot (3) item records distinguish shop stock and price, mob drops and drop rooms, and floor sightings. It identifies carried/worn "
+                "items once, stores type/wear location/level/weight/value/damage/armor/stats, compares candidate gear to worn gear, and acquires upgrades "
+                "from known drops, shops, or the home-isle chest/blacksmith. It retains bagged scrolls and protects food, potions, scrolls, and the bag "
+                "when dropping excess inventory."
+            ),
+            effects={
+                "item_sources": ["shop", "mob_drop", "floor"],
+                "identify_carried_and_worn_items": True,
+                "gear_sources": ["mob_drop", "shop", "home_isle_chest", "blacksmith"],
+                "protected_inventory_kinds": ["food", "potions", "scrolls", "bag"],
+                "source3_readme_lines": [88, 116, 160, 180, 194, 240, 287, 299],
+                "empirical_locally_verified": False,
+            },
+        )
+
     return records
 
 
