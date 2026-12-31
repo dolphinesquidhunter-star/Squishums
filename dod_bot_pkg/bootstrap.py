@@ -379,7 +379,15 @@ class BootstrapManager:
             if st_val == "skipped":
                 if name in ("starter_guide", "set_recall", "practice_skills"):
                     continue
-                if name in ("route_to_chest", "starter_chest") and has_chest_or_gear:
+                if name == "starter_chest":
+                    route_row = self.db.get_bootstrap_step("route_to_chest")
+                    route_status = str((route_row or {}).get("status") or "").lower()
+                    if has_chest_or_gear or route_status in ("failed", "blocked"):
+                        # A chest skipped because its prerequisite route failed is terminal.
+                        # Retrying it from the same non-chest room creates a permanent
+                        # bootstrap loop that starves ordinary progression.
+                        continue
+                if name == "route_to_chest" and has_chest_or_gear:
                     continue
                 if name in ("move_to_smithy", "starter_smithy") and has_wield:
                     continue
