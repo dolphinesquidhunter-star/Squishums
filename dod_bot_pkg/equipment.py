@@ -4743,6 +4743,11 @@ class EquipmentManager:
                         break
 
             if not _is_available(name_low):
+                skipped.append({
+                    "slot": slot,
+                    "name": info["name"],
+                    "reason": "not_confirmed_available",
+                })
                 continue
 
             retrieved_from_bag: Optional[str] = None
