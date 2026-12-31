@@ -107,7 +107,7 @@ REPAIR_SEVERE_RE = re.compile(
     re.IGNORECASE,
 )
 PICKUP_CONFIRM_RE = re.compile(
-    r"^\\s*(?:you\\s+get|you\\s+pick\\s+up|you\\s+take|you\\s+retrieve)\\b",
+    r"^\s*(?:you\s+get|you\s+pick\s+up|you\s+take|you\s+retrieve)\b",
     re.IGNORECASE | re.MULTILINE,
 )
 REPAIR_CONFIRM_RE = re.compile(
