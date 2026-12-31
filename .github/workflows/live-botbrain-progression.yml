@@ -1,0 +1,87 @@
+name: Live BotBrain progression gate
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_level:
+        description: "Authoritative level target for the dedicated test character"
+        required: true
+        type: number
+        default: 3
+  push:
+    branches:
+      - dawn-of-demise-world-knowledge
+    paths:
+      - ".github/workflows/live-botbrain-progression.yml"
+      - "scripts/run_live_brain_test.py"
+
+concurrency:
+  group: dod-live-mud-test-character
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  live-progression:
+    name: Bounded autonomous progression on Testi
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PYTHONUNBUFFERED: "1"
+      DOD_MUD_HOST: tdod.org
+      DOD_MUD_PORT: "4000"
+      DOD_RESEARCH_CHAR_NAME: Testi
+      DOD_RESEARCH_CHAR_PASSWORD: ${{ secrets.DOD_RESEARCH_CHAR_PASSWORD }}
+      DOD_ALLOW_DEV_TELNET_AUTONOMOUS_TEST: "1"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Verify the existing credential secret is available
+        shell: bash
+        run: |
+          if [ -z "${DOD_RESEARCH_CHAR_PASSWORD:-}" ]; then
+            echo "::error::DOD_RESEARCH_CHAR_PASSWORD secret is unavailable to this workflow."
+            exit 1
+          fi
+          if [ "${DOD_RESEARCH_CHAR_NAME}" != "Testi" ]; then
+            echo "::error::Live progression is restricted to the dedicated Testi character."
+            exit 1
+          fi
+          echo "Dedicated test identity and credential are available (value not printed)."
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Run bounded live progression test
+        shell: bash
+        run: |
+          TARGET_LEVEL="${{ inputs.target_level || 3 }}"
+          python scripts/run_live_brain_test.py \
+            --host tdod.org \
+            --port 4000 \
+            --db artifacts/dod_master.db \
+            --target-level "$TARGET_LEVEL" \
+            --max-level-seconds 900 \
+            --max-idle-seconds 240 \
+            --max-commands 180 \
+            --max-deaths 0
+
+      - name: Upload sanitized progression evidence and isolated database
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: live-botbrain-progression-evidence
+          path: |
+            artifacts/live-botbrain-test-report.json
+            artifacts/dod_master.db
+          if-no-files-found: warn
+          retention-days: 14
