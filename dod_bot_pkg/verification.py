@@ -326,6 +326,21 @@ REGISTERED_TESTS: tuple[VerificationTestSpec, ...] = (
 _SPEC_BY_ID: dict[str, VerificationTestSpec] = {s.test_id: s for s in REGISTERED_TESTS}
 
 
+def _normalize_test_ids(test_ids: Optional[list[str] | tuple[str, ...]]) -> tuple[str, ...]:
+    """Validate and normalize an optional verification subset in registry order."""
+    if test_ids is None:
+        return tuple(spec.test_id for spec in REGISTERED_TESTS)
+    if not isinstance(test_ids, (list, tuple)):
+        raise ValueError("test_ids_must_be_a_list")
+    requested = {str(value).strip() for value in test_ids if str(value).strip()}
+    if not requested:
+        raise ValueError("test_ids_must_not_be_empty")
+    unknown = sorted(requested.difference(_SPEC_BY_ID))
+    if unknown:
+        raise ValueError("unknown_test_ids:" + ",".join(unknown))
+    return tuple(spec.test_id for spec in REGISTERED_TESTS if spec.test_id in requested)
+
+
 class VerificationCoordinator:
     """Autonomous verification scheduler & evaluator embedded inside BotBrain."""
 
@@ -436,7 +451,17 @@ class VerificationCoordinator:
         allow_combat: bool = True,
         max_duration_sec: float = 300.0,
         report_dir: Optional[str | Path] = None,
+        test_ids: Optional[list[str] | tuple[str, ...]] = None,
     ) -> dict[str, Any]:
+        try:
+            selected_test_ids = _normalize_test_ids(test_ids)
+        except ValueError as exc:
+            return {
+                "started": False,
+                "blocked": True,
+                "reason": str(exc),
+                "status": self.get_status(),
+            }
         if self.is_running():
             return {
                 "started": False,
@@ -465,6 +490,7 @@ class VerificationCoordinator:
             allow_combat=allow_combat,
             max_duration_sec=max_duration_sec,
             report_dir=report_dir,
+            test_ids=list(selected_test_ids),
         )
         self._active_task = asyncio.create_task(coro)
         return {
@@ -500,8 +526,12 @@ class VerificationCoordinator:
         allow_combat: bool = True,
         max_duration_sec: float = 300.0,
         report_dir: Optional[str | Path] = None,
+        test_ids: Optional[list[str] | tuple[str, ...]] = None,
     ) -> dict[str, Any]:
         self.register_all_tests()
+        selected_test_ids = _normalize_test_ids(test_ids)
+        selected_id_set = set(selected_test_ids)
+        selected_specs = tuple(spec for spec in REGISTERED_TESTS if spec.test_id in selected_id_set)
         eff_run_id = run_id or f"verify_{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:6]}"
         self._active_run_id = eff_run_id
         self._stop_requested = False
@@ -577,9 +607,10 @@ class VerificationCoordinator:
                 "last_score_lines": [],
                 "last_eq_lines": [],
                 "last_inv_lines": [],
+                "selected_test_ids": list(selected_test_ids),
             }
 
-            for spec in REGISTERED_TESTS:
+            for spec in selected_specs:
                 if (self.brain._clock() - start_mono) >= float(max_duration_sec):
                     self._stop_requested = True
                     self._stop_reason = "max_duration_reached"
@@ -718,6 +749,7 @@ class VerificationCoordinator:
             "executed_count": executed_count,
             "skipped_resumed": skipped_resumed,
             "stop_reason": self._stop_reason,
+            "selected_test_ids": list(selected_test_ids),
             **report_info["summary"],
         }
         self.db.update_verification_run(
@@ -733,6 +765,7 @@ class VerificationCoordinator:
             "status": final_status,
             "executed_count": executed_count,
             "skipped_resumed": skipped_resumed,
+            "selected_test_ids": list(selected_test_ids),
             **report_info,
         }
 
