@@ -6,6 +6,7 @@ from pathlib import Path
 from dod_bot_pkg.command_gate import CommandGate, FailedActionError
 from dod_bot_pkg.db import BotDatabase, SEED_FOOD_ITEMS
 from dod_bot_pkg.survival import SurvivalPlanner
+from dod_bot_pkg.supplies import execute_buy_exact
 
 
 class FakeClock:
@@ -317,6 +318,188 @@ class TestSurvivalPlanner(unittest.TestCase):
         planner_prod = SurvivalPlanner(self.db, gate2, clock=_time.monotonic)
         prod_dl = planner_prod.start_corpse_timer(room_vnum=1716)
         self.assertGreaterEqual(prod_dl, 1_000_000_000.0)
+
+
+    def test_buy_exact_does_not_accept_ambiguous_ok_response_as_purchase(self) -> None:
+        sent: list[str] = []
+
+        async def transport(cmd: str) -> list[str]:
+            sent.append(cmd)
+            return ["Ok."]
+
+        gate = CommandGate(self.db, transport, clock=self.clock)
+        result, command, shop_closed = asyncio.run(
+            execute_buy_exact(
+                gate,
+                "crusty loaf",
+                "loaf",
+                cooldown_key="test:buy:loaf",
+            )
+        )
+        self.assertIsNone(result)
+        self.assertEqual(command, "buy loaf")
+        self.assertFalse(shop_closed)
+        self.assertEqual(sent, ["buy 'crusty loaf'", "buy loaf"])
+
+    def test_buy_exact_accepts_explicit_purchase_confirmation(self) -> None:
+        sent: list[str] = []
+
+        async def transport(cmd: str) -> list[str]:
+            sent.append(cmd)
+            if cmd == "buy 'crusty loaf'":
+                return ["Ok."]
+            return ["You buy a crusty loaf."]
+
+        gate = CommandGate(self.db, transport, clock=self.clock)
+        result, command, shop_closed = asyncio.run(
+            execute_buy_exact(
+                gate,
+                "crusty loaf",
+                "loaf",
+                cooldown_key="test:buy:confirmed-loaf",
+            )
+        )
+        self.assertIsNotNone(result)
+        self.assertEqual(command, "buy loaf")
+        self.assertFalse(shop_closed)
+        self.assertEqual(sent, ["buy 'crusty loaf'", "buy loaf"])
+
+
+
+class TestRemoteResupplyPurchaseConfirmation(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.db = BotDatabase(Path(self.tmp.name) / "remote-resupply.db")
+        self.clock = FakeClock()
+        self.room_key = "1716::Temple Square::Midgaard"
+        self.db.update_character_vitals(
+            char_name="TestBot",
+            class_name="Cleric",
+            room_vnum=1716,
+            room_title="Temple Square",
+            room_area="Midgaard",
+            room_key=self.room_key,
+            gold=100,
+            total_copper=10000,
+            inventory_count=1,
+            last_prompt="[100/100hp 120/120m 200/200mv Room: <#1716> ] >",
+        )
+
+    def tearDown(self) -> None:
+        self.db.close()
+        self.tmp.cleanup()
+
+    def test_remote_resupply_stops_on_shop_closed_without_debit_or_consuming(self) -> None:
+        sent: list[str] = []
+        destinations = {
+            "water": {"kind": "shop", "room_key": self.room_key, "keyword": "waterskin", "item_name": "waterskin", "price": 5, "currency": "copper"},
+            "food": {"kind": "shop", "room_key": self.room_key, "keyword": "loaf", "item_name": "crusty loaf", "price": 5, "currency": "copper"},
+            "heal": {"kind": "shop", "room_key": self.room_key, "keyword": "wehesl", "item_name": "scroll reading wehesl", "price": 15, "currency": "gold"},
+            "light": {"kind": "shop", "room_key": self.room_key, "keyword": "torch", "item_name": "torch", "price": 2, "currency": "gold"},
+        }
+
+        async def transport(cmd: str) -> list[str]:
+            sent.append(cmd)
+            if cmd.startswith("buy "):
+                return ["Come back later."]
+            return ["Ok."]
+
+        gate = CommandGate(self.db, transport, clock=self.clock)
+        planner = SurvivalPlanner(self.db, gate, clock=self.clock)
+        planner.find_nearest_resupply_destination = lambda need: destinations[need]
+
+        async def travel(room_key: str, *, mapper: object = None, commands_tried: list[str]) -> tuple[bool, bool]:
+            return True, False
+
+        planner._travel_to_room_safe = travel
+        before_copper = int(self.db.get_character_state().get("total_copper") or 0)
+        result = asyncio.run(
+            planner.resupply_remote_needs(
+                ["water", "food", "heal", "light"],
+                return_to_origin=False,
+            )
+        )
+
+        self.assertEqual(result["satisfied"], [])
+        self.assertEqual(set(result["failed"]), {"water", "food", "heal", "light"})
+        self.assertTrue(all(reason == "shop_closed" for reason in result["failed"].values()))
+        self.assertEqual(int(self.db.get_character_state().get("total_copper") or 0), before_copper)
+        self.assertFalse(any(cmd.startswith(("drink ", "eat ", "hold ")) for cmd in sent))
+        self.assertFalse(any(r.get("item_key") == "scroll_wehesl" for r in self.db.get_all_consumables(include_empty=True)))
+        self.assertEqual([], self.db.get_equipped_gear("light"))
+
+    def test_remote_water_shop_purchase_debits_only_after_explicit_confirmation(self) -> None:
+        sent: list[str] = []
+        destinations = {
+            "water": {
+                "kind": "shop", "room_key": self.room_key,
+                "keyword": "waterskin", "item_name": "waterskin",
+                "price": 5, "currency": "copper",
+            }
+        }
+
+        async def transport(cmd: str) -> list[str]:
+            sent.append(cmd)
+            if cmd == "buy waterskin":
+                return ["You buy a waterskin."]
+            if cmd == "drink waterskin":
+                return ["You drink from your waterskin."]
+            return ["Ok."]
+
+        gate = CommandGate(self.db, transport, clock=self.clock)
+        planner = SurvivalPlanner(self.db, gate, clock=self.clock)
+        planner.find_nearest_resupply_destination = lambda need: destinations[need]
+
+        async def travel(room_key: str, *, mapper: object = None, commands_tried: list[str]) -> tuple[bool, bool]:
+            return True, False
+
+        planner._travel_to_room_safe = travel
+        before_copper = int(self.db.get_character_state().get("total_copper") or 0)
+        result = asyncio.run(
+            planner.resupply_remote_needs(["water"], return_to_origin=False)
+        )
+
+        self.assertEqual(result["satisfied"], ["water"])
+        self.assertEqual(result["failed"], {})
+        self.assertEqual(int(self.db.get_character_state().get("total_copper") or 0), before_copper - 5)
+        self.assertEqual(sent, ["buy waterskin", "drink waterskin"])
+
+    def test_remote_shop_resupply_does_not_debit_or_create_stock_on_ambiguous_ok(self) -> None:
+        sent: list[str] = []
+        destinations = {
+            "water": {"kind": "shop", "room_key": self.room_key, "keyword": "waterskin", "item_name": "waterskin", "price": 5, "currency": "copper"},
+            "food": {"kind": "shop", "room_key": self.room_key, "keyword": "loaf", "item_name": "crusty loaf", "price": 5, "currency": "copper"},
+            "heal": {"kind": "shop", "room_key": self.room_key, "keyword": "wehesl", "item_name": "scroll reading wehesl", "price": 15, "currency": "gold"},
+            "light": {"kind": "shop", "room_key": self.room_key, "keyword": "torch", "item_name": "torch", "price": 2, "currency": "gold"},
+        }
+
+        async def transport(cmd: str) -> list[str]:
+            sent.append(cmd)
+            return ["Ok."]
+
+        gate = CommandGate(self.db, transport, clock=self.clock)
+        planner = SurvivalPlanner(self.db, gate, clock=self.clock)
+        planner.find_nearest_resupply_destination = lambda need: destinations[need]
+
+        async def travel(room_key: str, *, mapper: object = None, commands_tried: list[str]) -> tuple[bool, bool]:
+            return True, False
+
+        planner._travel_to_room_safe = travel
+        before_copper = int(self.db.get_character_state().get("total_copper") or 0)
+        result = asyncio.run(
+            planner.resupply_remote_needs(
+                ["water", "food", "heal", "light"],
+                return_to_origin=False,
+            )
+        )
+
+        self.assertEqual(result["satisfied"], [])
+        self.assertEqual(set(result["failed"]), {"water", "food", "heal", "light"})
+        self.assertEqual(int(self.db.get_character_state().get("total_copper") or 0), before_copper)
+        self.assertFalse(any(cmd.startswith(("drink ", "eat ", "hold ")) for cmd in sent))
+        self.assertFalse(any(r.get("item_key") == "scroll_wehesl" for r in self.db.get_all_consumables(include_empty=True)))
+        self.assertEqual([], self.db.get_equipped_gear("light"))
+
 
 
 if __name__ == "__main__":

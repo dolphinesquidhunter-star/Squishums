@@ -2873,16 +2873,27 @@ class SurvivalPlanner:
                         out_meta["filled_container"] = filled
                 else:
                     kw = dest["keyword"]
-                    bcmd = f"buy {kw}"
-                    commands_tried.append(bcmd)
                     try:
-                        bres = await self.gate.send(bcmd, cooldown_key=f"survival:remote_buy:{kw}")
+                        bres, bcmd, shop_closed = await execute_buy_exact(
+                            self.gate,
+                            dest.get("item_name"),
+                            kw,
+                            cooldown_key=f"survival:remote_buy:{kw}",
+                        )
                     except FailedActionError as exc:
+                        commands_tried.append(f"buy {kw}")
                         failed[need] = str(exc)
                         continue
-                    if bres.outcome != "ok":
-                        failed[need] = bres.failure_reason or bres.outcome
+                    commands_tried.append(bcmd)
+                    if shop_closed:
+                        failed[need] = "shop_closed"
                         continue
+                    joined_buy = "\n".join(strip_ansi(l) for l in (bres.lines or [])) if bres else ""
+                    if not bres or bres.outcome != "ok" or SHOP_BUY_REFUSE_RE.search(joined_buy):
+                        failed[need] = (bres.failure_reason or bres.outcome) if bres else "buy_unconfirmed"
+                        continue
+                    # The shop has confirmed the purchase; debit immediately even if
+                    # the subsequent drink attempt fails or is refused.
                     self._debit_resupply_purchase(dest.get("price"), str(dest.get("currency") or "gold"))
                     dcmd = f"drink {kw}"
                     commands_tried.append(dcmd)
@@ -2914,7 +2925,7 @@ class SurvivalPlanner:
                 else:
                     kw = dest["keyword"]
                     try:
-                        bres, bcmd, _ = await execute_buy_exact(
+                        bres, bcmd, shop_closed = await execute_buy_exact(
                             self.gate,
                             dest.get("item_name"),
                             kw,
@@ -2925,8 +2936,12 @@ class SurvivalPlanner:
                         failed[need] = str(exc)
                         continue
                     commands_tried.append(bcmd)
-                    if not bres or bres.outcome != "ok":
-                        failed[need] = (bres.failure_reason or bres.outcome) if bres else "buy_failed"
+                    if shop_closed:
+                        failed[need] = "shop_closed"
+                        continue
+                    joined_buy = "\n".join(strip_ansi(l) for l in (bres.lines or [])) if bres else ""
+                    if not bres or bres.outcome != "ok" or SHOP_BUY_REFUSE_RE.search(joined_buy):
+                        failed[need] = (bres.failure_reason or bres.outcome) if bres else "buy_unconfirmed"
                         continue
                     self._debit_resupply_purchase(dest.get("price"), str(dest.get("currency") or "gold"))
                     ecmd = f"eat {kw}"
@@ -2947,44 +2962,63 @@ class SurvivalPlanner:
 
             elif need == "heal":
                 kw = dest["keyword"]
-                bcmd = f"buy {kw}"
-                commands_tried.append(bcmd)
                 try:
-                    bres = await self.gate.send(bcmd, cooldown_key=f"survival:remote_buy_heal:{kw}")
-                    if bres.outcome == "ok":
-                        self._debit_resupply_purchase(dest.get("price"), str(dest.get("currency") or "gold"))
-                        item_key = "scroll_wehesl" if "wehesl" in str(dest["item_name"]).lower() else f"shop_{kw}"
-                        self.db.upsert_consumable(
-                            item_key=item_key,
-                            item_name=dest["item_name"],
-                            keyword=kw,
-                            item_type="scroll",
-                            role="healing",
-                            count_delta=1,
-                            identified=True,
-                            source_type="shop",
-                            source_room_key=dest["room_key"],
-                            price=dest.get("price"),
-                            needs_verification=False,
-                        )
-                        satisfied.append("heal")
-                        out_meta["heal_item"] = dest["item_name"]
-                    else:
-                        failed[need] = bres.failure_reason or bres.outcome
+                    bres, bcmd, shop_closed = await execute_buy_exact(
+                        self.gate,
+                        dest.get("item_name"),
+                        kw,
+                        cooldown_key=f"survival:remote_buy_heal:{kw}",
+                    )
                 except FailedActionError as exc:
+                    commands_tried.append(f"buy {kw}")
                     failed[need] = str(exc)
+                    continue
+                commands_tried.append(bcmd)
+                if shop_closed:
+                    failed[need] = "shop_closed"
+                    continue
+                joined_buy = "\n".join(strip_ansi(l) for l in (bres.lines or [])) if bres else ""
+                if bres and bres.outcome == "ok" and not SHOP_BUY_REFUSE_RE.search(joined_buy):
+                    self._debit_resupply_purchase(dest.get("price"), str(dest.get("currency") or "gold"))
+                    item_key = "scroll_wehesl" if "wehesl" in str(dest["item_name"]).lower() else f"shop_{kw}"
+                    self.db.upsert_consumable(
+                        item_key=item_key,
+                        item_name=dest["item_name"],
+                        keyword=kw,
+                        item_type="scroll",
+                        role="healing",
+                        count_delta=1,
+                        identified=True,
+                        source_type="shop",
+                        source_room_key=dest["room_key"],
+                        price=dest.get("price"),
+                        needs_verification=False,
+                    )
+                    satisfied.append("heal")
+                    out_meta["heal_item"] = dest["item_name"]
+                else:
+                    failed[need] = (bres.failure_reason or bres.outcome) if bres else "buy_unconfirmed"
 
             elif need == "light":
                 kw = dest["keyword"]
-                bcmd = f"buy {kw}"
-                commands_tried.append(bcmd)
                 try:
-                    bres = await self.gate.send(bcmd, cooldown_key=f"survival:remote_buy_light:{kw}")
+                    bres, bcmd, shop_closed = await execute_buy_exact(
+                        self.gate,
+                        dest.get("item_name"),
+                        kw,
+                        cooldown_key=f"survival:remote_buy_light:{kw}",
+                    )
                 except FailedActionError as exc:
+                    commands_tried.append(f"buy {kw}")
                     failed[need] = str(exc)
                     continue
-                if bres.outcome != "ok":
-                    failed[need] = bres.failure_reason or bres.outcome
+                commands_tried.append(bcmd)
+                if shop_closed:
+                    failed[need] = "shop_closed"
+                    continue
+                joined_buy = "\n".join(strip_ansi(l) for l in (bres.lines or [])) if bres else ""
+                if not bres or bres.outcome != "ok" or SHOP_BUY_REFUSE_RE.search(joined_buy):
+                    failed[need] = (bres.failure_reason or bres.outcome) if bres else "buy_unconfirmed"
                     continue
                 self._debit_resupply_purchase(dest.get("price"), str(dest.get("currency") or "gold"))
                 hcmd = f"hold {kw}"

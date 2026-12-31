@@ -200,6 +200,11 @@ SHOP_BUY_REFUSE_RE = re.compile(
     r"closed\s+for\s+the\s+night)\b",
     re.IGNORECASE,
 )
+SHOP_BUY_CLOSED_RE = re.compile(
+    r"\b(?:shop\s+is\s+closed|sorry,\s+we\s+are\s+closed|we\s+are\s+closed|"
+    r"closed\s+for\s+the\s+night|come\s+back\s+later)\b",
+    re.IGNORECASE,
+)
 
 
 def buy_exact_phrase(item_name: Optional[str], keyword: str) -> str:
@@ -226,9 +231,11 @@ async def execute_buy_exact(
     cooldown_key: str,
     respect_cooldown: bool = True,
 ) -> tuple[Optional[Any], str, bool]:
-    """Execute shop purchase using SMAUG `buy '<multi word>'` first with safe fallback to `buy <kw>`.
+    """Execute a shop purchase with exact-name first and safe keyword fallback.
 
-    Returns (gate_result, command_used, shop_closed).
+    Returns (gate_result, command_used, shop_closed). A non-null result is only
+    returned for an explicit purchase confirmation or an explicit refusal/closed
+    response; ambiguous replies are never treated as a purchase.
     """
     kw = (keyword or "").strip()
     phrase = buy_exact_phrase(item_name, kw)
@@ -240,7 +247,6 @@ async def execute_buy_exact(
     elif phrase:
         candidates.append(f"buy {phrase}")
 
-    last_res = None
     last_cmd = candidates[-1] if candidates else f"buy {kw}"
     for idx, cmd in enumerate(candidates):
         has_fallback = idx + 1 < len(candidates)
@@ -254,31 +260,21 @@ async def execute_buy_exact(
             if has_fallback:
                 continue
             raise
-        last_res = res
-        last_cmd = cmd
-        joined = "\n".join(strip_ansi(l) for l in (res.lines or []))
-        low = joined.lower()
-        if any(
-            tok in low
-            for tok in (
-                "shop is closed",
-                "sorry, we are closed",
-                "come back later",
-                "we are closed",
-                "closed for the night",
-            )
-        ):
-            return res, cmd, True
-        if has_fallback:
-            if SHOP_BUY_CONFIRM_RE.search(joined):
-                return res, cmd, False
-            if SHOP_BUY_REFUSE_RE.search(joined):
-                return res, cmd, False
-            # Unrecognized response (e.g. "They don't have that." or generic mock "Ok."/[]) -> fallback
-            continue
-        return res, cmd, False
-    return last_res, last_cmd, False
 
+        joined = "\n".join(strip_ansi(l) for l in (res.lines or []))
+        if SHOP_BUY_CONFIRM_RE.search(joined):
+            return res, cmd, False
+        if SHOP_BUY_CLOSED_RE.search(joined):
+            return res, cmd, True
+        if SHOP_BUY_REFUSE_RE.search(joined):
+            return res, cmd, False
+        if has_fallback:
+            # An unrecognized exact-name response may be a parser mismatch; try the keyword.
+            continue
+        # Do not let CommandGate outcome="ok" turn an ambiguous reply into a purchase.
+        return None, cmd, False
+
+    return None, last_cmd, False
 
 SEEDED_SUPPLIES: tuple[dict[str, Any], ...] = (
     {
