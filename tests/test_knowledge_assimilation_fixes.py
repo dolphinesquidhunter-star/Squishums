@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import io
+import json
 import tempfile
 import unittest
 import zipfile
@@ -61,11 +62,13 @@ class KnowledgeAssimilationFixesTests(unittest.TestCase):
     def tearDown(self) -> None:
         self.tmp.cleanup()
 
-    def test_01_cartobot_3_precedence_and_explicit_absence_status(self) -> None:
+    def test_01_cartobot_3_extracted_manifest_is_primary_and_verified(self) -> None:
         status = cb_imp.cartobot_3_source_status()
-        self.assertFalse(status["cartobot_3_present"])
-        self.assertEqual(status["cartobot_3_status"], "absent_on_disk_using_fallback")
-        self.assertGreaterEqual(len(status["fallback_sources"]), 1)
+        self.assertTrue(status["cartobot_3_present"])
+        self.assertEqual(status["cartobot_3_status"], "present_as_extracted_sources")
+        self.assertEqual(status["source_mode"], "extracted_sources")
+        self.assertEqual(Path(status["cartobot_3_path"]).name, cb_imp.SOURCE3_MANIFEST_NAME)
+        self.assertEqual(cb_imp.resolve_cartobot_bundle_path().name, cb_imp.SOURCE3_MANIFEST_NAME)
 
         with tempfile.TemporaryDirectory() as ztmp:
             root = Path(ztmp)
@@ -86,6 +89,27 @@ class KnowledgeAssimilationFixesTests(unittest.TestCase):
             self.assertTrue(c3_stat["cartobot_3_present"])
             self.assertEqual(c3_stat["cartobot_3_status"], "present")
 
+        # A present but mismatched source3 manifest must block silent legacy fallback.
+        with tempfile.TemporaryDirectory() as ztmp:
+            root = Path(ztmp)
+            mod = root / "dod_bot_pkg" / "cartobot_importer.py"
+            mod.parent.mkdir(parents=True, exist_ok=True)
+            mod.write_text("# stub\\n", encoding="utf-8")
+            (root / "cartobot").mkdir(parents=True, exist_ok=True)
+            (root / "public" / "assets" / "aistudio").mkdir(parents=True, exist_ok=True)
+            (root / "public" / "assets" / "aistudio" / "cartobot_source_bundle_1__4dd07eea.txt").write_text(
+                "legacy bundle", encoding="utf-8"
+            )
+            (root / "cartobot" / cb_imp.SOURCE3_MANIFEST_NAME).write_text(
+                json.dumps({"source": "Cartobot (3)", "files": [{"path": "cartobot/dodbot.py", "bytes": 1, "lines": 1, "git_blob_sha1": "wrong"}]}),
+                encoding="utf-8",
+            )
+            with patch.object(cb_imp, "__file__", str(mod)):
+                with self.assertRaises(ValueError):
+                    cb_imp.resolve_cartobot_bundle_path()
+                blocked = cb_imp.cartobot_3_source_status()
+            self.assertEqual(blocked["cartobot_3_status"], "manifest_mismatch_blocked")
+
     def test_02_assimilate_repository_knowledge_preloads_all_slist_classes_and_ledger(self) -> None:
         cfg = BotConfig(db_path=self.db_path)
         brain = BotBrain(config=cfg, clock=self.mono, wall_clock=self.wall)
@@ -103,8 +127,9 @@ class KnowledgeAssimilationFixesTests(unittest.TestCase):
                 self.assertIn(expected, cls_set)
 
             cb_ledger = brain.db.get_kv("cartobot_bundle_import_ledger") or {}
-            self.assertFalse(cb_ledger.get("cartobot_3_present"))
-            self.assertEqual(cb_ledger.get("cartobot_3_status"), "absent_on_disk_using_fallback")
+            self.assertTrue(cb_ledger.get("cartobot_3_present"))
+            self.assertEqual(cb_ledger.get("cartobot_3_status"), "present_as_extracted_sources")
+            self.assertTrue(cb_ledger.get("active_source3_import"))
             self.assertTrue(bool(cb_ledger.get("effective_source_hash")))
 
             # Idempotent second call
@@ -593,23 +618,52 @@ class KnowledgeAssimilationFixesTests(unittest.TestCase):
         finally:
             brain.db.close()
 
-    def test_10_dec26_cartobot_9139_delta_claims_and_source_ledger(self) -> None:
+    def test_10_source3_is_primary_and_legacy_only_claims_are_deactivated(self) -> None:
         cfg = BotConfig(db_path=self.db_path)
         brain = BotBrain(config=cfg, clock=self.mono, wall_clock=self.wall)
         try:
-            res = cb_imp.import_cartobot_bundle(brain.knowledge, observed_at_utc=self.wall())
-            self.assertFalse(res["cartobot_3_present"])
-            self.assertEqual(res["importer_version"], cb_imp.CARTOBOT_IMPORTER_VERSION)
-            claims = cb_imp.query_imported_cartobot_knowledge(brain.knowledge, limit=500)
-            keys = {((c.get("metadata") or {}).get("import_key")) for c in claims}
-            for expected_key in (
+            legacy = cb_imp.import_cartobot_bundle(
+                brain.knowledge,
+                bundle_path=cb_imp.DEFAULT_CARTOBOT_BUNDLE_PATH,
+                observed_at_utc=self.wall(),
+            )
+            self.assertFalse(legacy["active_source3_import"])
+            legacy_claims = cb_imp.query_imported_cartobot_knowledge(brain.knowledge, limit=1000)
+            legacy_keys = {((c.get("metadata") or {}).get("import_key")) for c in legacy_claims}
+            legacy_only = {
                 "cb_ast_stomach_potion_cap",
                 "cb_ast_gear_wear_and_numbered_repair",
                 "cb_ast_warmup_cramps_disambiguation",
                 "cb_ast_move_refusal_and_kill_answer",
                 "cb_world_daikomu_and_fillers_l80",
-            ):
-                self.assertIn(expected_key, keys)
+            }
+            self.assertTrue(legacy_only.issubset(legacy_keys))
+
+            current = cb_imp.import_cartobot_bundle(brain.knowledge, observed_at_utc=self.wall())
+            self.assertTrue(current["cartobot_3_present"])
+            self.assertTrue(current["active_source3_import"])
+            self.assertEqual(current["cartobot_3_status"], "present_as_extracted_sources")
+            self.assertEqual(current["importer_version"], cb_imp.CARTOBOT_IMPORTER_VERSION)
+
+            active_claims = cb_imp.query_imported_cartobot_knowledge(brain.knowledge, limit=1000)
+            active_keys = {((c.get("metadata") or {}).get("import_key")) for c in active_claims}
+            self.assertTrue(legacy_only.isdisjoint(active_keys))
+
+            rows = brain.db.conn.execute(
+                "SELECT active, verification_status, metadata_json FROM knowledge_claims "
+                "WHERE source_table = 'cartobot_source_bundle'"
+            ).fetchall()
+            legacy_rows = []
+            for row in rows:
+                try:
+                    meta = json.loads(row["metadata_json"] or "{}")
+                except Exception:
+                    meta = {}
+                if meta.get("import_key") == "cb_ast_gear_wear_and_numbered_repair":
+                    legacy_rows.append(row)
+            self.assertTrue(legacy_rows)
+            self.assertTrue(all(int(row["active"]) == 0 for row in legacy_rows))
+            self.assertTrue(all(str(row["verification_status"]) == "superseded" for row in legacy_rows))
         finally:
             brain.db.close()
 
