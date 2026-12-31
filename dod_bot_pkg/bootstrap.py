@@ -672,15 +672,32 @@ class BootstrapManager:
         if lines:
             collected_replies.append("\n".join(lines))
 
-        if self.is_smithy_room_match(title, text, exits) and "southwest" in exits:
+        if self.is_smithy_room_match(title, text, exits):
+            if "southwest" not in exits:
+                reason = f"route_mismatch:no_verified_southwest_exit_from_smithy (exits={sorted(exits)})"
+                self.db.upsert_bootstrap_step(
+                    "route_to_chest", "failed", reason=reason, reply_text="\n".join(collected_replies)[:500]
+                )
+                return {"step": "route_to_chest", "status": "failed", "reason": reason}
             ok_sw, sw_lines = await self._move_and_capture("southwest")
             if sw_lines:
                 collected_replies.append("\n".join(sw_lines))
-            if ok_sw:
+            if not ok_sw:
+                reason = "move_southwest_failed_from_smithy"
+                self.db.upsert_bootstrap_step(
+                    "route_to_chest", "failed", reason=reason, reply_text="\n".join(collected_replies)[:500]
+                )
+                return {"step": "route_to_chest", "status": "failed", "reason": reason}
+            r_key, title, text, exits = self._current_room_info(sw_lines)
+            if not title and not sw_lines:
+                sw_lines = await self._look_room_lines()
                 r_key, title, text, exits = self._current_room_info(sw_lines)
-                if not title and not sw_lines:
-                    sw_lines = await self._look_room_lines()
-                    r_key, title, text, exits = self._current_room_info(sw_lines)
+            if not self.is_chest_room_match(title, text, exits):
+                reason = f"route_mismatch_after_southwest_from_smithy:got='{title}'"
+                self.db.upsert_bootstrap_step(
+                    "route_to_chest", "failed", reason=reason, reply_text="\n".join(collected_replies)[:500]
+                )
+                return {"step": "route_to_chest", "status": "failed", "reason": reason}
 
         # Expected starter path: Magical Room -> ne -> Avatar of Hilorex -> ne -> Chest (#1731)
         for hop in range(2):
@@ -696,8 +713,8 @@ class BootstrapManager:
                 except FailedActionError:
                     pass
 
-            if exits and "northeast" not in exits:
-                reason = f"route_mismatch:no_northeast_exit_from:{title or 'unknown'} (exits={sorted(exits)})"
+            if "northeast" not in exits:
+                reason = f"route_mismatch:no_verified_northeast_exit_from:{title or 'unknown'} (exits={sorted(exits)})"
                 self.db.upsert_bootstrap_step(
                     "route_to_chest", "failed", reason=reason, reply_text="\n".join(collected_replies)[:500]
                 )
@@ -803,8 +820,8 @@ class BootstrapManager:
                 return {"step": "move_to_smithy", "status": "failed", "reason": reason}
 
         if not self.is_smithy_room_match(title, text, exits):
-            if exits and "northeast" not in exits:
-                reason = f"smithy_route_mismatch:no_northeast_exit (exits={sorted(exits)})"
+            if "northeast" not in exits:
+                reason = f"smithy_route_mismatch:no_verified_northeast_exit (exits={sorted(exits)})"
                 self.db.upsert_bootstrap_step("move_to_smithy", "failed", reason=reason)
                 return {"step": "move_to_smithy", "status": "failed", "reason": reason}
             ok_m, m_lines = await self._move_and_capture("northeast")
@@ -894,6 +911,53 @@ class BootstrapManager:
 
         return None
 
+    def _fresh_inventory_counts(self, lines: Optional[list[str]]) -> Optional[Counter[str]]:
+        """Return counts only from a clearly framed, non-desynchronized inventory response."""
+        if self.equipment is None or not lines:
+            return None
+        cleaned = [strip_ansi(str(line)).strip() for line in lines if strip_ansi(str(line)).strip()]
+        if not cleaned:
+            return None
+        lows = [line.lower() for line in cleaned]
+        has_header = any(
+            low.startswith("you are carrying")
+            or re.search(r"\bcarrying\s*(?:\(\s*\d+\s*/|\s+\d+\s*/)", low)
+            for low in lows
+        )
+        if not has_header:
+            return None
+
+        prior = self.db.get_inventory_snapshot()
+        item_lines: list[str] = []
+        for low in lows:
+            if (
+                low.startswith("you are carrying")
+                or re.search(r"\bcarrying\s*(?:\(\s*\d+\s*/|\s+\d+\s*/)", low)
+                or re.search(r"\bweight\s*:", low)
+                or low in ("nothing", "nothing at all", "(empty)", "empty")
+            ):
+                continue
+            item_lines.append(low)
+        if any(line in ("ok", "ok.", "done") for line in item_lines):
+            return None
+
+        explicit_empty = any(
+            ("nothing" in low and ("carrying" in low or low in ("nothing", "nothing at all")))
+            or low in ("(empty)", "empty")
+            for low in lows
+        )
+        explicit_zero = any(
+            re.search(r"\bcarrying\s*(?:\(\s*0\s*/|\s+0\s*/)", low)
+            for low in lows
+        )
+        if not item_lines and prior and not (explicit_empty or explicit_zero):
+            return None
+        if self.equipment.is_false_empty_inventory_sync(cleaned, prior_snapshot=prior):
+            return None
+
+        snapshot = self.equipment.parse_inventory_output(cleaned)
+        return Counter(str(item.get("name") or "") for item in snapshot.items if item.get("name"))
+
     async def _step_starter_smithy(self) -> dict[str, Any]:
         r_key, title, text, exits = self._current_room_info()
         if not self.is_smithy_room_match(title, text, exits):
@@ -915,15 +979,18 @@ class BootstrapManager:
             self.db.upsert_bootstrap_step("starter_smithy", "done", reason=summary, detail={"weapon_name": w_name, "wielded": True})
             return {"step": "starter_smithy", "status": "done", "summary": summary}
 
-        # Capture inventory baseline BEFORE talking to Gurg
-        before_counts: Counter[str] = Counter()
+        # Capture a fresh, well-framed inventory baseline BEFORE asking for a weapon.
+        before_counts: Optional[Counter[str]] = None
         try:
             ires0 = await self.gate.send("inventory", cooldown_key="bootstrap:smithy:inv_before", respect_cooldown=False)
-            if ires0.outcome == "ok" and ires0.lines:
-                snap0 = self.equipment.parse_inventory_output(ires0.lines)
-                before_counts = Counter(it["name"] for it in snap0.items)
+            if ires0.outcome == "ok":
+                before_counts = self._fresh_inventory_counts(ires0.lines)
         except FailedActionError:
             pass
+        if before_counts is None:
+            reason = "inventory_baseline_unavailable_before_weapon_request"
+            self.db.upsert_bootstrap_step("starter_smithy", "failed", reason=reason)
+            return {"step": "starter_smithy", "status": "failed", "reason": reason}
 
         all_replies: list[str] = []
         gained_weapon: Optional[str] = None
@@ -956,23 +1023,38 @@ class BootstrapManager:
             except FailedActionError as exc:
                 all_replies.append(f"failed:{exc}")
 
-            # Judge success STRICTLY by inventory change
+            # Judge success STRICTLY by a fresh inventory delta. If reconciliation
+            # is unavailable or an unexpected item moved, never repeat the request.
+            after_counts: Optional[Counter[str]] = None
             try:
                 ires1 = await self.gate.send(
                     "inventory",
                     cooldown_key=f"bootstrap:smithy:inv_after:{attempt}",
                     respect_cooldown=False,
                 )
-                if ires1.outcome == "ok" and ires1.lines:
-                    snap1 = self.equipment.parse_inventory_output(ires1.lines)
-                    after_counts = Counter(it["name"] for it in snap1.items)
-                    delta = after_counts - before_counts
-                    if delta:
-                        gained_weapon = self._select_weapon_from_delta(delta)
-                        if gained_weapon:
-                            break
+                if ires1.outcome == "ok":
+                    after_counts = self._fresh_inventory_counts(ires1.lines)
             except FailedActionError:
                 pass
+            if after_counts is None:
+                reason = "inventory_reconciliation_unavailable_after_weapon_request"
+                self.db.upsert_bootstrap_step(
+                    "starter_smithy", "failed", reason=reason,
+                    reply_text="\n".join(all_replies)[:600],
+                )
+                return {"step": "starter_smithy", "status": "failed", "reason": reason}
+            delta = after_counts - before_counts
+            if delta:
+                gained_weapon = self._select_weapon_from_delta(delta)
+                if gained_weapon:
+                    break
+                reason = "unexpected_inventory_change_after_weapon_request"
+                self.db.upsert_bootstrap_step(
+                    "starter_smithy", "failed", reason=reason,
+                    reply_text="\n".join(all_replies)[:600],
+                    detail={"inventory_delta": list(delta.elements())},
+                )
+                return {"step": "starter_smithy", "status": "failed", "reason": reason}
 
             # Check Gurg's reply for a follow-up quoted / "say <phrase>" instruction and say it once
             followup_info: Optional[dict[str, str]] = None
@@ -1014,36 +1096,50 @@ class BootstrapManager:
                     except FailedActionError as exc:
                         all_replies.append(f"followup_failed:{exc}")
 
+                    after_counts2: Optional[Counter[str]] = None
                     try:
                         ires2 = await self.gate.send(
                             "inventory",
                             cooldown_key=f"bootstrap:smithy:inv_followup:{attempt}",
                             respect_cooldown=False,
                         )
-                        if ires2.outcome == "ok" and ires2.lines:
-                            snap2 = self.equipment.parse_inventory_output(ires2.lines)
-                            after_counts2 = Counter(it["name"] for it in snap2.items)
-                            delta2 = after_counts2 - before_counts
-                            if delta2:
-                                gained_weapon = self._select_weapon_from_delta(delta2)
-                                if gained_weapon:
-                                    self.db.mark_npc_instruction_outcome(
-                                        npc=npc_name,
-                                        phrase=phrase,
-                                        context="starter_flow",
-                                        used=True,
-                                        outcome="weapon_granted",
-                                    )
-                                    break
+                        if ires2.outcome == "ok":
+                            after_counts2 = self._fresh_inventory_counts(ires2.lines)
+                    except FailedActionError:
+                        pass
+                    if after_counts2 is None:
+                        reason = "inventory_reconciliation_unavailable_after_followup"
+                        self.db.upsert_bootstrap_step(
+                            "starter_smithy", "failed", reason=reason,
+                            reply_text="\n".join(all_replies)[:600],
+                        )
+                        return {"step": "starter_smithy", "status": "failed", "reason": reason}
+                    delta2 = after_counts2 - before_counts
+                    if delta2:
+                        gained_weapon = self._select_weapon_from_delta(delta2)
+                        if gained_weapon:
                             self.db.mark_npc_instruction_outcome(
                                 npc=npc_name,
                                 phrase=phrase,
                                 context="starter_flow",
                                 used=True,
-                                outcome="no_inventory_change",
+                                outcome="weapon_granted",
                             )
-                    except FailedActionError:
-                        pass
+                            break
+                        reason = "unexpected_inventory_change_after_followup"
+                        self.db.upsert_bootstrap_step(
+                            "starter_smithy", "failed", reason=reason,
+                            reply_text="\n".join(all_replies)[:600],
+                            detail={"inventory_delta": list(delta2.elements())},
+                        )
+                        return {"step": "starter_smithy", "status": "failed", "reason": reason}
+                    self.db.mark_npc_instruction_outcome(
+                        npc=npc_name,
+                        phrase=phrase,
+                        context="starter_flow",
+                        used=True,
+                        outcome="no_inventory_change",
+                    )
 
         if not gained_weapon:
             reason = "no_new_weapon_in_inventory_after_3_attempts"
@@ -1058,6 +1154,7 @@ class BootstrapManager:
         # Wield and verify via `equipment`
         cands = self.equipment.derive_keyword_candidates(gained_weapon, max_candidates=3)
         wielded_msg_ok = False
+        wielded_keyword: Optional[str] = None
         wield_replies: list[str] = []
         exam_lines: list[str] = []
         wield_refusal_tokens = (
@@ -1088,6 +1185,7 @@ class BootstrapManager:
                     and ("wield" in w_low or "hold" in w_low or "grab" in w_low)
                 ):
                     wielded_msg_ok = True
+                    wielded_keyword = kw
                     break
             except FailedActionError:
                 continue
@@ -1110,9 +1208,12 @@ class BootstrapManager:
 
         wielded = bool(eq_verified or (wielded_msg_ok and not eq_output_seen))
 
+        # Keep the exact keyword the server accepted; earlier candidates may have been rejected.
+        active_keyword = wielded_keyword or cands[0]
+
         # Inspect weapon for type before checking `help` for skill
         try:
-            exres = await self.gate.send(f"examine {cands[0]}", cooldown_key=f"bootstrap:smithy:exam:{cands[0]}", respect_cooldown=False)
+            exres = await self.gate.send(f"examine {active_keyword}", cooldown_key=f"bootstrap:smithy:exam:{active_keyword}", respect_cooldown=False)
             if exres.outcome == "ok" and exres.lines:
                 exam_lines = [strip_ansi(l).strip() for l in exres.lines if strip_ansi(l).strip()]
         except FailedActionError:
@@ -1131,13 +1232,13 @@ class BootstrapManager:
             increment_seen=True,
         )
         if not self.equipment.is_identify_capable():
-            self.db.enqueue_identify_item(item_key, gained_weapon, cands[0], source="Gurg")
+            self.db.enqueue_identify_item(item_key, gained_weapon, active_keyword, source="Gurg")
         if wielded:
             self.db.upsert_equipped_gear(
                 slot="wield",
                 item_key=item_key,
                 item_name=gained_weapon,
-                keyword=cands[0],
+                keyword=active_keyword,
                 score=1.0,
             )
 
