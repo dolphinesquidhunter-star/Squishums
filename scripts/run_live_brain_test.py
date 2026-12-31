@@ -504,6 +504,7 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
                 max_idle_seconds=args.max_idle_seconds,
                 max_commands=args.max_commands,
                 max_deaths=args.max_deaths,
+                poll_interval=args.poll_interval,
             )
         else:
             report["level_progression"] = {
@@ -762,6 +763,7 @@ def main() -> int:
     parser.add_argument("--max-commands", type=int, default=180)
     parser.add_argument("--max-total-commands", type=int, default=240)
     parser.add_argument("--max-deaths", type=int, default=0)
+    parser.add_argument("--poll-interval", type=float, default=1.0)
     parser.add_argument("--crawl-after-target", action="store_true")
     args = parser.parse_args()
     report = asyncio.run(run(args))
