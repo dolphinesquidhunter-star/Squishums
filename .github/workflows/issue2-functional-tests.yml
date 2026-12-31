@@ -48,6 +48,7 @@ on:
       - project_knowledge/CARTOBOT_INTEGRATION_NOTES.md
       - tests/test_config.py
       - tests/test_persistent_knowledge.py
+      - tests/test_phase2a_combat_intelligence.py
       - tests/test_planner_historical_vendor_context.py
       - tests/test_brain.py
       - tests/test_unified_knowledge_and_remort.py
@@ -94,6 +95,7 @@ on:
       - tests/test_repository_index_runtime_adapter.py
       - tests/test_config.py
       - tests/test_persistent_knowledge.py
+      - tests/test_phase2a_combat_intelligence.py
       - tests/test_planner_historical_vendor_context.py
       - tests/test_brain.py
       - tests/test_equipment.py
