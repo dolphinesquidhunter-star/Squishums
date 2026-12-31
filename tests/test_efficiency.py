@@ -123,6 +123,16 @@ class TestEfficiencyPart1(unittest.TestCase):
         self.assertTrue(self.db.is_mob_zero_xp("a test wisp", 10))
         self.assertFalse(self.db.is_mob_zero_xp("a ranger-only wisp", 10))
         self.assertTrue(manager.is_mob_killtrack_exhausted("a test rat"))
+        self.db.set_class_kv("bottleneck_levels", [10, 11])
+        self.db.set_class_kv("recommended_hunting_area", "Warrior Vale")
+        self.db.set_class_kv("top_time_sinks_actions", [{"action": "travel"}])
+        self.db.update_character_vitals(char_name="Alden", class_name="Ranger", level=10)
+        self.assertIsNone(self.db.get_class_kv("bottleneck_levels"))
+        self.assertIsNone(self.db.get_class_kv("recommended_hunting_area"))
+        self.assertIsNone(self.db.get_class_kv("top_time_sinks_actions"))
+        self.db.set_class_kv("bottleneck_levels", [1])
+        self.db.update_character_vitals(char_name="Alden", class_name="Warrior", level=10)
+        self.assertEqual(self.db.get_class_kv("bottleneck_levels"), [10, 11])
 
     def test_hunting_xp_evaluation_uses_only_active_character_class_and_level(self) -> None:
         async def transport(_cmd: str) -> list[str]:
