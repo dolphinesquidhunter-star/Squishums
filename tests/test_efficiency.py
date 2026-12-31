@@ -12,6 +12,7 @@ from dod_bot_pkg.config import BotConfig
 from dod_bot_pkg.crawler import MasterCrawler
 from dod_bot_pkg.db import BotDatabase
 from dod_bot_pkg.learning import LearningEngine
+from dod_bot_pkg.hunting import HuntingManager
 from dod_bot_pkg.mapper import WorldMapper
 from dod_bot_pkg.survival import SurvivalPlanner
 
@@ -101,6 +102,28 @@ class TestEfficiencyPart1(unittest.TestCase):
         self.assertFalse(by_mob["a delayed rat"]["repeat_penalized"])
         self.assertEqual(by_mob["a delayed rat"]["travel_share_sec"], 30.0)
         self.assertNotIn("a noxp wisp", by_mob)
+
+    def test_hunting_xp_evaluation_uses_only_active_character_class_and_level(self) -> None:
+        async def transport(_cmd: str) -> list[str]:
+            return []
+
+        room = self.db.upsert_room(4300, "XP Isolation Field", "Vale", visited=True)
+        self.db.update_character_vitals(
+            char_name="Alden", class_name="Warrior", level=10,
+            room_area="Vale", room_key=room,
+        )
+        self.db.record_kill("a test rat", room, 4300, "Vale", xp_gained=900, time_to_kill_sec=10.0)
+        manager = HuntingManager(self.db, CommandGate(self.db, transport, clock=self.clock))
+        warrior_value = manager.evaluate_mob_value("a test rat")
+        self.assertEqual(warrior_value["xp_source"], "measured")
+        self.assertEqual(warrior_value["measured_xp_per_min"], 5400.0)
+
+        # Same character, remorted into a new class at the same level.
+        self.db.update_character_vitals(char_name="Alden", class_name="Ranger", level=10)
+        ranger_value = manager.evaluate_mob_value("a test rat")
+        self.assertEqual(ranger_value["xp_source"], "untested")
+        self.assertIsNone(ranger_value["measured_xp_per_min"])
+        self.assertIsNone(ranger_value["estimated_xp_per_min"])
 
     def test_kill_xp_perf_and_zero_xp_memory_are_isolated_per_character(self) -> None:
         room = self.db.upsert_room(4200, "Character Test Field", "Vale", visited=True)
