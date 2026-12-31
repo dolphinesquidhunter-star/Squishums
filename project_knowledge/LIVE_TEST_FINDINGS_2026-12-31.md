@@ -174,3 +174,22 @@ The latest exhaustive validation run on the main diagnostic branch (#93 / `52912
 - Database integrity: prior isolated live DB passed integrity and FK checks; repeat on the current completed run.
 - Fully cohesive autonomous play: **OPEN — do not mark Issue #2 or autonomous-play acceptance complete yet**.
 
+
+
+## LIVE-018 — Mandatory return to Avatar before leaving the starter sanctuary
+
+**User-defined gameplay requirement (2026-12-31):** After collecting and verifying armor, the character must reach Gurg in the Smithy, ask for a starter weapon, acquire it, wield it, and confirm the authoritative `equipment` output. The character must then backtrack from the Smithy southwest to the renewable chest room and southwest again to the named Avatar of Hilorex. Only after that room is confirmed should bootstrap finalize and normal leveling begin. From the Avatar, the bot must use the exit actually reported by the room (the existing test fixture names it `north`, colloquially the upward exit), then continue west into the mob-bearing western wing; it must search/consider the local mobs, select a safe level-appropriate target, and fight only after leaving the protected sanctuary.
+
+**Source gap found:** The prior bootstrap ended directly after Gurg/recall/practice and marked `bootstrap_done` without an explicit return to the Avatar. Normal hunting could then start from the Smithy and rely on whatever partial map edges happened to be present. This did not encode the user's required, deterministic starter departure.
+
+**Repair:** Added a resumable `return_to_avatar` bootstrap step immediately after `starter_smithy`. It accepts only the named Avatar room, moves southwest from a verified Smithy to a verified chest room, then southwest to a verified Avatar, and records both moves and the final room. Bootstrap finalization now requires this step and rechecks that the current room is still the Avatar. The step is available to `should_run()` for a geared low-level character, so the bootstrap cannot silently stop between Gurg and the return route.
+
+**Regression fixture:** Expanded the end-to-end starter progression fixture to include Avatar -> north/upward exit -> Outer Courtyard -> west -> Western Wing with an orc thief. It asserts weapon wield occurs before the two southwest backtrack moves, that the return step ends at Avatar, then north precedes west and west precedes the first kill. The prior independent autonomous hunting pipeline test also enforces no attacks in the safe room and navigation via north then west.
+
+**Commits on `diagnostics/chest-timeout-repair-20261231`:**
+- `b61b28a851fa821bed240d7f2450e5ade347157d` — add return-to-Avatar bootstrap step.
+- `fbe7e85748ba14930d2cf134548dbb293a60018b` — require Avatar verification during finalization.
+- `5f9a01f8e4de453365ac037778eb82527b32bb1c` — extend starter progression fixture to verify southwest/southwest/north/west and hunt.
+- `8473962ee075b2cf6c8e5a9249d72db7fcef0dfe` — handle resuming from the chest by stopping as soon as Avatar is verified.
+
+**Status:** Implemented with regression coverage committed; automated execution and live Testi verification are pending. The current live run #96 checked out the earlier `8bee052` commit and therefore does not contain this new return step. The next serialized live run must be on this repair branch/head and show the actual room names/exits, backtrack commands, Avatar arrival, upward exit, westward movement, mob discovery, and first successful kill. Do not count a simulated fixture as live proof.
