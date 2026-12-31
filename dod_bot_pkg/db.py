@@ -9719,6 +9719,13 @@ class BotDatabase:
         ).fetchone()
         if not exists:
             return None
+        baseline_columns = {
+            r["name"] for r in self.conn.execute(
+                "PRAGMA table_info(mob_xp_baselines_by_character_class)"
+            ).fetchall()
+        }
+        if not {"mob_name", "char_key", "class_key", "player_level", "avg_xp", "samples"}.issubset(baseline_columns):
+            return None
         row = self.conn.execute(
             """SELECT avg_xp, samples, updated_at FROM mob_xp_baselines_by_character_class
                WHERE LOWER(mob_name) = LOWER(?) AND char_key = ? AND class_key = ? AND player_level = ?""",
