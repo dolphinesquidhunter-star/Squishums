@@ -644,6 +644,11 @@ class TestMultiStepQuestPersistenceAndRiddles(unittest.IsolatedAsyncioTestCase):
                     "Elder Bram says, 'Thank you!'",
                     "You have completed the quest! Reward: 500 xp and 10 quest points.",
                 ]
+            if cmd == "give token bram":
+                return [
+                    "You give a small token to Elder Bram.",
+                    "Elder Bram says, 'Thank you!'",
+                ]
             return ["Ok."]
 
         gate = CommandGate(self.db, transport, clock=self.clock)
@@ -691,6 +696,40 @@ class TestMultiStepQuestPersistenceAndRiddles(unittest.IsolatedAsyncioTestCase):
             q_done = reloaded_db.get_quest("Trial of the Shrine")
             assert q_done is not None
             self.assertEqual(q_done["status"], "completed")
+
+            # A generic give/thank-you acknowledgement must not certify a quest turn-in.
+            reloaded_db.upsert_quest_record(
+                name="Unconfirmed Shrine Turn-in",
+                raw_line="Return a small token to Elder Bram",
+                status="pending",
+                objective_type="item",
+                target_item="token",
+                target_npc="Elder Bram",
+                target_area="Misty Woods",
+                quest_type="fetch_item",
+                source_type="clerk",
+                giver_room_key=r_clerk,
+                requirements={
+                    "quest_type": "fetch_item",
+                    "target_item": "token",
+                    "target_area": "Misty Woods",
+                    "return_npc": "Elder Bram",
+                    "requires_turn_in": True,
+                },
+                steps=[{"step": "turn_in", "npc": "Elder Bram", "item": "token", "done": False}],
+                current_step_index=0,
+            )
+            res_unc = await qm2.run_quest_step(
+                target_quest="Unconfirmed Shrine Turn-in",
+                mapper=mapper2,
+            )
+            self.assertTrue(res_unc["executed"])
+            self.assertFalse(res_unc["completed"])
+            self.assertTrue(res_unc["needs_review"])
+            q_unc = reloaded_db.get_quest("Unconfirmed Shrine Turn-in")
+            assert q_unc is not None
+            self.assertEqual(q_unc["status"], "needs_review")
+            self.assertIn("give token bram", sent_cmds)
 
             # Unknown riddle with no known answer marks needs_review
             reloaded_db.upsert_quest_record(
