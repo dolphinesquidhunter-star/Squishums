@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       run_readonly_inspection:
-        description: "Authenticate and run read-only score/look/where/quests/exits inspection when secrets are configured"
+        description: "Authenticate and run read-only score/look/where/quests/exits/affected/commands/areas inspection when secrets are configured"
         required: true
         type: boolean
         default: true
