@@ -2889,6 +2889,9 @@ class SurvivalPlanner:
                     if not bres or bres.outcome != "ok" or SHOP_BUY_REFUSE_RE.search(joined_buy):
                         failed[need] = (bres.failure_reason or bres.outcome) if bres else "buy_unconfirmed"
                         continue
+                    # The shop has confirmed the purchase; debit immediately even if
+                    # the subsequent drink attempt fails or is refused.
+                    self._debit_resupply_purchase(dest.get("price"), str(dest.get("currency") or "gold"))
                     dcmd = f"drink {kw}"
                     commands_tried.append(dcmd)
                     try:

@@ -389,6 +389,42 @@ class TestRemoteResupplyPurchaseConfirmation(unittest.TestCase):
         self.db.close()
         self.tmp.cleanup()
 
+    def test_remote_water_shop_purchase_debits_only_after_explicit_confirmation(self) -> None:
+        sent: list[str] = []
+        destinations = {
+            "water": {
+                "kind": "shop", "room_key": self.room_key,
+                "keyword": "waterskin", "item_name": "waterskin",
+                "price": 5, "currency": "copper",
+            }
+        }
+
+        async def transport(cmd: str) -> list[str]:
+            sent.append(cmd)
+            if cmd == "buy waterskin":
+                return ["You buy a waterskin."]
+            if cmd == "drink waterskin":
+                return ["You drink from your waterskin."]
+            return ["Ok."]
+
+        gate = CommandGate(self.db, transport, clock=self.clock)
+        planner = SurvivalPlanner(self.db, gate, clock=self.clock)
+        planner.find_nearest_resupply_destination = lambda need: destinations[need]
+
+        async def travel(room_key: str, *, mapper: object = None, commands_tried: list[str]) -> tuple[bool, bool]:
+            return True, False
+
+        planner._travel_to_room_safe = travel
+        before_copper = int(self.db.get_character_state().get("total_copper") or 0)
+        result = asyncio.run(
+            planner.resupply_remote_needs(["water"], return_to_origin=False)
+        )
+
+        self.assertEqual(result["satisfied"], ["water"])
+        self.assertEqual(result["failed"], {})
+        self.assertEqual(int(self.db.get_character_state().get("total_copper") or 0), before_copper - 5)
+        self.assertEqual(sent, ["buy waterskin", "drink waterskin"])
+
     def test_remote_shop_resupply_does_not_debit_or_create_stock_on_ambiguous_ok(self) -> None:
         sent: list[str] = []
         destinations = {
