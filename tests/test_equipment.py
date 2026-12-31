@@ -665,6 +665,21 @@ class TestEquipmentManager(unittest.TestCase):
         self.assertEqual(result["reason"], "unconfirmed_buy_response")
         self.assertEqual(self.db.get_character_state()["total_copper"], 10_000)
 
+    def test_shop_buy_rejects_receipt_for_requested_item(self) -> None:
+        async def transport(cmd: str) -> list[str]:
+            return ["The shopkeeper hands you a receipt for a sturdy leather backpack."]
+
+        self.db.update_character_vitals(total_copper=10_000)
+        gate = CommandGate(self.db, transport, clock=self.clock)
+        eq = EquipmentManager(self.db, gate, SurvivalPlanner(self.db, gate, clock=self.clock))
+        result = asyncio.run(eq.buy_shop_item_guarded(
+            "test-shop", "a sturdy leather backpack", "backpack",
+            expected_price=50, currency="gold",
+        ))
+        self.assertFalse(result["bought"])
+        self.assertEqual(result["reason"], "unconfirmed_buy_response")
+        self.assertEqual(self.db.get_character_state()["total_copper"], 10_000)
+
     def test_shopkeeper_handing_requested_item_confirms_purchase(self) -> None:
         async def transport(cmd: str) -> list[str]:
             return ["The shopkeeper hands you a sturdy leather backpack."]
