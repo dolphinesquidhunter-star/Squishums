@@ -504,14 +504,23 @@ class HuntingManager:
         has_encounters = bool(profile.get("has_encounter_records"))
         comp = profile["comparable"]
 
-        kh_rows = self.db.conn.execute(
-            """
-            SELECT xp_gained, time_to_kill_sec FROM kill_history
-            WHERE LOWER(mob_name) IN (LOWER(?), LOWER(?))
-            ORDER BY id DESC LIMIT 20
-            """,
-            (clean, bare),
-        ).fetchall()
+        char_name = str(st.get("char_name") or "").strip().lower()
+        class_name = str(st.get("class_name") or "").strip().lower()
+        kh_rows = []
+        if char_name and class_name and st_lvl is not None:
+            columns = {
+                row["name"] for row in self.db.conn.execute("PRAGMA table_info(kill_history)").fetchall()
+            }
+            if {"char_key", "class_key", "player_level"}.issubset(columns):
+                kh_rows = self.db.conn.execute(
+                    """
+                    SELECT xp_gained, time_to_kill_sec FROM kill_history
+                    WHERE LOWER(mob_name) IN (LOWER(?), LOWER(?))
+                      AND char_key = ? AND class_key = ? AND player_level = ?
+                    ORDER BY id DESC LIMIT 20
+                    """,
+                    (clean, bare, char_name, class_name, st_lvl),
+                ).fetchall()
 
         xp_source = "untested"
         measured_xp_per_min: Optional[float] = None
@@ -557,11 +566,11 @@ class HuntingManager:
             if has_encounters and comp.get("avg_xp") is not None:
                 est_xp_val = float(comp["avg_xp"])
             else:
-                base = self.db.conn.execute(
-                    "SELECT avg_xp FROM mob_xp_baselines WHERE LOWER(mob_name) IN (LOWER(?), LOWER(?))",
-                    (clean, bare),
-                ).fetchone()
-                if base and float(base["avg_xp"] or 0) > 0:
+                base = (
+                    self.db.get_character_class_xp_baseline(clean, player_state=st)
+                    or self.db.get_character_class_xp_baseline(bare, player_state=st)
+                )
+                if base and float(base.get("avg_xp") or 0) > 0:
                     est_xp_val = float(base["avg_xp"])
             if est_xp_val is not None and est_xp_val > 0:
                 xp_source = "estimated_baseline"
