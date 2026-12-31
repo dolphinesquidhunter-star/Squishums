@@ -1909,6 +1909,11 @@ class BotOrchestrator:
                         cooldown_key=f"equipment:buy:{kw}",
                     )
                     if buy_out.get("bought"):
+                        if buy_out.get("wallet_reconciliation_required") and self.supplies is not None:
+                            refresh_score = getattr(self.supplies, "ensure_score_stats", None)
+                            if callable(refresh_score):
+                                wallet_updates = await refresh_score(force=True)
+                                buy_out["wallet_reconciled"] = "total_copper" in wallet_updates
                         id_res = await self.equipment.identify_item(kw, item_name_hint=item_name)
                         eq_target = id_res.get("item_key") or item_name
                         eq_res = await self.equipment.equip_if_upgrade(
