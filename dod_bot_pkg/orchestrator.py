@@ -985,11 +985,45 @@ class BotOrchestrator:
             self.db.set_kv("active_hunt_target", None)
             self.db.set_kv("active_hunt_keyword", None)
 
-        loot_res = await self.equipment.pickup_and_identify_loot(
-            item_name,
-            mob_name=mob_name,
-            room_key=dest_room or player_state.get("room_key"),
-        )
+        # Only a finalized victory for this target establishes that a corpse
+        # exists. A mob name alone is not proof that the item is on a corpse;
+        # however, after this confirmed kill, the first pickup should try the
+        # corpse before falling back to the room floor.
+        victory_info = getattr(self.combat, "last_victory_info", None)
+        victory_mob = str(victory_info.get("mob_name") or "").strip() if isinstance(victory_info, dict) else ""
+        clean_victory_mob = clean_mob_name_from_presence(victory_mob) if victory_mob else ""
+        if not clean_victory_mob or clean_victory_mob.lower() != clean_mob.lower():
+            loot_res = {
+                "picked_up": False,
+                "identified": False,
+                "reason": "mob_kill_not_confirmed",
+            }
+        else:
+            loot_entries = victory_info.get("loot_items") or []
+            target_kw = self.equipment.derive_item_keyword(item_name).lower()
+            target_tokens = {
+                token for token in re.findall(r"[a-z0-9]+", item_name.lower())
+                if token not in {"a", "an", "the", "some", "of", "and"}
+            }
+            observed_target = None
+            for entry in loot_entries:
+                if not isinstance(entry, dict):
+                    continue
+                observed_name = str(entry.get("name") or "").lower()
+                observed_tokens = set(re.findall(r"[a-z0-9]+", observed_name))
+                if (target_kw and target_kw in observed_tokens) or (
+                    target_tokens and target_tokens.issubset(observed_tokens)
+                ):
+                    observed_target = entry
+                    break
+            already_in_inventory = bool(observed_target and observed_target.get("in_inventory"))
+            loot_res = await self.equipment.pickup_and_identify_loot(
+                item_name,
+                mob_name=mob_name,
+                room_key=dest_room or player_state.get("room_key"),
+                already_in_inventory=already_in_inventory,
+                from_corpse=not already_in_inventory,
+            )
         eq_res = None
         if loot_res.get("picked_up") and loot_res.get("identified"):
             kw = self.equipment.derive_item_keyword(item_name)
