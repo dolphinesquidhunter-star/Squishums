@@ -99,3 +99,78 @@ The live workflow had duplicate `paths:` keys under `pull_request`. GitHub recor
 **Action:** A new commit to this branch records this event and triggers a fresh live workflow attempt. The next run must be inspected for job assignment, successful Testi authentication, command transcript, starter-chest pickup/wear results, smithy progression, and autonomous-loop execution. No live pass is claimed until those artifacts are inspected.
 
 **Status:** RE-LAUNCH TRIGGERED; live execution pending.
+
+
+---
+
+## LIVE checkpoint — 2026-12-31: starter armor progress, repairs, and remaining blockers
+
+This checkpoint supersedes the earlier “pending” notes where the later commits or runs below provide newer evidence. It deliberately separates operator-visible observations, artifact-backed live facts, source repairs, and automated test status.
+
+### Current live run and observed progress
+
+- Current live run at checkpoint creation: [Actions run #96 / 52912486025](https://github.com/dolphinesquidhunter-star/Squishums/actions/runs/52912486025), commit `8bee052175025fa295e7d8eb8a896af4108eb4b9`.
+- Job `163813152825` had completed checkout and Python setup and was still inside `Run BotBrain Telnet live diagnostic`. No report artifact had been published at the last status poll.
+- **Operator-visible observation:** the user reports that Testi now appears to be retrieving and equipping armor. This is meaningful progress and is recorded as an operator-observed live signal, not yet as artifact-verified equipment state. Upgrade this finding only after the live report/SQLite artifact confirms the MUD's equipment listing, persisted equipment slots, and inventory delta.
+- The current #96 checkout predates the 180-second starter-chest timeout repair described below. Do not assume that run includes that repair.
+
+### Prior live failure evidence
+
+[Earlier live run #45 / 52905195008](https://github.com/dolphinesquidhunter-star/Squishums/actions/runs/52905195008) ran on stale commit `12500cc87fdfb4fb1d6410592edcc5657f55ef9a`. Its second attempt was eventually cancelled to release the exclusive character-session lock; the available artifact `18307580861` is from an earlier attempt, not the cancelled second attempt.
+
+The recovered earlier live evidence recorded Testi at level 2, 2,000/4,000 XP, room 1730, 38/38 HP, 106/106 mana, and 110/110 movement. The transcript contained some successful pickup/wear replies, including leather gloves and a medallion, but the stored final character/equipment state did not retain the expected full starter loadout. It also contained malformed stack-handling actions such as `get (5) chest` and `wear (5)`. Those are stale-code observations; the suffix-count parser repair below addresses that specific parsing defect.
+
+### Repairs now present on this checkpoint branch
+
+The repair branch is `diagnostics/chest-timeout-repair-20261231`, based on the single-session workflow changes at `8bee052`. Its current validation head at checkpoint time is `2271148f1b2a15f5d2ccb007d029c52fa0c45db6`.
+
+| Repair | Implementation / commit | Current verification |
+|---|---|---|
+| Parse stack suffixes such as `leather leggings (5)` as count=5 plus canonical item name, not as part of the keyword. | `c69d70b` and parser regression `67c03b4`. | Regression committed; full CI result still required. |
+| Treat the starter chest as renewable; completing a stock inspection sets `starter_chest_processed` and unlocks smithy progression without waiting for an empty chest. | `3423703`, regression `309c5aa`, ledger `c352bc0`. | Source and regression committed; live progression still required. |
+| Replace stale starter identify stat rows rather than allowing contradictory AC/stat values to coexist. | `619aa90`, regression `3807ac8`. | Source and regression committed; full CI result still required. |
+| Start BotBrain gameplay before the unrestricted HLIST crawl, then defer the bulk crawl until after the gameplay window. | `8d3ee52`. | Present in #96 checkout; #96 artifact still pending. |
+| Reconcile room title/area from an explicitly observed Academy room description when the prompt/map parser has not produced a usable title. The existing VNUM is preserved rather than fabricated. | `7eec0a4`. | Source committed; live bootstrap recognition still needs artifact verification. |
+| Verify Gurg weapon wield attempts using the authoritative `equipment` listing even when the wield command is classified as a refusal. | `637681c`. | Source committed; requires regression/full-suite and live verification. |
+| Deduplicate starter-weapon records by character, class, and weapon name when bootstrap and equipment reconciliation observe the same weapon. | `f7df2de`. | Source committed; requires regression/full-suite verification. |
+| Give the 13-item chest routine enough time under the live runner's enforced two-second command spacing. The old 45-second timeout was demonstrably too short: 13 GETs plus 13 WEARs alone require more than 50 seconds, before look/equipment verification and keyword fallbacks. | `90a55428` changes `starter_chest` timeout to at least 180 seconds; `72eb9cf` adds a timeout regression assertion; `2271148` enables exhaustive validation on this branch. | Validation run #94 is queued; no pass claimed yet. |
+| Prevent review/pull-request workflow events from opening competing live MUD sessions; let the newest pushed live run supersede an older stale one. | `8bee052` updates live workflow triggers/concurrency. | #45 was released and #96 started. Continue enforcing one live character session at a time. |
+
+The latest checkpoint branch commits are:
+- `90a55428f521afaf1f84e582b125e9a8231ee041` — chest timeout repair.
+- `72eb9cf99ddccd909e3ab68a256d13c854914bc5` — chest timeout regression.
+- `2271148f1b2a15f5d2ccb007d029c52fa0c45db6` — include this branch in exhaustive validation triggers.
+
+### Automated validation status and unresolved test defects
+
+The full Python suite on the earlier `c69d70b` head ran 579 tests and reported **5 failures and 1 error**. Two test defects were corrected afterward:
+- Undefined `r2` binding in the second chest-run assertion: fixed in `a049f69`.
+- Bootstrap report assertion expecting the obsolete “skipped: no item data” text after identify facts are now seeded: updated in `3200d19`.
+
+The following issues from that suite still require explicit retest and, where they persist, repair:
+1. Help archive idempotency: the restart test expected one archived RECALL body but found two. Inspect duplicate capture/archive paths and enforce content-hash idempotency without discarding genuinely distinct bodies.
+2. Gurg retry count: the dynamic starter test expected three requests but observed four. Trace the retry/cooldown boundary and reconcile whether the fourth request is an actual duplicate request or an incorrect test expectation.
+3. The smithy equipment-verification test previously failed because the code skipped the `equipment` query after a rejected `wield`; source repair `637681c` addresses this, but the test must be rerun.
+4. The simulated fresh-start test found three Warrior starter-weapon rows instead of one; source repair `f7df2de` adds deduplication, but the test must be rerun.
+
+The latest exhaustive validation run on the main diagnostic branch (#93 / `52912275069`, SHA `7eec0a4`) was still running its Python suite at the last poll. The chest-timeout repair branch's validation run #94 / `52912886723` was queued at checkpoint time. Neither is a pass until the completed job log and uploaded evidence are inspected.
+
+### Remaining runtime blockers and acceptance gates
+
+1. **Confirm the armor progress in authoritative evidence.** Obtain #96's report and database, then compare pre/post inventory, live `equipment` output, and persisted `equipped_gear`. A successful `wear` transport response alone is not sufficient.
+2. **Run the chest timeout repair on the live character.** #96 uses the earlier 45-second timeout. The 180-second repair must be incorporated into a subsequent serialized live run; do not start a competing Telnet login.
+3. **Verify the full starter route.** Establish that Testi moves from the Magical Room through the Avatar to the chest, processes the renewable chest, reaches Gurg's Smithy, obtains a class-appropriate starter weapon, and verifies it in the equipment listing. A “move_to_smithy: done” marker is not proof unless room title/description is actually the smithy.
+4. **Verify leveling rather than merely an active loop.** Require positive XP delta, kill/combat records, and preferably a level transition, with no repeated no-op/maintenance command flood. Track HP/mana/movement recovery, food/light, death/corpse recovery, and command pacing.
+5. **Verify persistence and learning.** Confirm room/map state, item stats, item restrictions, equipment, lessons, help/world knowledge, and decisions persist across a BotBrain restart and are subsequently used by the planner.
+6. **Finish the HLIST/HELP acquisition and semantic validation.** The deferred crawl must complete or report exact gaps; verify the new knowledge is retrievable by the runtime decision components, not merely stored in tables.
+7. **Close the remaining CI failures.** Run all 579+ Python tests, offline closed-loop replay, web-workbench tests, TypeScript lint/type checks, and production build on the repair head. Record exact totals and failure output.
+
+### Acceptance status
+
+- Starter armor retrieval/equipping: **operator reports visible progress; artifact confirmation pending**.
+- Renewable chest processing and smithy transition: **code repair committed; live verification pending**.
+- Starter weapon and verified wield: **code repairs committed; live verification pending**.
+- Leveling/combat/autonomous progression: **not yet live-verified**.
+- Database integrity: prior isolated live DB passed integrity and FK checks; repeat on the current completed run.
+- Fully cohesive autonomous play: **OPEN — do not mark Issue #2 or autonomous-play acceptance complete yet**.
+
