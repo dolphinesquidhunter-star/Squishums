@@ -683,6 +683,42 @@ class TestAreaLadderAndKnatSurvey(unittest.TestCase):
         self.assertIn("Current Heal Stock: 5", txt)
         self.assertIn("Budget Spent:", txt)
 
+    def test_chest_room_reference_to_smithy_is_not_catalogued_as_blacksmith_or_shop(self) -> None:
+        room_key = self.db.upsert_room(
+            27,
+            "Plain Underground Room, before the Smithy",
+            "Knat",
+            description="A small iron chest sits here. Smoke drifts from the Smithy to the northeast.",
+            visited=True,
+        )
+        stack = self._build_stack()
+
+        result = asyncio.run(
+            stack["knat"]._inspect_knat_room(
+                room_key,
+                lines=[
+                    "Plain Underground Room, before the Smithy",
+                    "A small iron chest sits here. Smoke drifts from the Smithy to the northeast.",
+                    "Exits: northeast southwest",
+                ],
+                start_hp=200,
+            )
+        )
+
+        self.assertNotIn("blacksmith", result["entities"])
+        self.assertFalse(any(str(x).startswith("shop:") for x in result["entities"]))
+        self.assertEqual(
+            self.db.conn.execute(
+                "SELECT COUNT(*) FROM knat_entities WHERE room_key = ? AND role IN ('blacksmith', 'shop')",
+                (room_key,),
+            ).fetchone()[0],
+            0,
+        )
+        self.assertEqual(
+            self.db.conn.execute("SELECT COUNT(*) FROM shops WHERE room_key = ?", (room_key,)).fetchone()[0],
+            0,
+        )
+
     def test_blacksmith_only_room_is_catalogued_as_a_weapon_shop(self) -> None:
         room_key = self.db.upsert_room(
             21,
