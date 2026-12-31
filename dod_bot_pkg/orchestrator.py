@@ -187,6 +187,7 @@ class BotOrchestrator:
         self._session_xp_accumulated: int = 0
         self._last_xp_seen: Optional[int] = None
         self._session_xp_scope: Optional[str] = self.db.get_character_class_scope_key("session")
+        self._session_start_combat_id: int = int((self.db.conn.execute("SELECT COALESCE(MAX(id), 0) AS c FROM combat_logs").fetchone() or {"c": 0})["c"])
         self._last_progress_ts: float = now
         self._last_progress_signature: Optional[tuple[Any, Any, Any]] = None
         self._last_status_task_emitted: Optional[str] = None
@@ -665,6 +666,7 @@ class BotOrchestrator:
             self._session_start_xp = None
             self._session_xp_accumulated = 0
             self._last_xp_seen = None
+            self._session_start_combat_id = int((self.db.conn.execute("SELECT COALESCE(MAX(id), 0) AS c FROM combat_logs").fetchone() or {"c": 0})["c"])
         xp_cur = state.get("xp_cur")
         if xp_cur is not None:
             xp_int = int(xp_cur)
@@ -3077,6 +3079,7 @@ class BotOrchestrator:
             self._session_start_xp = None
             self._session_xp_accumulated = 0
             self._last_xp_seen = None
+            self._session_start_combat_id = int((self.db.conn.execute("SELECT COALESCE(MAX(id), 0) AS c FROM combat_logs").fetchone() or {"c": 0})["c"])
         area_name = st.get("room_area") or "Unknown"
         area_row = self.db.get_area(area_name) if area_name != "Unknown" else None
         rec_range = (
@@ -3098,8 +3101,8 @@ class BotOrchestrator:
         if char_key and class_key and {"char_key", "class_key"}.issubset(combat_columns):
             combat_xp_row = self.db.conn.execute(
                 """SELECT COALESCE(SUM(xp_gained), 0) AS total_xp FROM combat_logs
-                   WHERE result = 'victory' AND char_key = ? AND class_key = ?""",
-                (char_key, class_key),
+                   WHERE result = 'victory' AND char_key = ? AND class_key = ? AND id > ?""",
+                (char_key, class_key, self._session_start_combat_id),
             ).fetchone()
         logged_xp = int(combat_xp_row["total_xp"]) if combat_xp_row else 0
         total_xp = max(self._session_xp_accumulated, logged_xp)
@@ -3109,8 +3112,8 @@ class BotOrchestrator:
         if char_key and class_key and {"char_key", "class_key"}.issubset(combat_columns):
             death_row = self.db.conn.execute(
                 """SELECT COUNT(*) AS c FROM combat_logs
-                   WHERE result = 'death' AND char_key = ? AND class_key = ?""",
-                (char_key, class_key),
+                   WHERE result = 'death' AND char_key = ? AND class_key = ? AND id > ?""",
+                (char_key, class_key, self._session_start_combat_id),
             ).fetchone()
         deaths = int(death_row["c"]) if death_row else 0
 
