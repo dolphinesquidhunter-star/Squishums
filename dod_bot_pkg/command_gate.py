@@ -17,6 +17,7 @@ Enforces Global Rule 1 & Part A.1:
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 import time
@@ -216,6 +217,9 @@ class CommandGate:
         self._transient_pops: dict[str, list[float]] = {}
         # cooldown_key -> (fail_count, cooldown_until_ts)
         self._cooldowns: dict[str, tuple[int, float]] = {}
+        # A command whose transport returned no capture or raised after dispatch is uncertain.
+        # Block that exact command at the same state fingerprint until state changes.
+        self._unconfirmed_fingerprints: dict[tuple[str, str], tuple[Any, ...]] = {}
         # Global 5-minute lockout on >20 consecutive command warning
         self._lockout_until: float = 0.0
         # Total actual wire transmissions attempted via _transport_send
@@ -451,6 +455,110 @@ class CommandGate:
         reason, _ = self._evaluate_exit_gate(cmd_norm, respect_cooldown=True)
         return reason
 
+    def _unconfirmed_store_key(self) -> str:
+        state = self.db.get_character_state()
+        char_name = str(state.get("char_name") or "").strip().lower() or "__unassigned__"
+        # Unknown transport outcomes belong to the character, not the current class:
+        # remort/class changes must not make an uncertain purchase or cast retryable.
+        return f"command_gate_unconfirmed:{char_name}"
+
+    def _unconfirmed_store_keys(self) -> list[str]:
+        current = self._unconfirmed_store_key()
+        unassigned = "command_gate_unconfirmed:__unassigned__"
+        # A command may have been dispatched before login/score parsing resolved
+        # the character name. Keep that pending action visible after identity loads.
+        return [current] if current == unassigned else [current, unassigned]
+
+    @staticmethod
+    def _normalize_unconfirmed_command(command: str) -> str:
+        text = str(command or "").strip().lower().replace("’", "'").replace("‘", "'")
+        text = text.replace("'", "").replace('"', "")
+        return re.sub(r"\s+", " ", text).strip()
+
+    def _record_unconfirmed_transport(
+        self,
+        display_cmd: str,
+        cmd_norm: str,
+        cd_key: str,
+        fp: tuple[Any, ...],
+        started_ts: float,
+        raw_seq_start: Optional[int],
+        unknown_before: Optional[int],
+        pre_state: Optional[dict[str, Any]],
+        reason: str,
+    ) -> None:
+        cd_sec = self._apply_failure_cooldown(cd_key, self._clock())
+        store_key = self._unconfirmed_store_key()
+        self._unconfirmed_fingerprints[(store_key, cmd_norm)] = fp
+        pending = self.db.get_kv(store_key, {})
+        pending_map = dict(pending) if isinstance(pending, dict) else {}
+        pending_map[cmd_norm] = list(fp)
+        self.db.set_kv(store_key, pending_map)
+        self.db.log_command_outcome(
+            display_cmd,
+            fp,
+            "unconfirmed",
+            cooldown_seconds=cd_sec,
+            error_detail=reason,
+        )
+        self._emit_live_trace(
+            display_cmd=display_cmd,
+            cd_key=cd_key,
+            outcome="unconfirmed",
+            lines=[],
+            pre_state=pre_state,
+            started_ts=started_ts,
+            failure_reason=reason,
+            raw_seq_start=raw_seq_start,
+            unknown_before=unknown_before,
+        )
+
+    def resolve_unconfirmed_command_as_not_executed(
+        self,
+        command: str,
+        *,
+        evidence: str,
+    ) -> bool:
+        """Clear a pending command only after authoritative evidence proves it did not execute.
+
+        A generic prompt/fingerprint change is not sufficient: unrelated HP ticks or
+        room changes must never authorize retrying an action with an unknown outcome.
+        """
+        cmd_norm = self._normalize_unconfirmed_command(command)
+        proof = str(evidence or "").strip()
+        if not cmd_norm:
+            raise ValueError("An exact command is required to reconcile an unconfirmed action.")
+        if not proof:
+            raise ValueError("Authoritative non-execution evidence is required before retry.")
+        resolved = False
+        for store_key in self._unconfirmed_store_keys():
+            pending = self.db.get_kv(store_key, {})
+            pending_map = dict(pending) if isinstance(pending, dict) else {}
+            matching_keys = [
+                key for key in pending_map
+                if self._normalize_unconfirmed_command(str(key)) == cmd_norm
+            ]
+            memory_keys = [
+                key for key_store, key in self._unconfirmed_fingerprints
+                if key_store == store_key and self._normalize_unconfirmed_command(key) == cmd_norm
+            ]
+            if not matching_keys and not memory_keys:
+                continue
+            for key in set(matching_keys + memory_keys):
+                pending_map.pop(key, None)
+                self._unconfirmed_fingerprints.pop((store_key, key), None)
+            self.db.set_kv(store_key, pending_map)
+            resolved = True
+        if not resolved:
+            return False
+        self.db.log_command_outcome(
+            str(command or "").strip(),
+            self.current_fingerprint(),
+            "reconciled_not_executed",
+            error_detail=proof[:500],
+        )
+        return True
+
     async def send(
         self,
         command: str,
@@ -465,6 +573,7 @@ class CommandGate:
         display_cmd = log_as if log_as is not None else (cmd_clean if cmd_clean != "" else "<ENTER>")
         cmd_norm = (log_as or cmd_clean or "<empty_enter>").lower()
         cd_key = (cooldown_key or cmd_norm).lower()
+        unconfirmed_key = self._normalize_unconfirmed_command(cmd_norm)
         now = self._clock()
         fp = self.current_fingerprint()
         intel = self.live_intel
@@ -486,6 +595,44 @@ class CommandGate:
                 raw_seq_start=raw_seq_start,
             )
             raise FailedActionError("failed_action: kill switch active")
+
+        store_key = self._unconfirmed_store_key()
+        pending_source_key: Optional[str] = None
+        pending_raw: Any = None
+        for candidate_key in self._unconfirmed_store_keys():
+            pending_store = self.db.get_kv(candidate_key, {})
+            candidate_map = dict(pending_store) if isinstance(pending_store, dict) else {}
+            matched_key = next(
+                (
+                    key for key in candidate_map
+                    if self._normalize_unconfirmed_command(str(key)) == unconfirmed_key
+                ),
+                None,
+            )
+            if matched_key is not None:
+                pending_source_key = candidate_key
+                pending_raw = candidate_map.get(matched_key)
+                memory_key = (candidate_key, matched_key)
+                break
+        if pending_source_key is None:
+            memory_key = (store_key, unconfirmed_key)
+        pending_unconfirmed_fp = self._unconfirmed_fingerprints.get(memory_key)
+        if pending_unconfirmed_fp is None and isinstance(pending_raw, (list, tuple)):
+            pending_unconfirmed_fp = tuple(pending_raw)
+        if pending_unconfirmed_fp is not None or pending_source_key is not None:
+            msg = (
+                "Previous transport outcome remains unconfirmed; obtain authoritative evidence "
+                "that the command did not execute before retrying"
+            )
+            self.db.log_command_outcome(
+                display_cmd, fp, "blocked_unconfirmed_repeat", error_detail=msg
+            )
+            self._emit_live_trace(
+                display_cmd=display_cmd, cd_key=cd_key, outcome="blocked_unconfirmed_repeat",
+                lines=[], pre_state=pre_state, started_ts=now, failure_reason=msg,
+                raw_seq_start=raw_seq_start,
+            )
+            raise FailedActionError(f"failed_action: {msg}")
 
         if self.is_locked_out():
             rem = round(self._lockout_until - now, 1)
@@ -596,9 +743,33 @@ class CommandGate:
         history.append((now, fp))
         self._recent_sends[cmd_norm] = history
 
-        # Dispatch through single authorized transport
+        # Dispatch through single authorized transport. An empty capture or exception
+        # is not success: the command may have reached the server without a reply.
         self.transmit_count += 1
-        lines = await self._transport_send(cmd_clean)
+        try:
+            lines = await self._transport_send(cmd_clean)
+        except asyncio.CancelledError:
+            self._record_unconfirmed_transport(
+                display_cmd, unconfirmed_key, cd_key, fp, now, raw_seq_start, unknown_before, pre_state,
+                "transport_cancelled_after_dispatch",
+            )
+            raise
+        except Exception:
+            self._record_unconfirmed_transport(
+                display_cmd, unconfirmed_key, cd_key, fp, now, raw_seq_start, unknown_before, pre_state,
+                "transport_exception_outcome_unknown",
+            )
+            raise FailedActionError(
+                "failed_action: transport outcome unconfirmed; reconcile live state before retry"
+            )
+        if not lines or not any(strip_ansi(str(line)).strip() for line in lines):
+            self._record_unconfirmed_transport(
+                display_cmd, unconfirmed_key, cd_key, fp, now, raw_seq_start, unknown_before, pre_state,
+                "empty_response_outcome_unknown",
+            )
+            raise FailedActionError(
+                "failed_action: no response captured; command may have executed, reconcile before retry"
+            )
         joined = "\n".join(strip_ansi(l) for l in lines)
         excerpt = joined[:500]
         is_dir_cmd = cmd_norm in DIRECTION_COMMANDS
