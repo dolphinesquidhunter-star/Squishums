@@ -298,6 +298,38 @@ class TestEquipmentManager(unittest.TestCase):
         self.assertEqual(want_list[1]["item_name"], "a radiant tower shield")
         self.assertEqual(want_list[1]["source_type"], "shop")
 
+    def test_best_loadout_does_not_assume_catalogued_items_are_in_empty_inventory(self) -> None:
+        item_key = self.db.upsert_item(
+            name="a level-gated silver breastplate",
+            keywords="silver breastplate",
+            item_type="armor",
+            wear_location="body",
+            weight=8,
+            value=500,
+            level=20,
+            stats=[("Armor class", "18"), ("Affects hp", "20")],
+        )
+        self.assertTrue(item_key)
+
+        sent: list[str] = []
+
+        async def transport(cmd: str) -> list[str]:
+            sent.append(cmd)
+            # A successful inventory query with no carried items.
+            if cmd == "inventory":
+                return ["You are carrying(0/20) items, Weight: 0 (max 200)"]
+            return []
+
+        gate = CommandGate(self.db, transport, clock=self.clock)
+        surv = SurvivalPlanner(self.db, gate, clock=self.clock)
+        eq = EquipmentManager(self.db, gate, surv)
+
+        result = asyncio.run(eq.apply_best_known_loadout())
+
+        self.assertEqual(result["equipped"], [])
+        self.assertTrue(any(s.get("name") == "a level-gated silver breastplate" for s in result["skipped"]))
+        self.assertEqual(sent, ["inventory"])
+
     def test_unidentified_items_flagged_not_guessed_and_respects_resources(self) -> None:
         # Mage has `identify`, but mana is 10 < 20 reserve -> must NOT cast identify, must use fallback & flag!
         self.db.update_character_vitals(
