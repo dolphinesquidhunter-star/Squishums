@@ -11033,6 +11033,13 @@ class BotDatabase:
             )
         self.conn.commit()
 
+    def get_rating_scale(self) -> list[dict[str, Any]]:
+        """Return the complete documented rating scale in deterministic rank order."""
+        rows = self.conn.execute(
+            "SELECT * FROM rating_scale ORDER BY numeric_rank ASC, rating_word ASC"
+        ).fetchall()
+        return [dict(row) for row in rows]
+
     def get_rating_rank(self, rating_word: Optional[str]) -> Optional[int]:
         if not rating_word:
             return None
