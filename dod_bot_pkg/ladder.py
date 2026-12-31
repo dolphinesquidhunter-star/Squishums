@@ -101,7 +101,7 @@ GUARD_MOB_RE = re.compile(
 )
 BLACKSMITH_RE = re.compile(r"\b(?:blacksmith|smithy|forge|armourer|armorer|weaponsmith|smith)\b", re.IGNORECASE)
 BLACKSMITH_REPAIR_CONFIRM_RE = re.compile(
-    r"\b(?:repairs?\s+(?:your|the|a|an)\b|mends?\s+(?:your|the|a|an)\b|"
+    r"\b(?:repairs?\s+(?:(?:all\s+of\s+)?your|the|a|an)\b|mends?\s+(?:(?:all\s+of\s+)?your|the|a|an)\b|"
     r"fixes?\s+(?:your|the|a|an)\b|(?:you|he|she)\s+(?:repair|repairs|mend|mends|fix|fixes)\s+(?:your|the|a|an)\b|"
     r"good as new|fully repaired|successfully repaired|restored to (?:good|full|working) condition)\b",
     re.IGNORECASE,
