@@ -4437,17 +4437,13 @@ class SurvivalPlanner:
                 elif legacy_dmgs and confounded_cnt == 0:
                     dmg_samples = legacy_dmgs[:10]
 
-            clog_rows = []
-            if char_key and class_key and {"char_key", "class_key"}.issubset(clog_columns):
-                clog_rows = self.db.conn.execute(
-                    """
-                    SELECT damage_taken, resource_used FROM combat_logs
-                    WHERE LOWER(mob_name) = LOWER(?) AND result = 'victory'
-                      AND char_key = ? AND class_key = ?
-                    ORDER BY id DESC LIMIT 10
-                    """,
-                    (target_mob.strip(), char_key, class_key),
-                ).fetchall()
+            scoped_combat_logs = self.db.get_combat_logs()
+            target_low = target_mob.strip().lower()
+            clog_rows = [
+                row for row in scoped_combat_logs
+                if str(row.get("mob_name") or "").strip().lower() == target_low
+                and str(row.get("result") or "").strip().lower() == "victory"
+            ][-10:]
             if clog_rows:
                 res_samples = [float(r["resource_used"] or 0) for r in clog_rows]
                 if not has_encounter_dmgs and not dmg_samples:
@@ -4455,17 +4451,12 @@ class SurvivalPlanner:
         if not has_encounter_dmgs and not dmg_samples and not res_samples:
             area = st.get("room_area")
             if area:
-                area_enc = []
-                if char_key and class_key and {"char_key", "class_key"}.issubset(encounter_columns):
-                    area_enc = self.db.conn.execute(
-                        """
-                        SELECT * FROM mob_encounters
-                        WHERE LOWER(area) = LOWER(?) AND LOWER(outcome) = 'victory'
-                          AND char_key = ? AND class_key = ?
-                        ORDER BY utc_epoch DESC, id DESC LIMIT 25
-                        """,
-                        (area, char_key, class_key),
-                    ).fetchall()
+                # Use the active character/class accessor for fallback telemetry too.
+                area_enc = [
+                    row for row in self.db.get_mob_encounters(include_partial=True)
+                    if str(row.get("area") or "").strip().lower() == str(area).strip().lower()
+                    and str(row.get("outcome") or "").strip().lower() == "victory"
+                ][:25]
                 if area_enc:
                     has_encounter_dmgs = True
                     clean_dmgs = []
@@ -4489,15 +4480,13 @@ class SurvivalPlanner:
 
                 clog_rows = []
                 if char_key and class_key and {"char_key", "class_key"}.issubset(clog_columns):
-                    clog_rows = self.db.conn.execute(
-                        """
-                        SELECT damage_taken, resource_used FROM combat_logs
-                        WHERE LOWER(area) = LOWER(?) AND result = 'victory'
-                          AND char_key = ? AND class_key = ?
-                        ORDER BY id DESC LIMIT 15
-                        """,
-                        (area, char_key, class_key),
-                    ).fetchall()
+                    scoped_combat_logs = self.db.get_combat_logs()
+                    area_low = str(area).strip().lower()
+                    clog_rows = [
+                        row for row in scoped_combat_logs
+                        if str(row.get("area") or "").strip().lower() == area_low
+                        and str(row.get("result") or "").strip().lower() == "victory"
+                    ][-15:]
                 if clog_rows:
                     res_samples = [float(r["resource_used"] or 0) for r in clog_rows]
                     if not has_encounter_dmgs and not dmg_samples:
