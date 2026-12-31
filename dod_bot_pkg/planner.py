@@ -10,6 +10,7 @@ Determines the single highest-priority next action strictly in order:
 from __future__ import annotations
 
 import re
+import time
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
@@ -19,6 +20,7 @@ from dod_bot_pkg.db import BotDatabase
 from dod_bot_pkg.equipment import EquipmentManager
 from dod_bot_pkg.skills import SkillsManager
 from dod_bot_pkg.survival import SurvivalPlanner
+from dod_bot_pkg.mapper import find_shortest_path
 
 
 @dataclass
@@ -781,6 +783,97 @@ class TaskPlanner:
         task.metadata = meta
         return task
 
+    def _plan_starter_gear_route(
+        self,
+        player_state: dict[str, Any],
+        knowledge_context: dict[str, Any],
+    ) -> Optional[PlannedTask]:
+        """Route low-level characters through the verified starter chest/smithy rooms."""
+        try:
+            level = int(player_state.get("level") or 0)
+            room_vnum = int(player_state.get("room_vnum") or 0)
+        except (TypeError, ValueError):
+            return None
+        if not (1 <= level <= 5) or self.mapper is None:
+            return None
+        area = str(player_state.get("room_area") or "").strip().lower()
+        if not (area.startswith("hobgoblin keep") or room_vnum in (1730, 1731, 1732)):
+            return None
+        start_key = str(player_state.get("room_key") or "").strip()
+        if not start_key:
+            return None
+
+        chest_empty = bool(self.db.get_kv("starter_chest_empty_verified"))
+        has_weapon = bool(
+            self.db.get_equipped_gear("wield")
+            or self.db.get_equipped_gear("dual_wield")
+        )
+        if not chest_empty:
+            goal_vnum = 1731
+            goal_name = "starter chest"
+        elif not has_weapon:
+            goal_vnum = 1732
+            goal_name = "Gurg's smithy"
+        else:
+            return None
+        if room_vnum == goal_vnum:
+            return None
+
+        row = self.db.conn.execute(
+            """
+            SELECT room_key
+            FROM rooms
+            WHERE vnum = ? AND LOWER(area) LIKE 'hobgoblin keep%'
+            ORDER BY dangerous ASC, room_key ASC
+            LIMIT 1
+            """,
+            (goal_vnum,),
+        ).fetchone()
+        if row is None:
+            return None
+        goal_key = str(row["room_key"] or "").strip()
+        if not goal_key or goal_key == start_key:
+            return None
+
+        route_args = {
+            "avoid_dangerous": True,
+            "char_level": level,
+            "now_utc": time.time(),
+            "repository_death_room_penalty": 100,
+        }
+        path = find_shortest_path(self.db, start_key, goal_key, **route_args)
+        uses_cartobot = False
+        if path is None:
+            path = find_shortest_path(
+                self.db,
+                start_key,
+                goal_key,
+                **route_args,
+                allow_cartobot=True,
+                include_unverified=True,
+            )
+            uses_cartobot = bool(path)
+        if not path:
+            return None
+        return PlannedTask(
+            task_type="travel",
+            category="equipment",
+            reason=f"Starter gear bootstrap: travel to {goal_name} (room {goal_vnum})",
+            target=goal_key,
+            metadata={
+                "action": "starter_gear",
+                "starter_goal": goal_name,
+                "dest": {
+                    "room_key": goal_key,
+                    "path": list(path),
+                    "uses_cartobot": uses_cartobot,
+                },
+                "path": list(path),
+                "uses_cartobot": uses_cartobot,
+                "knowledge_context": knowledge_context,
+            },
+        )
+
     def _plan_next_task_impl(
         self,
         player_state: dict[str, Any],
@@ -956,7 +1049,16 @@ class TaskPlanner:
                         },
                     )
 
-        # 2. TRAINING (unlocked untrained skills or available stat train_points)
+        # 2. STARTER EQUIPMENT (low-level Hobgoblin Keep bootstrap)
+        # The repository contains the starter chest and Gurg smithy routines;
+        # route to them before training/hunting when the current character
+        # still lacks starter gear. The room actions themselves are executed
+        # by BotOrchestrator once the live VNUM is confirmed.
+        starter_route = self._plan_starter_gear_route(player_state, k_ctx)
+        if starter_route is not None:
+            return starter_route
+
+        # 3. TRAINING (unlocked untrained skills or available stat train_points)
         pts = player_state.get("practice_points")
         if (pts is None or int(pts) > 0) and not (
             hasattr(self.skills, "is_skill_training_backed_off")
