@@ -173,7 +173,7 @@ class TestEfficiencyPart1(unittest.TestCase):
             ("2026-12-30T00:00:00+00:00",),
         )
         self.db.conn.commit()
-        self.db.set_kv("mob_align_deltas", {"a test rat": -15})
+        self.db.set_class_kv("mob_align_deltas", {"a test rat": -15})
 
         self.db.switch_active_character_snapshot("Beryl")
         self.db.update_character_vitals(
@@ -190,7 +190,7 @@ class TestEfficiencyPart1(unittest.TestCase):
         self.assertEqual(beryl_zones["Vale"]["raw_avg_xp"], 100.0)
         self.assertEqual(le._perf_totals_by_area()[0]["vale"], 5.0)
         self.assertEqual(self.db.get_top_time_sinks()[0]["total_sec"], 5.0)
-        self.assertIsNone(self.db.get_kv("mob_align_deltas"))
+        self.assertIsNone(self.db.get_class_kv("mob_align_deltas"))
 
         self.db.switch_active_character_snapshot("Alden")
         alden_rank = {row["mob_name"]: row for row in le.rank_targets_by_xp_per_minute(player_level=10)}
@@ -202,7 +202,7 @@ class TestEfficiencyPart1(unittest.TestCase):
         self.assertEqual(alden_zone["travel_share_sec"], 60.0)
         self.assertEqual(le._perf_totals_by_area()[0]["vale"], 120.0)
         self.assertEqual(self.db.get_top_time_sinks()[0]["total_sec"], 120.0)
-        self.assertEqual(self.db.get_kv("mob_align_deltas"), {"a test rat": -15})
+        self.assertEqual(self.db.get_class_kv("mob_align_deltas"), {"a test rat": -15})
         self.assertTrue(self.db.is_mob_zero_xp("a noxp wisp", 10))
 
         # Same character after remort must not inherit first-class kill XP or travel costs.
