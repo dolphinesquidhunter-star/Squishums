@@ -2390,3 +2390,28 @@ Workflow run 52883072873 corresponds to PR #52 head d4cfcff01c5385712788d37223b3
 **Repair:** PR #56 changes the conflict update to use the latest excluded.xp_needed and retains the latest non-null xp_cur_seen. Regression covers remaining XP decreasing after gains and increasing after an XP loss.
 
 **Status:** PR #56 open, draft, unmerged; head SHA 940ccf100bd197717774367e9fd03d021fe956fb. Regression committed but not executed; exact-head CI pending/unverified. No live leveling verified.
+
+
+## Batch 50 — December 30, 2026: quest announcement verification and importer/runtime architecture reconciliation
+
+### F-050-01 — Quest completion is only recognized inside selected command-response captures; no passive broadcast observer
+
+**Severity:** S2 High | **Evidence:** Static source trace. User-provided mechanic: the MUD publicly announces quest completion to everyone. Exact server wording not yet captured in this audit.
+
+**Source:** dod_bot_pkg/quests.py (`QUEST_COMPLETE_RE`, `complete_questmaster_quest`, `_complete_quest`, `run_quest_step`) and dod_bot_pkg/brain.py (`process_parsed_event`).
+
+**Confirmed behavior:** QUEST_COMPLETE_RE is currently applied to command response strings (quest complete, selected hidden-discovery/lever commands, and other quest runner captures). `complete_questmaster_quest` accepts a broad reward/congratulations phrase in the command response. `_complete_quest` then marks the DB row completed. The central incoming-line path in `brain.py` parses and logs all normal stream lines and calls `process_parsed_event`, but that method has no call into QuestManager to inspect public completion announcements. Consequently, an unsolicited server broadcast can be logged but is not independently used to reconcile quest status. This is a missed authoritative signal and leaves the quest runner dependent on its own command capture.
+
+**Recommended repair:** Add a strict passive announcement observer on every incoming parsed line. Require the announcing character to match the active character; extract quest title when present, otherwise complete only a single unambiguous active quest. Preserve the exact announcement as evidence/provenance and call the existing `_complete_quest` once. Do not match another player's broadcast or infer a quest when several active candidates exist. Capture exact server wording from live logs before finalizing the regex; add fixtures for own-character announcement, another player's announcement, ambiguous active quests, duplicate broadcast and missing title.
+
+### F-050-02 — Legacy import/ingestion modules remain after the local SQLite runtime design was introduced
+
+**Severity:** S2 High (architecture/requirement deviation) | **Evidence:** Static source trace; runtime DB completeness not verified here.
+
+**Relevant files:** `dod_bot_pkg/egg_importer.py`, `dod_bot_pkg/cartobot_importer.py`, `dod_bot_pkg/db_import_verify.py`, `dod_bot_pkg/knowledge.py`, `dod_bot_pkg/knowledge_access.py`, `dod_bot_pkg/repository_knowledge.py`, `dod_bot_pkg/brain.py`, `dod_bot_pkg/skills.py`, and `dod_bot_pkg/cartobot_web.py`.
+
+**Confirmed architecture:** `knowledge_access.py` documents a read-only runtime facade over pre-populated local `dod_master.db`; this is consistent with the user's requirement that bot decisions/parsing use local persisted knowledge. However, `egg_importer.py` and `cartobot_importer.py` still exist as large ingestion modules; `KnowledgeManager` exposes import methods that dynamically call them; `brain.py` retains `assimilate_repository_knowledge()`, which imports SLIST capture data, egg.txt, Cartobot bundle data and invokes Cartobot web sync. `repository_knowledge.py` also documents itself as an offline build/tooling layer. The assimilation method is defined in `brain.py`; no call to it elsewhere in that file was found in this trace, so do not claim it necessarily runs on every bot startup. `db_import_verify.py` is a separate read-only staging database verifier/archive extractor, not a runtime knowledge importer.
+
+**Why they remain:** The codebase appears to have retained the old source-to-SQLite ingestion/migration pipeline while adding a local read-only runtime repository. The local runtime layer does not itself require the importer modules once all required information is populated and validated in the local DB. Their continued presence and callable API are legacy ingestion capability, not proof that all game knowledge is already local or complete.
+
+**Required reconciliation:** Inventory all knowledge sources and their destination tables/row counts/provenance; verify the local DB contains the complete required help, all-class SLIST, Cartobot world/shop/mob/item/map knowledge, and quest data. Only after that evidence exists, remove importer modules and their wrappers/tests/CLI entry points (or quarantine them outside runtime package if the user permits). Remove startup/manual assimilation hooks and Cartobot web sync from the bot's decision path. Keep runtime consumers read-only through `KnowledgeRepository` and native DB parsers. Do not delete importers before proving the DB is complete; doing so could permanently lose source knowledge. No DB contents were inspected or modified in this audit batch.
