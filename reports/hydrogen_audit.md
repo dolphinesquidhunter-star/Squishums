@@ -2161,3 +2161,840 @@ Commit 31060ca0c7a501a8a410d2d7f959ecaeb8903bc6. Progress 200/200 (100%); zero r
 199 tsconfig.json: ES2022, bundler resolution, isolated modules, React JSX, root alias, noEmit, dist excluded. No confirmed defect; skipLibCheck limits dependency declaration checking.
 200 vite.config.ts: React/Tailwind, root alias, build-time recursive src/assets copy to dist/src/assets, DISABLE_HMR controls HMR and watching. Potential issues: non-atomic copy, silent missing source directory, no validation of referenced assets; build and runtime asset verification needed. No confirmed blocking defect.
 Audit scope: static inspection only; no production changes or tests executed in this batch. Full repository file pass complete; this does not establish live bot correctness or successful build/test execution.
+
+
+## Batch 41 — December 30, 2026: reconcile direct ChatGPT repairs and new findings
+
+**Ledger maintenance note:** The preceding 200-file static review and its “no production changes/tests executed” statements describe the historical pinned snapshot and original audit batches only. They are not a current status statement for subsequent remediation work. This batch records subsequent work separately; it does not rewrite historical evidence or imply live-game validation.
+
+### Change register
+
+| ID | Change / issue | Source and evidence | Status | Verification / limitation |
+|---|---|---|---|---|
+| C-041-01 / F-041-01 | Exact destination room could be falsely accepted when another room in the requested area was reached. WorldMapper.travel_to_destination used area fallback alongside exact room matching for walk, portal and transport. | PR #30; dod_bot_pkg/mapper.py; diff shows the three fallback paths. | Fix committed on chatgpt/fix-exact-destination-verification-20261230; draft PR #30 open, unmerged. | Regression added for all three travel methods, including stale/misreported walk result. At recorded check, exact-head CI run 52880611180 was still in progress: compile and earlier offline test groups passed; complete Python suite and final evidence-ledger steps had not completed. No live MUD travel verified. |
+| C-041-02 | Exact-room arrival for walking must use observed current room identity, not trust a stale navigate_to result payload. | PR #30 diff; DB room_key is compared with requested key after navigation. | Included in C-041-01 implementation. | Regression deliberately returns arrived=True and target room in the navigation payload while DB state remains in the wrong room. Offline fixture only. |
+| C-041-03 / F-041-02 | New combat engagement could fail open when HuntingManager was absent: the fresh-consider gate was conditional on self.hunting being non-null, allowing a persisted target hint to reach combat without the verifier. | PR #36; dod_bot_pkg/orchestrator.py around the fresh-consider gate; added test in tests/test_orchestrator.py. | Fix committed on chatgpt/fix-planner-target-identity-20261230; draft PR #36 open, unmerged. | Regression asserts no combat invocation and no transport command, executed=False, outcome=no_target, reason=fresh_target_verifier_unavailable. No exact-head CI run was returned for head SHA 4b332dd64df6d42bf130fcbc3e99ea8061f347c7 at the recorded check; CI is unverified, not passed. No live combat verified. |
+| I-041-01 | CI trigger coverage for PR #36 is incomplete: current workflow branch filters did not include its base branch chatgpt/require-fresh-target-consider-20261230; no run was found for the PR head. | Workflow configuration inspected in PR #30 diff; fetch_commit_workflow_runs for PR #36 head returned an empty run list. | Open verification/infrastructure issue. | Add intended PR base/head branch coverage or use a reliable push/workflow dispatch path; verify exact PR #36 head receives the full required suite. Do not mark PR #36 validated until then. |
+| I-041-02 | The audit ledger itself had not yet been reconciled with PR #30 and PR #36, despite code changes being recorded in Git commits and PR descriptions. | Compared this report's previous final batch (Batch 40) with current PR metadata/diffs. | This Batch 41 entry closes the documentation gap for the changes and known CI state. | This entry is a ledger update, not a substitute for reviewing full PR ancestry, CI completion, merge state, or live behavior. |
+
+### PR and commit references
+
+- PR #30 — [Require exact room confirmation for every travel method](https://github.com/dolphinesquidhunter-star/Squishums/pull/30). Head: 695388cdf7e47c91ea69f1a315afee746bd89762. Base: chatgpt/critical-safety-repairs-20261230. Open, draft, unmerged.
+- PR #36 — [Fail closed when fresh combat target verification is unavailable](https://github.com/dolphinesquidhunter-star/Squishums/pull/36). Head: 4b332dd64df6d42bf130fcbc3e99ea8061f347c7. Base: chatgpt/require-fresh-target-consider-20261230. Open, draft, unmerged.
+- PR #30 exact-head workflow run: 52880611180, observed in progress. Steps through compile modified runtime modules had succeeded; complete Python suite and final evidence validation were pending.
+- PR #36 exact-head workflow: no run returned at the time of audit reconciliation.
+
+### Continuing audit queue
+
+1. Re-audit combat target identity end-to-end: fresh consider parsing, exact requested-vs-selected mob identity, verifier absence/failure, persisted targets, room sightings, multi-mob rooms, active-fight continuation and kill attribution. Distinguish safe refusal from inability to make progress.
+2. Trace quest lifecycle from accepted task through prerequisites, NPC/room routing, action, server-confirmed completion, reward/XP reconciliation and durable knowledge update. A sent command or synthetic reward line is not completion evidence.
+3. Trace XP and level progression from server output through parser, DB, planner, trainer/skill unlocks, equipment re-evaluation and next-level target selection. Verify no synthetic level simulation is presented as live progression.
+4. Audit continuous equipment upgrades across level, remort, class and stat changes, including reachability, affordability, restrictions, inventory ownership, equip confirmation and replacement rollback.
+5. Audit food, water, healing and supplies acquisition paths, especially crawler-free shopkeeper/NPC relationship lookup and verified purchase/inventory deltas.
+6. Compare current Squishums behavior against authoritative Library source cartobot-src (3).zip; keep Cartobot source provenance explicit and do not treat archived/embedded older bundles as the primary reference.
+7. Inspect runtime database persistence and actual planner consumption separately from import/crawl infrastructure. Private dod_master.db has not been inspected or changed in this workstream; do not claim database knowledge is populated or runtime-usable without direct evidence.
+
+### Evidence and safety status
+
+- The two fixes above are repository changes on isolated feature branches and open draft PRs; neither is merged into main.
+- The tests described above are offline regression fixtures. They do not prove a live server session, level 1–100 progression, remort, or real-world route/combat correctness.
+- No production database or live character state was accessed or modified by these two changes.
+- Keep each subsequent audit batch in this register with a unique ID, source paths/lines or commit/PR, severity, evidence class, fix status, test status, and remaining limitation. Preserve historical batch notes; append rather than silently rewriting old claims.
+
+
+## Batch 42 — December 30, 2026: quest completion evidence audit
+
+### F-042-01 — Questmaster completion can be falsely certified from generic reward language
+
+**Severity:** S2 High | **Evidence:** Static source trace + regression added; execution pending.
+
+**Source:** dod_bot_pkg/quests.py, QuestManager.complete_questmaster_quest and QUEST_COMPLETE_RE.
+
+**Confirmed behavior:** After a successful CommandGate send and after checking a small list of negative phrases, the method treated any occurrence of 'congratulations', 'you receive', 'quest points', or 'reward' anywhere in the response as completion. On that signal it calls _complete_quest, which sets the quest status to completed, marks all existing steps done (or builds all steps as done), updates quest-sample outcome, increments solved quest-pattern counts, logs reward items, and records quest completion/reward learning. Thus a generic reward message unrelated to completing the current quest could permanently poison quest state and learning data. This is a code-path defect; whether the exact weak wording occurs in live DoD responses remains unverified.
+
+**Repair:** PR #45 narrows success to explicit completion phrases, preserving the current synthetic Questmaster success example ('Questmaster congratulates you! You receive ... quest points ...') while removing broad substring fallbacks. It adds a regression covering unrelated gold, a generic future reward statement, and generic congratulations, asserting status remains pending (the status created by questmaster request); then it checks the explicit completion phrase still completes the quest.
+
+**Status:** Fix committed on chatgpt/fix-questmaster-false-completion-20261230; draft PR #45 open, unmerged. Head SHA fa380cd348486f04061b1cf10e0066d7a43a29b9. Test added but not executed in this environment; exact-head CI pending/unverified. No live quest turn-in verified.
+
+### Continuing quest lifecycle audit
+
+Next trace: quest execution's other completion paths (kill/fetch/visit/speak/collect/riddle/turn-in), whether each requires server-confirmed objective evidence, whether completion of an intermediate action can mark the whole quest complete, and whether XP/reward deltas are reconciled with server state before learning is updated. Keep command-sent, local-objective-complete, questmaster-accepted, and server-confirmed-completed as distinct states.
+
+
+### F-042-02 — Quest turn-in step also over-accepts generic acknowledgement as full completion
+
+**Severity:** S2 High | **Evidence:** Static source trace; no regression yet.
+
+**Source:** dod_bot_pkg/quests.py, execute quest turn_in branch immediately after the turn-in CommandGate send.
+
+**Confirmed behavior:** After a successful command send and a small negative-response check, the turn-in branch treats any of the following as whole-quest completion: QUEST_COMPLETE_RE, any 'thank you', any 'you give ', any 'reward', any 'congratulations', or any 'quest points'. It then marks the turn_in step done and calls _complete_quest, which marks all remaining steps done and records the quest/reward as completed. For an item handoff, 'You give <item> to <NPC>' proves only that the give command was accepted by the game parser; it does not independently prove that the NPC accepted the quest item or that the quest was completed. Generic thanks/reward text is likewise insufficient without quest-specific confirmation.
+
+**Status:** Open finding; not covered by PR #45 yet. Proposed fix: separate action acceptance from quest completion. A successful give/acknowledgement may advance the turn-in action only after item/NPC acceptance is verified, but must not call _complete_quest unless the response or a subsequent authoritative quests/quest-info read confirms completion. Add tests for generic 'You give', generic 'Thank you', generic reward text, explicit quest completion, and the follow-up status read. Prevent duplicate item handoff while confirmation is pending.
+
+**Caution:** Do not simply remove the generic positive phrases without handling idempotency: the bot could repeat an already accepted give command on the next cycle. Keep the action state and quest-completed state distinct.
+
+
+
+## Batch 43 — exact-head CI status refresh
+
+- PR #30 head 695388cdf7e47c91ea69f1a315afee746bd89762: workflow run 52880611180 completed successfully. The offline-integration job and all listed steps succeeded, including complete Python test suite, evidence-ledger validation, ledger validator compilation, and whitespace check. This is exact-head CI evidence only; no live MUD travel is demonstrated.
+- PR #36 head 4b332dd64df6d42bf130fcbc3e99ea8061f347c7: no pull_request workflow run found at the recorded check. Keep validation status unverified.
+- PR #45 head 2756f58eeba97299caffeb4b4b0d8fee7570a508: no pull_request workflow run found at the recorded check. The new quest-completion regression has not yet executed; keep validation status unverified.
+- PR #44 audit-ledger branch now contains Batch 41, Batch 42, and this Batch 43 update. PR #44 remains open and unmerged; the audit ledger is preserved in its branch/PR, not yet merged into dawn-of-demise-world-knowledge.
+
+
+## Batch 44 — December 30, 2026: consumable purchase confirmation audit
+
+### F-044-01 — Ambiguous shop replies can create phantom purchases and debit tracked funds
+
+**Severity:** S2 High | **Evidence:** Static source trace + regression added; execution pending.
+
+**Sources:** dod_bot_pkg/supplies.py, execute_buy_exact and SuppliesManager.restock_supplies; dod_bot_pkg/survival.py, SurvivalPlanner.satisfy_hunger local-shop purchase path.
+
+**Confirmed behavior:** execute_buy_exact used SHOP_BUY_CONFIRM_RE and SHOP_BUY_REFUSE_RE to decide whether to try the keyword fallback after a multi-word exact-name attempt. However, on the final candidate (or a one-candidate purchase), it returned the CommandGate result even when the response was empty, generic ('Ok.'), or otherwise unrecognized. The callers treated any non-null result with outcome='ok' and no refusal text as a successful purchase: SuppliesManager debited funds and incremented the consumable count; SurvivalPlanner debited food cost before attempting to eat. Thus an ambiguous server reply could create phantom stock and/or charge the tracked wallet without purchase evidence.
+
+**Repair:** PR #49 makes execute_buy_exact return a purchase result only when the response matches the explicit purchase-confirmation regex. Explicit refusal responses remain available to callers; the exact-name-to-keyword fallback remains. Tests assert generic 'Ok.' replies do not count as purchases and a 'You buy ...' reply does.
+
+**Status:** Fix committed on chatgpt/fix-unconfirmed-shop-purchases-20261230; draft PR #49 open, unmerged. Head SHA 39b1a9f3fe023e11915deb51502bcdf22c6abdec. Regression tests added but not executed in this environment; exact-head CI pending/unverified. No live purchase verified.
+
+### Food and supply path notes
+
+- SurvivalPlanner has an explicit hunger priority chain: inventory food, safe floor food, Avatar of Hilorex, local affordable shop food (12 copper cap), create-food skill, cooked body part, then safe remote resupply. Local shop offers are limited to the current room and safe verified one-step neighbors; remote resupply depends on known shop_items and room/exit knowledge.
+- Shopkeeper relationships are represented in shops/shop_items and populated by CatalogueManager.catalogue_shop after a live 'list' command. A shop record alone is not evidence the NPC can be reached or that the listed stock is current; verify the room key, safe route, current list and successful purchase.
+- Continue auditing how the crawler/planner discovers wandering sellers (including Theodore Dobbins), whether their location and stock observations expire, and whether a previously seen seller can be reacquired without repeating a full crawl.
+
+
+## Batch 45 — December 30, 2026: close remaining remote purchase bypasses and audit seller freshness
+
+### F-044-01 scope expansion — direct remote shop purchases bypassed the confirmation helper
+
+Follow-up trace found the same fail-open purchase accounting in resupply_remote_needs: remote water, healing-scroll and light branches called CommandGate.send('buy ...') directly and treated outcome='ok' as purchase confirmation; remote food already used execute_buy_exact but did not reject a matched refusal response before debiting. These paths could still debit funds, increment healing stock, or proceed to drink/equip without an affirmative purchase line. PR #49 now routes remote water/heal/light through execute_buy_exact and rejects explicit refusal text in all remote shop branches, including food. Its integration regression exercises water, food, heal and light with ambiguous 'Ok.' replies and asserts no debit, drink/eat/hold follow-up, phantom consumable, or equipped light.
+
+**Current PR #49 head:** f7d7a5ba9910cb296a346c0d7673ebee3a559d00. Open, draft, unmerged. Exact-head workflow run not found at recorded check; tests remain unexecuted/unverified. The earlier PR #49 description has been expanded to cover all these bypasses.
+
+### F-045-01 — Shop inventory/location records can be stale for wandering sellers
+
+**Severity:** S3 Medium (progression reliability) | **Evidence:** Static source trace + user-reported game mechanic.
+
+**Sources:** dod_bot_pkg/catalogue.py, CatalogueManager.catalogue_shop; dod_bot_pkg/db.py, upsert_shop/upsert_shop_item; dod_bot_pkg/survival.py, _local_affordable_food_offers and find_nearest_resupply_destination/resupply_remote_needs.
+
+**Confirmed code behavior:** catalogue_shop stores the seller name, room key and parsed shop list; shop/shop_item records have updated_at timestamps. The local/remote resupply queries use saved shop_items and room keys but do not filter by observation age, require the recorded seller to be present in the current room, or refresh 'list' at the destination before attempting a purchase. The remote route then attempts buy directly. A successful prior catalogue can therefore remain a candidate indefinitely after a wandering seller moves or stock changes. PR #49's explicit purchase confirmation prevents phantom purchases but does not solve stale-location routing.
+
+**User-reported mechanic (not independently live-verified in this batch):** Theodore Dobbins is a wandering Knat shopkeeper. Treat his location as a last-seen observation, not a permanent shop location.
+
+**Suggested fix:** Persist seller last-seen timestamp and source room; apply a conservative TTL to wandering-seller room/stock data; on arrival confirm the seller is actually present and refresh 'list' before using cached prices/stock. If absent or stock changed, update the observation and search alternate known rooms instead of repeatedly targeting the stale room. Add tests for seller movement, stale stock, absent seller, refreshed price/currency, and safe fallback.
+
+
+
+## Batch 46 — December 30, 2026: include Knat shopping in purchase-confirmation repair
+
+Follow-up audit of the Knat survey path found a further direct-buy bypass in dod_bot_pkg/ladder.py, KnatSurveyManager._attempt_shop_purchase. It called CommandGate.send('buy ...') and, if outcome was 'ok' and no short refusal phrase matched, debited funds and wrote a purchased budget entry. A generic 'Ok.' response therefore could still be recorded as a successful Knat shop purchase even after the other paths were fixed.
+
+PR #49 now routes Knat purchases through execute_buy_exact and the shared explicit confirmation/refusal checks. Added a regression with a shop in the current room and generic 'Ok.' replies; it asserts no debit and a refused budget entry. PR #49 now covers SuppliesManager restock, local/remote food, remote water/heal/light, and Knat shop purchases.
+
+**Current PR #49 head:** 85a20c8616835ae5d1bb5d0545b7b11c03ac8393. Open, draft, unmerged. No exact-head CI run found; tests remain unexecuted/unverified. No live purchase verified.
+
+
+## Batch 47 — December 30, 2026: Theodore Dobbins shop discovery and survey freshness
+
+### F-047-01 — Theodore Dobbins can be recorded as mobile without ever being catalogued as a shop
+
+**Severity:** S2 High | **Evidence:** Static source trace + offline regression added; execution pending. User-reported game mechanic: Theodore Dobbins is a wandering Knat shopkeeper.
+
+**Source:** dod_bot_pkg/ladder.py, KnatSurveyManager._inspect_knat_room.
+
+**Confirmed behavior:** The survey records Theodore under the mobile knat_entities role when THEODORE_RE matches. But the shop-cataloguing condition was only is_nestor_here or SHOP_HINT_RE; Theodore's name/presence alone did not trigger it. If a generic shop hint happened to trigger the branch, keeper selection explicitly excluded THEODORE_RE lines and could choose another mob or the room title instead. Thus a room containing only Theodore could update his last-seen entity but fail to populate shops/shop_items for him, blocking the Knat shop purchase planner from seeing his stock.
+
+**Repair:** PR #52 makes Theodore's presence an explicit shopkeeper trigger and assigns the exact seller name before catalogue_shop. Regression creates a room with Theodore as the only NPC and no generic shop words, then asserts a Theodore shop and parsed item are stored.
+
+### F-047-02 — Completed Knat survey never refreshes mobile seller locations
+
+**Severity:** S3 Medium | **Evidence:** Static source trace + offline freshness regression added; execution pending.
+
+**Confirmed behavior:** needs_survey returned false permanently after knat_survey_done. run_street_survey also skipped every room in knat_surveyed_rooms. Theodore's room_key/last_seen could therefore remain stale indefinitely after the one-time sweep; run_knat_shopping would use the stored shop room/list and attempt to buy there without first proving the wandering seller was still present.
+
+**Repair:** PR #52 adds a 15-minute completed-survey freshness TTL, resets the surveyed-room cache after expiry, and clears the done flag at refresh start so an interrupted refresh remains resumable. Tests cover fresh vs expired survey state. This is a bounded full-sweep refresh, not live proof that Theodore was found after moving.
+
+**Status:** PR #52 open, draft, unmerged; head SHA 8122846d9a2d22e6511dfdacc30bd3e62ec6ae23. Tests added but not executed; exact-head CI pending/unverified. User-reported wandering behavior has not been independently live-verified in this batch.
+
+### Related purchase accounting repair
+
+PR #49 also covers KnatSurveyManager._attempt_shop_purchase, which previously accepted CommandGate outcome='ok' without explicit purchase confirmation and could debit funds/record a purchased budget entry on a generic reply. It now uses execute_buy_exact and shared refusal checks; its regression is recorded in Batch 46. PR #49 head 85a20c8616835ae5d1bb5d0545b7b11c03ac8393, open/draft/unmerged; no exact-head CI run found.
+
+
+## Batch 48 — December 30, 2026: require fresh mobile-seller presence, not cached room sightings
+
+Follow-up review found that _inspect_knat_room builds joined_blob from both fresh room_lines and persisted mobs_seen_json. A stale Theodore entry in the room's cached mobs_seen could therefore satisfy the new Theodore shop trigger after he had moved, causing the old room to be catalogued again. This is distinct from the survey TTL: cache expiry alone does not make stale room observations fresh.
+
+PR #52 was strengthened to require a live-presence phrase for Theodore in the current room_lines before updating his mobile last-seen record or treating him as the shopkeeper. Cached mobs_seen alone no longer asserts he is currently present. A regression seeds a stale cached Theodore sighting but supplies a fresh 'An empty street.' observation and asserts no list/catalogue call occurs. The positive Theodore-only test still checks that a fresh 'is standing here' line triggers catalogue_shop.
+
+**Current PR #52 head:** d4cfcff01c5385712788d37223b37d72872b5c79. Open, draft, unmerged. No exact-head CI run found; tests unexecuted/unverified. No live seller tracking verified.
+
+
+## Batch 49 — December 30, 2026: CI failure triage and current verification state
+
+### PR #49 compile failure and correction
+
+Workflow run 52882734104 tested the earlier PR #49 merge head 6fcf1340332eccdfa64c1004e8e8e40d8526abd9 (feature head 85a20c8616835ae5d1bb5d0545b7b11c03ac8393). TypeScript tests/typecheck/build all passed, but Python compilation failed before tests with IndentationError in dod_bot_pkg/supplies.py at line 255. The failure was caused by an incorrect block replacement in execute_buy_exact. I reconstructed the entire function with the original try/except/fallback control flow and explicit confirmation/refusal checks. Current PR #49 head is 038b8d723936105230d61698867248f8d54dd14f. No workflow run was found for this corrected head at the recorded check, so the correction is not yet CI-verified. Do not report PR #49 as passing.
+
+### PR #52 verification
+
+Workflow run 52883072873 corresponds to PR #52 head d4cfcff01c5385712788d37223b37d72872b5c79. Python source compilation passed; the full Python regression suite was still in progress at the recorded check. TypeScript tests, typecheck and production build all passed. This run predates the latest subsequent changes only if the PR head has moved beyond d4cfcff; the current PR #52 head must be checked before treating it as exact-head evidence.
+
+### Other current states
+
+- PR #30 exact-head CI run 52880611180 completed successfully across the offline-integration job, including the complete Python suite and evidence-ledger checks. No live MUD travel verified.
+- PR #36 and PR #45 have no exact-head workflow run found; keep unverified.
+- PR #49 latest head 038b8d723936105230d61698867248f8d54dd14f; corrected compile failure awaiting CI.
+- PR #52 latest head d4cfcff01c5385712788d37223b37d72872b5c79; Python tests still running in run 52883072873 at this check.
+
+
+## Batch 50 — December 30, 2026: multi-enemy XP/fight-finalization audit
+
+### F-050-01 — First XP award can prematurely finalize a multi-mob encounter
+
+**Severity:** S2 High | **Evidence:** Static source trace + two-enemy regression added; execution pending.
+
+**Source:** dod_bot_pkg/combat.py, CombatEngine.feed_line handlers for combat_kill and combat_xp.
+
+**Confirmed behavior:** combat_kill removes the dead mob from ActiveFightState.enemies and sets kill_seen only when the tracked enemy set becomes empty. But every subsequent combat_xp event unconditionally called _finalize_fight('victory'), even if other tracked enemies remained. The same handler assigned xp_gained = xp, which would overwrite earlier per-mob XP rather than accumulate it. In an add-phase/multi-enemy fight, the first mob's XP award could therefore close the encounter early and split one multi-mob fight into misleading combat logs/TTK/damage summaries.
+
+**Repair:** PR #54 accumulates each XP award and only finalizes on the XP event when kill_seen is true or the tracked enemy set is empty. Its regression tracks two enemies, confirms the first kill/150 XP leaves the fight open, then confirms the second kill/75 XP closes it with 225 total XP.
+
+**Status:** PR #54 open, draft, unmerged; head SHA 3a325c94c191f478938fc6f5b559cd0a39592008. Regression committed but not executed; exact-head CI pending/unverified. No live multi-mob fight verified.
+
+
+
+## Batch 51 — December 30, 2026: latest CI progress after repairs
+
+- PR #49 corrected head 038b8d723936105230d61698867248f8d54dd14f: workflow run 52883214302. Python compilation passed; Python regression suite is still running. TypeScript tests, typecheck and production build passed. The earlier IndentationError was on the previous head and is corrected at this head; do not mark the full PR green until the Python job finishes.
+- PR #52 head d4cfcff01c5385712788d37223b37d72872b5c79: workflow run 52883072873. Python compilation passed; Python regression suite still running. TypeScript tests, typecheck and production build passed.
+- PR #54 head 3a325c94c191f478938fc6f5b559cd0a39592008: workflow run 52883506884. Python compilation passed; Python regression suite still running. TypeScript tests, typecheck and production build passed.
+- PR #30 exact-head full offline-integration run 52880611180 remains successful.
+- PR #36 and PR #45 still have no exact-head workflow run found. Keep unverified.
+- PR #44 audit-ledger branch is currently mergeable; open/draft/unmerged. The ledger now includes Batches 41–51.
+
+
+## Batch 52 — December 30, 2026: stale remaining-XP curve values
+
+### F-052-01 — Level XP curve preserves the maximum remaining XP instead of the latest observation
+
+**Severity:** S2 High | **Evidence:** Prompt-format evidence + static DB/learning trace + regression added; execution pending.
+
+**Sources:** dod_bot_pkg/parser.py prompt parsing; dod_bot_pkg/brain.py and dod_bot_pkg/combat.py prompt-state persistence; dod_bot_pkg/db.py upsert_level_xp_curve; dod_bot_pkg/learning.py analyze_level_curve/estimate_time_to_level_by_zone; Library game-data bundle prompt sample.
+
+**Evidence:** The parser maps the first XP prompt field to xp_cur and the second to xp_needed. The captured DoD prompt sample is 49237/44513, where xp_cur exceeds xp_needed; this is consistent with current/lifetime XP plus XP remaining to the next level, not a fixed total threshold. LearningEngine uses xp_needed directly as the remaining amount for time-to-level estimates.
+
+**Confirmed behavior:** On conflict, upsert_level_xp_curve used xp_needed = MAX(existing, excluded). Because xp_needed is remaining XP, this prevented the stored value from decreasing as XP was earned and prevented it from increasing correctly after an XP penalty. The current character_state value was updated from prompts, but the level_xp_curve snapshot and derived time-to-level/bottleneck estimates could remain stale/high.
+
+**Repair:** PR #56 changes the conflict update to use the latest excluded.xp_needed and retains the latest non-null xp_cur_seen. Regression covers remaining XP decreasing after gains and increasing after an XP loss.
+
+**Status:** PR #56 open, draft, unmerged; head SHA 940ccf100bd197717774367e9fd03d021fe956fb. Regression committed but not executed; exact-head CI pending/unverified. No live leveling verified.
+
+
+## Batch 50 — December 30, 2026: quest announcement verification and importer/runtime architecture reconciliation
+
+### F-050-01 — Quest completion is only recognized inside selected command-response captures; no passive broadcast observer
+
+**Severity:** S2 High | **Evidence:** Static source trace. User-provided mechanic: the MUD publicly announces quest completion to everyone. Exact server wording not yet captured in this audit.
+
+**Source:** dod_bot_pkg/quests.py (`QUEST_COMPLETE_RE`, `complete_questmaster_quest`, `_complete_quest`, `run_quest_step`) and dod_bot_pkg/brain.py (`process_parsed_event`).
+
+**Confirmed behavior:** QUEST_COMPLETE_RE is currently applied to command response strings (quest complete, selected hidden-discovery/lever commands, and other quest runner captures). `complete_questmaster_quest` accepts a broad reward/congratulations phrase in the command response. `_complete_quest` then marks the DB row completed. The central incoming-line path in `brain.py` parses and logs all normal stream lines and calls `process_parsed_event`, but that method has no call into QuestManager to inspect public completion announcements. Consequently, an unsolicited server broadcast can be logged but is not independently used to reconcile quest status. This is a missed authoritative signal and leaves the quest runner dependent on its own command capture.
+
+**Recommended repair:** Add a strict passive announcement observer on every incoming parsed line. Require the announcing character to match the active character; extract quest title when present, otherwise complete only a single unambiguous active quest. Preserve the exact announcement as evidence/provenance and call the existing `_complete_quest` once. Do not match another player's broadcast or infer a quest when several active candidates exist. Capture exact server wording from live logs before finalizing the regex; add fixtures for own-character announcement, another player's announcement, ambiguous active quests, duplicate broadcast and missing title.
+
+### F-050-02 — Legacy import/ingestion modules remain after the local SQLite runtime design was introduced
+
+**Severity:** S2 High (architecture/requirement deviation) | **Evidence:** Static source trace; runtime DB completeness not verified here.
+
+**Relevant files:** `dod_bot_pkg/egg_importer.py`, `dod_bot_pkg/cartobot_importer.py`, `dod_bot_pkg/db_import_verify.py`, `dod_bot_pkg/knowledge.py`, `dod_bot_pkg/knowledge_access.py`, `dod_bot_pkg/repository_knowledge.py`, `dod_bot_pkg/brain.py`, `dod_bot_pkg/skills.py`, and `dod_bot_pkg/cartobot_web.py`.
+
+**Confirmed architecture:** `knowledge_access.py` documents a read-only runtime facade over pre-populated local `dod_master.db`; this is consistent with the user's requirement that bot decisions/parsing use local persisted knowledge. However, `egg_importer.py` and `cartobot_importer.py` still exist as large ingestion modules; `KnowledgeManager` exposes import methods that dynamically call them; `brain.py` retains `assimilate_repository_knowledge()`, which imports SLIST capture data, egg.txt, Cartobot bundle data and invokes Cartobot web sync. `repository_knowledge.py` also documents itself as an offline build/tooling layer. The assimilation method is defined in `brain.py`; no call to it elsewhere in that file was found in this trace, so do not claim it necessarily runs on every bot startup. `db_import_verify.py` is a separate read-only staging database verifier/archive extractor, not a runtime knowledge importer.
+
+**Why they remain:** The codebase appears to have retained the old source-to-SQLite ingestion/migration pipeline while adding a local read-only runtime repository. The local runtime layer does not itself require the importer modules once all required information is populated and validated in the local DB. Their continued presence and callable API are legacy ingestion capability, not proof that all game knowledge is already local or complete.
+
+**Required reconciliation:** Inventory all knowledge sources and their destination tables/row counts/provenance; verify the local DB contains the complete required help, all-class SLIST, Cartobot world/shop/mob/item/map knowledge, and quest data. Only after that evidence exists, remove importer modules and their wrappers/tests/CLI entry points (or quarantine them outside runtime package if the user permits). Remove startup/manual assimilation hooks and Cartobot web sync from the bot's decision path. Keep runtime consumers read-only through `KnowledgeRepository` and native DB parsers. Do not delete importers before proving the DB is complete; doing so could permanently lose source knowledge. No DB contents were inspected or modified in this audit batch.
+
+
+## Batch 51 — December 31, 2026: branch contamination reintroduces retired importers; exact-head CI failures
+
+### F-051-01 — Later repair PRs are based on the stale importer-containing branch
+
+**Severity:** S1 Critical integration risk | **Evidence:** GitHub recursive tree comparison across exact branch refs.
+
+The current `chatgpt/critical-safety-repairs-20261230` branch (which is an ancestor/base for PR #30) does not contain `dod_bot_pkg/egg_importer.py`, `dod_bot_pkg/cartobot_importer.py`, or `dod_bot_pkg/db_import_verify.py`; its `brain.py` also lacks `assimilate_repository_knowledge` and the importer calls. PR #30's exact-head CI run 52880611180 passed the explicit `Enforce zero-importer contract` step and the complete Python test suite.
+
+However, PR #49 (`chatgpt/fix-unconfirmed-shop-purchases-20261230`) and PR #52 (`chatgpt/fix-wandering-knat-shopkeeper-discovery-20261230`) are based on the older `dawn-of-demise-world-knowledge` history. Their recursive trees contain all three retired importer files. PR #36 is based on `chatgpt/require-fresh-target-consider-20261230`, itself created from the stale lineage; PR #45 is explicitly based on `dawn-of-demise-world-knowledge`. Thus the current later PR heads can reintroduce the importer files and old ingestion hooks if merged into the zero-importer line. This happened because I created follow-on branches from a stale reference instead of stacking them on the current critical-safety branch. Confirmed process error; do not merge these PR heads as-is.
+
+**Required repair:** Rebase/recreate each useful later change on top of `chatgpt/critical-safety-repairs-20261230` (or its current successor), applying only its intended file-level patch. Re-run the zero-importer contract and complete test suite on every rebuilt head. Do not simply change PR base: that would make the stale importer files appear as additions. Audit all stacked branches/PRs (#36, #45, #49, #52) for reintroduction before merging.
+
+### F-051-02 — PR #49 current Python suite fails two regressions
+
+Exact current PR #49 head `038b8d723936105230d61698867248f8d54dd14f` run 52883214302: Python compilation passed; 566 tests ran; two failed. `test_knat_shopping_priority_gold_floor_refusal_cap_and_report` expected three keyword fallback refusals but observed zero `buy trinket` commands because its fixture does not model the new exact-name-first command. This is a fixture/behavior contract mismatch requiring explicit fallback test coverage. `test_07_electrum_in_bank_slicing_type_skip_and_night_shop_cooldown` failed because the revised `execute_buy_exact` returns `shop_closed=False` for closed-shop text, so the caller does not set the five-minute shop-closed cooldown. The helper must detect closed-shop messages before the generic refusal branch and return `shop_closed=True`. TypeScript tests, typecheck and production build passed.
+
+### F-051-03 — PR #52 current Python suite fails one Knat hub regression
+
+Exact PR #52 head `d4cfcff01c5385712788d37223b37d72872b5c79` run 52883072873: Python compilation passed; 565 tests ran; one failure: `test_knat_hub_services_via_orchestrator_and_brain` expected `repair all`, but the observed command list was `['score', 'look', 'east', 'look', 'score', 'list']`. This is not yet isolated to the new Theodore/survey changes; inspect why the hub repair action is bypassed or delayed under the new survey path. TypeScript tests, typecheck and production build passed.
+
+**Integration status:** PR #30 remains the only one in this group with the zero-importer contract and full Python suite passing. PR #36/#45/#49/#52 are unmerged and must be rebuilt on the correct branch lineage before they are eligible for review. No live MUD verification is claimed.
+
+
+## Batch 51 — December 31, 2026: CI regression triage for purchase confirmation and Knat refresh
+
+### PR #49 — purchase confirmation hardening
+
+**Exact CI evidence:** Run 52883214302 at merge head 064a49f9c868319f65c8e8fd2db6273b45af7bcb; TypeScript tests/typecheck/build passed, Python compilation passed, but 566 Python tests ran with 2 failures.
+
+1. `test_knat_shopping_priority_gold_floor_refusal_cap_and_report`: the fixture returned a generic `You buy ...` confirmation for the exact-name command `buy 'cursed trinket'`, while only the fallback keyword command had a refusal response. The new exact-name-first behavior therefore correctly accepted the fixture's success response; the old assertion was testing the old command sequence. Fixture corrected to return the explicit refusal for both exact-name and keyword commands and count all matching attempts. This preserves the safety behavior under test: at most three explicit refusals.
+2. `test_07_electrum_in_bank_slicing_type_skip_and_night_shop_cooldown`: `execute_buy_exact` classified `Come back later, we are closed for the night.` as a generic refusal and never set the `shop_closed` result, so the caller did not install the five-minute shop cooldown. Added a dedicated `SHOP_BUY_CLOSED_RE` checked before generic refusal; helper now returns `shop_closed=True`, allowing restock to set the cooldown.
+
+**Correction commit(s):** `a5f856435497604512ab415e2e1beadf17333397` and `8569d4859be618d388af82c24b53e2657c97556f`. PR #49 head 8569d4859be618d388af82c24b53e2657c97556f. New exact-head workflow run 52884784182 queued/in progress at time of ledger update; Python compilation passed and full regression suite was running. Do not claim pass until terminal result.
+
+### PR #52 — mobile Knat survey refresh
+
+**Exact CI evidence:** Run 52883072873 at head d4cfcff01c5385712788d37223b37d72872b5c79; Python compilation passed, but 565 tests ran with 1 failure: `test_knat_hub_services_via_orchestrator_and_brain` expected repair to execute after setting only `knat_survey_done=True`. The new TTL intentionally treats a legacy done flag with no timestamp as stale and restarts the survey. The test fixture was corrected to set `knat_survey_last_completed_ts` to the manager's current UTC clock, expressing the intended precondition that the survey is fresh.
+
+**Correction commit:** `0d2a4366e77a690d9182bab227ea15031fb6b769`. PR #52 head 0d2a4366e77a690d9182bab227ea15031fb6b769. Exact-head workflow run 52884791410 queued/in progress at time of ledger update; Python compilation was in progress. No result yet.
+
+These are not live MUD tests. Neither PR is merged. The new test fixtures correct assumptions to match the intended behavior; the next CI run must prove the fixes do not introduce further regressions.
+
+
+## Batch 52 — December 31, 2026: importer path dependency trace and quest-completion false-positive surface
+
+### F-050-02 expanded — exact importer references and the missing local DB evidence
+
+Source trace on `dawn-of-demise-world-knowledge` confirms:
+- `dod_bot_pkg/brain.py:1872` defines `assimilate_repository_knowledge()`. It dynamically calls `skills.import_slist_capture` at 1887–1894, `egg_importer.import_egg_knowledge` at 1913–1928, `cartobot_importer.import_cartobot_bundle` at 1939–1957, and `cartobot_sync.sync_if_due()` at 1966. It also seeds empirical and Cartobot claims and syncs WorldIntel into KnowledgeManager.
+- The method is defined but no invocation was found elsewhere in `brain.py` in this trace. Therefore it is a callable ingestion/remote-sync path, not evidence that it automatically runs at every startup.
+- `dod_bot_pkg/knowledge.py:2071` exposes `import_cartobot_bundle()` and dynamically imports the Cartobot importer at 2078; `import_egg_file()` dynamically imports the egg importer at 2116. A second `import_cartobot_bundle()` implementation appears around line 4202, so the class/module has duplicated import API surface that needs reconciliation.
+- `dod_bot_pkg/skills.py:2857` defines `import_slist_capture()` which parses a local captured SLIST text file and upserts skills.
+- `dod_bot_pkg/cartobot_web.py:1545` exposes `sync_if_due()`; `brain.py:1966` invokes it from assimilation. This is a remote fetch/sync path and conflicts with strict local-only runtime if reachable from gameplay.
+- `dod_bot_pkg/knowledge_access.py` explicitly documents a read-only runtime facade over the already-open local SQLite DB and says runtime consumers must not trigger file importers, remote Cartobot fetches, or schema mutations. This is the architecture the user requested.
+
+**Important distinction:** `egg_importer.py`, `cartobot_importer.py`, and `skills.import_slist_capture` are still source parsers that convert local source artifacts into SQLite rows. They do not need to be called by the live bot once the DB has been fully seeded. `db_import_verify.py` is a read-only verifier, not a runtime importer. However, their wrapper methods and `assimilate_repository_knowledge()` leave an executable route back into ingestion and remote synchronization. This is a real architecture deviation even though automatic startup invocation was not found.
+
+**Completeness blocker:** `dod_master.db` is gitignored/not present in the repository tree or the accessible Library search results for this batch. Thus I cannot inspect the actual user-local DB's table counts, class SLIST coverage, help bodies, map/world claims, source hashes, import ledger or provenance. Deleting the parsers now could discard the only repeatable path for missing knowledge. Correct sequence: (1) obtain a read-only snapshot/export of the actual DB, (2) inventory every required domain and compare it to source artifacts, (3) prove row-level completeness and source provenance, (4) ensure runtime is read-only/local, (5) remove importer modules, wrapper APIs, assimilation method, remote sync and importer-only tests/CLI references. No DB was opened, changed, or copied in this batch.
+
+### F-050-03 — Questmaster completion currently accepts generic reward text as proof
+
+**Severity:** S2 High | **Evidence:** Static source trace and existing tests.
+
+`QuestManager.complete_questmaster_quest()` (`dod_bot_pkg/quests.py:1911+`) sets `success=True` not only for `QUEST_COMPLETE_RE`, but also for any response containing `congratulations`, `you receive`, `quest points`, or `reward`. It then calls `_complete_quest()` and marks the selected active quest complete. Existing test `tests/test_quest_unification.py` intentionally uses `Questmaster congratulates you! You receive 25 quest points...` as its positive fixture, so any tightening must preserve actual questmaster confirmation while distinguishing unrelated reward/congratulation lines.
+
+The user reports that DoD broadcasts quest completion publicly to all players. `BotBrain.process_parsed_event()` (`dod_bot_pkg/brain.py:2090+`) is the passive line/event path and has access to the active character and `self.quests`, but no call to QuestManager observes public quest-completion announcements. The existing `QUEST_COMPLETE_RE` at `dod_bot_pkg/quests.py:79` is currently used against command-response captures; no passive observer was found.
+
+**Recommended repair:** Add a passive observer that receives each incoming line, records exact raw/plain evidence and timestamp, verifies the announced character equals the active character, extracts the quest title when available, and only completes a single unambiguous active quest. Ignore announcements for other players, duplicates and ambiguous title-less messages. Preserve explicit questmaster completion as a separate confirmation channel but narrow generic reward heuristics. Need one exact live announcement line from the user's MUD log before authoring the production regex; no sample in the accessible repository/log files was found during this batch. No quest observer code changed yet.
+
+
+## Batch 52 — December 31, 2026: reconcile latest Hydrogen database report and exact-head CI
+
+### User-reported standalone knowledge database and offline integration deliverables
+
+The user reports that Hydrogen has now built a standalone game-knowledge database locally from tracked game sources, Cartobot snapshots, SLIST class captures, help files and quest chronicles because the private data repository could not be queried from the container (no Git credentials or gh CLI). Reported checks: SQLite quick_check=ok, integrity_check=ok, zero FK violations, no WAL/SHM sidecars; all runtime readiness thresholds pass; 71,554/71,554 tracked/external units dispositioned (100.0%, zero parse failures/unresolved units); offline functional integration 95.07%; 7/7 directional transcript replays pass with commands_issued=0; 87/87 Python test files and 568/568 tests, 9/9 TypeScript tests, type-checks and Vite builds pass. Live tdod.org:4000 with Mudlet 5.0.2 remains BLOCKED / not attempted (0.0%) because live credentials and a running Mudlet client session are absent.
+
+**Evidence classification:** These are user-supplied Hydrogen report figures in this audit batch, not independently reproduced by ChatGPT. Treat them as reported results pending review of the actual generated DB path/hash, build manifest, unit-accounting manifest, readiness report, replay transcripts, test logs and exact source commit. In particular, the reported 568-test total may be a later repository snapshot than earlier CI logs (which ran 565/566 tests). The no-live status is explicit and must remain visible in every completion summary. No claim of live leveling, remort or operational readiness against the real MUD follows from offline readiness.
+
+### Local-only knowledge architecture — required interpretation
+
+The user's explicit architecture requirement is that all game knowledge be retained locally and consumed locally by runtime parsing/planning. The new standalone DB report is consistent with that goal, but it does not by itself justify keeping Python importers in the bot runtime. Distinguish: (1) offline build-time compiler/ingestion tools used to construct the DB artifact, which may remain in a separate tooling/build package if necessary and reproducible; (2) runtime importer code, source crawling, web synchronization, or startup assimilation, which must not be on the bot's execution path; (3) runtime read-only local DB repositories/parsers, which are the intended design. Verify the actual entry points, package imports, CLI scripts, scheduler/startup calls and dependency graph before deleting or relocating code. If the local DB is complete, versioned and reproducibly built, quarantine ingestion utilities outside `dod_bot_pkg` or a separately invoked offline tooling package; remove runtime-facing wrappers and web sync. Do not delete source parsers required to rebuild the DB unless the user approves removal and the reproducibility/provenance artifacts are preserved.
+
+### Exact-head CI update
+
+- PR #45 head `2756f58eeba97299caffeb4b4b0d8fee7570a508`: workflow run `52881983397` completed successfully. Both Python regression suite and TypeScript tests/typecheck/production build passed. This verifies the questmaster generic-reward false-positive regression on that exact head; it does not implement or verify the passive public broadcast observer described in Batch 50.
+- PR #49 head `8569d4859be618d388af82c24b53e2657c97556f`: run `52884784182` still in progress at last poll. Python compilation passed; Python regression suite running; TypeScript tests, typecheck and production build passed. Do not mark fully passing yet.
+- PR #52 head `0d2a4366e77a690d9182bab227ea15031fb6b769`: run `52884791410` still in progress at last poll. Python compilation passed; Python regression suite running; TypeScript tests, typecheck and production build passed. Do not mark fully passing yet.
+- PR #30 exact-head CI passed (run `52880611180`, as recorded in Batch 43). PR #36 remains without an exact-head CI run at the last recorded check. PR #44 audit ledger remains open/unmerged.
+
+### New highest-priority Hydrogen work sequence
+
+1. Integrate and validate the standalone DB as the one local runtime knowledge source. Record exact path, SHA-256, schema/version, manifest, source provenance, table/row counts, required-key coverage and reproducible build command. Verify BotDatabase/KnowledgeRepository actually opens this exact DB read-only and all planners/parsers query it; no fallback to empty/default DB and no runtime importer/web sync.
+2. Implement passive authoritative quest completion observation: inspect incoming server lines/events continuously, identify the local character's public completion announcement, bind the named quest (or a single unambiguous active quest), persist exact line/time/character/quest as evidence, and idempotently reconcile quest status/rewards. Do not use other players' broadcasts. Capture exact announcement fixtures from supplied chronicles/logs or request a short live transcript later; avoid inventing the MUD's exact wording. Keep command acceptance, item handoff, objective completion, questmaster turn-in and public quest-completed announcement as separate states.
+3. Close the remaining quest turn-in false-positive path in `quests.py`: generic `You give`, `thank you`, reward, congratulations or quest points must not complete the entire quest. Advance the action only when item/NPC acceptance is evidenced; only authoritative quest status or the public completion announcement marks the quest completed. Ensure retries cannot duplicate item handoffs.
+4. Finish PR #49 and #52 exact-head CI reruns, inspect every failure, fix at source, rerun; do not accept only compile/TypeScript success.
+5. Complete runtime local-only audit: importer modules (`egg_importer.py`, `cartobot_importer.py`, `knowledge.py` wrappers), `brain.assimilate_repository_knowledge`, SLIST import hooks, `cartobot_web` sync and all callers. Demonstrate they are unreachable from runtime; separate/offload build tooling and delete runtime paths only after DB completeness/reproducibility evidence.
+6. Continue autonomous progression audit: target identity and kill attribution, XP/level reconciliation, class-appropriate trainer/spell/skill unlocks, equipment upgrades, supplies, room/area movement and death/recovery. Use 1–100 offline simulations only as deterministic tests, never as live progression proof.
+7. Prepare a gated live test plan for when credentials and Mudlet 5.0.2 become available: one isolated test character/profile and DB, explicit operator start/stop, CommandGate only, stop-on-death/unknown state/repeated failures, checkpoint evidence at levels 10/25/50/75/80/90/100 and remort. Do not attempt now or request/store secrets in repo.
+
+
+## Batch 53 — December 30, 2026: HP recovery and remote-shop transaction audit
+
+### F-053-01 — Unknown HP blocks area entry but previously recommended the wrong recovery action
+
+**Severity:** S2 High | **Status:** Fixed on PR #16 branch; exact-head CI pending.
+
+`AreaReadinessManager.evaluate_area_for_mapping()` already made `resources_ok=False` when current HP or maximum HP was missing, so the area was not considered ready and the frontier picker skipped it. However, the recovery action fell through to generic `rest`, even though resting cannot recover missing telemetry. The separate two-pull readiness method already returned `alert_prompt_max_hp` for the same condition.
+
+**Repair:** On `chatgpt/critical-safety-repairs-20261230`, added an explicit `alert_prompt_max_hp` branch for missing/invalid HP telemetry and corrected a misleading fallback comment. Added `test_area_entry_readiness_requests_missing_hp_telemetry` for both absent current HP and invalid/missing maximum HP. The test asserts that area safety remains true, resources/readiness remain false, `hp_unknown` is retained, and the recovery action requests the missing prompt data.
+
+**Commit:** `6739c439bf68413c49f25a23b5beb35072562eb1` (PR #16). Exact-head workflow run `52887692463` was in progress at the time of this update; do not claim a test pass yet. `main` and production DBs were not modified.
+
+### F-053-02 — Confirmed shop water purchase was not debited from tracked currency
+
+**Severity:** S2 High | **Status:** Fixed on PR #49 branch; exact-head CI pending.
+
+In `SurvivalPlanner.resupply_remote_needs()`, the shop-water path accepted an explicit purchase confirmation and proceeded to `drink`, but unlike the food and healing-shop paths it did not call `_debit_resupply_purchase()`. Repeated water purchases could therefore leave the tracked balance unchanged and permit overspending based on stale funds.
+
+**Repair:** Debit immediately after the explicit buy confirmation and before attempting to drink. This records the purchase even if the subsequent drink fails. Added `test_remote_water_shop_purchase_debits_only_after_explicit_confirmation`.
+
+**Commit:** `2c7e6695436912566461b001f4910c7493a2e2a6` (PR #49). Workflow run `52887854329` was still running on this intermediate head; the branch was subsequently advanced, so this run cannot certify the latest branch head.
+
+### F-053-03 — Remote resupply discarded the explicit shop-closed result
+
+**Severity:** S2 High | **Status:** Fixed on PR #49 branch; exact-head CI pending.
+
+`execute_buy_exact()` returns a separate `shop_closed` flag for responses including `Come back later.`. `SHOP_BUY_REFUSE_RE` does not include that standalone phrase. Four remote resupply paths (water, food, healing, and light) discarded the returned flag and relied on the refusal regex plus `CommandGate.outcome == 'ok'`. A closed-shop response could consequently be misclassified as a successful purchase, followed by drink/eat/stock/equipment actions and, for some categories, a false currency debit.
+
+**Repair:** Preserve and check `shop_closed` at all four call sites; stop the resupply attempt with `failed[need] = 'shop_closed'` before consuming, adding stock, equipping, or debiting. Added `test_remote_resupply_stops_on_shop_closed_without_debit_or_consuming` using the standalone `Come back later.` response across all four categories.
+
+**Commit:** `94f74d5bacd874c306cdf0ba64591b0e16ed88de` (PR #49). The branch head and PR head were verified at this SHA. No exact-head workflow run was visible at the time of this update; the earlier successful run on `8569d485` and the in-progress run on `2c7e6695` do not verify this later commit.
+
+### Exact-head verification snapshot
+
+- PR #16 current head `6739c439bf68413c49f25a23b5beb35072562eb1`: `offline-integration` in progress (run `52887692463`).
+- PR #49 current head `94f74d5bacd874c306cdf0ba64591b0e16ed88de`: no exact-head check run visible yet. Earlier head `8569d485` completed Python and TypeScript checks successfully; intermediate head `2c7e6695` had an in-progress run when inspected.
+- PR #45 head `2756f58e`: Python regression suite and TypeScript tests/typecheck/build passed on exact head (run `52881983397`).
+- PR #52 head `0d2a4366`: Python regression suite and TypeScript tests/typecheck/build passed on exact head (run `52884791410`).
+- These branches remain unmerged. None of these offline results is live MUD verification. No level-100 or remort result is claimed.
+
+
+## Batch 54 — December 30, 2026: character/class telemetry fail-closed and sibling-branch reconciliation
+
+### F-054-01 — Missing character/class identity still reads shared unassigned combat history
+
+**Severity:** S1 Critical | **Status:** Fix present on sibling PR #55 branch; integration and exact-head verification outstanding.
+
+The character/class-scoped readiness branch (PR #40, head `cc23e701096c06d328d0a78ff5b53c4487a4bcb1`) routes area-readiness damage/resource fallbacks through `BotDatabase.get_combat_logs()`. Independent inspection of that accessor at the PR #40 head shows that missing character or class is still converted to the literal `__unassigned__` key. Consequently, an unidentified session can read legacy or imported rows carrying that shared key as if they were personal combat evidence. This is inconsistent with the otherwise fail-closed behavior expected of personal readiness and safety telemetry.
+
+**Existing repair found:** PR #55 (`chatgpt/fail-closed-unassigned-combat-history-v3-20261230`, head `eb668b6fc995834b4aa7a6ea0396a5448079b216`) returns no personal combat logs when either identity component is missing, and applies the same rule to mob encounters, boss fights, and latest-loss lookup. It adds a regression inserting NULL-provenance and `__unassigned__` rows, proving personal accessors return none while explicit `include_other_characters=True` inspection remains available.
+
+**Integration caveat:** PR #40 and PR #55 are sibling branches, both based on `chatgpt/isolate-progression-by-character-class-20261230`; PR #55 is not stacked on PR #40. PR #40's area-readiness accessor change and PR #55's accessor guard must both be retained when reconciling the branch. PR #55's description states that no automated tests were executed, and no exact-head CI run was visible during this audit. Do not mark this issue verified or integrated yet.
+
+### F-054-02 — In-memory session XP counters survive character switches
+
+**Severity:** S2 High | **Status:** Fix present on sibling PR #55 branch; exact-head verification outstanding.
+
+PR #26's persistent telemetry isolation does not by itself isolate the orchestrator's in-memory session counters. Static inspection of `BotOrchestrator.reset_transient_state()` at the PR #55 base showed it reset task/progress timers but omitted `_session_start_ts`, `_session_start_xp`, `_session_xp_accumulated`, and `_last_xp_seen`. A character switch could therefore contaminate the next character's XP/hour and session dashboard with the previous character's accumulated XP/time, despite the database rows being scoped.
+
+**Existing repair found:** PR #55 resets those four counters during transient-state reset and adds a regression that switches from one character with substantial XP/death telemetry to another, then verifies the dashboard is not contaminated and stale session XP state is cleared. This is an appropriate minimal fix, but it remains unverified until exact-head Python CI passes.
+
+### Current exact-head CI snapshot
+
+- PR #16 head `6739c439bf68413c49f25a23b5beb35072562eb1`: offline-integration job in progress, run `52887692463`.
+- PR #49 head `94f74d5bacd874c306cdf0ba64591b0e16ed88de`: TypeScript tests/typecheck/build passed; Python regression suite still in progress, run `52887939260`.
+- PR #45 head `2756f58eeba97299caffeb4b4b0d8fee7570a508`: Python and TypeScript checks passed on exact head, run `52881983397`.
+- PR #52 head `0d2a4366e77a690d9182bab227ea15031fb6b769`: Python and TypeScript checks passed on exact head, run `52884791410`.
+- PR #40 and PR #55 have no exact-head checks visible in the inspected branch run lists.
+
+All of the above remain offline-only evidence. No live MUD progression, level-100 checkpoint, or remort completion is established.
+
+
+## Batch 55 — December 30, 2026: recheck available transcript evidence for public quest-completion announcements
+
+### F-050-03 evidence follow-up — no exact announcement fixture found in current main corpus
+
+The current `main` snapshot (`72ddf787c27bbef9844b00d9c3428a8aa763e851`) was independently rechecked for candidate public quest-completion announcement wording. Exact repository artifacts:
+- `egg.txt`: 17,083 lines; blob SHA `25d269088f4a67cdecc96eca96d302f61df4d4ef`.
+- `GPT3.txt`: 113 lines; blob SHA `b92d2d6353e49a0bcf10420bc18dd307e18de56a`.
+- `GPTR.txt`: 243 lines; blob SHA `6b1a25328e18ef8ba0a0dc09a08916996ec3ab04`.
+- `GPTR2.txt`: 416 lines; blob SHA `458a2f5b3d33acc82f46e4dae570db5c65bb9b56`.
+- `2026-12-20#23-05-18.txt`: 1,673 lines; blob SHA `0347c98362430a67bd53a0439a3526dec5dbe3f2`.
+
+Candidate search terms included `has completed`, `completed the quest`, `quest completed`, `questmaster congratulates`, `quest complete`, `congratulations`, and `quest points`. No candidate public announcement line was found in these five artifacts. The `egg.txt` matches for “Quest Points” were quest-catalog rating fields, not completion announcements; the other four files had no candidate matches.
+
+**Conclusion:** The passive public-completion observer remains unimplemented; do not invent a regex. The user-reported broadcast behavior is useful design evidence, but safe implementation still needs one exact server line showing the local character and quest identity. Until then, keep questmaster confirmation separate, ignore unrelated player broadcasts, and do not mark Issue #2 complete.
+
+
+## Batch 56 — December 30, 2026: PR stack divergence and clean HP-repair port
+
+### F-056-01 — PR #16 is not based on the current PR #14 head
+
+**Severity:** S1 Critical integration blocker | **Status:** Confirmed; do not merge PR #16 without reconciliation.
+
+The current PR #14 base branch `chatgpt/cartobot-index-runtime-bridge-pr11-20261230` is at `ab2abd2dfe95d9be3f7068e2d57629a87a4b2dd4`. PR #16's recorded base SHA is the older `b3e1b3202bbf15beb28f71dae3215fcc98d9ea71`. A direct GitHub compare of current PR #14 head to PR #16 head `6739c439bf68413c49f25a23b5beb35072562eb1` reports **diverged: PR #16 is 107 commits ahead and 62 commits behind**. The compare lists overlapping edits to area readiness, survival, mapper, combat, bosses, bootstrap, DB, orchestrator and related tests.
+
+This means the in-progress CI run on PR #16 verifies its stale snapshot, not a clean integration with the latest Cartobot runtime bridge. Do not assume the branch is safely mergeable. Preserve the broad safety repairs for a deliberate rebase/merge review; do not force-update the branch.
+
+**Clean port of the HP recovery repair:** The narrow F-053-01 fix was independently ported to a new branch based on the current PR #14 head:
+- Branch: `chatgpt/area-hp-telemetry-recovery-20261230`
+- Commit: `feabdabe3a8f12f7b38313bc7c8ad31105a49791`
+- PR #59: https://github.com/dolphinesquidhunter-star/Squishums/pull/59
+- Base SHA: `ab2abd2dfe95d9be3f7068e2d57629a87a4b2dd4`
+- Exact-head offline integration run `52888358635` was queued at the time of this update; PR mergeability was reported true.
+- Includes the action correction, both unknown-HP regression cases, and a workflow push-branch filter so the exact branch is tested.
+
+PR #59 is the cleanly stacked route for this narrow repair. PR #16 remains a separate broad remediation branch and still needs its other changes reconciled.
+
+### F-056-02 — PR #40 is stale relative to PR #26; PR #55 is correctly stacked on current PR #26
+
+**Severity:** S1 Critical integration blocker | **Status:** Confirmed; reconcile before merging.
+
+PR #26 current head is `ced8c4d419d86929c633caf1ff171dec8660f3f3`. PR #40 was created from older base SHA `507ed9b24718fdc999391c8bb55a0d3c8dcac94e`; comparing current PR #26 head to PR #40 head `cc23e701096c06d328d0a78ff5b53c4487a4bcb1` reports **diverged: 29 commits ahead and 29 commits behind**. PR #40's area-readiness identity scoping must not be assumed integrated with the latest progression-isolation branch.
+
+PR #55 head `eb668b6fc995834b4aa7a6ea0396a5448079b216` is four commits ahead of the current PR #26 head and zero commits behind; it is correctly stacked on PR #26. It contains the fail-closed personal-history accessors and session-XP reset described in Batch 54. However, PR #55 does not contain PR #40's area-readiness changes. A final combined integration must preserve both sets of behavior and their regression tests. No exact-head CI result for PR #40 or PR #55 was visible.
+
+### Current branch-stack map
+
+- PR #14 head: `ab2abd2dfe95d9be3f7068e2d57629a87a4b2dd4`; PR #16 stale/diverged from it.
+- PR #16 head: `6739c439bf68413c49f25a23b5beb35072562eb1`; exact-head CI still pending at last poll.
+- PR #59 head: `feabdabe3a8f12f7b38313bc7c8ad31105a49791`; cleanly based on current PR #14; CI queued.
+- PR #26 head: `ced8c4d419d86929c633caf1ff171dec8660f3f3`.
+- PR #40 head: `cc23e701096c06d328d0a78ff5b53c4487a4bcb1`; stale/diverged from current PR #26.
+- PR #55 head: `eb668b6fc995834b4aa7a6ea0396a5448079b216`; correctly stacked on current PR #26.
+- PRs #45, #49, #52 and #44 are based on current `dawn-of-demise-world-knowledge` head `184b5137a134bfcd7b8026501d9e01af296d04b7`.
+
+Do not merge stacked PRs out of dependency order or treat successful CI on an obsolete base as integration proof.
+
+
+## Batch 57 — December 30, 2026: activate exact-head CI for character-isolation follow-up
+
+### CI coverage repair for PR #55
+
+PR #55 (`chatgpt/fail-closed-unassigned-combat-history-v3-20261230`) changed `dod_bot_pkg/db.py`, `dod_bot_pkg/orchestrator.py`, and the associated boss/orchestrator tests, but its existing offline functional workflow push filter did not include the PR #55 branch name. The workflow path filter already includes `dod_bot_pkg/db.py`, so the code changes were in scope but the branch itself would not trigger the workflow on push.
+
+**Repair:** Added the PR #55 branch to `.github/workflows/issue2-functional-tests.yml` push branches. New workflow-only commit: `445f51b0148a16ecd1e59ac5d4b1a8643ebbddf9`. PR #55 now points at this exact head; offline-integration run `52888448657` was queued at the time of this update. This change only enables verification; it does not establish that the tests pass.
+
+### Updated exact-head CI snapshot
+
+- PR #16 head `6739c439bf68413c49f25a23b5beb35072562eb1`: offline-integration completed successfully, run `52887692463`. This verifies the tests on PR #16's exact stale branch head, not integration with current PR #14.
+- PR #49 head `94f74d5bacd874c306cdf0ba64591b0e16ed88de`: TypeScript tests/typecheck/build passed; Python regression suite was still in progress, run `52887939260`.
+- PR #59 head `feabdabe3a8f12f7b38313bc7c8ad31105a49791`: offline-integration in progress, run `52888358635`.
+- PR #55 head `445f51b0148a16ecd1e59ac5d4b1a8643ebbddf9`: offline-integration queued, run `52888448657`.
+- PR #45 and PR #52 retain successful exact-head Python and TypeScript checks as recorded above.
+- PR #40 remains without exact-head CI visible and remains diverged from current PR #26.
+
+All test status claims are tied to the exact commit SHA shown. No offline check substitutes for live game evidence.
+
+
+## Batch 58 — December 30, 2026: repair character-isolation persistence and session-switch fail-open
+
+### F-058-01 — `record_mob_encounter()` has one extra SQL placeholder
+
+**Severity:** S1 Critical | **Status:** Fixed on PR #55 branch; exact-head CI pending.
+
+The PR #55 offline run on its earlier head `445f51b0148a16ecd1e59ac5d4b1a8643ebbddf9` failed in `test_personal_mob_guidance_is_scoped_to_active_character_and_class`. The traceback was `sqlite3.OperationalError: 45 values for 44 columns` in `BotDatabase.record_mob_encounter()`.
+
+Independent count of the exact SQL showed 44 named columns but 45 placeholders. Comparison confirmed:
+- Current `main`: 42 columns / 42 placeholders; no character/class columns.
+- PR #26 head: 44 columns / 45 placeholders.
+- PR #40 head: 44 columns / 45 placeholders.
+- PR #55 before repair: 44 columns / 45 placeholders.
+
+The mismatch was introduced with the character/class-scoping extension and prevented encounter persistence on those branches.
+
+**Repair:** Removed the extra placeholder so the INSERT has exactly 44 placeholders for 44 columns. The existing failing personal-mob-guidance test exercises the persistence call that exposed the defect.
+
+**Commit:** `38235c954d9fc75d0e63d4f5f8112702c428b425` on PR #55. A new exact-head offline-integration run `52888689134` was queued at the time of this update. PR #40 still contains the mismatch and must carry this correction during its required rebase/reconciliation; do not merge its stale head unchanged. This defect is present on the unmerged progression branches, not on the inspected `main` snapshot.
+
+### F-058-02 — Character-session activation swallowed snapshot-switch failures
+
+**Severity:** S1 Critical | **Status:** Fixed on PR #55 branch; exact-head CI pending.
+
+In `BotBrain.use_character_session()`, the previous implementation caught every exception from `switch_active_character_snapshot()` and silently continued to assign `self.session` to the new character. If the DB snapshot switch failed, the live session could then identify one character while singleton HP, inventory, equipment, progression, and safety state still belonged to another.
+
+**Repair:** Require a non-empty profile name for non-null sessions, require the DB snapshot switch method to exist, propagate snapshot-switch failures, and verify the active DB `char_name` matches the requested profile before assigning the new in-memory session. Added tests proving a DB exception leaves the old session/parser untouched and a blank profile name is rejected.
+
+**Commit:** `e9d961820b44b8c6cc5e1421b9799897f6b90fe4` on PR #55; included in the current branch head `38235c954d9fc75d0e63d4f5f8112702c428b425`. Exact-head run `52888689134` covers the current combined branch state once it starts. No test pass is claimed yet.
+
+### PR #55 current verification state
+
+- Current head: `38235c954d9fc75d0e63d4f5f8112702c428b425`.
+- Base: current PR #26 head `ced8c4d419d86929c633caf1ff171dec8660f3f3`.
+- Workflow branch filter now includes PR #55.
+- Exact-head offline-integration run `52888689134`: queued at last poll.
+- Previous run `52888448657` on the earlier head failed in the persistent-knowledge suite due to F-058-01; its earlier passing steps do not establish a passing suite.
+- PR #40 remains a stale, diverged sibling and contains the same placeholder mismatch. It also needs the fail-closed identity accessors and session-XP reset from PR #55 when reconciled.
+
+No live MUD execution was performed.
+
+
+## Batch 59 — December 30, 2026: restore missing DB interfaces and close another runtime failure
+
+### F-059-01 — Progression branch omitted database methods required by current runtime modules
+
+**Severity:** S1 Critical integration blocker | **Status:** APIs restored on PR #55 branch; exact-head CI pending.
+
+The PR #55 CI sequence exposed that the PR #26 progression branch had removed or omitted database methods still called by runtime managers. Initial failures were:
+- `get_quest_catalog()` missing from `QuestCatalogManager.link_all_catalog_quests()`.
+- `get_quest_giver_by_room()` missing from `TaskPlanner._ready_clerk_in_current_room()`.
+
+A direct API comparison found the progression branch lacked 16 methods that are present on current `main`/PR #14: `get_all_help_topics_with_body`, `upsert_rating_scale`, `get_rating_rank`, `upsert_riddle`, `get_riddle`, `get_riddles`, `upsert_quest_catalog_entry`, `get_quest_catalog`, `update_quest_catalog_links`, `get_quest_catalog_entry`, `get_quest_givers`, `upsert_quest_giver`, `mark_room_quest_hub`, `get_quest_hub_rooms`, `get_quest_giver_by_room`, and `mark_quest_giver_used`. The underlying quest-catalog, rating-scale, riddle, and quest-giver tables/columns already existed, so this was an API omission rather than a missing-schema issue.
+
+**Repair:** Restored those 16 database methods from the current main implementation. Added `get_active_quests()` as a small wrapper returning pending and in-progress quest rows, because planner status code was silently falling back to an empty list when the optional method was absent. Added round-trip tests for quest catalog/rating/riddle persistence and quest-giver/hub/active-quest persistence.
+
+**Commits:** `dc24263edf4de5ccf8ed70d31a5edd414b10f19c`, `b51c389268e7fccd91c75b1b4a8afd3f6bb6e7d8`, `92cf1d64cd1c9a05c05d35766f75a2a3f088addc`, and the follow-up quest-giver API commit `47043baabbae0e6ac81610d14a6b2f52dc009499` on PR #55. A static scan of 30 runtime modules found no remaining unresolved `self.db.<method>()` calls against `BotDatabase` in those modules. This is static interface coverage, not a substitute for the full test suite.
+
+### F-059-02 — Alignment-target learning called dict methods on SQLite Row objects
+
+**Severity:** S2 High | **Status:** Fixed on PR #55 branch; exact-head CI pending.
+
+The PR #55 run failed in `LearningEngine.rank_targets_by_xp_per_minute()`: `kill_history` rows were `sqlite3.Row` objects, but the race-trouble alignment branch called `.get()`, raising `AttributeError: 'sqlite3.Row' object has no attribute 'get'`.
+
+**Repair:** Normalize each `sqlite3.Row` to a dict before optional-field lookup in the alignment-target loop. Added `dod_bot_pkg/learning.py` change in commit `9c0f082fa57a4d1e718dd0395c04c5934d8830bc`. Added the learning/cartobot test path to the workflow filter in `ef78cd572d6113e39dcd0a3094dd2d70ef38c8b3`.
+
+### HP telemetry recovery is now also ported to the PR #55 / PR #26 stack
+
+PR #26's `area_readiness.py` retained the same incorrect generic-rest recommendation for missing HP telemetry. Ported the F-053-01 correction and its two-case regression test to PR #55:
+- Code/test commit: `f94be895eb399a868b8d4832e04c23ebb90d001a`.
+- Workflow path-filter commit: `1016373c5d5367339e878235b024544c664dfd98`.
+- The PR #55 workflow now watches both `dod_bot_pkg/area_readiness.py` and `tests/test_area_readiness_and_world_mapping.py`, as well as the learning/cartobot files.
+
+### PR #55 current head and verification
+
+- Current PR #55 head: `1016373c5d5367339e878235b024544c664dfd98`.
+- Base: PR #26 head `ced8c4d419d86929c633caf1ff171dec8660f3f3`.
+- Exact-head offline-integration run `52889512279` was queued at last poll.
+- Earlier run failures were investigated and traced to the defects above; do not count them as passing.
+- PR #40 still has the 44-column/45-placeholder mismatch and is stale/diverged from current PR #26. It must be reconciled with PR #55's fixes, not merged unchanged.
+
+### Other open exact-head checks at this snapshot
+
+- PR #16 exact head `6739c439bf68413c49f25a23b5beb35072562eb1`: offline integration passed, but the branch remains 62 commits behind/diverged from current PR #14.
+- PR #49 exact head `94f74d5bacd874c306cdf0ba64591b0e16ed88de`: TypeScript checks passed; Python suite remained in progress.
+- PR #59 exact head `feabdabe3a8f12f7b38313bc7c8ad31105a49791`: offline integration remained in progress.
+- PR #45 and PR #52 retain successful exact-head Python and TypeScript checks.
+
+No live MUD test, level-100 checkpoint, or remort completion is claimed.
+
+
+## Batch 59 — December 30, 2026: command-transport uncertainty, CI coverage and stacked-branch audit
+
+### F-059-01 — PR #53 command-transport safety repair was not receiving exact-head CI
+
+**Severity:** S1 Critical verification gap | **Evidence:** Exact branch/workflow inspection.
+
+PR #53 (`chatgpt/fail-closed-unconfirmed-command-transport-20261231`) modifies `dod_bot_pkg/command_gate.py` and `tests/test_command_gate.py`. Its base branch is `chatgpt/cartobot-index-runtime-bridge-pr11-20261230`. The base workflow's push branch filter did not include the PR #53 feature branch, and the pull_request base filter did not include the Cartobot runtime bridge branch. The push path filter included the test file but omitted the production source file `dod_bot_pkg/command_gate.py`. Therefore the original PR #53 head `2eb0031f8d64391b8092fb03675bb4c4968fb588` had no workflow run discoverable for either push or pull_request.
+
+**Repair applied directly to the isolated PR #53 branch:** Added the PR #53 branch to push filters, added the runtime-bridge base branch to pull_request filters, and added `dod_bot_pkg/command_gate.py` to both push and pull_request path filters. The repair was committed in two sequential workflow-only commits:
+- `a909e0f9e988c8714c6e9d1e51d703b09370108c` — branch filters and push source path.
+- `9fa2cd410d7af06faa873ceca4a53403b0c18c97` — pull_request source path.
+Exact-head push run `52889512441` was queued at the latest check; pull_request run `52889496700` was in progress on the preceding workflow-only head. These runs are pending, not passing. No code behavior was changed by this CI repair.
+
+### F-059-02 — Unconfirmed transport guard can clear on unrelated state changes
+
+**Severity:** S1 Critical safety concern | **Evidence:** Static source trace of PR #53 head `2eb0031f8d64391b8092fb03675bb4c4968fb588`; no regression yet.
+
+**Sources:** `dod_bot_pkg/command_gate.py`, `CommandGate.current_fingerprint()`, `_record_unconfirmed_transport()`, and the unconfirmed-command pre-dispatch guard in `send()`.
+
+The unconfirmed-command record stores the generic current fingerprint. That fingerprint is `(room_vnum, room_key, hp_cur, resource_cur, inventory_count, last_prompt)`. On a later send of the same normalized command, the guard blocks only when the entire fingerprint is identical. If any field differs, it immediately removes the pending unconfirmed record and permits retransmission. This is weaker than the code's stated requirement to reconcile live state before retry: a routine HP tick, unrelated resource change, room change, or merely refreshed prompt can clear the guard even when the command's own effect was never checked. For example, an unconfirmed purchase could be retried after an unrelated HP/prompt change without checking inventory or currency; a cast could be retried without checking the spell effect or relevant resource delta.
+
+The current tests prove that an unchanged fingerprint blocks a retry and that the pending record is isolated by character. They do not prove that unrelated state changes keep the pending action blocked.
+
+**Required repair:** Do not automatically clear an unconfirmed action because the generic fingerprint changed. Add command/action-specific authoritative reconciliation (e.g. purchase inventory plus currency, cast resource plus observed effect, movement exact room transition, consumption inventory plus hunger/thirst) and distinguish confirmed-executed from confirmed-not-executed. A confirmed-executed result must prevent the planner from repeating the action; only a confirmed-not-executed result may authorize retry. Add regressions for HP-only, last_prompt-only, unrelated resource, and unrelated room changes; then add positive/negative reconciliation tests for purchase, spell, movement and consumable actions. Until this is implemented, keep PR #53 unmerged and do not treat its current guard as a complete exactly-once safety guarantee.
+
+### F-059-03 — PR #55 latest head corrected the sqlite3.Row regression; exact-head rerun pending
+
+The exact-head push workflow for PR #55 head `47043baabbae0e6ac81610d14a6b2f52dc009499` failed in `test_11_learning_race_trouble_align_lowering_targets`: `LearningEngine.rank_targets_by_xp_per_minute()` called `.get()` directly on a `sqlite3.Row`, raising `AttributeError`. The latest PR #55 head subsequently advanced to `ef78cd572d6113e39dcd0a3094dd2d70ef38c8b3`; the current source now normalizes each row with `dict(kr)` before optional-field `.get()` access. Exact-head run `52889407757` was in progress at the latest check. The earlier failed run remains a failure; do not mark the corrected head passing until its own run completes.
+
+### F-059-04 — PR #57 and PR #58 are stale/diverged from the current PR #55 head
+
+**Severity:** S1 Critical integration risk | **Evidence:** GitHub compare of exact branch heads.
+
+PR #57 was based on PR #55's earlier head `eb668b6fc995834b4aa7a6ea0396a5448079b216`; PR #58 was then stacked on PR #57. PR #55 has since advanced to `ef78cd572d6113e39dcd0a3094dd2d70ef38c8b3`, including the latest fail-closed history/session reset and restored quest-giver persistence API. Exact compare of PR #57 head `0adcb089bebfde4d5c498237c1365d3eebddea4a` against current PR #55 reports diverged (10 commits ahead, 2 behind); PR #58 head `8a59505b2bcebe2b72f210bd53a10628066597d3` against current PR #55 reports diverged (10 ahead, 3 behind). PR #57 currently reports mergeable=false. Do not merge either stale head as-is. Reconcile the survival-history and self-improvement changes onto the current PR #55 lineage, preserving the fail-closed identity and quest-giver API fixes, then run exact-head full CI.
+
+### Exact-head verification snapshot
+
+- PR #53 latest workflow-only head `9fa2cd410d7af06faa873ceca4a53403b0c18c97`: push run `52889512441` queued; pull_request run `52889496700` in progress on preceding head `a909e0f9e988c8714c6e9d1e51d703b09370108c`.
+- PR #55 head `ef78cd572d6113e39dcd0a3094dd2d70ef38c8b3`: exact-head push run `52889407757` in progress. Prior head `47043ba` failed one Cartobot assimilation regression due to sqlite3.Row.get; latest source fixes that specific defect.
+- PR #59 head `05b267e1c745563b70e3c7a8e0e4ab9f55cfcfed`: exact-head push run `52889343276` in progress.
+- PR #49, #52, #54 and #56 had successful runs on their then-current exact heads as separately queried; those successes do not validate their integration with other branches.
+- No live MUD session, real purchase, live transport uncertainty, level 1–100 progression, or remort completion is established by these offline checks.
+
+
+
+## Batch 60 — December 30–31, 2026: quest persistence, XP learning, supply proof and HP readiness audit
+
+### F-060-01 — Character-isolation branch omitted quest-giver persistence methods used by QuestManager
+
+**Severity:** S2 High | **Evidence:** Runtime integration test failure + schema/source trace.
+
+The quest_givers table existed in dod_bot_pkg/db.py, and QuestManager called upsert_quest_giver, get_quest_giver_by_room, get_quest_givers, and mark_quest_giver_used; quest-hub planning also called get_quest_hub_rooms. Those methods were absent from the PR #55 branch, so clerk observations and quest acceptance could not work on that lineage.
+
+**Repair:** Restored all five APIs in dod_bot_pkg/db.py on PR #55's isolated branch. Upserts preserve the previous last_used timestamp; exact-room lookup returns one record; list/hub methods return deterministic rows; marking use updates both timestamps. Commit: 47043baabbae0e6ac81610d14a6b2f52dc009499.
+
+**Verification:** The subsequent exact-head run 52889407757 passed the targeted unified-knowledge/remort checks and Cartobot capability/assimilation checks before entering the full Python suite. The complete suite remains in progress; tests/test_quest_givers.py has not yet been separately confirmed by a completed run. No live clerk interaction verified.
+
+### F-060-02 — LearningEngine called dict.get on sqlite3.Row during alignment-aware target ranking
+
+**Severity:** S2 High | **Evidence:** Exact CI traceback + source fix + targeted regression.
+
+PR #55's full Cartobot assimilation check failed in LearningEngine.rank_targets_by_xp_per_minute(): rows fetched directly from SQLite were used with .get(), which sqlite3.Row does not implement. The preceding grouping pass correctly converted its rows to dictionaries, but the later alignment-lowering pass reused the raw rows.
+
+**Repair:** Convert each kill-history row to a dictionary before optional-field lookup and use the normalized mob name. Commit: 9c0f082fa57a4d1e718dd0395c04c5934d8830bc.
+
+**Verification:** The updated PR #55 exact-head run 52889407757 passed the entire Cartobot capability/assimilation regression step, including the previously failing race-trouble alignment test. Full Python suite remains in progress.
+
+### F-060-03 — Purchase-proof changes made older supply test fixtures incomplete
+
+**Severity:** S2 High (test/verification regression, not a reason to weaken purchase safety) | **Evidence:** Exact full-suite failures + caller/source trace.
+
+The earlier PR #59 full-suite run 52888358635 found three failures:
+- test_score_currency_formats_replace_stale_balances_and_breakdown called _has_hilorex_copper_or_unobserved() on SuppliesManager, although the helper belongs to SurvivalPlanner.
+- The multi-currency restock fixture did not return a live score, a parseable current list, or a verified inventory delta, and did not inject an EquipmentManager; the production restock path correctly refused to count an unverified purchase.
+- The remote resupply fixture did not implement live shop list responses; the production code correctly refused to buy from cached stock alone.
+
+**Repair:** Updated the first test to call the helper on SurvivalPlanner. Updated the restock fixture to provide a dynamic live wallet, a parseable current shop list, before/after inventory snapshots, and an EquipmentManager. Updated the remote-resupply fixture to return current item/price lines from the correct shop room. Expanded workflow path filters so these tests trigger the functional workflow. Commits: 21b8792cf4a907ea9149f488f57cd4038aa6d0f5, 14727a30389b6a11216fa571e31fa71147fdc4e1, 05b267e1c745563b70e3c7a8e0e4ab9f55cfcfed.
+
+**Verification:** PR #59 exact-head run 52889343276 passed the targeted integration groups and is executing the complete Python suite. The three corrected tests have not yet been confirmed by a completed full-suite result. Do not weaken live-list, wallet, or inventory-delta checks to satisfy the old fixtures.
+
+### F-060-04 — Unknown HP gate semantics checked; no defect found in the area-safety distinction
+
+**Evidence:** Source trace across area_readiness.py, planner.py, and orchestrator.py, plus PR #59 regression.
+
+The readiness model intentionally distinguishes an area's hazard rating from the character's current readiness. With missing current HP, missing maximum HP, or non-positive maximum HP, evaluate_area_for_mapping() leaves safe to represent the area's hazard status, but sets resources_ok=False, ready=False, adds hp_unknown, and recommends alert_prompt_max_hp. The planner converts that result into an alert task; the orchestrator excludes it from supervisor recovery and stops with an explicit prompt-configuration alert. Continuous leveling independently applies a hard hp_unknown gate even when combat telemetry exists. Thus safe=True does not authorize entry: ready=False blocks it. The PR #59 tests assert this distinction for missing current HP and missing/invalid maximum HP.
+
+**Status:** No defect identified in this specific gate. Offline code path only; live prompt-format behavior remains unverified. Separate stale-HP telemetry risk should still be checked if a later prompt omits max HP after a previous value was stored.
+
+### F-060-05 — PR #53 unconfirmed-command guard still clears on unrelated fingerprint changes
+
+**Severity:** S1 Critical | **Evidence:** Direct source inspection of current PR #53 head 9fa2cd410d7af06faa873ceca4a53403b0c18c97.
+
+The guard persists the generic fingerprint (room_vnum, room_key, hp_cur, resource_cur, inventory_count, last_prompt). On a later attempt of the same command, it blocks only if the entire fingerprint is identical; any unrelated change removes the pending record and permits retransmission. A routine HP tick, resource change, room change, or refreshed prompt therefore can unblock a mutating command without proving whether the prior purchase/cast/movement/consumption executed.
+
+**Status:** Open and unresolved. Workflow branch/path coverage was repaired, and exact-head push/pull_request runs 52889512441 and 52889496700 are in progress, but passing CI would not close this safety finding. Required repair remains action-specific authoritative reconciliation, with separate confirmed-executed and confirmed-not-executed outcomes; generic fingerprint change must not authorize retry. Keep PR #53 unmerged until this is addressed.
+
+### Other exact-head CI status refresh
+
+- PR #16 critical skill/navigation/combat safety: head 6739c439bf68413c49f25a23b5beb35072562eb1, run 52887692463 succeeded.
+- PR #30 exact destination confirmation: head 695388cdf7e47c91ea69f1a315afee746bd89762, run 52880611180 succeeded.
+- PR #49 explicit shop-purchase confirmation: head 94f74d5bacd874c306cdf0ba64591b0e16ed88de, run 52887939260 succeeded.
+- PR #52 Theodore Dobbins fresh-presence detection and Knat survey refresh: head 0d2a4366e77a690d9182bab227ea15031fb6b769, run 52884791410 succeeded.
+- PR #54 multi-opponent XP/fight finalization: head 3a325c94c191f478938fc6f5b559cd0a39592008, run 52883506884 succeeded.
+- PR #56 latest remaining-XP tracking: head 940ccf100bd197717774367e9fd03d021fe956fb, run 52883850378 succeeded.
+- PR #55 current head ef78cd572d6113e39dcd0a3094dd2d70ef38c8b3, run 52889407757: targeted groups succeeded; full Python suite in progress.
+- PR #59 current head 05b267e1c745563b70e3c7a8e0e4ab9f55cfcfed, run 52889343276: targeted groups succeeded; full Python suite in progress.
+- PR #53 current workflow head 9fa2cd410d7af06faa873ceca4a53403b0c18c97, runs 52889512441 and 52889496700: full Python suites in progress; the action-reconciliation safety finding remains open regardless of CI.
+
+All listed PRs remain branch-level work unless separately merged; green offline checks do not establish live MUD behavior. No level-100 checkpoint or remort completion is claimed.
+
+
+## Batch 60 — December 30, 2026: close two high-risk false-success paths
+
+### F-060-01 — Unconfirmed command guard incorrectly treated any fingerprint change as reconciliation
+
+**Severity:** S1 Critical | **Status:** Corrected on PR #53 branch; exact-head CI running.
+
+Further review of PR #53 found that the new unconfirmed-action guard compared the entire generic fingerprint `(room_vnum, room_key, hp_cur, resource_cur, inventory_count, last_prompt)`. It removed the pending command whenever any field changed. This allowed an unrelated HP tick, room change, resource change, or new prompt to clear an unknown purchase/cast/movement outcome and permit a duplicate dispatch without checking the action's actual effect.
+
+**Repair:** PR #53 now keeps an unconfirmed command blocked regardless of generic fingerprint changes. Added `CommandGate.resolve_unconfirmed_command_as_not_executed()`, which requires a non-empty evidence record and is the only supported way to clear a pending command for retry. The evidence must be an authoritative check that the action did not execute; if the action is confirmed executed, leave the command blocked so it cannot be repeated. Added a regression that simulates an unconfirmed `buy bread`, changes only HP and `last_prompt`, verifies a restarted gate still blocks the command, then verifies retry becomes possible only after explicit non-execution reconciliation.
+
+**Commits:** `8358ad787fa22da9e9352b29c42252badaf3a5ee` (guard and reconciliation API), `9a2a84e3eb65c6bffe49040bfba8bc107f9eb04c` (regression), `6f3bb497fcbeb21f8802ce8fa81fd79e8c50f323` (normalization follow-up). PR #53 current head at this check: `6f3bb497fcbeb21f8802ce8fa81fd79e8c50f323`.
+
+**CI coverage repair:** PR #53's branch and its Cartobot runtime bridge base were added to the appropriate workflow filters, and `dod_bot_pkg/command_gate.py` was added to both push and pull_request path filters. Exact-head push run `52889939935` and pull_request run `52889936662` were in progress at the latest check. Earlier workflow-only runs `52889496700`, `52889512441`, `52889916408`, `52889922059`, `52889931112`, and `52889936662` were still in progress/queued across intermediate heads. Do not report the current head green until its own run completes.
+
+**Remaining limitation:** The explicit reconciliation API is fail-closed, but this branch does not yet wire every planner action to an authoritative command-specific reconciliation routine. An unknown outcome therefore blocks that exact command until a trusted caller performs a verified non-execution reconciliation. This is safer than automatic retry, but may require operator/recovery handling and is not yet an end-to-end exactly-once guarantee.
+
+### F-060-02 — Quest turn-in accepted generic acknowledgement as full completion
+
+**Severity:** S2 High | **Status:** Corrected on isolated PR #60 branch; exact-head CI running.
+
+On the current zero-importer Cartobot runtime bridge base `ab2abd2dfe95d9be3f7068e2d57629a87a4b2dd4`, `QuestManager.run_quest_step()` treated any of `Thank you`, `You give`, `reward`, `congratulations`, or `quest points` in the turn-in response as proof that the quest was completed. A parser-accepted item handoff or generic NPC acknowledgement is not sufficient proof that the specific quest was completed; the false status then feeds quest completion/reward learning.
+
+**Repair:** PR #60 changes the turn-in path to call `_complete_quest()` only when `QUEST_COMPLETE_RE` matches. Generic handoff/acknowledgement without that explicit completion signal marks the quest `needs_review` and returns `completed=false`, preventing a repeated handoff and false completion learning. Added an end-to-end regression with only `You give a small token...` and `Thank you!`; the existing explicit quest-completion response case remains the positive control.
+
+**Branch/PR:** `chatgpt/quest-turnin-confirmation-20261230`, PR #60, head `93b7f610be66a0c85b80862259b960d4deaf776e`, based directly on current PR #14 head `ab2abd2dfe95d9be3f7068e2d57629a87a4b2dd4`. Exact-head offline integration run `52889837016` was in progress at the latest check with all 22 targeted pre-suite steps successful; complete Python suite and final checks had not yet completed. No live quest turn-in is verified.
+
+**Scope note:** This fix addresses the explicit `turn_in` step. The separate `deliver_item` and `speak_phrase` objective handlers have different semantics and were not changed without stronger live response evidence. Continue auditing those paths independently.
+
+### Updated exact-head CI snapshot
+
+- PR #53 head `6f3bb497fcbeb21f8802ce8fa81fd79e8c50f323`: push run `52889939935` in progress; pull_request run `52889936662` in progress on preceding head `9a2a84e3eb65c6bffe49040bfba8bc107f9eb04c`. Both had passed initial workflow steps; full Python suite not yet reported.
+- PR #60 head `93b7f610be66a0c85b80862259b960d4deaf776e`: run `52889837016` in progress; 22 steps succeeded before the complete Python suite/final checks.
+- PR #55 latest head `1016373c5d5367339e878235b024544c664dfd98`: run `52889512279` in progress. The earlier failure on head `47043ba` was the `sqlite3.Row.get` error; a later commit normalized the row to dict before optional-field access.
+- PR #59 head `05b267e1c745563b70e3c7a8e0e4ab9f55cfcfed`: run `52889343276` in progress.
+- PR #57/#58 remain stale/diverged from the current PR #55 lineage as recorded in Batch 59. Do not merge those heads without reconciliation.
+- No live MUD behavior, live purchase, level 1–100 progression, or remort completion is established by these offline runs.
+
+
+
+## Batch 61 — December 30, 2026: stacked-branch CI triage and kill/transport hardening
+
+### F-061-01 — Character-scoped unknown-command guard must survive class/remort changes
+
+**Severity:** S1 Critical | **Status:** Corrected on PR #53 branch; exact-head CI queued/in progress.
+
+A final safety review found that scoping the pending unknown-command guard by both character and class would allow a same-character class change/remort to create a new namespace and retransmit an action whose previous outcome was still unknown. This is unsafe because an earlier purchase/cast/movement does not become unexecuted when the character changes class.
+
+**Correction:** `_unconfirmed_store_key()` now keys pending outcomes by character identity only, preserving the guard across class/remort changes while keeping different characters isolated. Added a regression that creates an unconfirmed purchase, changes the same character from Cleric to Mage, and verifies the restarted gate still blocks the duplicate. This supersedes Batch 60's earlier wording that described the key as character+class scoped.
+
+PR #53 current head: `a5dc55ce32a1f598da5d65b5fb52b1211e63c21e`. Exact-head pull_request run `52890954645` was in progress and push run `52890961236` queued at the latest check. Earlier intermediate runs remain running; none of these are yet a passing exact-head result.
+
+### F-061-02 — PR #26 baseline has a hard SQL defect; PR #55 includes the correction
+
+**Severity:** S1 Critical | **Evidence:** Exact-head CI and source comparison.
+
+A diagnostic audit branch from PR #26 head `ced8c4d419d86929c633caf1ff171dec8660f3f3` ran the persistent-knowledge/planner integration group. It failed in `test_personal_mob_guidance_is_scoped_to_active_character_and_class`: `BotDatabase.record_mob_encounter()` raises `sqlite3.OperationalError: 45 values for 44 columns`. This establishes that the PR #26 baseline is not integration-green. The PR #55 lineage includes the SQL arity correction (present before head `1016373c5d5367339e878235b024544c664dfd98`), and the PR #55 full-suite run proceeded past the focused group.
+
+The same audit found that PR #26 removed `BotDatabase.get_rating_scale()`, which exists on `main` and is still required by `test_quest_catalog`. Restored the API on PR #55 with deterministic `numeric_rank, rating_word` ordering, commit `9131ca122b314b420748be03b4a346e2bd97d1ac`. Also updated the stale currency-policy test to call `SurvivalPlanner._has_hilorex_copper_or_unobserved()` rather than a method no longer owned by `SuppliesManager`; the test and workflow path filter are in PR #55 head `f2f06453a31dcc819d44899de0768bdf0fd95231`.
+
+**Full-suite caution:** PR #55 head `1016373c5d5367339e878235b024544c664dfd98` ran 639 tests and reported 21 failures plus 6 errors. The error list included the missing `get_rating_scale()` API, now restored, and a stale test call to the currency-policy helper, now corrected. Other failures included combat telemetry/replay, legacy migration, target ranking, rest behavior, remote resupply, quest unification, and system integration. Exact-head rerun `52890676433` on PR #55 head `f2f06453a31dcc819d44899de0768bdf0fd95231` was in progress at the latest check. Do not treat PR #55 as green until that run completes and every remaining failure is triaged.
+
+### F-061-03 — PR #60 first full-suite run exposed a test fixture error and inherited supply-test drift
+
+PR #60 first exact-head full-suite run `52889837016` ran 616 tests and reported 2 failures plus 2 errors:
+- The new turn-in regression supplied unsupported `target_npc` to `upsert_quest_record()`. Removed that test-only argument; the NPC is already specified by the turn-in step and `requirements.return_npc`.
+- The currency policy test still called the helper on `SuppliesManager`; corrected it to use `SurvivalPlanner`.
+- The multi-currency restock and remote-resupply tests did not provide the live `list`/inventory responses now required by fail-closed shop purchasing. Ported the tested shop-list and inventory refresh fixtures from the PR #59 lineage.
+
+PR #60 current head: `35b542b9b8eaa1c07b32e41c7b8811535d945d95`. Exact-head push run `52890843414` and pull_request run `52890837318` were in progress at the latest check. The previous failure remains historical; only the new exact-head run can validate these corrections.
+
+### F-061-04 — PR #61 exact target identity is required for quest kill credit
+
+PR #61 removes generic `dead!!` as sufficient evidence in both quest combat paths. A death line now counts only when its mob label, after article/verb normalization, exactly matches the requested target; a CombatEngine victory also has to be newly recorded and name that exact target. Added a regression for a Captain Vex quest where the only death message is for a goblin scout. The same change removes the outer generic-death fallback that could otherwise re-credit an unrelated kill.
+
+The PR #61 branch also carries the corrected currency-policy and shop-inventory test fixtures so its full suite is not blocked by unrelated stale test expectations. Current head: `5ada6a379f0d009e2cc0cb6531b736d50902f20e`; exact-head push run `52891025395` and pull_request run `52891014361` were queued at the latest check. Earlier run `52890202502` failed on the same three inherited supply-test issues before those fixture corrections; it did not report a failure in the new kill-attribution assertion.
+
+### Updated branch integration status
+
+- PR #53: draft, mergeable; current head `a5dc55ce32a1f598da5d65b5fb52b1211e63c21e`; exact-head CI pending.
+- PR #55: draft, mergeable; current head `f2f06453a31dcc819d44899de0768bdf0fd95231`; full-suite rerun pending after API/test corrections.
+- PR #59: exact-head full offline integration run `52889343276` passed.
+- PR #60: draft, mergeable; current head `35b542b9b8eaa1c07b32e41c7b8811535d945d95`; exact-head CI pending after test corrections.
+- PR #61: draft, mergeable; current head `5ada6a379f0d009e2cc0cb6531b736d50902f20e`; exact-head CI pending.
+- PR #57/#58 remain stale/diverged from current PR #55 lineage. No merges or live-game claims are made here.
+
+
+
+## Batch 62 — December 30, 2026: riddle evidence, character-scoped test repairs and CI results
+
+### F-062-01 — Riddle lore matching could reuse a clue from an unrelated room
+
+**Severity:** S2 High | **Status:** Corrected on PR #55 branch; exact-head full-suite CI running.
+
+The riddle test sequence solved a local Sunvale plaque using its explicit “obsidian” clue, then asked an unrelated vault question without an area or room. The global lore query returned the prior room plaque and the solver reused `obsidian`, causing an unrelated riddle to be marked solved. `extract_lore_clue_candidates()` claimed same-area/local lore semantics but allowed room/book documents to be returned when both `area` and `room_key` were absent.
+
+**Repair:** When no current area or room is supplied, only globally indexed help-topic lore is eligible; room plaques/books/secret discoveries from unrelated visits are excluded. Local room/area clues remain available when the caller supplies the corresponding location. Added no new broad guessing path. Commit `75df138874e4e6b5d2e0000d5b41d7a53e322aa4`.
+
+### F-062-02 — Riddle solver treated any non-failure reply as success and transport failure as a wrong answer
+
+**Severity:** S1 Critical knowledge-integrity concern | **Status:** Corrected on PR #55 branch; exact-head CI running.
+
+The known-answer replay path considered an answer solved when the response was merely not in the failure-pattern list. A generic line such as `You say moonstone.` could therefore increment success_count and persist a false answer. The unknown-candidate path also treated ambiguous non-success replies as wrong answers and continued guessing; its transport-exception handler inserted the candidate into `failed_answers` even though the server may have accepted it.
+
+**Repair:** A riddle is marked solved only on an explicit success-pattern match. An explicit failure-pattern match is required before an answer is added to `failed_answers` or another candidate is attempted. Ambiguous replies and transport failures now stop the solver, mark `needs_review`, and preserve the answer as unclassified rather than poisoning the failed-answer list. Added regressions for generic known-answer acknowledgement and interrupted transport. Commits `290a67b606f3380236fdeed77f4800537332ab86`, `1d76e5bb0ed18c16468dad99c1dec7c3793dd3ff`, `066711ecab6259b0357f9edabf7e4fd921ebbb10`, and `78e04d7dd68adb8f95de2911680faf1f072de579`.
+
+### F-062-03 — PR #55 full-suite triage: several failures were stale tests after intentional identity/schema isolation
+
+PR #55 full-suite run `52890676433` on the earlier head failed the complete Python suite after the focused groups passed. The following test-maintenance repairs were applied to the PR #55 branch without weakening runtime identity checks:
+
+- `get_rating_scale()` was restored (Batch 61).
+- `test_catalogue.py` and `test_combat.py` now query `mob_xp_baselines_by_character_class` with the expected class key, rather than the removed character-only table.
+- `test_autonomous_hunting_pipeline.py` now assigns a synthetic test character/class before writing XP observations; unassigned history remains fail-closed.
+- `test_phase2a_combat_intelligence.py` now gives ordinary personal-history tests an explicit test identity. Its legacy migration case verifies that unassigned rows remain preserved in storage but are not exposed as personal guidance.
+- `test_phase2c_combat_observation.py` now verifies that legacy encounters without character provenance are not used as Kael's personal burst/damage profile.
+- `test_phase4b_core_loop_unification.py` now supplies an explicit character name before writing class-scoped legacy combat logs.
+- `test_system_integration.py` fixes a missing room-key fixture and checks the current class-scoped flee-avoidance API/predicate rather than an obsolete global KV key.
+- The currency-policy test calls `SurvivalPlanner`, and the multi-currency/remote-resupply tests now provide shop-list, score and inventory responses required by the fail-closed purchase workflow.
+
+These are test corrections to match the new storage contract; they do not assign anonymous legacy history to a real character. The current PR #55 head is `78e04d7dd68adb8f95de2911680faf1f072de579`; exact-head full-suite run `52891903641` was in progress at the latest check. The earlier 639-test run had 21 failures and 6 errors; do not assume all are resolved until the current exact-head run completes.
+
+### Exact-head CI updates
+
+- **PR #60:** Current head `35b542b9b8eaa1c07b32e41c7b8811535d945d95`; both push run `52890843414` and pull_request run `52890837318` completed successfully (29 successful steps each). The explicit turn-in completion regression and the corrected supply test fixtures are verified offline.
+- **PR #61:** Current head `5ada6a379f0d009e2cc0cb6531b736d50902f20e`; push run `52891048909` completed successfully (29 successful steps); pull_request run `52891041682` remained in progress at the latest check. This includes the unrelated-mob death regression and the shared supply test fixture corrections.
+- **PR #53:** Current head `a5dc55ce32a1f598da5d65b5fb52b1211e63c21e`; push run `52890961236` and pull_request run `52890954645` remained in progress at the latest check. The earlier exact-head run on `6f3bb497` passed the targeted CommandGate regression step but failed the complete Python test-suite step. Keep PR #53 unmerged until its current exact-head full suite completes.
+- **PR #55:** Current head `78e04d7dd68adb8f95de2911680faf1f072de579`; full-suite run `52891903641` was in progress.
+- **PR #59:** Exact-head offline full-suite run `52889343276` passed.
+- **PR #57/#58:** Still stale/diverged from current PR #55 lineage. No merge is recommended until they are reconciled.
+- No live MUD purchase, live quest completion, actual kill attribution, level 1–100 progression, or remort completion is established by these CI runs.
+
