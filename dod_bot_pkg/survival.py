@@ -4383,6 +4383,8 @@ class SurvivalPlanner:
         res_cur = st.get("resource_cur")
         res_max = st.get("resource_max")
         res_type = (st.get("resource_type") or "mana").lower()
+        char_key = str(st.get("char_name") or "").strip().lower()
+        class_key = str(st.get("class_name") or "").strip().lower()
 
         if hp_cur is None or not hp_max or int(hp_max) <= 0:
             return {
