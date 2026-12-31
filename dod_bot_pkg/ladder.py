@@ -1072,7 +1072,11 @@ class KnatSurveyManager:
         recorded_entities: list[str] = []
         joined_blob = "\n".join([title, desc] + room_lines + mobs_seen)
         # Mobile seller presence must come from this fresh room observation, not cached mobs_seen.
-        is_theodore_here = any(THEODORE_RE.search(line) for line in room_lines)
+        is_theodore_here = any(
+            THEODORE_RE.search(line)
+            and re.search(r"\\b(?:stands here|is here|is standing here|walks by|strolls past|strolls by|is resting here)\\b", line, re.IGNORECASE)
+            for line in room_lines
+        )
 
         # 1. Quest clerk
         clerk = detect_quest_clerk_info(room_lines or [joined_blob])
