@@ -386,10 +386,19 @@ class RunAnalyzer:
         matched_scopes: list[str] = list(ad.get("matched_scopes") or [])
 
         candidate_keys = ["global"]
+        scoped_global = self.db.get_character_class_scope_key("global")
+        if scoped_global:
+            candidate_keys.append(scoped_global)
         if area and str(area).strip():
             candidate_keys.append(f"area:{str(area).strip()}")
+            scoped_area = self.db.get_character_class_scope_key(f"area:{str(area).strip()}")
+            if scoped_area:
+                candidate_keys.append(scoped_area)
         if mob_name and str(mob_name).strip():
             candidate_keys.append(f"mob:{str(mob_name).strip()}")
+            scoped_mob = self.db.get_character_class_scope_key(f"mob:{str(mob_name).strip()}")
+            if scoped_mob:
+                candidate_keys.append(scoped_mob)
 
         for sk in candidate_keys:
             ov = self.db.get_tactical_override(sk)
