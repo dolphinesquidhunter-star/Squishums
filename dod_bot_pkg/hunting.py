@@ -1109,7 +1109,7 @@ class HuntingManager:
             ring.append(matched)
         if len(ring) > cap:
             ring = ring[-cap:]
-        self.db.set_kv("killtrack_fifo_ring", ring)
+        self.db.set_class_kv("killtrack_fifo_ring", ring)
         cnt = int(matched["count"])
         return {"mob": bare, "count": cnt, "cap": cap, "exhausted": cnt >= 16}
 
@@ -1118,7 +1118,7 @@ class HuntingManager:
         bare = re.sub(r"^(?:a|an|the)\s+", "", clean, flags=re.IGNORECASE).strip().lower()
         if not bare:
             return 0
-        ring = self._normalize_killtrack_ring(self.db.get_kv("killtrack_fifo_ring"))
+        ring = self._normalize_killtrack_ring(self.db.get_class_kv("killtrack_fifo_ring"))
         return sum(int(item.get("count") or 1) for item in ring if item.get("mob") == bare)
 
     def is_mob_killtrack_exhausted(self, mob_name: str, *, threshold: int = 16) -> bool:
