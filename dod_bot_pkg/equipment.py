@@ -3547,6 +3547,31 @@ class EquipmentManager:
                 except FailedActionError:
                     pass
 
+        # Re-open the chest view after acquisition. The previous implementation
+        # only set starter_chest_empty_verified when the chest was empty on the
+        # first visit, so a populated chest could trap the planner in a loop and
+        # prevent it from ever routing to Gurg's smithy.
+        remaining_items: list[dict[str, Any]] = []
+        chest_empty_verified = False
+        try:
+            verify_chest = await self.gate.send(
+                f"look in {container_keyword}",
+                cooldown_key=f"equipment:chest:verify_empty:{container_keyword.lower()}",
+                respect_cooldown=False,
+            )
+            verify_lines = [strip_ansi(line) for line in (verify_chest.lines or [])]
+            remaining_items = parse_container_contents(verify_lines).get("items") or []
+            verify_text = "\\n".join(verify_lines).lower()
+            chest_empty_verified = bool(
+                verify_chest.outcome == "ok"
+                and not remaining_items
+                and any(marker in verify_text for marker in ("nothing", "empty", "it contains"))
+            )
+            self.db.set_kv("starter_chest_empty_verified", chest_empty_verified)
+        except FailedActionError:
+            # Never mark the chest empty when verification failed.
+            self.db.set_kv("starter_chest_empty_verified", False)
+
         equipped_map: dict[str, str] = {}
         try:
             eqres = await self.gate.send("equipment", cooldown_key="equipment:chest:verify")
@@ -3574,6 +3599,8 @@ class EquipmentManager:
             "items_taken": taken,
             "items_equipped": equipped_map,
             "restricted": restricted,
+            "remaining_items": remaining_items,
+            "chest_empty_verified": chest_empty_verified,
         }
 
     async def run_starter_smithy_step(
