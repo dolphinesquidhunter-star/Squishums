@@ -723,5 +723,34 @@ class TestEquipmentManager(unittest.TestCase):
         self.assertIsNone(self.db.get_kv("wallet_reconciliation_required"))
 
 
+    def test_inventory_verification_requires_item_in_fresh_server_response(self) -> None:
+        sent: list[str] = []
+
+        async def transport(cmd: str) -> list[str]:
+            sent.append(cmd)
+            return ["You are carrying (1/20):", "a fine electrum breastplate"]
+
+        gate = CommandGate(self.db, transport, clock=self.clock)
+        eq = EquipmentManager(self.db, gate, SurvivalPlanner(self.db, gate, clock=self.clock))
+        result = asyncio.run(eq.verify_inventory_item("a fine electrum breastplate", "breastplate"))
+        self.assertTrue(result["verified"])
+        self.assertEqual(result["reason"], "item_present")
+        self.assertEqual(sent, ["inventory"])
+
+    def test_inventory_verification_does_not_trust_retained_snapshot_on_false_empty(self) -> None:
+        self.db.set_inventory_snapshot([
+            {"name": "a fine electrum breastplate", "keyword": "breastplate"}
+        ])
+
+        async def transport(cmd: str) -> list[str]:
+            return ["You are carrying (1/20):", "Nothing."]
+
+        gate = CommandGate(self.db, transport, clock=self.clock)
+        eq = EquipmentManager(self.db, gate, SurvivalPlanner(self.db, gate, clock=self.clock))
+        result = asyncio.run(eq.verify_inventory_item("a fine electrum breastplate", "breastplate"))
+        self.assertFalse(result["verified"])
+        self.assertEqual(result["reason"], "item_not_seen_in_inventory")
+
+
 if __name__ == "__main__":
     unittest.main()
