@@ -189,8 +189,11 @@ CONSUMABLE_NOEFFECT_RE = re.compile(
     re.IGNORECASE,
 )
 SHOP_BUY_CONFIRM_RE = re.compile(
-    r"\b(?:you\s+buy|you\s+now\s+have|hands\s+you|gives\s+you|you\s+receive)\b",
-    re.IGNORECASE,
+    # Only accept the explicit purchase verb observed in the repository's
+    # SMAUG shop-response fixture. Generic transfer/possession phrases can
+    # describe unrelated actions and must not authorize a purchase record.
+    r"^\s*you\s+buy\b",
+    re.IGNORECASE | re.MULTILINE,
 )
 SHOP_BUY_REFUSE_RE = re.compile(
     r"\b(?:can't\s+carry|cannot\s+carry|can't\s+afford|cannot\s+afford|"
@@ -226,8 +229,10 @@ async def execute_buy_exact(
     cooldown_key: str,
     respect_cooldown: bool = True,
 ) -> tuple[Optional[Any], str, bool]:
-    """Execute shop purchase using SMAUG `buy '<multi word>'` first with safe fallback to `buy <kw>`.
+    """Execute exactly one non-idempotent SMAUG shop purchase command.
 
+    Ambiguous acknowledgements are returned for caller-side reconciliation;
+    this helper never retries with a shorter keyword.
     Returns (gate_result, command_used, shop_closed).
     """
     kw = (keyword or "").strip()
