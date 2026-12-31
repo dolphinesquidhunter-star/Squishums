@@ -3547,30 +3547,21 @@ class EquipmentManager:
                 except FailedActionError:
                     pass
 
-        # Re-open the chest view after acquisition. The previous implementation
-        # only set starter_chest_empty_verified when the chest was empty on the
-        # first visit, so a populated chest could trap the planner in a loop and
-        # prevent it from ever routing to Gurg's smithy.
-        remaining_items: list[dict[str, Any]] = []
-        chest_empty_verified = False
-        try:
-            verify_chest = await self.gate.send(
-                f"look in {container_keyword}",
-                cooldown_key=f"equipment:chest:verify_empty:{container_keyword.lower()}",
-                respect_cooldown=False,
-            )
-            verify_lines = [strip_ansi(line) for line in (verify_chest.lines or [])]
-            remaining_items = parse_container_contents(verify_lines).get("items") or []
-            verify_text = "\\n".join(verify_lines).lower()
-            chest_empty_verified = bool(
-                verify_chest.outcome == "ok"
-                and not remaining_items
-                and any(marker in verify_text for marker in ("nothing", "empty", "it contains"))
-            )
-            self.db.set_kv("starter_chest_empty_verified", chest_empty_verified)
-        except FailedActionError:
-            # Never mark the chest empty when verification failed.
-            self.db.set_kv("starter_chest_empty_verified", False)
+        # This is a renewable starter cache: stock is replenished and must
+        # not be treated as a finite container that has to become empty.
+        # Record that the current stock was inspected/processed so the planner
+        # can move to the smithy instead of looping back to the chest forever.
+        stock_count = sum(max(1, int(entry.get("count") or 1)) for entry in items_listed)
+        chest_processed = bool(lres.outcome == "ok" and items_listed)
+        if chest_processed:
+            self.db.set_kv("starter_chest_processed", True)
+            self.db.set_kv("starter_chest_stock_snapshot", {
+                "container": parsed.get("container"),
+                "listed_types": len(items_listed),
+                "total_units_reported": stock_count,
+                "replenishes": True,
+            })
+        remaining_items = items_listed
 
         equipped_map: dict[str, str] = {}
         try:
@@ -3600,7 +3591,8 @@ class EquipmentManager:
             "items_equipped": equipped_map,
             "restricted": restricted,
             "remaining_items": remaining_items,
-            "chest_empty_verified": chest_empty_verified,
+            "stock_count": stock_count,
+            "chest_processed": chest_processed,
         }
 
     async def run_starter_smithy_step(
