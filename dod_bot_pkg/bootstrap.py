@@ -546,6 +546,12 @@ class BootstrapManager:
             return []
 
     def _effective_step_timeout(self, step: str) -> float:
+        if step == "starter_chest" and self.step_timeout_sec >= 10.0:
+            # The renewable chest has 13 distinct starter items. At the live
+            # runner's enforced 2s command interval, even one GET + one WEAR
+            # per item needs >50s, before keyword fallbacks and final equipment
+            # reconciliation. A 45s timeout abandons the loop mid-loadout.
+            return max(self.step_timeout_sec, 180.0)
         if step == "starter_smithy" and self.step_timeout_sec >= 10.0:
             # Gurg allows up to 2 retries >= 30s apart (>60s elapsed); avoid false 45s timeout
             return max(self.step_timeout_sec, 100.0)
