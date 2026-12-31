@@ -294,16 +294,27 @@ class DevResearchAndPhaseTransitionTests(unittest.TestCase):
                 self.assertNotIn(self.password, cmd_text)
                 self.assertIn("look", cmd_text)
 
-                # HLIST crawl with raw ANSI preservation and pager handling
+                # Full HLIST refresh must archive the old repository copy and
+                # replace it with a fresh live server capture (including raw ANSI).
+                brain.db.upsert_help_topic(
+                    primary_keyword="RECALL",
+                    min_level=0,
+                    aliases=["RECALL"],
+                    keywords_raw="RECALL",
+                    body_raw_ansi="STALE REPOSITORY COPY",
+                    body_plain="STALE REPOSITORY COPY",
+                )
                 hrep = await session.run_hlist_crawl(refresh_hlist=True)
                 self.assertTrue(hrep["is_complete"])
                 self.assertEqual(hrep["expected_total"], 2)
                 self.assertEqual(hrep["acquired_count"], 2)
+                self.assertIn("help recall", [cmd.lower() for cmd in server.commands_received])
                 arch_recall = brain.db.get_help_archive_entries("RECALL")
-                self.assertEqual(len(arch_recall), 1)
-                self.assertIn("\x1b[1;36mSyntax: recall\x1b[0m", arch_recall[0]["body_raw_ansi"])
+                self.assertGreaterEqual(len(arch_recall), 2)
+                self.assertTrue(any("STALE REPOSITORY COPY" in e["body_plain"] for e in arch_recall))
+                self.assertTrue(any("\x1b[1;36mSyntax: recall\x1b[0m" in e["body_raw_ansi"] for e in arch_recall))
                 arch_myrlith = brain.db.get_help_archive_entries("MYRLITH")
-                self.assertIn("Recall brings travelers directly here.", arch_myrlith[0]["body_plain"])
+                self.assertTrue(any("Recall brings travelers directly here." in e["body_plain"] for e in arch_myrlith))
 
                 # Controlled live experiment persistence & synthetic provenance rejection
                 with self.assertRaises(ValueError):
