@@ -111,7 +111,9 @@ TRAINER_RE = re.compile(r"\b(?:trainer|guildmaster|guild\s+master|instructor|mas
 THEODORE_RE = re.compile(r"\btheodore\s+dobbins\b", re.IGNORECASE)
 NESTOR_RE = re.compile(r"\bnestor\b", re.IGNORECASE)
 SHOP_HINT_RE = re.compile(
-    r"\b(?:shop|store|shopkeeper|merchant|grocer|apothecary|armory|armoury|emporium|bakery|smith|nestor|healer|herbalist|provisioner|weapon\s*shop|magic\s*shop|general\s*goods)\b",
+    r"\b(?:shop|store|shopkeeper|merchant|grocer|apothecary|armory|armoury|emporium|bakery|"
+    r"blacksmith|weaponsmith|weapon\s+smith|smithy|forge|smith|nestor|healer|herbalist|"
+    r"provisioner|weapon\s*shop|magic\s*shop|general\s*goods)\b",
     re.IGNORECASE,
 )
 HEAL_ITEM_RE = re.compile(r"\b(?:wehesl|heal(?:ing)?|cure\s+(?:light|serious|critical))\b", re.IGNORECASE)
@@ -1839,6 +1841,7 @@ class KnatSurveyManager:
 
         self.write_knat_report()
         _, gold_after = self._effective_copper_and_gold()
+        self.db.set_kv("knat_shopping_done", True)
         return {
             "purchased": purchased,
             "skipped": skipped,
@@ -1851,6 +1854,22 @@ class KnatSurveyManager:
     # ------------------------------------------------------------------
     # Hub Services & `knat_report.txt`
     # ------------------------------------------------------------------
+    def needs_knat_shopping(self) -> bool:
+        """Schedule the one-time Knat stock/loadout pass after shops have been surveyed."""
+        if not bool(self.db.get_kv("knat_survey_done")):
+            return False
+        if bool(self.db.get_kv("knat_shopping_done")):
+            return False
+        row = self.db.conn.execute(
+            """
+            SELECT COUNT(*) AS item_count
+            FROM shop_items si
+            JOIN shops s ON s.shop_key = si.shop_key
+            WHERE LOWER(COALESCE(s.area, 'knat')) = 'knat'
+            """
+        ).fetchone()
+        return bool(row and int(row["item_count"] or 0) > 0)
+
     def needs_hub_service(self, player_state: Optional[dict[str, Any]] = None) -> Optional[dict[str, Any]]:
         """Check if planner should return to Knat hub for blacksmith repairs or bank deposit."""
         if self.survival is not None and self.survival.corpse_time_remaining() is not None:
