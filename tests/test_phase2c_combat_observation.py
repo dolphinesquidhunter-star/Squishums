@@ -555,6 +555,37 @@ class TestPhase2CCombatObservation(unittest.TestCase):
         mire_rest = surv.compute_rest_threshold(target_mob="a mire beast")
         self.assertEqual(mire_rest["target_hp"], int(150 * 0.55))  # default safe fallback, not 95*1.4=133!
 
+    def test_rest_threshold_ignores_other_characters_area_and_mob_history(self) -> None:
+        self._setup_fighter(hp_cur=150, hp_max=150)
+        _, surv, _, _, _ = self._make_stack()
+        before = surv.compute_rest_threshold()
+
+        # A second character has unusually high incoming damage and resource
+        # consumption in the same area. It must not raise Kael's personal rest
+        # thresholds when he has no matching encounters of his own.
+        self.db.switch_active_character_snapshot("Other")
+        self.db.update_character_vitals(
+            char_name="Other", class_name="Mage", level=30,
+            hp_cur=300, hp_max=300, room_area="Academy",
+        )
+        self.db.record_mob_encounter(
+            mob_name="a brutal giant", outcome="victory", player_level=30,
+            damage_taken=120, max_burst=120, clean_damage_taken=120,
+            clean_max_burst=120, measurement_confidence="clean", area="Academy",
+        )
+        self.db.insert_combat_log(
+            mob_name="a brutal giant", room_key=None, room_vnum=None, area="Academy",
+            actions=["kill giant"], damage_dealt_events=1, damage_taken=120,
+            resource_type="mana", resource_used=70, resource_gained=0,
+            time_to_kill_sec=10.0, rounds=4, xp_gained=900, result="victory",
+        )
+
+        self.db.switch_active_character_snapshot("Kael")
+        self.db.update_character_vitals(char_name="Kael", class_name="Warrior", level=10)
+        after = surv.compute_rest_threshold()
+        self.assertEqual(after["target_hp"], before["target_hp"])
+        self.assertEqual(after["target_res"], before["target_res"])
+
     def test_12_backward_compatibility_with_pre2c_legacy_mob_encounters(self) -> None:
         legacy_path = self.tmp_dir / "legacy_pre2c.db"
         conn = sqlite3.connect(legacy_path)
