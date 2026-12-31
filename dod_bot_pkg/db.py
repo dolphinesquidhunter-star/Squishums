@@ -6010,7 +6010,7 @@ class BotDatabase:
         key = self._norm_avoid_mob_name(mob_name)
         if not key:
             return
-        cur = self.get_kv("zero_xp_mobs")
+        cur = self.get_class_kv("zero_xp_mobs")
         mapping = dict(cur) if isinstance(cur, dict) else {}
         mapping[key] = int(player_level if player_level is not None else 1)
         self.set_kv("zero_xp_mobs", mapping)
