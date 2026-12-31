@@ -3629,6 +3629,7 @@ class BotDatabase:
             self._migrate_character_xp_metrics()
             self._migrate_character_progression_metrics()
             self._migrate_character_combat_history()
+            self._migrate_character_farm_stats()
             self._migrate_knowledge_tables()
             self._migrate_discovery_tables()
             self._ensure_search_fts()
@@ -4360,6 +4361,18 @@ class BotDatabase:
             "CREATE INDEX IF NOT EXISTS idx_blood_stats_character_class ON blood_stats(char_key, class_key, mob, id)"
         )
 
+    def _migrate_character_farm_stats(self) -> None:
+        """Attribute adaptive farm outcomes to the character and class that produced them."""
+        existing = {
+            row["name"] for row in self.conn.execute("PRAGMA table_info(farm_stats)").fetchall()
+        }
+        for column in ("char_key", "class_key"):
+            if column not in existing:
+                self.conn.execute(f"ALTER TABLE farm_stats ADD COLUMN {column} TEXT")
+        self.conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_farm_stats_character_class ON farm_stats(char_key, class_key, mob_name, id)"
+        )
+
     def _migrate_mob_spawns_columns(self) -> None:
         existing = {
             row["name"]
@@ -4683,6 +4696,7 @@ class BotDatabase:
         "favor_farming",
         "currency_breakdown",
         "last_fled_from_room_key",
+        "ankheg_accept_corpse_risk",
         "active_hunt_target",
         "active_hunt_keyword",
         "best_known_loadout",
@@ -12188,45 +12202,72 @@ class BotDatabase:
         detail: Optional[dict[str, Any]] = None,
     ) -> int:
         xp_hr = round((float(xp_gained) / max(1.0, float(duration_sec))) * 3600.0, 2)
-        cur = self.conn.execute(
-            """
-            INSERT INTO farm_stats (
-                ts, mob_name, char_class, char_level, kills, xp_gained,
-                duration_sec, xp_per_hour, hp_lost, heals_used, outcome, stop_reason, detail_json
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                utc_now_iso(),
-                mob_name.strip(),
-                char_class,
-                int(char_level) if char_level is not None else None,
-                int(kills),
-                int(xp_gained),
-                round(float(duration_sec), 2),
-                xp_hr,
-                int(hp_lost),
-                int(heals_used),
-                outcome.strip().lower(),
-                stop_reason,
-                json.dumps(detail or {}),
-            ),
+        state = self.get_character_state()
+        char_name = str(state.get("char_name") or "").strip()
+        active_class = str(state.get("class_name") or "").strip()
+        columns = {
+            row["name"] for row in self.conn.execute("PRAGMA table_info(farm_stats)").fetchall()
+        }
+        values = (
+            utc_now_iso(), mob_name.strip(), char_class, int(char_level) if char_level is not None else None,
+            int(kills), int(xp_gained), round(float(duration_sec), 2), xp_hr, int(hp_lost),
+            int(heals_used), outcome.strip().lower(), stop_reason, json.dumps(detail or {}),
         )
+        if {"char_key", "class_key"}.issubset(columns):
+            cur = self.conn.execute(
+                """
+                INSERT INTO farm_stats (
+                    ts, mob_name, char_class, char_level, kills, xp_gained,
+                    duration_sec, xp_per_hour, hp_lost, heals_used, outcome, stop_reason,
+                    detail_json, char_key, class_key
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (*values, char_name.lower() if char_name else None,
+                 active_class.lower() if active_class else None),
+            )
+        else:
+            cur = self.conn.execute(
+                """
+                INSERT INTO farm_stats (
+                    ts, mob_name, char_class, char_level, kills, xp_gained,
+                    duration_sec, xp_per_hour, hp_lost, heals_used, outcome, stop_reason, detail_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                values,
+            )
         self.conn.commit()
         return int(cur.lastrowid)
 
     def get_farm_stats(
-        self, mob_name: Optional[str] = None, limit: int = 50
+        self,
+        mob_name: Optional[str] = None,
+        limit: int = 50,
+        *,
+        include_other_characters: bool = False,
     ) -> list[dict[str, Any]]:
+        clauses: list[str] = []
+        params: list[Any] = []
         if mob_name:
-            rows = self.conn.execute(
-                "SELECT * FROM farm_stats WHERE LOWER(mob_name) = LOWER(?) ORDER BY id DESC LIMIT ?",
-                (mob_name.strip(), int(limit)),
-            ).fetchall()
-        else:
-            rows = self.conn.execute(
-                "SELECT * FROM farm_stats ORDER BY id DESC LIMIT ?",
-                (int(limit),),
-            ).fetchall()
+            clauses.append("LOWER(mob_name) = LOWER(?)")
+            params.append(mob_name.strip())
+        if not include_other_characters:
+            columns = {
+                row["name"] for row in self.conn.execute("PRAGMA table_info(farm_stats)").fetchall()
+            }
+            if not {"char_key", "class_key"}.issubset(columns):
+                return []
+            state = self.get_character_state()
+            char_name = str(state.get("char_name") or "").strip()
+            class_name = str(state.get("class_name") or "").strip()
+            if not char_name or not class_name:
+                return []
+            clauses.extend(["char_key = ?", "class_key = ?"])
+            params.extend([char_name.lower(), class_name.lower()])
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        rows = self.conn.execute(
+            f"SELECT * FROM farm_stats {where} ORDER BY id DESC LIMIT ?",
+            (*params, int(limit)),
+        ).fetchall()
         return [dict(r) for r in rows]
 
     def flag_item_needs_review(
