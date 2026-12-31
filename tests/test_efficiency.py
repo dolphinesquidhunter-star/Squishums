@@ -153,6 +153,10 @@ class TestEfficiencyPart1(unittest.TestCase):
         alden_rank = {row["mob_name"]: row for row in le.rank_targets_by_xp_per_minute(player_level=10)}
         self.assertEqual(alden_rank["a test rat"]["raw_avg_xp"], 900.0)
         self.assertEqual(alden_rank["a test rat"]["travel_share_sec"], 60.0)
+        alden_zone = le.rank_zones_by_xp_per_minute(player_level=10)[0]
+        self.assertEqual(alden_zone["raw_avg_xp"], 450.0)
+        self.assertEqual(alden_zone["avg_ttk_sec"], 3.5)
+        self.assertEqual(alden_zone["travel_share_sec"], 60.0)
         self.assertEqual(le._perf_totals_by_area()[0]["vale"], 120.0)
         self.assertEqual(self.db.get_top_time_sinks()[0]["total_sec"], 120.0)
         self.assertEqual(self.db.get_kv("mob_align_deltas"), {"a test rat": -15})
