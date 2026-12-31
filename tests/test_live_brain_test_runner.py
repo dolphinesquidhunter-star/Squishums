@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import sqlite3
 import unittest
+
+from dod_bot_pkg.mapper import WorldMapper
 from typing import Any
 
 from scripts.run_live_brain_test import monitor_until_target_level
@@ -62,6 +65,11 @@ class _FakeClock:
 
 
 class LiveBrainTestRunnerTests(unittest.TestCase):
+    def test_live_runner_uses_supported_mapper_sync_interface(self) -> None:
+        parameters = inspect.signature(WorldMapper.sync_current_room).parameters
+        self.assertIn("current_area", parameters)
+        self.assertNotIn("observed_lines", parameters)
+
     def test_command_cap_stops_orchestrator_and_engages_kill_switch(self) -> None:
         brain = _FakeBrain()
         orchestrator = _FakeOrchestrator()
@@ -92,6 +100,28 @@ class LiveBrainTestRunnerTests(unittest.TestCase):
         self.assertEqual(orchestrator.stop_reason, "live_test_command_limit")
         self.assertTrue(orchestrator.kill_switch)
         self.assertFalse(orchestrator.running)
+
+    def test_deaths_are_telemetry_not_a_stop_condition_when_cap_is_disabled(self) -> None:
+        brain = _FakeBrain()
+        orchestrator = _FakeOrchestrator()
+
+        def add_death_and_commands() -> None:
+            brain.db.conn.execute("INSERT INTO death_analyses DEFAULT VALUES")
+            brain.db.conn.executemany("INSERT INTO command_log DEFAULT VALUES", [(), ()])
+            brain.db.conn.commit()
+
+        clock = _FakeClock(add_death_and_commands)
+        result = asyncio.run(
+            monitor_until_target_level(
+                brain, orchestrator, target_level=3, max_seconds=10,
+                max_idle_seconds=10, max_commands=2, max_deaths=None,
+                poll_interval=1, snapshot_interval=1, clock=clock, sleep=clock.sleep,
+            )
+        )
+        self.assertEqual(result["stop_reason"], "command_limit_reached")
+        self.assertEqual(result["deaths_during_window"], 1)
+        self.assertIsNone(result["max_deaths"])
+        self.assertTrue(orchestrator.kill_switch)
 
     def test_death_analysis_record_also_trips_death_cap(self) -> None:
         brain = _FakeBrain()
