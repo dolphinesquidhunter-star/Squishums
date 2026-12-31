@@ -580,6 +580,23 @@ class TestRunAnalyzerAndTacticalTuning(unittest.TestCase):
         self.assertEqual(summary["commands_sent"], 2)
         self.assertEqual(summary["command_failures"], 1)
 
+    def test_raw_death_context_is_scoped_to_active_character_and_class(self) -> None:
+        self.db.update_character_vitals(char_name="Ayla", class_name="Cleric", level=10)
+        self.db.log_raw_line("ansi-a", "Ayla was hit by an orc.", False, "combat")
+        self.db.update_character_vitals(char_name="Beryl", class_name="Ranger", level=10)
+        self.db.log_raw_line("ansi-b", "Beryl failed to flee from a dragon.", False, "combat")
+        self.assertEqual(
+            [row["plain_text"] for row in self.db.get_raw_logs(limit=10)],
+            ["Beryl failed to flee from a dragon."],
+        )
+        self.db.update_character_vitals(char_name="Ayla", class_name="Cleric", level=10)
+        self.assertEqual(
+            [row["plain_text"] for row in self.db.get_raw_logs(limit=10)],
+            ["Ayla was hit by an orc."],
+        )
+        self.db.update_character_vitals(char_name="", class_name="", level=None)
+        self.assertEqual(self.db.get_raw_logs(limit=10), [])
+
     def test_unassigned_run_cannot_consume_unassigned_history(self) -> None:
         self.db.update_character_vitals(char_name="", class_name="", level=None, xp_cur=None)
         run_id = self.analyzer.start_run("unassigned", target="unknown")
