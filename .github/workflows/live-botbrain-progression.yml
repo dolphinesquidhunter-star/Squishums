@@ -26,7 +26,7 @@ jobs:
   live-progression:
     name: Bounded autonomous progression on Testi
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     env:
       PYTHONUNBUFFERED: "1"
       DOD_MUD_HOST: tdod.org
