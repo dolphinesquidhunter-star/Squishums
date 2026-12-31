@@ -166,7 +166,7 @@ class TestOrchestratorAndLogin(unittest.TestCase):
         self.db.close()
         self.tmp.cleanup()
 
-    def test_low_level_starter_room_actions_run_before_normal_planning(self) -> None:
+    def test_low_level_starter_room_actions_override_non_survival_plan(self) -> None:
         self.db.upsert_room(1731, "Underground Hideout", "Hobgoblin Keep")
         self.db.update_character_vitals(
             char_name="Testi",
