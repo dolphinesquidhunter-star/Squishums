@@ -2874,7 +2874,7 @@ class SurvivalPlanner:
                 else:
                     kw = dest["keyword"]
                     try:
-                        bres, bcmd, _ = await execute_buy_exact(
+                        bres, bcmd, shop_closed = await execute_buy_exact(
                             self.gate,
                             dest.get("item_name"),
                             kw,
@@ -2885,6 +2885,9 @@ class SurvivalPlanner:
                         failed[need] = str(exc)
                         continue
                     commands_tried.append(bcmd)
+                    if shop_closed:
+                        failed[need] = "shop_closed"
+                        continue
                     joined_buy = "\n".join(strip_ansi(l) for l in (bres.lines or [])) if bres else ""
                     if not bres or bres.outcome != "ok" or SHOP_BUY_REFUSE_RE.search(joined_buy):
                         failed[need] = (bres.failure_reason or bres.outcome) if bres else "buy_unconfirmed"
@@ -2922,7 +2925,7 @@ class SurvivalPlanner:
                 else:
                     kw = dest["keyword"]
                     try:
-                        bres, bcmd, _ = await execute_buy_exact(
+                        bres, bcmd, shop_closed = await execute_buy_exact(
                             self.gate,
                             dest.get("item_name"),
                             kw,
@@ -2933,6 +2936,9 @@ class SurvivalPlanner:
                         failed[need] = str(exc)
                         continue
                     commands_tried.append(bcmd)
+                    if shop_closed:
+                        failed[need] = "shop_closed"
+                        continue
                     joined_buy = "\n".join(strip_ansi(l) for l in (bres.lines or [])) if bres else ""
                     if not bres or bres.outcome != "ok" or SHOP_BUY_REFUSE_RE.search(joined_buy):
                         failed[need] = (bres.failure_reason or bres.outcome) if bres else "buy_unconfirmed"
@@ -2957,7 +2963,7 @@ class SurvivalPlanner:
             elif need == "heal":
                 kw = dest["keyword"]
                 try:
-                    bres, bcmd, _ = await execute_buy_exact(
+                    bres, bcmd, shop_closed = await execute_buy_exact(
                         self.gate,
                         dest.get("item_name"),
                         kw,
@@ -2968,6 +2974,9 @@ class SurvivalPlanner:
                     failed[need] = str(exc)
                     continue
                 commands_tried.append(bcmd)
+                if shop_closed:
+                    failed[need] = "shop_closed"
+                    continue
                 joined_buy = "\n".join(strip_ansi(l) for l in (bres.lines or [])) if bres else ""
                 if bres and bres.outcome == "ok" and not SHOP_BUY_REFUSE_RE.search(joined_buy):
                     self._debit_resupply_purchase(dest.get("price"), str(dest.get("currency") or "gold"))
@@ -2993,7 +3002,7 @@ class SurvivalPlanner:
             elif need == "light":
                 kw = dest["keyword"]
                 try:
-                    bres, bcmd, _ = await execute_buy_exact(
+                    bres, bcmd, shop_closed = await execute_buy_exact(
                         self.gate,
                         dest.get("item_name"),
                         kw,
@@ -3004,6 +3013,9 @@ class SurvivalPlanner:
                     failed[need] = str(exc)
                     continue
                 commands_tried.append(bcmd)
+                if shop_closed:
+                    failed[need] = "shop_closed"
+                    continue
                 joined_buy = "\n".join(strip_ansi(l) for l in (bres.lines or [])) if bres else ""
                 if not bres or bres.outcome != "ok" or SHOP_BUY_REFUSE_RE.search(joined_buy):
                     failed[need] = (bres.failure_reason or bres.outcome) if bres else "buy_unconfirmed"
