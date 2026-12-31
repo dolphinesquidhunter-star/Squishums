@@ -139,6 +139,13 @@ class TestEfficiencyPart1(unittest.TestCase):
         self.assertEqual(self.db.get_kv("mob_align_deltas"), {"a test rat": -15})
         self.assertTrue(self.db.is_mob_zero_xp("a noxp wisp", 10))
 
+        # Same character after remort must not inherit first-class kill XP or travel costs.
+        self.db.update_character_vitals(char_name="Alden", class_name="Ranger", level=10)
+        remort_rank = {row["mob_name"]: row for row in le.rank_targets_by_xp_per_minute(player_level=10)}
+        self.assertEqual(remort_rank, {})
+        self.assertEqual(le._perf_totals_by_area(), ({}, {}))
+        self.assertEqual(self.db.get_top_time_sinks(), [])
+
     def test_zone_quest_and_level_curve_learning_are_character_scoped(self) -> None:
         room = self.db.upsert_room(4300, "Progress Field", "Vale", visited=True)
         self.db.update_character_vitals(
