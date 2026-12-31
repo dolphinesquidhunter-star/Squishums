@@ -2293,3 +2293,30 @@ Follow-up audit of the Knat survey path found a further direct-buy bypass in dod
 PR #49 now routes Knat purchases through execute_buy_exact and the shared explicit confirmation/refusal checks. Added a regression with a shop in the current room and generic 'Ok.' replies; it asserts no debit and a refused budget entry. PR #49 now covers SuppliesManager restock, local/remote food, remote water/heal/light, and Knat shop purchases.
 
 **Current PR #49 head:** 85a20c8616835ae5d1bb5d0545b7b11c03ac8393. Open, draft, unmerged. No exact-head CI run found; tests remain unexecuted/unverified. No live purchase verified.
+
+
+## Batch 47 — December 30, 2026: Theodore Dobbins shop discovery and survey freshness
+
+### F-047-01 — Theodore Dobbins can be recorded as mobile without ever being catalogued as a shop
+
+**Severity:** S2 High | **Evidence:** Static source trace + offline regression added; execution pending. User-reported game mechanic: Theodore Dobbins is a wandering Knat shopkeeper.
+
+**Source:** dod_bot_pkg/ladder.py, KnatSurveyManager._inspect_knat_room.
+
+**Confirmed behavior:** The survey records Theodore under the mobile knat_entities role when THEODORE_RE matches. But the shop-cataloguing condition was only is_nestor_here or SHOP_HINT_RE; Theodore's name/presence alone did not trigger it. If a generic shop hint happened to trigger the branch, keeper selection explicitly excluded THEODORE_RE lines and could choose another mob or the room title instead. Thus a room containing only Theodore could update his last-seen entity but fail to populate shops/shop_items for him, blocking the Knat shop purchase planner from seeing his stock.
+
+**Repair:** PR #52 makes Theodore's presence an explicit shopkeeper trigger and assigns the exact seller name before catalogue_shop. Regression creates a room with Theodore as the only NPC and no generic shop words, then asserts a Theodore shop and parsed item are stored.
+
+### F-047-02 — Completed Knat survey never refreshes mobile seller locations
+
+**Severity:** S3 Medium | **Evidence:** Static source trace + offline freshness regression added; execution pending.
+
+**Confirmed behavior:** needs_survey returned false permanently after knat_survey_done. run_street_survey also skipped every room in knat_surveyed_rooms. Theodore's room_key/last_seen could therefore remain stale indefinitely after the one-time sweep; run_knat_shopping would use the stored shop room/list and attempt to buy there without first proving the wandering seller was still present.
+
+**Repair:** PR #52 adds a 15-minute completed-survey freshness TTL, resets the surveyed-room cache after expiry, and clears the done flag at refresh start so an interrupted refresh remains resumable. Tests cover fresh vs expired survey state. This is a bounded full-sweep refresh, not live proof that Theodore was found after moving.
+
+**Status:** PR #52 open, draft, unmerged; head SHA 8122846d9a2d22e6511dfdacc30bd3e62ec6ae23. Tests added but not executed; exact-head CI pending/unverified. User-reported wandering behavior has not been independently live-verified in this batch.
+
+### Related purchase accounting repair
+
+PR #49 also covers KnatSurveyManager._attempt_shop_purchase, which previously accepted CommandGate outcome='ok' without explicit purchase confirmation and could debit funds/record a purchased budget entry on a generic reply. It now uses execute_buy_exact and shared refusal checks; its regression is recorded in Batch 46. PR #49 head 85a20c8616835ae5d1bb5d0545b7b11c03ac8393, open/draft/unmerged; no exact-head CI run found.
