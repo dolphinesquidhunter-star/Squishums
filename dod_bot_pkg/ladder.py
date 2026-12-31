@@ -1586,7 +1586,7 @@ class KnatSurveyManager:
                         return {"bought": False, "reason": "travel_failed"}
 
         try:
-            res, command_used, shop_closed = await execute_buy_exact(
+            res, _command_used, shop_closed = await execute_buy_exact(
                 self.gate,
                 item_name,
                 keyword,
@@ -1609,7 +1609,12 @@ class KnatSurveyManager:
         joined = "\n".join(strip_ansi(l) for l in (res.lines or [])).lower() if res else ""
         refused_phrases = ("cannot afford", "can't afford", "don't sell", "do not sell", "cannot carry", "too heavy", "not enough", "haven't got", "no such item")
         if shop_closed or not res or res.outcome != "ok" or SHOP_BUY_REFUSE_RE.search(joined) or any(p in joined for p in refused_phrases):
-            why = ("shop_closed" if shop_closed else (res.failure_reason or joined.strip() or res.outcome if res else "buy_unconfirmed"))
+            if shop_closed:
+                why = "shop_closed"
+            elif res is None:
+                why = "buy_unconfirmed"
+            else:
+                why = res.failure_reason or joined.strip() or res.outcome
             self.db.record_knat_budget_entry(
                 item_name=item_name,
                 category=category,
