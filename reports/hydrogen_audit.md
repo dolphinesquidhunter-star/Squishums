@@ -2233,3 +2233,11 @@ Next trace: quest execution's other completion paths (kill/fetch/visit/speak/col
 
 **Caution:** Do not simply remove the generic positive phrases without handling idempotency: the bot could repeat an already accepted give command on the next cycle. Keep the action state and quest-completed state distinct.
 
+
+
+## Batch 43 — exact-head CI status refresh
+
+- PR #30 head 695388cdf7e47c91ea69f1a315afee746bd89762: workflow run 52880611180 completed successfully. The offline-integration job and all listed steps succeeded, including complete Python test suite, evidence-ledger validation, ledger validator compilation, and whitespace check. This is exact-head CI evidence only; no live MUD travel is demonstrated.
+- PR #36 head 4b332dd64df6d42bf130fcbc3e99ea8061f347c7: no pull_request workflow run found at the recorded check. Keep validation status unverified.
+- PR #45 head 2756f58eeba97299caffeb4b4b0d8fee7570a508: no pull_request workflow run found at the recorded check. The new quest-completion regression has not yet executed; keep validation status unverified.
+- PR #44 audit-ledger branch now contains Batch 41, Batch 42, and this Batch 43 update. PR #44 remains open and unmerged; the audit ledger is preserved in its branch/PR, not yet merged into dawn-of-demise-world-knowledge.
