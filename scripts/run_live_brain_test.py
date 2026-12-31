@@ -306,6 +306,7 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
         "transport": "repository DevTelnetResearchSession + TelnetLineClient",
         "command_path": "BotBrain CommandGate",
         "minimum_command_interval_seconds": 2.0,
+        "max_total_commands": int(args.max_total_commands),
         "credentials_present": bool(
             os.environ.get("DOD_RESEARCH_CHAR_NAME")
             and os.environ.get("DOD_RESEARCH_CHAR_PASSWORD")
@@ -315,6 +316,12 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
     }
     session: DevTelnetResearchSession | None = None
     try:
+        if str(research_name).strip().casefold() != "testi":
+            raise RuntimeError("live progression is restricted to the dedicated Testi character")
+        if str(args.host).strip().lower() != "tdod.org" or int(args.port) != 4000:
+            raise RuntimeError("live progression is restricted to tdod.org:4000")
+        if not research_password:
+            raise RuntimeError("DOD_RESEARCH_CHAR_PASSWORD is required for the live progression test")
         # Load repository-derived empirical, Cartobot, egg, and full slist
         # knowledge into the same isolated database before live observations.
         # This is the actual reference corpus the decision systems will query.
