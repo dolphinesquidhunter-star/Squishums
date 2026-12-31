@@ -116,6 +116,17 @@ class TestBossEnginePart2(unittest.TestCase):
         self.assertEqual(danger.expected_burst, 110)
         self.assertTrue(any("area_mobiles:Deadly" in r for r in danger.reasons))
 
+    def test_boss_readiness_block_cache_is_class_scoped(self) -> None:
+        self.db.update_character_vitals(char_name="Kael", class_name="Warrior", level=30)
+        warrior_block = {"mob_name": "a test dragon", "reasons": ["gear"], "ts": 1}
+        self.db.set_class_kv("boss_readiness_blocked", warrior_block)
+        self.db.update_character_vitals(class_name="Ranger", level=1)
+        self.assertIsNone(self.db.get_class_kv("boss_readiness_blocked"))
+        ranger_block = {"mob_name": "a test dragon", "reasons": ["level"], "ts": 2}
+        self.db.set_class_kv("boss_readiness_blocked", ranger_block)
+        self.db.update_character_vitals(class_name="Warrior", level=30)
+        self.assertEqual(self.db.get_class_kv("boss_readiness_blocked"), warrior_block)
+
     def test_shared_mob_counters_do_not_change_personal_kill_level(self) -> None:
         self.db.update_character_vitals(
             char_name="Kael", class_name="Warrior", level=30, hp_cur=300, hp_max=300
@@ -146,6 +157,33 @@ class TestBossEnginePart2(unittest.TestCase):
         self.assertEqual(bosses.compute_effective_mob_kill_level("a test dragon"), 22)
         self.db.update_character_vitals(class_name="Ranger", level=1)
         self.assertEqual(bosses.compute_effective_mob_kill_level("a test dragon"), 20)
+
+    def test_ankheg_xp_measurement_does_not_cross_character_class(self) -> None:
+        async def transport(_cmd: str) -> list[str]:
+            return []
+
+        self.db.update_character_vitals(
+            char_name="Kael", class_name="Warrior", level=30, hp_cur=300, hp_max=300
+        )
+        self.db.record_kill("Ankheg", None, None, "Dragon Spire", xp_gained=700, time_to_kill_sec=12.0)
+        self.db.insert_farm_stat(
+            mob_name="Ankheg", char_class="Warrior", char_level=30, kills=2,
+            xp_gained=1400, duration_sec=60, hp_lost=80, heals_used=1,
+        )
+        gate = CommandGate(self.db, transport, clock=self.clock)
+        survival = SurvivalPlanner(self.db, gate, clock=self.clock)
+        bosses = BossEngine(self.db, gate, survival, clock=self.clock)
+        self.assertEqual(bosses.measure_ankheg_xp_per_kill(), 700.0)
+        self.db.set_class_kv("ankheg_farm_window", {"min_level": 32, "max_level": 38})
+        self.assertEqual(bosses.get_ankheg_farm_window(), (32, 38))
+
+        self.db.update_character_vitals(char_name="Kael", class_name="Ranger", level=30)
+        self.assertIsNone(bosses.measure_ankheg_xp_per_kill())
+        self.assertEqual(self.db.get_farm_stats("Ankheg"), [])
+        self.assertEqual(
+            bosses.get_ankheg_farm_window(),
+            (bosses.ankheg_farm_window_min, bosses.ankheg_farm_window_max),
+        )
 
     def test_combat_history_isolated_by_character_and_class(self) -> None:
         self.db.update_character_vitals(

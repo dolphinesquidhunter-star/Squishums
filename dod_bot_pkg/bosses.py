@@ -1459,7 +1459,7 @@ class BossEngine:
                 logger.warning("Boss readiness FAILED for '%s': %s", mob_name, "; ".join(reasons))
             else:
                 logger.debug("Boss readiness FAILED for '%s': %s", mob_name, "; ".join(reasons))
-            self.db.set_kv(
+            self.db.set_class_kv(
                 "boss_readiness_blocked",
                 {
                     "mob_name": mob_name,
@@ -1471,9 +1471,9 @@ class BossEngine:
                 },
             )
         else:
-            existing_blk = self.db.get_kv("boss_readiness_blocked")
+            existing_blk = self.db.get_class_kv("boss_readiness_blocked")
             if isinstance(existing_blk, dict) and existing_blk.get("mob_name", "").lower() == mob_name.lower():
-                self.db.set_kv("boss_readiness_blocked", None)
+                self.db.set_class_kv("boss_readiness_blocked", None)
 
         return {
             "ready": ready,
@@ -1846,21 +1846,12 @@ class BossEngine:
 
     def measure_ankheg_xp_per_kill(self) -> Optional[float]:
         """Return latest/average XP per Ankheg kill if recorded."""
-        latest = self.db.conn.execute(
-            "SELECT xp_gained FROM kill_history WHERE LOWER(mob_name) = 'ankheg' ORDER BY id DESC LIMIT 1"
-        ).fetchone()
-        if latest and latest["xp_gained"] is not None:
+        latest = self.db.get_latest_character_class_kill("ankheg")
+        if latest and latest.get("xp_gained") is not None:
             return float(latest["xp_gained"])
-        base = self.db.conn.execute(
-            "SELECT avg_xp FROM mob_xp_baselines WHERE LOWER(mob_name) = 'ankheg' LIMIT 1"
-        ).fetchone()
-        if base and base["avg_xp"] is not None:
+        base = self.db.get_character_class_xp_baseline("ankheg")
+        if base and base.get("avg_xp") is not None:
             return float(base["avg_xp"])
-        clog = self.db.conn.execute(
-            "SELECT xp_gained FROM combat_logs WHERE LOWER(mob_name) = 'ankheg' AND result = 'victory' ORDER BY id DESC LIMIT 1"
-        ).fetchone()
-        if clog and clog["xp_gained"] is not None:
-            return float(clog["xp_gained"])
         return None
 
     def can_farm_ankheg(self, player_state: Optional[dict[str, Any]] = None) -> tuple[bool, str]:
@@ -1887,17 +1878,13 @@ class BossEngine:
         if not rd["ready"]:
             return False, f"ankheg_not_ready:{','.join(rd['failed_checks'])}"
 
-        latest = self.db.conn.execute(
-            "SELECT xp_gained FROM kill_history WHERE LOWER(mob_name) = 'ankheg' ORDER BY id DESC LIMIT 1"
-        ).fetchone()
-        base = self.db.conn.execute(
-            "SELECT avg_xp, samples FROM mob_xp_baselines WHERE LOWER(mob_name) = 'ankheg' LIMIT 1"
-        ).fetchone()
+        latest = self.db.get_latest_character_class_kill("ankheg", player_state=st)
+        base = self.db.get_character_class_xp_baseline("ankheg", player_state=st)
         if latest:
-            latest_xp = float(latest["xp_gained"] or 0)
+            latest_xp = float(latest.get("xp_gained") or 0)
             if latest_xp <= 0:
                 return False, "ankheg_zero_xp_per_kill"
-            if base and int(base["samples"] or 0) >= 2 and float(base["avg_xp"] or 0) > 0:
+            if base and int(base.get("samples") or 0) >= 2 and float(base.get("avg_xp") or 0) > 0:
                 if latest_xp < float(base["avg_xp"]) * 0.65:
                     return False, "ankheg_repeat_kill_xp_penalty"
 
@@ -1907,7 +1894,7 @@ class BossEngine:
     # Adaptive Ankheg Farm (Lv14-22, >=5 heals, no-flee, XP collapse stop)
     # ------------------------------------------------------------------
     def get_ankheg_farm_window(self) -> tuple[int, int]:
-        saved = self.db.get_kv("ankheg_farm_window")
+        saved = self.db.get_class_kv("ankheg_farm_window")
         lo = int(saved.get("min_level", self.ankheg_farm_window_min)) if isinstance(saved, dict) else self.ankheg_farm_window_min
         hi = int(saved.get("max_level", self.ankheg_farm_window_max)) if isinstance(saved, dict) else self.ankheg_farm_window_max
         stats = self.db.get_farm_stats("Ankheg", limit=15)
@@ -2000,17 +1987,13 @@ class BossEngine:
             ):
                 failed.append("no_verified_exit")
 
-        latest = self.db.conn.execute(
-            "SELECT xp_gained FROM kill_history WHERE LOWER(mob_name) = 'ankheg' ORDER BY id DESC LIMIT 1"
-        ).fetchone()
-        base = self.db.conn.execute(
-            "SELECT avg_xp, samples FROM mob_xp_baselines WHERE LOWER(mob_name) = 'ankheg' LIMIT 1"
-        ).fetchone()
+        latest = self.db.get_latest_character_class_kill("ankheg", player_state=st)
+        base = self.db.get_character_class_xp_baseline("ankheg", player_state=st)
         if latest:
-            latest_xp = float(latest["xp_gained"] or 0)
+            latest_xp = float(latest.get("xp_gained") or 0)
             if latest_xp <= 0:
                 failed.append("ankheg_xp_collapsed_zero")
-            elif base and int(base["samples"] or 0) >= 2 and float(base["avg_xp"] or 0) > 0:
+            elif base and int(base.get("samples") or 0) >= 2 and float(base.get("avg_xp") or 0) > 0:
                 if latest_xp < float(base["avg_xp"]) * 0.65:
                     failed.append("ankheg_xp_collapsed_penalty")
 
@@ -2160,15 +2143,13 @@ class BossEngine:
                 break
 
             # Check repeat-kill XP collapse
-            base = self.db.conn.execute(
-                "SELECT avg_xp, samples FROM mob_xp_baselines WHERE LOWER(mob_name) = 'ankheg' LIMIT 1"
-            ).fetchone()
+            base = self.db.get_character_class_xp_baseline("ankheg", player_state=st0)
             kill_xp = int(fight_res.get("xp") or 0)
             if kill_xp <= 0 and fight_res.get("xp") is not None:
                 stop_reason = "xp_collapsed_zero"
                 variety_needed = True
                 break
-            if base and int(base["samples"] or 0) >= 2 and float(base["avg_xp"] or 0) > 0:
+            if base and int(base.get("samples") or 0) >= 2 and float(base.get("avg_xp") or 0) > 0:
                 if kill_xp > 0 and float(kill_xp) < float(base["avg_xp"]) * 0.65:
                     stop_reason = "xp_collapsed_penalty"
                     variety_needed = True
@@ -2189,7 +2170,7 @@ class BossEngine:
             detail={"variety_needed": variety_needed},
         )
         new_min, new_max = self.get_ankheg_farm_window()
-        self.db.set_kv("ankheg_farm_window", {"min_level": new_min, "max_level": new_max})
+        self.db.set_class_kv("ankheg_farm_window", {"min_level": new_min, "max_level": new_max})
         return {
             "ran": True,
             "kills": kills,

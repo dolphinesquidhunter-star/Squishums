@@ -4917,8 +4917,7 @@ class SurvivalPlanner:
                 st_crawl = self.db.get_character_state()
                 hp_c = st_crawl.get("hp_cur")
                 hp_m = st_crawl.get("hp_max")
-                k_row = self.db.conn.execute("SELECT COUNT(*) AS c FROM kill_history").fetchone()
-                kill_cnt = int(k_row["c"]) if k_row else 0
+                kill_cnt = self.db.count_character_class_kills(player_state=st_crawl)
                 if (
                     kill_cnt >= 10
                     and not st_crawl.get("in_combat")

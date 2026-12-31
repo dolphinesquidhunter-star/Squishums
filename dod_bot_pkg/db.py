@@ -4240,6 +4240,16 @@ class BotDatabase:
 
     def _migrate_character_progression_metrics(self) -> None:
         """Keep combat, quest, zone, level-curve and learning records character-local."""
+        farm_columns = {
+            row["name"] for row in self.conn.execute("PRAGMA table_info(farm_stats)").fetchall()
+        }
+        if "char_key" not in farm_columns:
+            self.conn.execute("ALTER TABLE farm_stats ADD COLUMN char_key TEXT")
+        if "class_key" not in farm_columns:
+            self.conn.execute("ALTER TABLE farm_stats ADD COLUMN class_key TEXT")
+        self.conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_farm_stats_character_class ON farm_stats(char_key, class_key, mob_name, id)"
+        )
         for table in ("combat_logs", "quest_completion_logs", "learning_snapshots"):
             existing = {
                 row["name"] for row in self.conn.execute(f"PRAGMA table_info({table})").fetchall()
@@ -4248,6 +4258,14 @@ class BotDatabase:
                 self.conn.execute(f"ALTER TABLE {table} ADD COLUMN char_key TEXT")
             if "class_key" not in existing:
                 self.conn.execute(f"ALTER TABLE {table} ADD COLUMN class_key TEXT")
+        # Variety-cycle observations are class-specific learning history too.
+        existing = {
+            row["name"] for row in self.conn.execute("PRAGMA table_info(variety_cycles)").fetchall()
+        }
+        if "char_key" not in existing:
+            self.conn.execute("ALTER TABLE variety_cycles ADD COLUMN char_key TEXT")
+        if "class_key" not in existing:
+            self.conn.execute("ALTER TABLE variety_cycles ADD COLUMN class_key TEXT")
         self.conn.execute(
             """
             CREATE TABLE IF NOT EXISTS zone_metrics_by_character (
@@ -4338,9 +4356,8 @@ class BotDatabase:
         for index in indexes:
             if not int(index["unique"] or 0):
                 continue
-            cols = self.conn.execute(
-                f"PRAGMA index_info({str(index['name']).replace(chr(34), chr(34) * 2)})"
-            ).fetchall()
+            index_name = '"' + str(index["name"]).replace('"', '""') + '"'
+            cols = self.conn.execute(f"PRAGMA index_info({index_name})").fetchall()
             unique_sets.append(tuple(str(col["name"]) for col in cols))
         desired = ("char_key", "class_race_key", "level_band", "strategy_key")
         if desired in unique_sets:
@@ -6048,16 +6065,16 @@ class BotDatabase:
         key = self._norm_avoid_mob_name(mob_name)
         if not key:
             return
-        cur = self.get_kv("flee_avoid_mobs")
+        cur = self.get_class_kv("flee_avoid_mobs")
         mapping = dict(cur) if isinstance(cur, dict) else {}
         mapping[key] = int(flee_level if flee_level is not None else 1)
-        self.set_kv("flee_avoid_mobs", mapping)
+        self.set_class_kv("flee_avoid_mobs", mapping)
 
     def is_mob_flee_avoided(self, mob_name: str, current_level: Optional[int]) -> bool:
         key = self._norm_avoid_mob_name(mob_name)
         if not key:
             return False
-        cur = self.get_kv("flee_avoid_mobs")
+        cur = self.get_class_kv("flee_avoid_mobs")
         if not isinstance(cur, dict) or key not in cur:
             return False
         flee_lvl = int(cur[key])
@@ -6069,16 +6086,16 @@ class BotDatabase:
         key = self._norm_avoid_mob_name(mob_name)
         if not key:
             return
-        cur = self.get_kv("zero_xp_mobs")
+        cur = self.get_class_kv("zero_xp_mobs")
         mapping = dict(cur) if isinstance(cur, dict) else {}
         mapping[key] = int(player_level if player_level is not None else 1)
-        self.set_kv("zero_xp_mobs", mapping)
+        self.set_class_kv("zero_xp_mobs", mapping)
 
     def is_mob_zero_xp(self, mob_name: str, current_level: Optional[int]) -> bool:
         key = self._norm_avoid_mob_name(mob_name)
         if not key:
             return False
-        cur = self.get_kv("zero_xp_mobs")
+        cur = self.get_class_kv("zero_xp_mobs")
         if not isinstance(cur, dict) or key not in cur:
             return False
         rec_lvl = int(cur[key])
@@ -9757,6 +9774,102 @@ class BotDatabase:
     def get_class_kv(self, key: str, default: Any = None) -> Any:
         return self.get_kv(self._class_kv_key(key), default)
 
+    def get_character_class_xp_baseline(
+        self, mob_name: str, *, player_state: Optional[dict[str, Any]] = None
+    ) -> Optional[dict[str, Any]]:
+        """Return only this character/class/current-level observed XP baseline."""
+        state = player_state if player_state is not None else self.get_character_state()
+        char_name = str(state.get("char_name") or "").strip().lower()
+        class_name = str(state.get("class_name") or "").strip().lower()
+        level = state.get("level")
+        if not char_name or not class_name or level is None:
+            return None
+        try:
+            level = int(level)
+        except (TypeError, ValueError):
+            return None
+        if level <= 0:
+            return None
+        exists = self.conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='mob_xp_baselines_by_character_class'"
+        ).fetchone()
+        if not exists:
+            return None
+        baseline_columns = {
+            r["name"] for r in self.conn.execute(
+                "PRAGMA table_info(mob_xp_baselines_by_character_class)"
+            ).fetchall()
+        }
+        if not {"mob_name", "char_key", "class_key", "player_level", "avg_xp", "samples"}.issubset(baseline_columns):
+            return None
+        row = self.conn.execute(
+            """SELECT avg_xp, samples, updated_at FROM mob_xp_baselines_by_character_class
+               WHERE LOWER(mob_name) = LOWER(?) AND char_key = ? AND class_key = ? AND player_level = ?""",
+            (str(mob_name).strip(), char_name, class_name, level),
+        ).fetchone()
+        return dict(row) if row else None
+
+    def get_latest_character_class_kill(
+        self, mob_name: str, *, player_state: Optional[dict[str, Any]] = None
+    ) -> Optional[dict[str, Any]]:
+        """Return a kill observation only for the active character/class/current level."""
+        state = player_state if player_state is not None else self.get_character_state()
+        char_name = str(state.get("char_name") or "").strip().lower()
+        class_name = str(state.get("class_name") or "").strip().lower()
+        level = state.get("level")
+        if not char_name or not class_name or level is None:
+            return None
+        try:
+            level = int(level)
+        except (TypeError, ValueError):
+            return None
+        if level <= 0:
+            return None
+        columns = {r["name"] for r in self.conn.execute("PRAGMA table_info(kill_history)").fetchall()}
+        if not {"char_key", "class_key", "player_level"}.issubset(columns):
+            return None
+        row = self.conn.execute(
+            """SELECT * FROM kill_history
+               WHERE LOWER(mob_name) = LOWER(?) AND char_key = ? AND class_key = ? AND player_level = ?
+               ORDER BY id DESC LIMIT 1""",
+            (str(mob_name).strip(), char_name, class_name, level),
+        ).fetchone()
+        return dict(row) if row else None
+
+    def get_character_class_kill_counts(self) -> list[dict[str, Any]]:
+        """Aggregate kill counts only for the active character and class."""
+        state = self.get_character_state()
+        char_key = str(state.get("char_name") or "").strip().lower()
+        class_key = str(state.get("class_name") or "").strip().lower()
+        if not char_key or not class_key:
+            return []
+        columns = {r["name"] for r in self.conn.execute("PRAGMA table_info(kill_history)").fetchall()}
+        if not {"char_key", "class_key"}.issubset(columns):
+            return []
+        rows = self.conn.execute(
+            """SELECT mob_name, area, COUNT(*) AS c FROM kill_history
+               WHERE char_key = ? AND class_key = ? GROUP BY mob_name, area""",
+            (char_key, class_key),
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+    def count_character_class_kills(self, *, player_state: Optional[dict[str, Any]] = None) -> int:
+        """Count kill observations for one character/class, excluding unattributed legacy rows."""
+        state = player_state if player_state is not None else self.get_character_state()
+        char_key = str(state.get("char_name") or "").strip().lower()
+        class_key = str(state.get("class_name") or "").strip().lower()
+        if not char_key or not class_key:
+            return 0
+        columns = {r["name"] for r in self.conn.execute("PRAGMA table_info(kill_history)").fetchall()}
+        if not {"char_key", "class_key"}.issubset(columns):
+            return 0
+        row = self.conn.execute(
+            "SELECT COUNT(*) AS c FROM kill_history WHERE char_key = ? AND class_key = ?",
+            (char_key, class_key),
+        ).fetchone()
+        return int(row["c"] or 0) if row else 0
+
+
     def insert_combat_log(
         self,
         *,
@@ -9851,12 +9964,17 @@ class BotDatabase:
         xp_recovered: bool,
         notes: Optional[str] = None,
     ) -> int:
+        state = self.get_character_state()
+        char_name = str(state.get("char_name") or "").strip()
+        class_name = str(state.get("class_name") or "").strip()
+        char_key = char_name.lower() if char_name else None
+        class_key = class_name.lower() if class_name else None
         cur = self.conn.execute(
             """
             INSERT INTO variety_cycles (
                 ts, target_mob, baseline_xp, trigger_xp, mobs_killed_count,
-                easy_mobs_json, post_test_xp, xp_recovered, notes
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                easy_mobs_json, post_test_xp, xp_recovered, notes, char_key, class_key
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 utc_now_iso(),
@@ -9868,6 +9986,8 @@ class BotDatabase:
                 post_test_xp,
                 1 if xp_recovered else 0,
                 notes,
+                char_key,
+                class_key,
             ),
         )
         self.conn.commit()
@@ -12116,45 +12236,64 @@ class BotDatabase:
         detail: Optional[dict[str, Any]] = None,
     ) -> int:
         xp_hr = round((float(xp_gained) / max(1.0, float(duration_sec))) * 3600.0, 2)
-        cur = self.conn.execute(
-            """
-            INSERT INTO farm_stats (
-                ts, mob_name, char_class, char_level, kills, xp_gained,
-                duration_sec, xp_per_hour, hp_lost, heals_used, outcome, stop_reason, detail_json
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                utc_now_iso(),
-                mob_name.strip(),
-                char_class,
-                int(char_level) if char_level is not None else None,
-                int(kills),
-                int(xp_gained),
-                round(float(duration_sec), 2),
-                xp_hr,
-                int(hp_lost),
-                int(heals_used),
-                outcome.strip().lower(),
-                stop_reason,
-                json.dumps(detail or {}),
-            ),
-        )
+        state = self.get_character_state()
+        char_key = str(state.get("char_name") or "").strip().lower() or None
+        class_key = str(char_class or state.get("class_name") or "").strip().lower() or None
+        farm_columns = {r["name"] for r in self.conn.execute("PRAGMA table_info(farm_stats)").fetchall()}
+        if {"char_key", "class_key"}.issubset(farm_columns):
+            cur = self.conn.execute(
+                """
+                INSERT INTO farm_stats (
+                    ts, mob_name, char_class, char_level, kills, xp_gained,
+                    duration_sec, xp_per_hour, hp_lost, heals_used, outcome, stop_reason, detail_json,
+                    char_key, class_key
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    utc_now_iso(), mob_name.strip(), char_class, int(char_level) if char_level is not None else None,
+                    int(kills), int(xp_gained), round(float(duration_sec), 2), xp_hr, int(hp_lost), int(heals_used),
+                    outcome.strip().lower(), stop_reason, json.dumps(detail or {}), char_key, class_key,
+                ),
+            )
+        else:
+            cur = self.conn.execute(
+                """
+                INSERT INTO farm_stats (
+                    ts, mob_name, char_class, char_level, kills, xp_gained,
+                    duration_sec, xp_per_hour, hp_lost, heals_used, outcome, stop_reason, detail_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    utc_now_iso(), mob_name.strip(), char_class, int(char_level) if char_level is not None else None,
+                    int(kills), int(xp_gained), round(float(duration_sec), 2), xp_hr, int(hp_lost), int(heals_used),
+                    outcome.strip().lower(), stop_reason, json.dumps(detail or {}),
+                ),
+            )
         self.conn.commit()
         return int(cur.lastrowid)
 
     def get_farm_stats(
-        self, mob_name: Optional[str] = None, limit: int = 50
+        self, mob_name: Optional[str] = None, limit: int = 50, *, include_other_characters: bool = False
     ) -> list[dict[str, Any]]:
+        clauses: list[str] = []
+        params: list[Any] = []
+        columns = {r["name"] for r in self.conn.execute("PRAGMA table_info(farm_stats)").fetchall()}
+        if not include_other_characters:
+            state = self.get_character_state()
+            char_key = str(state.get("char_name") or "").strip().lower()
+            class_key = str(state.get("class_name") or "").strip().lower()
+            if not char_key or not class_key or not {"char_key", "class_key"}.issubset(columns):
+                return []
+            clauses.extend(["char_key = ?", "class_key = ?"])
+            params.extend([char_key, class_key])
         if mob_name:
-            rows = self.conn.execute(
-                "SELECT * FROM farm_stats WHERE LOWER(mob_name) = LOWER(?) ORDER BY id DESC LIMIT ?",
-                (mob_name.strip(), int(limit)),
-            ).fetchall()
-        else:
-            rows = self.conn.execute(
-                "SELECT * FROM farm_stats ORDER BY id DESC LIMIT ?",
-                (int(limit),),
-            ).fetchall()
+            clauses.append("LOWER(mob_name) = LOWER(?)")
+            params.append(mob_name.strip())
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        params.append(int(limit))
+        rows = self.conn.execute(
+            f"SELECT * FROM farm_stats {where} ORDER BY id DESC LIMIT ?", tuple(params)
+        ).fetchall()
         return [dict(r) for r in rows]
 
     def flag_item_needs_review(

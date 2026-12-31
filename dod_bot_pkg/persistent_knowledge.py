@@ -561,6 +561,31 @@ class PersistentKnowledgeStore:
         )
         ops_deaths = self._matching_mob_rows("death_analyses", ("mob_name",), mob_name)
         ops_kills = self._matching_mob_rows("kill_history", ("mob_name",), mob_name)
+        # Kill/encounter/death observations are personal performance evidence,
+        # not shared world facts. Never blend another character or remort class.
+        state = self.db.get_character_state() if self.db is not None else {}
+        char_key = str(state.get("char_name") or "").strip().lower()
+        class_key = str(state.get("class_name") or "").strip().lower()
+        if not char_key or not class_key:
+            ops_encounters = []
+            ops_kills = []
+            ops_deaths = []
+        else:
+            ops_encounters = [
+                row for row in ops_encounters
+                if str(row.get("char_key") or "").strip().lower() == char_key
+                and str(row.get("class_key") or "").strip().lower() == class_key
+            ]
+            ops_kills = [
+                row for row in ops_kills
+                if str(row.get("char_key") or "").strip().lower() == char_key
+                and str(row.get("class_key") or "").strip().lower() == class_key
+            ]
+            ops_deaths = [
+                row for row in ops_deaths
+                if str(row.get("char_name") or "").strip().lower() == char_key
+                and str(row.get("class_name") or "").strip().lower() == class_key
+            ]
         ops_spawns = self._matching_mob_rows("mob_spawns", ("mob_name",), mob_name)
         ops_respawns = self._matching_mob_rows("mob_respawns", ("mob_name",), mob_name)
 

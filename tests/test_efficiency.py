@@ -12,6 +12,7 @@ from dod_bot_pkg.config import BotConfig
 from dod_bot_pkg.crawler import MasterCrawler
 from dod_bot_pkg.db import BotDatabase
 from dod_bot_pkg.learning import LearningEngine
+from dod_bot_pkg.hunting import HuntingManager
 from dod_bot_pkg.mapper import WorldMapper
 from dod_bot_pkg.survival import SurvivalPlanner
 
@@ -102,6 +103,87 @@ class TestEfficiencyPart1(unittest.TestCase):
         self.assertEqual(by_mob["a delayed rat"]["travel_share_sec"], 30.0)
         self.assertNotIn("a noxp wisp", by_mob)
 
+    def test_remort_class_resets_killring_zero_xp_and_flee_learning(self) -> None:
+        async def transport(_cmd: str) -> list[str]:
+            return []
+
+        room = self.db.upsert_room(4310, "Class Memory Field", "Vale", visited=True)
+        self.db.update_character_vitals(
+            char_name="Alden", class_name="Warrior", level=10,
+            room_area="Vale", room_key=room,
+        )
+        manager = HuntingManager(self.db, CommandGate(self.db, transport, clock=self.clock))
+        manager.record_kill_in_ring("a test rat", level=10, xp_gained=900)
+        manager.record_kill_in_ring("a test rat", level=10, xp_gained=900)
+        self.assertEqual(manager.get_repeat_kill_count("a test rat"), 2)
+        self.db.record_mob_zero_xp("a noxp wisp", 10)
+        self.assertTrue(self.db.is_mob_zero_xp("a noxp wisp", 10))
+        self.db.record_mob_flee_avoid("a dangerous brute", 10)
+        self.assertTrue(self.db.is_mob_flee_avoided("a dangerous brute", 10))
+
+        self.db.update_character_vitals(class_name="Ranger", level=1)
+        self.assertEqual(manager.get_repeat_kill_count("a test rat"), 0)
+        self.assertFalse(self.db.is_mob_zero_xp("a noxp wisp", 1))
+        self.assertFalse(self.db.is_mob_flee_avoided("a dangerous brute", 1))
+        manager.record_kill_in_ring("a test rat", level=1, xp_gained=100)
+        self.db.record_mob_zero_xp("a noxp wisp", 1)
+        self.db.record_mob_flee_avoid("a dangerous brute", 1)
+        self.assertEqual(manager.get_repeat_kill_count("a test rat"), 1)
+
+        self.db.update_character_vitals(class_name="Warrior", level=10)
+        self.assertEqual(manager.get_repeat_kill_count("a test rat"), 2)
+        self.assertTrue(self.db.is_mob_zero_xp("a noxp wisp", 10))
+        self.assertTrue(self.db.is_mob_flee_avoided("a dangerous brute", 10))
+
+    def test_remort_derived_learning_caches_are_class_scoped(self) -> None:
+        self.db.update_character_vitals(char_name="Alden", class_name="Warrior", level=10)
+        self.db.set_class_kv("bottleneck_levels", [10, 11])
+        self.db.set_class_kv("top_time_sinks_actions", [{"action": "travel"}])
+        self.db.update_character_vitals(char_name="Alden", class_name="Ranger", level=10)
+        self.assertIsNone(self.db.get_class_kv("bottleneck_levels"))
+        self.assertIsNone(self.db.get_class_kv("top_time_sinks_actions"))
+        self.db.set_class_kv("bottleneck_levels", [1])
+        self.db.update_character_vitals(char_name="Alden", class_name="Warrior", level=10)
+        self.assertEqual(self.db.get_class_kv("bottleneck_levels"), [10, 11])
+        self.assertEqual(self.db.get_class_kv("top_time_sinks_actions"), [{"action": "travel"}])
+
+    def test_hunting_xp_evaluation_uses_only_active_character_class_and_level(self) -> None:
+        async def transport(_cmd: str) -> list[str]:
+            return []
+
+        room = self.db.upsert_room(4300, "XP Isolation Field", "Vale", visited=True)
+        self.db.update_character_vitals(
+            char_name="Alden", class_name="Warrior", level=10,
+            room_area="Vale", room_key=room,
+        )
+        self.db.record_kill("a test rat", room, 4300, "Vale", xp_gained=900, time_to_kill_sec=10.0)
+        manager = HuntingManager(self.db, CommandGate(self.db, transport, clock=self.clock))
+        warrior_value = manager.evaluate_mob_value("a test rat")
+        self.assertEqual(warrior_value["xp_source"], "measured")
+        self.assertEqual(warrior_value["measured_xp_per_min"], 5400.0)
+        self.assertEqual(self.db.count_character_class_kills(), 1)
+        self.assertEqual(self.db.get_character_class_kill_counts()[0]["c"], 1)
+        self.db.insert_farm_stat(
+            mob_name="Ankheg", char_class="Warrior", char_level=10, kills=2,
+            xp_gained=1400, duration_sec=60, hp_lost=50, heals_used=1,
+        )
+        self.assertEqual(len(self.db.get_farm_stats("Ankheg")), 1)
+
+        # Same character, remorted into a new class at the same level.
+        self.db.update_character_vitals(char_name="Alden", class_name="Ranger", level=10)
+        self.assertEqual(self.db.count_character_class_kills(), 0)
+        self.assertEqual(self.db.get_character_class_kill_counts(), [])
+        self.assertEqual(self.db.get_farm_stats("Ankheg"), [])
+        ranger_unmeasured = manager.evaluate_mob_value("a test rat")
+        self.assertEqual(ranger_unmeasured["xp_source"], "untested")
+        self.assertIsNone(ranger_unmeasured["measured_xp_per_min"])
+        self.db.record_kill("a test rat", room, 4300, "Vale", xp_gained=100, time_to_kill_sec=10.0)
+        ranger_value = manager.evaluate_mob_value("a test rat")
+        self.assertEqual(ranger_value["xp_source"], "measured")
+        self.assertEqual(ranger_value["measured_xp_per_min"], 600.0)
+        self.assertEqual(self.db.count_character_class_kills(), 1)
+        self.assertIsNone(ranger_value["estimated_xp_per_min"])
+
     def test_kill_xp_perf_and_zero_xp_memory_are_isolated_per_character(self) -> None:
         room = self.db.upsert_room(4200, "Character Test Field", "Vale", visited=True)
         self.db.upsert_area("Vale", "{ 1 20} Author Vale", rec_min_level=1, rec_max_level=20)
@@ -111,6 +193,11 @@ class TestEfficiencyPart1(unittest.TestCase):
         )
         self.db.record_kill("a test rat", room, 4200, "Vale", xp_gained=900, time_to_kill_sec=5.0)
         self.db.record_kill("a noxp wisp", room, 4200, "Vale", xp_gained=0, time_to_kill_sec=2.0)
+        self.db.record_variety_cycle(
+            target_mob="a test rat", baseline_xp=900, trigger_xp=100,
+            mobs_killed_count=3, easy_mobs=["a field mouse"],
+            post_test_xp=900, xp_recovered=True,
+        )
         self.db.record_perf_metric("travel", 120.0, area="Vale", command="north")
         self.db.record_mob_zero_xp("a noxp wisp", 10)
         # Pre-class-attribution rows stay NULL and must not be claimed by the
@@ -166,6 +253,14 @@ class TestEfficiencyPart1(unittest.TestCase):
         self.db.set_class_kv("variety_cycle_recommended_for", "a test rat")
         self.db.update_character_vitals(char_name="Alden", class_name="Ranger", level=10)
         self.assertIsNone(self.db.get_class_kv("variety_cycle_recommended_for"))
+        ranger_cycles = self.db.conn.execute(
+            "SELECT COUNT(*) AS n FROM variety_cycles WHERE char_key = 'alden' AND class_key = 'ranger'"
+        ).fetchone()["n"]
+        self.assertEqual(ranger_cycles, 0)
+        warrior_cycles = self.db.conn.execute(
+            "SELECT COUNT(*) AS n FROM variety_cycles WHERE char_key = 'alden' AND class_key = 'warrior'"
+        ).fetchone()["n"]
+        self.assertEqual(warrior_cycles, 1)
         self.db.set_class_kv("variety_cycle_recommended_for", "a ranger target")
         remort_rank = {row["mob_name"]: row for row in le.rank_targets_by_xp_per_minute(player_level=10)}
         self.assertEqual(remort_rank, {})
