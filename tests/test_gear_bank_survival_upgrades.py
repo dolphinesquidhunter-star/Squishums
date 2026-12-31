@@ -579,13 +579,23 @@ class TestMultiCurrencyAndBank(unittest.TestCase):
             needs_verification=False,
         )
 
+        purchased_inventory: list[str] = []
+
         async def shop_transport(cmd: str) -> list[str]:
+            if cmd == "score":
+                return [f"Total Copper: {int(self.db.get_character_state().get('total_copper') or 0)}"]
+            if cmd == "list":
+                return ["[1 50 silver] a scroll reading 'wehesl'"]
+            if cmd == "inventory":
+                return ["You are carrying:", *[f"  {name}" for name in purchased_inventory]]
             if cmd == "buy wehesl":
+                purchased_inventory.append("a scroll reading 'wehesl'")
                 return ["You buy a scroll reading 'wehesl' for 50 silver."]
             return ["Ok."]
 
         gate2 = CommandGate(self.db, shop_transport, clock=self.clock)
-        sup2 = SuppliesManager(self.db, gate2, auto_seed=False)
+        equipment2 = EquipmentManager(self.db, gate2)
+        sup2 = SuppliesManager(self.db, gate2, equipment=equipment2, auto_seed=False)
         plan = sup2.needs_restock()
         self.assertIsNotNone(plan)
         res = asyncio.run(sup2.restock_supplies())
@@ -805,6 +815,12 @@ class TestWaterFillAndRemoteResupply(unittest.TestCase):
                 return [rtitle, rexits, f"[200/200hp 100/100mv Room: <#{nv}> ] >"]
             if cmd == "inventory":
                 return ["You are carrying:", "  a waterskin"]
+            if cmd == "list":
+                if cur == self.r_bakery:
+                    return ["[1 5 gold] a hearty meat pie"]
+                if cur == self.r_shop:
+                    return ["[1 15 gold] a scroll of wehesl", "[1 10 gold] an everburning torch"]
+                return ["You can't buy anything here."]
             if cmd == "help fill":
                 return ["Syntax: fill <container> <source>", "Fill a water container."]
             if cmd == "drink fountain":
