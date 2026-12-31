@@ -3,7 +3,7 @@
   negotiation, credentialed login with secret/IP scrubbing, fragmented ANSI input,
   prompt handling, pager advance, unexpected disconnect + auto-reconnect, MasterCrawler
   HLIST archival & resume, controlled experiment persistence, synthetic provenance
-  rejection, CommandGate enforcement, `#botstop`, and blocking autonomous gameplay loop).
+  rejection, CommandGate enforcement, `#botstop`, and blocking autonomous gameplay by default, with a separately tested explicit CI-only opt-in).
 - Phase 2: Explicit transition to Mudlet-only autonomous gameplay (closes Telnet,
   persists lock across restart, blocks direct Telnet commands/reconnects, prevents
   simultaneous transports, preserves exclusive Mudlet routing, and retains all Phase 1
