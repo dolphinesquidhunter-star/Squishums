@@ -914,6 +914,8 @@ class CatalogueManager:
         room_key: Optional[str] = None,
         source: str = "mob_equipment",
     ) -> list[dict[str, Any]]:
+        if int(limit) <= 0:
+            return []
         st = self.db.get_character_state()
         r_key = room_key or st.get("room_key")
         cd_key = f"catalogue:look_mob:{mob_keyword.lower()}"
@@ -1315,8 +1317,7 @@ class CatalogueManager:
             a_name = str(row["area"])
             # Coverage gaps are not permission to send a low-level character
             # into an area above its documented level range. Use the area's
-            # recommended minimum first, then a verified area-ladder minimum
-            # when the help-derived range is unavailable.
+            # recommended minimum and any verified area-ladder minimum.
             area_meta = self.db.get_area(a_name) or {}
             min_levels: list[int] = []
             try:
