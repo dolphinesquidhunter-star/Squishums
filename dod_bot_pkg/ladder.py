@@ -753,9 +753,9 @@ class AreaLadderManager:
             "detected_at": utc_now_iso(),
         }
         self.db.set_kv("roaming_aggro_alert", payload)
-        active_t = str(self.db.get_kv("active_hunt_target") or "").strip().lower()
+        active_t = str(self.db.get_class_kv("active_hunt_target") or "").strip().lower()
         if active_t and (active_t in mob_name.lower() or mob_name.lower() in active_t):
-            self.db.set_kv("active_hunt_target", None)
+            self.db.set_class_kv("active_hunt_target", None)
         return payload
 
     def has_active_roaming_threat(
