@@ -218,6 +218,27 @@ class TestBloodManagement(unittest.TestCase):
         safe, reason = blood.is_safe_weak_mob("an unknown cave beast", char_level=20)
         self.assertTrue(safe, reason)
 
+    def test_blood_farming_learning_is_isolated_by_character_and_class(self) -> None:
+        self.db.record_blood_stat(
+            skill="taedium", mob="a plump rabbit", bp_gain=25,
+            area="Shadow Vault", room_key=self.r_start,
+        )
+        self.assertEqual(len(self.db.get_blood_stats()), 1)
+        self.assertEqual(self.db.get_best_blood_sources()[0]["avg_bp_gain"], 25.0)
+
+        self.db.update_character_vitals(char_name="AltHunter", class_name="Warrior", level=20)
+        self.assertEqual(self.db.get_blood_stats(), [])
+        self.assertEqual(self.db.get_best_blood_sources(), [])
+        self.assertEqual(self.db.get_blood_near_buffer_incidents(), [])
+
+        self.db.record_blood_stat(
+            skill="warrior_refill", mob="a field mouse", bp_gain=8,
+            area="Green Pastures", room_key=self.r_pasture,
+        )
+        self.assertEqual([r["mob"] for r in self.db.get_best_blood_sources()], ["a field mouse"])
+        self.db.update_character_vitals(char_name="Dracul", class_name="Vampire", level=60)
+        self.assertEqual([r["mob"] for r in self.db.get_best_blood_sources()], ["a plump rabbit"])
+
     def test_bp_delta_parsed_after_success_text_and_logged_to_blood_stats(self) -> None:
         async def transport(cmd: str) -> list[str]:
             if cmd.startswith("taedium"):
