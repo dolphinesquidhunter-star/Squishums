@@ -1,0 +1,53 @@
+name: Live BotBrain Telnet Test
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_readonly_inspection:
+        description: "Authenticate and run read-only score/look/where/quests/exits inspection when secrets are configured"
+        required: true
+        type: boolean
+        default: true
+  push:
+    branches:
+      - diagnostics/live-telnet-probe-20261230
+    paths:
+      - scripts/run_live_brain_test.py
+      - .github/workflows/live-botbrain-telnet-test.yml
+
+permissions:
+  contents: read
+
+jobs:
+  live-botbrain-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      PYTHONUNBUFFERED: "1"
+      DOD_MUD_HOST: tdod.org
+      DOD_MUD_PORT: "4000"
+      DOD_RESEARCH_CHAR_NAME: ${{ secrets.DOD_RESEARCH_CHAR_NAME }}
+      DOD_RESEARCH_CHAR_PASSWORD: ${{ secrets.DOD_RESEARCH_CHAR_PASSWORD }}
+    steps:
+      - name: Check out Squishums
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Run BotBrain Telnet live diagnostic
+        run: |
+          python scripts/run_live_brain_test.py --db artifacts/dod_master.db
+
+      - name: Upload live test report and SQLite evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: squishums-live-botbrain-test
+          path: |
+            artifacts/live-botbrain-test-report.json
+            artifacts/dod_master.db
+          if-no-files-found: warn
+          retention-days: 14
