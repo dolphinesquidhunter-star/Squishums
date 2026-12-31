@@ -293,7 +293,9 @@ class TestArea3HelpKnowledgeUsability(unittest.TestCase):
         first = import_egg_knowledge(km, egg_path=egg_path, run_indexers=True, world_intel=wi)
         self.assertGreaterEqual(first["help_captured"], 814)
         topic_count_1 = self.db.conn.execute("SELECT COUNT(*) FROM help_topics").fetchone()[0]
-        self.assertEqual(topic_count_1, 817)
+        self.assertEqual(topic_count_1, 816)
+        self.assertTrue(self.db.has_help_topic("BECKLINEON CASTLE"))
+        self.assertFalse(self.db.has_help_topic("BECKLINEO N CASTLE"))
 
         dup_count = self.db.conn.execute(
             "SELECT COUNT(*) FROM (SELECT UPPER(primary_keyword) AS u FROM help_topics GROUP BY u HAVING COUNT(*) > 1)"

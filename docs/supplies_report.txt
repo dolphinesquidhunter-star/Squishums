@@ -1,10 +1,10 @@
 Dawn of Demise — Consumables & Supplies Report
 ======================================================
-Character: Dorn (Lv2) | Int: ? | Order Member: False
-Stock Targets (Lv2 hardest_burst=0): heal=0/2, mana/psi=0/2, buff=0/1
+Character: Kaelen (Lv10) | Int: 12 | Order Member: False
+Stock Targets (Lv10 hardest_burst=0): heal=1/2, mana/psi=0/2, buff=0/1
 
 1. Supplies Catalogue:
-  - [VERIFIED] a scroll reading 'wehesl' (scroll/healing) qty=0 uses=1 price=15 src=Nestor
+  - [VERIFIED] a scroll reading 'wehesl' (scroll/healing) qty=1 uses=1 price=50 src=Nestor
 
 2. Scroll Int Requirements (too complex blocks):
   (none recorded)

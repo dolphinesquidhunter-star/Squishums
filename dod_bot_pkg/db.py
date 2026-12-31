@@ -17462,6 +17462,7 @@ class BotDatabase:
         structured: Optional[dict[str, Any]] = None,
         provenance: str = "documented",
         confidence: float = 0.75,
+        commit: bool = True,
     ) -> dict[str, Any]:
         if provenance not in WORLD_INTEL_PROVENANCE_RANK:
             raise ValueError(f"Invalid world intelligence provenance: {provenance}")
@@ -17487,7 +17488,8 @@ class BotDatabase:
             """,
             (entry_key, category, name, source_topic, source_sha256, summary, s_json, provenance, float(confidence), now),
         )
-        self.conn.commit()
+        if commit:
+            self.conn.commit()
         return {"entry_key": entry_key, "category": category, "name": name, "provenance": provenance}
 
     def get_world_knowledge_entries(
@@ -17707,6 +17709,7 @@ class BotDatabase:
         source_topic: str = "",
         provenance: str = "documented",
         confidence: float = 0.75,
+        commit: bool = True,
     ) -> None:
         if provenance not in WORLD_INTEL_PROVENANCE_RANK:
             raise ValueError(f"Invalid relationship provenance: {provenance}")
@@ -17737,7 +17740,8 @@ class BotDatabase:
                 now,
             ),
         )
-        self.conn.commit()
+        if commit:
+            self.conn.commit()
 
     def query_world_relationships(
         self,
@@ -17906,6 +17910,7 @@ class BotDatabase:
         *,
         status: str = "open",
         resolution_note: str = "",
+        commit: bool = True,
     ) -> int:
         now = utc_now_iso()
         cur = self.conn.execute(
@@ -17938,7 +17943,8 @@ class BotDatabase:
                 now,
             ),
         )
-        self.conn.commit()
+        if commit:
+            self.conn.commit()
         return int(cur.lastrowid or 0)
 
     def get_knowledge_contradictions(

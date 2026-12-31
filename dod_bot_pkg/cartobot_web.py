@@ -957,7 +957,10 @@ def reconcile_cartobot_with_local(
 
     if world_intel is not None and hasattr(world_intel, "sync_from_cartobot_tables"):
         try:
-            world_intel.sync_from_cartobot_tables()
+            try:
+                world_intel.sync_from_cartobot_tables(commit=not inside_savepoint)
+            except TypeError:
+                world_intel.sync_from_cartobot_tables()
         except Exception as exc:
             logger.debug("Skipping world_intel sync from cartobot tables (%s)", exc)
 

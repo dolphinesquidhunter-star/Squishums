@@ -39,6 +39,7 @@ from dod_bot_pkg.knowledge import (
     seed_player_knowledge,
 )
 from dod_bot_pkg.parser import strip_ansi
+from dod_bot_pkg.quest_catalog import QuestCatalogManager
 from dod_bot_pkg.repository_knowledge import (
     import_cartobot_repository_archive,
     rebuild_search_index,
@@ -219,6 +220,7 @@ def build_master_database(
             bundle_summary = import_cartobot_bundle(km, bundle_path=bundle_path)
 
         repo_archive_summary = import_cartobot_repository_archive(db, root_dir=root)
+        quest_catalog_summary = QuestCatalogManager(db).scan_help_topics()
         wi_cartobot_sync = wi.sync_from_cartobot_tables()
         wi_km_sync = wi.sync_to_knowledge_manager(km)
         db.set_kv("knowledge_world_intel_synced_v1", True)
@@ -260,6 +262,7 @@ def build_master_database(
                 if k != "claim_ids"
             },
             "cartobot_repository_summary": repo_archive_summary,
+            "quest_catalog_summary": quest_catalog_summary,
             "world_intel_cartobot_sync": wi_cartobot_sync,
             "world_intel_km_sync": wi_km_sync,
             "search_index_summary": search_summary,

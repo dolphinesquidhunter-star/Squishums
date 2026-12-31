@@ -1,0 +1,2474 @@
+{
+  "branch": "workspace",
+  "commit": "unpinned_no_git_dir",
+  "discovery_method": "deterministic_filesystem_walk",
+  "disposition_ledger": {
+    "exists": true,
+    "path": "project_knowledge/EVIDENCE_DISPOSITIONS.jsonl",
+    "record_count": 247
+  },
+  "external_sources": [
+    {
+      "disposition": "UNPROCESSED",
+      "note": "Issue body plus two comments; conversation evidence is not a tracked file.",
+      "source_id": "github_issue_2",
+      "unit_count": 3,
+      "unit_kind": "discussion_item",
+      "url": "https://github.com/dolphinesquidhunter-star/Squishums/issues/2"
+    },
+    {
+      "disposition": "UNPROCESSED",
+      "note": "PR description and patch; commit metadata is provenance, not an additional evidence unit.",
+      "source_id": "github_pr_3",
+      "unit_count": 2,
+      "unit_kind": "review_artifact",
+      "url": "https://github.com/dolphinesquidhunter-star/Squishums/pull/3"
+    },
+    {
+      "disposition": "UNPROCESSED",
+      "note": "PR #7 directional transcript classifier, evidence inventory framework, and audit reconciliation.",
+      "source_id": "github_pr_7",
+      "unit_count": 2,
+      "unit_kind": "review_artifact",
+      "url": "https://github.com/dolphinesquidhunter-star/Squishums/pull/7"
+    },
+    {
+      "disposition": "UNPROCESSED",
+      "note": "PR #8 archive FTS5 search, read-only SQL templates, room telemetry, and Brain/Mapper/Boss/Hunting wiring.",
+      "source_id": "github_pr_8",
+      "unit_count": 2,
+      "unit_kind": "review_artifact",
+      "url": "https://github.com/dolphinesquidhunter-star/Squishums/pull/8"
+    }
+  ],
+  "files": [
+    {
+      "category": "gameplay_or_help_capture",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "2026-12-20#23-05-18.txt",
+      "sha256": "20e24ff12a9c15584d2ce19cd7e51ec1c0a825536d549b4c8e7fd9349dc7fa91",
+      "size_bytes": 68629,
+      "unit_count": 1672,
+      "unit_kind": "line"
+    },
+    {
+      "category": "gameplay_or_help_capture",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "GPT3.txt",
+      "sha256": "d9921661b9209b700bacda3edd72238bd714aeb34c48e7d762a1c0f12ca731d4",
+      "size_bytes": 12986,
+      "unit_count": 112,
+      "unit_kind": "line"
+    },
+    {
+      "category": "gameplay_or_help_capture",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "GPTR.txt",
+      "sha256": "eb24d6819267cfd0d0ff1846f29efc9285906e7055da7bb1f4432d502c2ba939",
+      "size_bytes": 10184,
+      "unit_count": 242,
+      "unit_kind": "line"
+    },
+    {
+      "category": "gameplay_or_help_capture",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "GPTR2.txt",
+      "sha256": "e0c97b0673062cd772945c2e7a5fe80f41d6f97a0422de35b71a00587a468f68",
+      "size_bytes": 20838,
+      "unit_count": 415,
+      "unit_kind": "line"
+    },
+    {
+      "category": "gameplay_or_help_capture",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "LL.txt",
+      "sha256": "be420edc29520df387b53ff3af780d4c52610289ca71cf59915fb11456ab6398",
+      "size_bytes": 211786,
+      "unit_count": 2499,
+      "unit_kind": "line"
+    },
+    {
+      "category": "project_context_or_verification",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "README.md",
+      "sha256": "dac9fe8dbf107f2141f1d94f09abf7dc5e3cf88c1d4a2ba09cbd31c007dbded3",
+      "size_bytes": 258789,
+      "unit_count": 1769,
+      "unit_kind": "line"
+    },
+    {
+      "category": "project_context_or_verification",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "SQUISHUMS_GAMEPLAY_ACCEPTANCE_TESTS.md",
+      "sha256": "580a302572d2c5e4a53dc49c22a016bde91df344b27087bc93ac4087bdab9e07",
+      "size_bytes": 9941,
+      "unit_count": 93,
+      "unit_kind": "line"
+    },
+    {
+      "category": "project_context_or_verification",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "Squishums_Hydrogen_Numbered_Audit_Report.md",
+      "sha256": "045a070840f719d427fe9b79cb1b8628a6c955239dda228036b190ac40aafbec",
+      "size_bytes": 684164,
+      "unit_count": 2163,
+      "unit_kind": "line"
+    },
+    {
+      "category": "project_context_or_verification",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "areas.txt",
+      "sha256": "3b471c7a0d7c85c38e428517d36042351c992011b8b88154af1dddbd65c2d966",
+      "size_bytes": 11859,
+      "unit_count": 163,
+      "unit_kind": "line"
+    },
+    {
+      "archive_members": [
+        {
+          "crc32": "6f9b05e9",
+          "name": "cartobot/dodbot.py",
+          "size_bytes": 467502
+        },
+        {
+          "crc32": "702dcea3",
+          "name": "cartobot/render_map.py",
+          "size_bytes": 8491
+        },
+        {
+          "crc32": "d626d723",
+          "name": "cartobot/html_pages.py",
+          "size_bytes": 12065
+        },
+        {
+          "crc32": "f727d94b",
+          "name": "cartobot/quotes.py",
+          "size_bytes": 7204
+        },
+        {
+          "crc32": "055a6b3a",
+          "name": "cartobot/html.sh",
+          "size_bytes": 63
+        },
+        {
+          "crc32": "cf5d1375",
+          "name": "cartobot/README.md",
+          "size_bytes": 223282
+        }
+      ],
+      "category": "cartobot_reference",
+      "parse_failures": 0,
+      "path": "cartobot-src (1).zip",
+      "sha256": "f7777fcaf6dd151426f4372308e5e10af2f01a2eeef08eb41c6493eeb3c5affe",
+      "size_bytes": 234051,
+      "unit_count": 6,
+      "unit_kind": "archive_member"
+    },
+    {
+      "category": "cartobot_reference",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "cartobot/README.md",
+      "sha256": "c82fd780567fa3d056631dca55cb07fcf6a6fc3dc1d04baa360c43b0f33f57b4",
+      "size_bytes": 258801,
+      "unit_count": 1769,
+      "unit_kind": "line"
+    },
+    {
+      "archive_members": [
+        {
+          "crc32": "4f0776dd",
+          "name": "cartobot/dodbot.py",
+          "size_bytes": 502243
+        },
+        {
+          "crc32": "702dcea3",
+          "name": "cartobot/render_map.py",
+          "size_bytes": 8491
+        },
+        {
+          "crc32": "d626d723",
+          "name": "cartobot/html_pages.py",
+          "size_bytes": 12065
+        },
+        {
+          "crc32": "f727d94b",
+          "name": "cartobot/quotes.py",
+          "size_bytes": 7204
+        },
+        {
+          "crc32": "055a6b3a",
+          "name": "cartobot/html.sh",
+          "size_bytes": 63
+        },
+        {
+          "crc32": "a0ab0c1a",
+          "name": "cartobot/README.md",
+          "size_bytes": 258801
+        }
+      ],
+      "category": "cartobot_reference",
+      "parse_failures": 0,
+      "path": "cartobot/cartobot-src (1).zip",
+      "sha256": "f882d7c0711bf7231eee1e8fef115845eb50f580d2a2710b8fea32a619709eec",
+      "size_bytes": 258266,
+      "unit_count": 6,
+      "unit_kind": "archive_member"
+    },
+    {
+      "category": "cartobot_reference",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "cartobot/dodbot.py",
+      "sha256": "5cee6256790f1c6bca523c2c66a3fa8f6d7999e9092e7cb74213af8ec54bd087",
+      "size_bytes": 502243,
+      "unit_count": 9139,
+      "unit_kind": "line"
+    },
+    {
+      "category": "cartobot_reference",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "cartobot/html.sh",
+      "sha256": "4aad128a0fc98b4eb921e56814e611430976d3de2cbb2f7352d396ad176d72dc",
+      "size_bytes": 63,
+      "unit_count": 1,
+      "unit_kind": "line"
+    },
+    {
+      "category": "cartobot_reference",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "cartobot/html_pages.py",
+      "sha256": "bcde2be9fbbad3fd2bff895310a62db742f69250dcd7cfc1856526ff37e2b4a8",
+      "size_bytes": 12065,
+      "unit_count": 248,
+      "unit_kind": "line"
+    },
+    {
+      "category": "cartobot_reference",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "cartobot/quotes.py",
+      "sha256": "bb15fe951ab1d5b253a435991f254e80d9fc08c16ee373b2d1a20278c1987b76",
+      "size_bytes": 7204,
+      "unit_count": 117,
+      "unit_kind": "line"
+    },
+    {
+      "category": "cartobot_reference",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "cartobot/render_map.py",
+      "sha256": "bad42f0f92d3476ef33d5c2182e782e1d8383f2b78d3f8b9126d142315793fd9",
+      "size_bytes": 8491,
+      "unit_count": 191,
+      "unit_kind": "line"
+    },
+    {
+      "category": "project_context_or_verification",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "docs/PROGRESS.md",
+      "sha256": "b6b283c298a2ebc84072541a0f97a0f92b3a43caf15a7649c47dbccd4821ae97",
+      "size_bytes": 27016,
+      "unit_count": 58,
+      "unit_kind": "line"
+    },
+    {
+      "category": "project_context_or_verification",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "docs/SAMPLE_OUTPUTS_NEEDED.md",
+      "sha256": "db4bf52461742ca9d0341c93b0e0c5a09ebffa8264c8569602c176cccb315a23",
+      "size_bytes": 1244,
+      "unit_count": 12,
+      "unit_kind": "line"
+    },
+    {
+      "category": "project_context_or_verification",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "docs/TEST_CHECKLIST.md",
+      "sha256": "67e3b73361ffb4a0a1050a82cbf63dd1dc66af3ebfb2bc705860e1972e98c438",
+      "size_bytes": 4056,
+      "unit_count": 36,
+      "unit_kind": "line"
+    },
+    {
+      "category": "project_context_or_verification",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "docs/WINDOWS_INSTALL.md",
+      "sha256": "c38fe126b2b7322e408fee8df7ea41e821b7c7a7d892dfa12d1573300cc36fbe",
+      "size_bytes": 6170,
+      "unit_count": 85,
+      "unit_kind": "line"
+    },
+    {
+      "category": "project_context_or_verification",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "docs/fixes_report.txt",
+      "sha256": "8e6a62d268f479bea9798aa988572d4fc0b657fb72bc77f53d6c6440029517a0",
+      "size_bytes": 1292,
+      "unit_count": 15,
+      "unit_kind": "line"
+    },
+    {
+      "category": "project_context_or_verification",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "docs/knat_report.txt",
+      "sha256": "abc953d5d4cfd2206f1888e2de1a2b0e1825c34bb3ce87ab15d44044e2be0caa",
+      "size_bytes": 701,
+      "unit_count": 21,
+      "unit_kind": "line"
+    },
+    {
+      "category": "project_context_or_verification",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "docs/knowledge_report.txt",
+      "sha256": "230a674b9e4c6430212e7900d0044c07d2c99ab1e65c011f74763c12b02f666d",
+      "size_bytes": 2178,
+      "unit_count": 33,
+      "unit_kind": "line"
+    },
+    {
+      "category": "project_context_or_verification",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "docs/mastery_report.txt",
+      "sha256": "ba74cab10e37a01795c21db039f6f0b8f773911bbaee78d6d603f84c733b05db",
+      "size_bytes": 837,
+      "unit_count": 14,
+      "unit_kind": "line"
+    },
+    {
+      "category": "project_context_or_verification",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "docs/supervisor_report.txt",
+      "sha256": "ea25bc236aefdb8bc85c81a5904014a7b6c4b510d54ddb833f2e69e694f4bb11",
+      "size_bytes": 1345,
+      "unit_count": 23,
+      "unit_kind": "line"
+    },
+    {
+      "category": "project_context_or_verification",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "docs/supplies_report.txt",
+      "sha256": "b1ed50f56bf9c27b5cbfcef5d181f33dfbaea037e874d3668ee4fd15b981f0fd",
+      "size_bytes": 415,
+      "unit_count": 10,
+      "unit_kind": "line"
+    },
+    {
+      "category": "gameplay_or_help_capture",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "egg.txt",
+      "sha256": "376488fbff973280777c57e24ebf9f699ade6d99f324b88b3aea8fcf7818d809",
+      "size_bytes": 965667,
+      "unit_count": 17082,
+      "unit_kind": "line"
+    },
+    {
+      "category": "world_map_snapshot",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/INITIAL_CAPTURE.md",
+      "sha256": "52365cf86e3c7fcb5427b2b709b91ac093b165e790ec9a752a5e52b2306320e9",
+      "size_bytes": 1759,
+      "unit_count": 25,
+      "unit_kind": "line"
+    },
+    {
+      "category": "world_map_snapshot",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/README.md",
+      "sha256": "38ab2f1f63ae81036429021d8def64bf1539f4cf6815b6b495db006743223bfb",
+      "size_bytes": 6155,
+      "unit_count": 80,
+      "unit_kind": "line"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/dashboard-statistics.json",
+      "sha256": "f38bc9c41a35eb0d4b58cd55a6a745dd2ed2219aa95579da0ff5ebe3d1b6b8d7",
+      "size_bytes": 2580,
+      "unit_count": 1,
+      "unit_kind": "json_document"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/data/areas.jsonl",
+      "sha256": "e1667431278a8d58b36d7da936c5ace398777efe723dfbc294c06cbca30bb5ae",
+      "size_bytes": 8303,
+      "unit_count": 46,
+      "unit_kind": "jsonl_record"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/data/death-rooms.jsonl",
+      "sha256": "fae8c5cb5fdffb54ec9f3a693b544972b0e5a4b779ab74ffe23d93cbbb8adde6",
+      "size_bytes": 276536,
+      "unit_count": 1336,
+      "unit_kind": "jsonl_record"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/data/items.jsonl",
+      "sha256": "b7fdb2969a26ac35cc0baf006fc44f0d044a94fe2424566a9d5480adfc574ac8",
+      "size_bytes": 218423,
+      "unit_count": 737,
+      "unit_kind": "jsonl_record"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/data/mobs.jsonl",
+      "sha256": "fb1453097c2d116fc8a690c7a432d71bfcd0bbcd012b278fc976026f654bfb7b",
+      "size_bytes": 242440,
+      "unit_count": 1243,
+      "unit_kind": "jsonl_record"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/data/unexplored-exit-rooms.jsonl",
+      "sha256": "dbec889787719767471e8afb3ace99d900b6a8d2e03351c3d2ff66bcd3c2945c",
+      "size_bytes": 8714,
+      "unit_count": 42,
+      "unit_kind": "jsonl_record"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/data/vnums.jsonl",
+      "sha256": "9e67e3f600b81ccb1be43f9ca92b2184067eefd804c3a5a082efc945ed9fb235",
+      "size_bytes": 640662,
+      "unit_count": 2587,
+      "unit_kind": "jsonl_record"
+    },
+    {
+      "category": "world_map_snapshot",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/ALL_AREA_MAPS.dot",
+      "sha256": "639c27f2f6fa2f17b8db1726e23c281c3fdf193dd8163b5ee2f9c36834f721a2",
+      "size_bytes": 382277,
+      "unit_count": 9274,
+      "unit_kind": "line"
+    },
+    {
+      "category": "world_map_snapshot",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/aaralae-chateau.dot",
+      "sha256": "0ed0e7dd6d2d59340fdf29ed972bb6283cccadda06952a263fb69f126a0b5e83",
+      "size_bytes": 3303,
+      "unit_count": 76,
+      "unit_kind": "line"
+    },
+    {
+      "category": "world_map_snapshot",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/arravale.dot",
+      "sha256": "ab5ec003a3e79391f68e348df321b406aeb75229ca55d54858bd12c700a1d6ef",
+      "size_bytes": 27200,
+      "unit_count": 658,
+      "unit_kind": "line"
+    },
+    {
+      "category": "world_map_snapshot",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/becklineon-castle.dot",
+      "sha256": "6d14c0ed9376b32d5b4d9334cbe6c9c3193540b97aa9100e31dd361aaa72dc26",
+      "size_bytes": 3392,
+      "unit_count": 86,
+      "unit_kind": "line"
+    },
+    {
+      "category": "world_map_snapshot",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/blackmoor-manor.dot",
+      "sha256": "7ce5e80bee6d4cb5ba1e5b88fa4e8eaaa5685724339a0eb65533d911a45590d0",
+      "size_bytes": 1235,
+      "unit_count": 32,
+      "unit_kind": "line"
+    },
+    {
+      "category": "world_map_snapshot",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/cloud-city-of-ouranos.dot",
+      "sha256": "18dd036c4668a59f7a91e9de54fe7b71c71700730da956f6f4fbcf1931e58956",
+      "size_bytes": 5575,
+      "unit_count": 127,
+      "unit_kind": "line"
+    },
+    {
+      "category": "world_map_snapshot",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/cremona-chasm.dot",
+      "sha256": "2d23af84bc5c9a2e416f9905f9b26e60412a57b76b127ad2bd7903f44bac287e",
+      "size_bytes": 2551,
+      "unit_count": 61,
+      "unit_kind": "line"
+    },
+    {
+      "category": "world_map_snapshot",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/daikomu.dot",
+      "sha256": "33c8c1da45107455a3a373f4e6cce90330adcb589cd80a379fe0aeab4e12d19a",
+      "size_bytes": 313,
+      "unit_count": 8,
+      "unit_kind": "line"
+    },
+    {
+      "category": "world_map_snapshot",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/empire-of-elandra.dot",
+      "sha256": "a24d8b95dfd11904854f36f02fea745e169fdc9e7320d4f9d01e001f66c7c715",
+      "size_bytes": 8529,
+      "unit_count": 218,
+      "unit_kind": "line"
+    },
+    {
+      "category": "world_map_snapshot",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/garden-the.dot",
+      "sha256": "067c4725c40276c718bf95e2f91d3c9fc5fa232959e3218feabadee8cbe3925b",
+      "size_bytes": 6900,
+      "unit_count": 171,
+      "unit_kind": "line"
+    },
+    {
+      "category": "world_map_snapshot",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/goblin-raiders-camp.dot",
+      "sha256": "d5aa7caf00e69dafb4d88aa3d98896fda47f8492a9f9d47b74be0889228f48b1",
+      "size_bytes": 8563,
+      "unit_count": 216,
+      "unit_kind": "line"
+    },
+    {
+      "category": "world_map_snapshot",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/haunted-cliff-house.dot",
+      "sha256": "19e057b0fa6749ed9db34400a40c3c1af547a0af0aa0d51d66dec124573f9a5d",
+      "size_bytes": 6159,
+      "unit_count": 159,
+      "unit_kind": "line"
+    },
+    {
+      "category": "world_map_snapshot",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/high-magus-tower.dot",
+      "sha256": "337d055c7d23d40f483ff51753d79e283d40d4565599706dc7d958afffcefca7",
+      "size_bytes": 9681,
+      "unit_count": 233,
+      "unit_kind": "line"
+    },
+    {
+      "category": "world_map_snapshot",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/hobgoblin-keep.dot",
+      "sha256": "70ed5b17b2363e135def5f035caa959c72866243750b96440dec73494955c95a",
+      "size_bytes": 16500,
+      "unit_count": 411,
+      "unit_kind": "line"
+    },
+    {
+      "category": "world_map_snapshot",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/isle-of-myrlith.dot",
+      "sha256": "62c6b35be4f1f744b05e482ecc9fb3fb23a7d03ef917535e463b5484c2babc08",
+      "size_bytes": 9173,
+      "unit_count": 208,
+      "unit_kind": "line"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/aaralae-chateau/aaralae-chateau-region-1-floor-0.png",
+      "sha256": "4a507f2671a64e7338577837426ab9c781b89a88f523fd3d5f86679c9d0693fd",
+      "size_bytes": 1551,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/arravale/arravale-region-1-floor--1.png",
+      "sha256": "9ec422b6f30ee16084fa21a25836260f82bf8ea6155dabfc1e9327dab7415069",
+      "size_bytes": 2274,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/arravale/arravale-region-1-floor-0.png",
+      "sha256": "72ade0d37cc7892683bde19f0d320934eb78da5cd87c718e81990170d7042ae7",
+      "size_bytes": 21676,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/arravale/arravale-region-1-floor-1.png",
+      "sha256": "73d8dbf465b9de56daa1a7423007f736f072b89763fd597c5a71fb4f20b3a675",
+      "size_bytes": 6342,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/arravale/arravale-region-1-floor-2.png",
+      "sha256": "0877646d5f82ea5c857309fece35964f5ae601ccbef41d5290a475f75876a25a",
+      "size_bytes": 2217,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/arravale/arravale-region-1-floor-3.png",
+      "sha256": "06c6a0fa33c1bff7fee61304ee84e2bd08da77f98a77d3d2ae72ae6e59829f6d",
+      "size_bytes": 594,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/arravale/arravale-region-1-floor-4.png",
+      "sha256": "06c6a0fa33c1bff7fee61304ee84e2bd08da77f98a77d3d2ae72ae6e59829f6d",
+      "size_bytes": 594,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/arravale/arravale-region-1-floor-5.png",
+      "sha256": "06c6a0fa33c1bff7fee61304ee84e2bd08da77f98a77d3d2ae72ae6e59829f6d",
+      "size_bytes": 594,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/arravale/arravale-region-1-floor-6.png",
+      "sha256": "06c6a0fa33c1bff7fee61304ee84e2bd08da77f98a77d3d2ae72ae6e59829f6d",
+      "size_bytes": 594,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/arravale/arravale-region-1-floor-7.png",
+      "sha256": "89c912d0dbef2b1812d870864fb0b70265b067019eef2cec5e5fcd1fc8e6aa46",
+      "size_bytes": 562,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/becklineon-castle/becklineon-castle-region-1-floor-0.png",
+      "sha256": "eaea5406538bf78f9b590e0de5058d92746afa12c33def84d063f62f06627ebe",
+      "size_bytes": 1554,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/becklineon-castle/becklineon-castle-region-1-floor-1.png",
+      "sha256": "ae04626b708b3d7adfe51dc51fb9f1900a52d1a616c32ff81b8b198a4c5df89d",
+      "size_bytes": 709,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/blackmoor-manor/blackmoor-manor-region-1-floor-0.png",
+      "sha256": "b9feb6695040e110c51b53ec1af093d64cc8433f55fbf5b2cefb2cae9eea94ee",
+      "size_bytes": 806,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/cloud-city-of-ouranos/cloud-city-of-ouranos-region-1-floor-0.png",
+      "sha256": "06c6a0fa33c1bff7fee61304ee84e2bd08da77f98a77d3d2ae72ae6e59829f6d",
+      "size_bytes": 594,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/cloud-city-of-ouranos/cloud-city-of-ouranos-region-1-floor-1.png",
+      "sha256": "06c6a0fa33c1bff7fee61304ee84e2bd08da77f98a77d3d2ae72ae6e59829f6d",
+      "size_bytes": 594,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/cloud-city-of-ouranos/cloud-city-of-ouranos-region-1-floor-2.png",
+      "sha256": "06c6a0fa33c1bff7fee61304ee84e2bd08da77f98a77d3d2ae72ae6e59829f6d",
+      "size_bytes": 594,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/cloud-city-of-ouranos/cloud-city-of-ouranos-region-1-floor-3.png",
+      "sha256": "aa93f227e8effcf9b2c0e61b85389494be2541178fda61ebb3eb7960e078e78f",
+      "size_bytes": 2826,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/cloud-city-of-ouranos/cloud-city-of-ouranos-region-1-floor-4.png",
+      "sha256": "f7a6caf842c023662c638d6c64e765695587a5dcc993a7d341246e724c09891a",
+      "size_bytes": 1133,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/cremona-chasm/cremona-chasm-region-1-floor-0.png",
+      "sha256": "417014d96534038ebc4e67a9dc758f87ecd1c14d090a19d423f2cae111b7825f",
+      "size_bytes": 1682,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/cremona-chasm/cremona-chasm-region-1-floor-1.png",
+      "sha256": "42b28f4e62fefdf279253f7164f045ca1f0ec379df911fc8fbbd412d49c7e074",
+      "size_bytes": 1623,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/daikomu/daikomu-region-1-floor-0.png",
+      "sha256": "56f4bf7c1389ba64d4e7c7625f644eed87430b6a411007bd5e0f53bde3d89feb",
+      "size_bytes": 318,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/empire-of-elandra/empire-of-elandra-region-1-floor-0.png",
+      "sha256": "61bef946fd1b2eff0cfb81d507a08ce351246abd70378ee3ce99d0a4d7addaf7",
+      "size_bytes": 574,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/empire-of-elandra/empire-of-elandra-region-1-floor-1.png",
+      "sha256": "b87a7ecfa346c08cffe9e6021aa9043f522a6e5689f7baf7d83273273ca8ad30",
+      "size_bytes": 1073,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/empire-of-elandra/empire-of-elandra-region-1-floor-2.png",
+      "sha256": "3938b939b49eec27d4046472bd8f1bd4c0c4207af68196aa8d1316f081860c12",
+      "size_bytes": 3438,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/empire-of-elandra/empire-of-elandra-region-1-floor-3.png",
+      "sha256": "c2ed3c526adeef74cc819f31ba6ae8cb55876147f2ca230c8aefc111d038aa12",
+      "size_bytes": 1243,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/empire-of-elandra/empire-of-elandra-region-1-floor-4.png",
+      "sha256": "5e582adb9dda9d468c6d0391aac72b1d54f2be79145a1ead09f6e9dbf13da271",
+      "size_bytes": 2038,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/garden-the/garden-the-region-1-floor--1.png",
+      "sha256": "6fe0de31d34efb1db059f50f25e4e54c76eb7ea39b3235c6e3bbd8b3402e0713",
+      "size_bytes": 1970,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/garden-the/garden-the-region-1-floor-0.png",
+      "sha256": "41c3a46a7249fc694ae87110e1a7ced7f8d4e60d59f59541ceee41e1949a06f9",
+      "size_bytes": 5086,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/garden-the/garden-the-region-2-floor-0.png",
+      "sha256": "317efb5d679a0811c19180352e522d99cb693d4e883eb62011b03516c0a0e7b9",
+      "size_bytes": 325,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/goblin-raiders-camp/goblin-raiders-camp-region-1-floor-0.png",
+      "sha256": "75b46704af9d9ad5a631de3fccf7e3ec1ff28eeed0614ea6e7d6e4cdc675cb73",
+      "size_bytes": 4575,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/haunted-cliff-house/haunted-cliff-house-region-1-floor--1.png",
+      "sha256": "d81b4ff87ac8ef0ca3f87cb227c6c558e15ba262188b3c4183f3341e9e73e4d8",
+      "size_bytes": 804,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/haunted-cliff-house/haunted-cliff-house-region-1-floor-0.png",
+      "sha256": "d068226c10c3e179a1eff01c3360f3f2f2a189e080a9a4edefce0338b84538e7",
+      "size_bytes": 3504,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/haunted-cliff-house/haunted-cliff-house-region-1-floor-1.png",
+      "sha256": "4126b081833e98bf8ab282983034ec75f2aa2d30e0716dc71f4805a09246c0ab",
+      "size_bytes": 1855,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/haunted-cliff-house/haunted-cliff-house-region-1-floor-2.png",
+      "sha256": "c5738b52baf80db1393ae9369b7e943f4bdc5f887a02b56d9ba70b5bc436fd39",
+      "size_bytes": 480,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/high-magus-tower/high-magus-tower-region-1-floor-0.png",
+      "sha256": "a588ff06f9c61961be937f3984a3de4f1c96024a15a907e10ba9dfc64519fa40",
+      "size_bytes": 1550,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/high-magus-tower/high-magus-tower-region-1-floor-1.png",
+      "sha256": "2357eccbf14cc4217c5c28d9744f00aa22c37ff34d21796cb1e0d2c722aeb3ce",
+      "size_bytes": 1938,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/high-magus-tower/high-magus-tower-region-1-floor-2.png",
+      "sha256": "7abcb1100e0acd008ff5693868b3fe7991761610a83c8ffd40abd75c4324189d",
+      "size_bytes": 1630,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/high-magus-tower/high-magus-tower-region-1-floor-3.png",
+      "sha256": "210cb70c99f4c3d0fb83256dbd6706557e21d93b58c093eaeb43d56406b0a798",
+      "size_bytes": 1053,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/high-magus-tower/high-magus-tower-region-2-floor-0.png",
+      "sha256": "eebc45d20aad13625b4f71edce5aa187b4461b8da3f864908b5135de609e32fd",
+      "size_bytes": 308,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/hobgoblin-keep/hobgoblin-keep-region-1-floor--1.png",
+      "sha256": "45470b68c9014cec4fba2ea43c111fad2a635cb3e5d73c2d9843aea1a93884f4",
+      "size_bytes": 1427,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/hobgoblin-keep/hobgoblin-keep-region-1-floor--2.png",
+      "sha256": "a7a1b5c0002752687195f2770021b9caf98797a8c73a57daa5c7b5f9e5381729",
+      "size_bytes": 693,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/hobgoblin-keep/hobgoblin-keep-region-1-floor-0.png",
+      "sha256": "4387257a0f44abc2f76836cbc7c962fdc6f6ce9cbb05baf94b54ec662af13d6f",
+      "size_bytes": 3345,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/hobgoblin-keep/hobgoblin-keep-region-1-floor-1.png",
+      "sha256": "47a932ec733478b25f623f5f10c5378eba3105219cb82d0231f090569d432687",
+      "size_bytes": 1856,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/hobgoblin-keep/hobgoblin-keep-region-1-floor-2.png",
+      "sha256": "456a6fb97e2194a2a53a686127be52c87f489f80094b3be4e2d522f50a344310",
+      "size_bytes": 2500,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/hobgoblin-keep/hobgoblin-keep-region-1-floor-3.png",
+      "sha256": "26f55387bce741b9b5a666bc3a43fecbaaff99dd5cfd9ee251e1423ff3c5ba76",
+      "size_bytes": 610,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/isle-of-myrlith/isle-of-myrlith-region-1-floor-0.png",
+      "sha256": "51a57765511c737de420fba86e21c36c3c63a6c56a8e77bf1a2b72a6d78c6f6a",
+      "size_bytes": 10153,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/karnays-reconciliation/karnays-reconciliation-region-1-floor-0.png",
+      "sha256": "ee06560a34028263e09bf056019334b6d4a3a8eb2e6bb8821bba8131d340085c",
+      "size_bytes": 469,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/kendermore/kendermore-region-1-floor-0.png",
+      "sha256": "bd9c167be5fc29b655b351c51210e17d5c9cd68f58adc8f8c83932ff3396681b",
+      "size_bytes": 2034,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/limbo/limbo-region-1-floor-0.png",
+      "sha256": "28fc70a02eeaff127c1f711aedf25fe2267f795df570bba17c804424bd699b1a",
+      "size_bytes": 317,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/lost-civilization/lost-civilization-region-1-floor--1.png",
+      "sha256": "44c96d7547af5e0dfb42dcf28f509d79bc72c052b4eb59fdac53ad4474e53edf",
+      "size_bytes": 602,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/lost-civilization/lost-civilization-region-1-floor--2.png",
+      "sha256": "b2abb3290efa7b7eefaf6b8073d3498de6c443ab042e4d5cd857c2a443512516",
+      "size_bytes": 1140,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/lost-civilization/lost-civilization-region-1-floor--3.png",
+      "sha256": "f90375ff6e54955d72ac6dcd60e576e775de01107824ddb30f80afe1cc49332f",
+      "size_bytes": 1064,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/lost-civilization/lost-civilization-region-1-floor--4.png",
+      "sha256": "2d2cdeb46edc246cafb5a414f75e682b042ebb02623030705d535b9c8466109e",
+      "size_bytes": 1065,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/lost-civilization/lost-civilization-region-1-floor--5.png",
+      "sha256": "4029c6bb65978cf04ec29dda194e025cb94822d531bba944caa58afe0f24f528",
+      "size_bytes": 3082,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/lost-civilization/lost-civilization-region-1-floor--6.png",
+      "sha256": "c0a52f576ae6a7f267039ae78da3b8258133a9681d5353553aa0e85188088db9",
+      "size_bytes": 465,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/lost-civilization/lost-civilization-region-1-floor-0.png",
+      "sha256": "bad0443d0082a5c14c04bba5785021bafc5775f476e3bd320d213397e56ba8c7",
+      "size_bytes": 1955,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/maidens-voyage-part-1/maidens-voyage-part-1-region-1-floor-0.png",
+      "sha256": "7f2ee83544d7fcf154e8d17de8db1b7c9e225466e1acf0e5753de0d80cd91d87",
+      "size_bytes": 1108,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/maidens-voyage-part-1/maidens-voyage-part-1-region-1-floor-1.png",
+      "sha256": "38bb6ccf759c9f436331f30528f9b9a5b98f9b4cc7f951213d30bddbe1e26467",
+      "size_bytes": 2886,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/maidens-voyage-part-2/maidens-voyage-part-2-region-1-floor-0.png",
+      "sha256": "7f2ee83544d7fcf154e8d17de8db1b7c9e225466e1acf0e5753de0d80cd91d87",
+      "size_bytes": 1108,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/maidens-voyage-part-2/maidens-voyage-part-2-region-1-floor-1.png",
+      "sha256": "6c2a0d35eb6c614af003be15fac951f2bd879cc166f2c06aa3d18972b84f3526",
+      "size_bytes": 2968,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/manifest.json",
+      "sha256": "73882905cafe62b4d0bb181b6ee44f527ac1801f26be1245fb55b00f79f6314f",
+      "size_bytes": 39906,
+      "unit_count": 1,
+      "unit_kind": "json_document"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/misty-grove-of-draywin/misty-grove-of-draywin-region-1-floor-0.png",
+      "sha256": "db247a5dd80dc5c5bb334d25c128a007d0a0807e1269f1a2db298f3b9ef7f5ef",
+      "size_bytes": 6696,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/misty-grove-of-draywin/misty-grove-of-draywin-region-2-floor-0.png",
+      "sha256": "eebc45d20aad13625b4f71edce5aa187b4461b8da3f864908b5135de609e32fd",
+      "size_bytes": 308,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/myrlith-plains/myrlith-plains-region-1-floor--1.png",
+      "sha256": "8b890632254471ef52f974d67ee3d176f0f13f64d491b558235d8c3282de6f3c",
+      "size_bytes": 8314,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/myrlith-plains/myrlith-plains-region-1-floor-0.png",
+      "sha256": "96d746be37585a44cdfe401da45cf60b335a471a08bd79935f55f3d394d37a5b",
+      "size_bytes": 7266,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/old-citadel-ruins/old-citadel-ruins-region-1-floor-0.png",
+      "sha256": "5f9dd8d01e92b840a2d976aa50cd9a7d7e46efdc7ee6ee0f69fe9b2e5afde977",
+      "size_bytes": 619,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/orc-holdings/orc-holdings-region-1-floor--1.png",
+      "sha256": "e521407f02f2b4d6c85b69d743478e726fdb9de655835c36ae722071b09253d3",
+      "size_bytes": 1138,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/orc-holdings/orc-holdings-region-1-floor-0.png",
+      "sha256": "a21b23b9685420c1960ff055db431619f5f0246e7765d509c4d5f027bffe468b",
+      "size_bytes": 1454,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/orc-holdings/orc-holdings-region-1-floor-1.png",
+      "sha256": "700abdbfdd2604162f93aa5bbd337a3917358118e13548e198fa6ede71a2e1f4",
+      "size_bytes": 918,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/orc-holdings/orc-holdings-region-1-floor-2.png",
+      "sha256": "75ae6836f2d63c285a8a42d0b7b2ea1a55a7f68075a06aff4aa889ba3873aa97",
+      "size_bytes": 1052,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/orc-holdings/orc-holdings-region-1-floor-3.png",
+      "sha256": "675d48849a4d5dbe92aa9b24b4b6772a529e1b7e7719a37be5a82d9d5be0e324",
+      "size_bytes": 1774,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/orc-holdings/orc-holdings-region-1-floor-4.png",
+      "sha256": "a83c9f84f67458126dac84e6b25458770ca9f1cfd4f689a4dd1f493978b4338d",
+      "size_bytes": 1225,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/orc-holdings/orc-holdings-region-1-floor-5.png",
+      "sha256": "5f15e8b6a0c7df7879c9119978cca0039c479ae46ab4d1e23669609bbd8700b5",
+      "size_bytes": 1299,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/orc-holdings/orc-holdings-region-1-floor-6.png",
+      "sha256": "75ae6836f2d63c285a8a42d0b7b2ea1a55a7f68075a06aff4aa889ba3873aa97",
+      "size_bytes": 1052,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/orc-holdings/orc-holdings-region-1-floor-7.png",
+      "sha256": "e8d0fe1694638ad1b8e01820645a7adfc8a806e0b9d2335ba447a1c73695a253",
+      "size_bytes": 684,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/orc-holdings/orc-holdings-region-1-floor-8.png",
+      "sha256": "f2cea23e902c0243c9813550c04974fe9f8bfc676f52bd2b044c3c749a7c5561",
+      "size_bytes": 1237,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/orc-holdings/orc-holdings-region-1-floor-9.png",
+      "sha256": "c5738b52baf80db1393ae9369b7e943f4bdc5f887a02b56d9ba70b5bc436fd39",
+      "size_bytes": 480,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/raylith-mountains/raylith-mountains-region-1-floor-0.png",
+      "sha256": "f9f427fb3c4f1e0677e6f5bb8ec691904ed4b5c231c18aa0ce1148d5aa6382c9",
+      "size_bytes": 7332,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/road-workers-camp/road-workers-camp-region-1-floor-0.png",
+      "sha256": "710d43eea00e8cd90795720e5ad35f66012b89cef2ec6617be70bc0f2a519a9b",
+      "size_bytes": 1151,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/road-workers-camp/road-workers-camp-region-1-floor-1.png",
+      "sha256": "d410e19a650b0d1a4a342cba9c255aa540a9f417f8f5a3dfa30d07639c621092",
+      "size_bytes": 488,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/rock-tunnel-sewers/rock-tunnel-sewers-region-1-floor--1.png",
+      "sha256": "ee06560a34028263e09bf056019334b6d4a3a8eb2e6bb8821bba8131d340085c",
+      "size_bytes": 469,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/rock-tunnel-sewers/rock-tunnel-sewers-region-1-floor-0.png",
+      "sha256": "6e21e44ed39969d13ccb1a8be920701fac256d8652e505b025aba47c44a29842",
+      "size_bytes": 17495,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/sands-of-fire/sands-of-fire-region-1-floor-0.png",
+      "sha256": "c5f5818b735cded4d1e0424610897e8ef52dfd71cf5906e5c6a03ef29208c8d4",
+      "size_bytes": 41909,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/sands-of-fire/sands-of-fire-region-2-floor-0.png",
+      "sha256": "eebc45d20aad13625b4f71edce5aa187b4461b8da3f864908b5135de609e32fd",
+      "size_bytes": 308,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/scotia/scotia-region-1-floor-0.png",
+      "sha256": "d252035f0125e24dc83821ec9caf5eeb5df9602c0eac04cdcc6ab0dc3223615d",
+      "size_bytes": 1813,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/scotia/scotia-region-1-floor-1.png",
+      "sha256": "2807155c5683d124373acf688ac48036ce3710416efd3cb05c7bd5c4425de1e1",
+      "size_bytes": 1025,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/scotia/scotia-region-1-floor-2.png",
+      "sha256": "51316541d261614aa1a985c4e1758a71ff859c53003e8a353597d0bd2868a965",
+      "size_bytes": 1046,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/scotia/scotia-region-1-floor-3.png",
+      "sha256": "44c96d7547af5e0dfb42dcf28f509d79bc72c052b4eb59fdac53ad4474e53edf",
+      "size_bytes": 602,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/scotia/scotia-region-1-floor-4.png",
+      "sha256": "45f9bd2fa7e610dd43d67ece842c6ec51fe4721d6a329dd32329c0401e4dea2e",
+      "size_bytes": 1425,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/scotia/scotia-region-1-floor-5.png",
+      "sha256": "1a960a665f5b79954f0f858589917d803112b1bfa999bedf97b26f20e62e84fa",
+      "size_bytes": 807,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/shadow-wood-forest/shadow-wood-forest-region-1-floor-0.png",
+      "sha256": "aa7c27bfe21841ea2744358168ef542c74c2737114bfc11a712711e367d2bd24",
+      "size_bytes": 3815,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/shadow-wood/shadow-wood-region-1-floor-0.png",
+      "sha256": "2bcec18c7ba55a05c8271a54d1fafda96b16d85d12ef97de2de7933a794ee7e8",
+      "size_bytes": 5599,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/southern-plains-of-tyrith/southern-plains-of-tyrith-region-1-floor-0.png",
+      "sha256": "f7eafaa6b9465053bdd2de34825963d1c4f44845fa2ef8fe7a2e946528ade882",
+      "size_bytes": 3216,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/temple-of-the-moon/temple-of-the-moon-region-1-floor-0.png",
+      "sha256": "36dd02d6775f6a77981b9cf2a9b54e1d3ab830057f34044ade9d4a80f501099b",
+      "size_bytes": 1256,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/the-arena/the-arena-region-1-floor-0.png",
+      "sha256": "28fc70a02eeaff127c1f711aedf25fe2267f795df570bba17c804424bd699b1a",
+      "size_bytes": 317,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/towers-pentad/towers-pentad-region-1-floor-0.png",
+      "sha256": "8df545209413d14b749bb11f7b12b656062841ef533a9d0a0e13af0ae3a85d1b",
+      "size_bytes": 6645,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/town-of-blackmoor/town-of-blackmoor-region-1-floor-0.png",
+      "sha256": "8ca688d0a3bf9862641f0da85297b9cc5e8438b8656c7a4a3db2c4bef8de7cb2",
+      "size_bytes": 14002,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/town-of-blackmoor/town-of-blackmoor-region-1-floor-1.png",
+      "sha256": "1d8740daa3c08ebdd0058681d4120d4153f81a07d93c73329323513efac95888",
+      "size_bytes": 1159,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/town-of-knat/town-of-knat-region-1-floor-0.png",
+      "sha256": "aaf76427bd4809f1e38df74139e0ca4fa74c865a6b9286773d8ad6977d37b527",
+      "size_bytes": 4940,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/tunnels-under-orborlon/tunnels-under-orborlon-region-1-floor-0.png",
+      "sha256": "0ba01d50b8d652896593cee2e70c1955940df21c5b8fe5c3b40097f7fd5da85b",
+      "size_bytes": 12383,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/undiscovered-sanctuary/undiscovered-sanctuary-region-1-floor--1.png",
+      "sha256": "db2baf8d25ab16e69b8c1ab9f045b9ffdb10169eab37cf818bf553ee0651a84f",
+      "size_bytes": 3003,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/undiscovered-sanctuary/undiscovered-sanctuary-region-1-floor-0.png",
+      "sha256": "4b722ed6568a314ddd25c11a61133068883388f271f838941eecf82a246ee741",
+      "size_bytes": 1021,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/undiscovered-sanctuary/undiscovered-sanctuary-region-2-floor-0.png",
+      "sha256": "a12e1a7257164e44d2f3e843ef938581dc2bf5551ebb84d95420a2484d76bffb",
+      "size_bytes": 1858,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/upper-reaches-of-apshai/upper-reaches-of-apshai-region-1-floor--1.png",
+      "sha256": "9547f88f1cfdab2656a9c36d30a6cbe2c6ceaf531054220b1bacf737b76315bb",
+      "size_bytes": 1764,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/upper-reaches-of-apshai/upper-reaches-of-apshai-region-1-floor-0.png",
+      "sha256": "434469ead99627d34d2596ad9599627f1582e21cd4b300942ab312cb09310524",
+      "size_bytes": 3318,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/upper-reaches-of-apshai/upper-reaches-of-apshai-region-1-floor-1.png",
+      "sha256": "6836e4ba558adfd251890f27a0531387c132c45890b7612c7e36e938f693e9a0",
+      "size_bytes": 642,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/upper-reaches-of-apshai/upper-reaches-of-apshai-region-2-floor-0.png",
+      "sha256": "662a6a38e126ace01f66f9b670c1c7837cbc37e707059bb3ff62cca24bf50441",
+      "size_bytes": 521,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/upper-reaches-of-apshai/upper-reaches-of-apshai-region-3-floor-0.png",
+      "sha256": "28fc70a02eeaff127c1f711aedf25fe2267f795df570bba17c804424bd699b1a",
+      "size_bytes": 317,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/upper-reaches-of-apshai/upper-reaches-of-apshai-region-4-floor-0.png",
+      "sha256": "5fb8ffcf9c485d165710da9099dcb711d02b40b351102987c25a445ff4440991",
+      "size_bytes": 486,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/upper-reaches-of-apshai/upper-reaches-of-apshai-region-5-floor-0.png",
+      "sha256": "c8aee2e44e8ac01681b27eb8a610ac29503808761e74bdabe95e2aaa6e640eaf",
+      "size_bytes": 416,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/upper-reaches-of-apshai/upper-reaches-of-apshai-region-6-floor-0.png",
+      "sha256": "dd98c65fd823c44d46f333952603e6db525d1fa954a2c6379f142fac883486dc",
+      "size_bytes": 1362,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/valley-of-the-rose/valley-of-the-rose-region-1-floor-0.png",
+      "sha256": "5aa2316ee99f4694caeb99fbf914fc5541853024ea88092274f5186fe86a5b29",
+      "size_bytes": 2252,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/vanisias-vengeance/vanisias-vengeance-region-1-floor-0.png",
+      "sha256": "82ee14e00a30c2c06df48ec51655a858854c125c1cc247a23212b6e8f0ca7338",
+      "size_bytes": 600,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/vanisias-vengeance/vanisias-vengeance-region-1-floor-1.png",
+      "sha256": "dc4b6cf29200692ecec9e32a856f935a81a83cf9c1fcc0d052f63a8c3572c4cf",
+      "size_bytes": 1593,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/vanisias-vengeance/vanisias-vengeance-region-1-floor-2.png",
+      "sha256": "8aa1991df358c348bb81fc5092e8650a5f356068b40a32c2a3647df0765ada07",
+      "size_bytes": 2902,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/vanisias-vengeance/vanisias-vengeance-region-1-floor-3.png",
+      "sha256": "a0fc6ba15ec8b16b164f7a69e4717d125a8d08adbb6848e2af22b5ba1638c202",
+      "size_bytes": 1519,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/vanisias-vengeance/vanisias-vengeance-region-1-floor-4.png",
+      "sha256": "22f6f681dd865bd9e2cbc36801dbb0906ba1c62960eff46d854dfba4608fb25f",
+      "size_bytes": 813,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/vanisias-vengeance/vanisias-vengeance-region-1-floor-5.png",
+      "sha256": "3e80be5b6ab074b699ecc7861fbe9cae3233e30d8f923c8912f52228e613cb80",
+      "size_bytes": 1088,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/vanisias-vengeance/vanisias-vengeance-region-1-floor-6.png",
+      "sha256": "c5738b52baf80db1393ae9369b7e943f4bdc5f887a02b56d9ba70b5bc436fd39",
+      "size_bytes": 480,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/village-of-elaevyan/village-of-elaevyan-region-1-floor-0.png",
+      "sha256": "902cf1c3c3d154b41ce6a86c14dc731755152900e1389248edd7730ab69b2a2f",
+      "size_bytes": 1593,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/village-of-mistwood/village-of-mistwood-region-1-floor-0.png",
+      "sha256": "b9844ba4368fad7e11e803b5949ac1bb3a2f8cc589dadbf5dae5c8bac0a13079",
+      "size_bytes": 4074,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/village-of-mistwood/village-of-mistwood-region-1-floor-1.png",
+      "sha256": "d410e19a650b0d1a4a342cba9c255aa540a9f417f8f5a3dfa30d07639c621092",
+      "size_bytes": 488,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/willowland/willowland-region-1-floor-0.png",
+      "sha256": "5f5f027bd9fa27635780b54e496bd20db55fcabd48df1fd89d5118a95a3f35f8",
+      "size_bytes": 4511,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/wolves-den-white-wolf-hq/wolves-den-white-wolf-hq-region-1-floor--1.png",
+      "sha256": "ee06560a34028263e09bf056019334b6d4a3a8eb2e6bb8821bba8131d340085c",
+      "size_bytes": 469,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/screenshots/wolves-den-white-wolf-hq/wolves-den-white-wolf-hq-region-1-floor-0.png",
+      "sha256": "d410e19a650b0d1a4a342cba9c255aa540a9f417f8f5a3dfa30d07639c621092",
+      "size_bytes": 488,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    },
+    {
+      "category": "world_map_snapshot",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/visual/aaralae-chateau.svg",
+      "sha256": "3d1aed47ce7f12f7fd90df3348d577b621d28749099280f27b184fd80e74b58d",
+      "size_bytes": 8702,
+      "unit_count": 48,
+      "unit_kind": "line"
+    },
+    {
+      "category": "world_map_snapshot",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/visual/arravale.svg",
+      "sha256": "0d984b12d64651baeeda41a623d03304f2dd6380b6e90caf584695a649cc3cae",
+      "size_bytes": 63009,
+      "unit_count": 285,
+      "unit_kind": "line"
+    },
+    {
+      "category": "world_map_snapshot",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/visual/becklineon-castle.svg",
+      "sha256": "f57337d65816ca0c6873524d1384ea4390e7ce365bb0d173085902da2dd5b9a0",
+      "size_bytes": 8659,
+      "unit_count": 43,
+      "unit_kind": "line"
+    },
+    {
+      "category": "world_map_snapshot",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/visual/blackmoor-manor.svg",
+      "sha256": "b0194d6b39c68e10cd47e007df8372e412722a21bbf3bb83519fd759f3332c0a",
+      "size_bytes": 3194,
+      "unit_count": 18,
+      "unit_kind": "line"
+    },
+    {
+      "category": "world_map_snapshot",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/visual/cloud-city-of-ouranos.svg",
+      "sha256": "d549cf9749b97e873da57a1ac223481dda1688fa414f500c0a7011d75c4d198c",
+      "size_bytes": 13088,
+      "unit_count": 71,
+      "unit_kind": "line"
+    },
+    {
+      "category": "world_map_snapshot",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/visual/cremona-chasm.svg",
+      "sha256": "0b39f7bc64948f5fe485962dbd353bd5c422dcad0f92921d75f702f8c205817d",
+      "size_bytes": 6069,
+      "unit_count": 31,
+      "unit_kind": "line"
+    },
+    {
+      "category": "world_map_snapshot",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/visual/daikomu.svg",
+      "sha256": "5ba3c9445d049244b893fc803aa871a8a9e548fb4c7da18e7fcfd723b9f03529",
+      "size_bytes": 860,
+      "unit_count": 8,
+      "unit_kind": "line"
+    },
+    {
+      "category": "world_map_snapshot",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/visual/empire-of-elandra.svg",
+      "sha256": "66237cfd8e69f326f5c0a551185267aa794d34878d2a5c2b8cea8ec646ab267e",
+      "size_bytes": 24374,
+      "unit_count": 130,
+      "unit_kind": "line"
+    },
+    {
+      "category": "world_map_snapshot",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/visual/garden-the.svg",
+      "sha256": "71b22a565317478f92b34c9a4b2b0dd5ce69ca9576e5060ac9aabdbecfe4cc2d",
+      "size_bytes": 16943,
+      "unit_count": 84,
+      "unit_kind": "line"
+    },
+    {
+      "category": "world_map_snapshot",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/visual/goblin-raiders-camp.svg",
+      "sha256": "737c2f586619fa2dc5cdf3671d6034d8bf9334e4c141a78451375e281abef160",
+      "size_bytes": 20865,
+      "unit_count": 83,
+      "unit_kind": "line"
+    },
+    {
+      "category": "world_map_snapshot",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/visual/haunted-cliff-house.svg",
+      "sha256": "d43c3250445e858057d3d8f2db6d957825ca2643d2ee27ad747fe3b38035f337",
+      "size_bytes": 15071,
+      "unit_count": 76,
+      "unit_kind": "line"
+    },
+    {
+      "category": "world_map_snapshot",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/visual/high-magus-tower.svg",
+      "sha256": "13bbf83284eb4c362fae8856d65173284644cff32b22105171104df1832e0945",
+      "size_bytes": 23735,
+      "unit_count": 115,
+      "unit_kind": "line"
+    },
+    {
+      "category": "world_map_snapshot",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/visual/hobgoblin-keep.svg",
+      "sha256": "733af47da65c9790eca4e149e98c3eb929ebc501f7b21c2eaaca2edfddfbd021",
+      "size_bytes": 40407,
+      "unit_count": 180,
+      "unit_kind": "line"
+    },
+    {
+      "category": "world_map_snapshot",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/visual/isle-of-myrlith.svg",
+      "sha256": "fe92e3b1182f0a4435396a937882280210863d46261ba12a00540a9aa3ce3fda",
+      "size_bytes": 18775,
+      "unit_count": 77,
+      "unit_kind": "line"
+    },
+    {
+      "category": "world_map_snapshot",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/visual/karnays-reconciliation.svg",
+      "sha256": "4af0d45eab963e8208cdf3f0f5a4fe62bced2c49a3d276d9c5425150418445bd",
+      "size_bytes": 889,
+      "unit_count": 8,
+      "unit_kind": "line"
+    },
+    {
+      "category": "world_map_snapshot",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/visual/kendermore.svg",
+      "sha256": "0014fd1b92bc586640fc6832e8790f79791ad26a23a120cb116cc14f50fc0de3",
+      "size_bytes": 9533,
+      "unit_count": 44,
+      "unit_kind": "line"
+    },
+    {
+      "category": "world_map_snapshot",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/visual/limbo.svg",
+      "sha256": "55b597d6c7ae1879fdffc29c3ca6fd6dd1a2589bf2f40da3a57aaed386aafc89",
+      "size_bytes": 815,
+      "unit_count": 8,
+      "unit_kind": "line"
+    },
+    {
+      "category": "world_map_snapshot",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/visual/lost-civilization.svg",
+      "sha256": "4e2fe322c26df84f6ad3d0dab0dcc4fc09f6bcbf58d8978278523001f723fdf4",
+      "size_bytes": 17543,
+      "unit_count": 75,
+      "unit_kind": "line"
+    },
+    {
+      "category": "world_map_snapshot",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/visual/maidens-voyage-part-1.svg",
+      "sha256": "5a7a2cfd331cbbcd8f8b5a449a671f97678a5651ef6c7a205f5e8a6278017d91",
+      "size_bytes": 13000,
+      "unit_count": 77,
+      "unit_kind": "line"
+    },
+    {
+      "category": "world_map_snapshot",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/visual/maidens-voyage-part-2.svg",
+      "sha256": "cfeccb02d4bf6c1b21f1be63fd7d9b6e464e158c8dd6cf3cb755b029f4935019",
+      "size_bytes": 12791,
+      "unit_count": 78,
+      "unit_kind": "line"
+    },
+    {
+      "category": "world_map_snapshot",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/visual/misty-grove-of-draywin.svg",
+      "sha256": "e29a3b01a3dd82d1c7f6ddb23247dcb21c0f2d03f934a2933763c388dee8996a",
+      "size_bytes": 30728,
+      "unit_count": 139,
+      "unit_kind": "line"
+    },
+    {
+      "category": "world_map_snapshot",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/visual/myrlith-plains.svg",
+      "sha256": "997f331ff0eb5b7d04f875714387a288e4f27dec950a8bac82d6227d28a479dc",
+      "size_bytes": 32286,
+      "unit_count": 124,
+      "unit_kind": "line"
+    },
+    {
+      "category": "world_map_snapshot",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/visual/old-citadel-ruins.svg",
+      "sha256": "ea2ac726c7683ed30558176f4e224f598cda78e211a358d51f21ed2c818ab132",
+      "size_bytes": 1064,
+      "unit_count": 4,
+      "unit_kind": "line"
+    },
+    {
+      "category": "world_map_snapshot",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/visual/orc-holdings.svg",
+      "sha256": "2ad65da43e40f9a649bd0ed926c73389ff4369fd7887370ad1dcc35dc7897677",
+      "size_bytes": 27835,
+      "unit_count": 154,
+      "unit_kind": "line"
+    },
+    {
+      "category": "world_map_snapshot",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/visual/raylith-mountains.svg",
+      "sha256": "ac392a6842521914b22a607f92be1985ae40e77effed076189cdf9e530c7b271",
+      "size_bytes": 15308,
+      "unit_count": 58,
+      "unit_kind": "line"
+    },
+    {
+      "category": "world_map_snapshot",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/visual/road-workers-camp.svg",
+      "sha256": "c2ad5e6300a7866165ad521cda8ad707c83ca9c99f9559da9f3a4f95bf6c4ec9",
+      "size_bytes": 4015,
+      "unit_count": 15,
+      "unit_kind": "line"
+    },
+    {
+      "category": "world_map_snapshot",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/visual/rock-tunnel-sewers.svg",
+      "sha256": "24bd89634809297f4dfcacd58bbc29b8d116aeb038c27fdfc175d68bc884ff6d",
+      "size_bytes": 40414,
+      "unit_count": 149,
+      "unit_kind": "line"
+    },
+    {
+      "category": "world_map_snapshot",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/visual/sands-of-fire.svg",
+      "sha256": "096f6342b27aa3ccbf2ccf65ae85807819a748afa73fc6a98cc7913a4ec6b77c",
+      "size_bytes": 86757,
+      "unit_count": 185,
+      "unit_kind": "line"
+    },
+    {
+      "category": "world_map_snapshot",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/visual/scotia.svg",
+      "sha256": "82773696a3872c14639fdf00f213b8b045f0d26305257956ead5edff49c857fc",
+      "size_bytes": 15903,
+      "unit_count": 83,
+      "unit_kind": "line"
+    },
+    {
+      "category": "world_map_snapshot",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/visual/shadow-wood-forest.svg",
+      "sha256": "549db0efdf73066db25927e29c17bc77b6f65dd7ae780afd52eedbbe1a1f38d1",
+      "size_bytes": 12572,
+      "unit_count": 54,
+      "unit_kind": "line"
+    },
+    {
+      "category": "world_map_snapshot",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/visual/shadow-wood.svg",
+      "sha256": "104f65a158bb2bc3715f2ca60d343e5a16ba0ac73d1a272a31210757e9f193cf",
+      "size_bytes": 18152,
+      "unit_count": 63,
+      "unit_kind": "line"
+    },
+    {
+      "category": "world_map_snapshot",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/visual/southern-plains-of-tyrith.svg",
+      "sha256": "f70aad1338cec9d66768a4bc533c91d2db64864ced0da513a8984dcbcdde14b8",
+      "size_bytes": 10049,
+      "unit_count": 37,
+      "unit_kind": "line"
+    },
+    {
+      "category": "world_map_snapshot",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/visual/temple-of-the-moon.svg",
+      "sha256": "902b069a1ed030f8d0f6f77af84d6e7db5822a5995183d9b5e970519121fdf29",
+      "size_bytes": 6087,
+      "unit_count": 24,
+      "unit_kind": "line"
+    },
+    {
+      "category": "world_map_snapshot",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/visual/the-arena.svg",
+      "sha256": "0f6f260999c5eefb870c2fc812603efa716884e6beeea1eb50e6f3a487ce93db",
+      "size_bytes": 780,
+      "unit_count": 3,
+      "unit_kind": "line"
+    },
+    {
+      "category": "world_map_snapshot",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/visual/towers-pentad.svg",
+      "sha256": "2e5480e273158578153306b4951121c760e142763b2d5dfe4fdb1dcbc98c0236",
+      "size_bytes": 15623,
+      "unit_count": 76,
+      "unit_kind": "line"
+    },
+    {
+      "category": "world_map_snapshot",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/visual/town-of-blackmoor.svg",
+      "sha256": "c49b8b199fdc38f13d14cdda87707c7ffefa9425088bd152d1fb97bc160a3797",
+      "size_bytes": 84461,
+      "unit_count": 338,
+      "unit_kind": "line"
+    },
+    {
+      "category": "world_map_snapshot",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/visual/town-of-knat.svg",
+      "sha256": "f3a3ba59b29daa5d3db183197114cbebf3e6c749e8618cd90e9fa1fd23ec1fce",
+      "size_bytes": 23021,
+      "unit_count": 113,
+      "unit_kind": "line"
+    },
+    {
+      "category": "world_map_snapshot",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/visual/tunnels-under-orborlon.svg",
+      "sha256": "37e00e3614cd4c3d2d4f95738e05e09f2b8e53d1e5207872854ceac53da54c58",
+      "size_bytes": 29848,
+      "unit_count": 120,
+      "unit_kind": "line"
+    },
+    {
+      "category": "world_map_snapshot",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/visual/undiscovered-sanctuary.svg",
+      "sha256": "ba4abf796ae96e0ba6e0dc19f1fef31e8bad92c0093316ad5238c55737ac02ea",
+      "size_bytes": 13758,
+      "unit_count": 56,
+      "unit_kind": "line"
+    },
+    {
+      "category": "world_map_snapshot",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/visual/upper-reaches-of-apshai.svg",
+      "sha256": "4a9e17dd9c419324a1e8c9ce24d0b1e233a0f5e07e133c27aeb3dd0b555d7547",
+      "size_bytes": 39884,
+      "unit_count": 180,
+      "unit_kind": "line"
+    },
+    {
+      "category": "world_map_snapshot",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/visual/valley-of-the-rose.svg",
+      "sha256": "4ee9473aebf2d096a99fc1d2aadbfeca6e7bd3c0d0ceb6119fb2122ba4378809",
+      "size_bytes": 12539,
+      "unit_count": 64,
+      "unit_kind": "line"
+    },
+    {
+      "category": "world_map_snapshot",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/visual/vanisias-vengeance.svg",
+      "sha256": "a9b668996fb4c304111a900079cecfe7760826aee463a3619f04ccb6c201cfee",
+      "size_bytes": 12554,
+      "unit_count": 66,
+      "unit_kind": "line"
+    },
+    {
+      "category": "world_map_snapshot",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/visual/village-of-elaevyan.svg",
+      "sha256": "ea514619ebf8bff900eca0a47ecfdc2cc0881a19e9ecec76f3dc8f7a646a7c05",
+      "size_bytes": 3951,
+      "unit_count": 16,
+      "unit_kind": "line"
+    },
+    {
+      "category": "world_map_snapshot",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/visual/village-of-mistwood.svg",
+      "sha256": "f303b57416361657de413467086f7d8b9cced0985624ad0043864e04235b0e04",
+      "size_bytes": 20013,
+      "unit_count": 72,
+      "unit_kind": "line"
+    },
+    {
+      "category": "world_map_snapshot",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/visual/willowland.svg",
+      "sha256": "ee5d51c822c21fe9e2fb5be366a6050004d15dbfe827902a0e0bb7b51de9e370",
+      "size_bytes": 20902,
+      "unit_count": 120,
+      "unit_kind": "line"
+    },
+    {
+      "category": "world_map_snapshot",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "knowledge/cartobot/site-capture/2026-12-28/maps/visual/wolves-den-white-wolf-hq.svg",
+      "sha256": "c498f32974cfe58b14c1916d6ca9a8b6bc88f771f8f8ee6bb2760b69845ada92",
+      "size_bytes": 1202,
+      "unit_count": 5,
+      "unit_kind": "line"
+    },
+    {
+      "category": "gameplay_or_help_capture",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "kzi.txt",
+      "sha256": "ff05625efa5b087b4359d468b7c573e9fa417b627af9d39ebd39005802a6dbb1",
+      "size_bytes": 36263,
+      "unit_count": 672,
+      "unit_kind": "line"
+    },
+    {
+      "category": "project_context_or_verification",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "project_knowledge/CARTOBOT_INTEGRATION_NOTES.md",
+      "sha256": "1cac6cd5282ad3aa5e0b4304ccd946aca8cc0d654aee846f61ff612be5275b3f",
+      "size_bytes": 10879,
+      "unit_count": 51,
+      "unit_kind": "line"
+    },
+    {
+      "category": "project_context_or_verification",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "project_knowledge/GAMEPLAY_LOG_FINDINGS.md",
+      "sha256": "4f44b3356ca4fdaa82caada419d384018ff4b8e5b58ab3514c74fcb8d4db8e01",
+      "size_bytes": 9185,
+      "unit_count": 40,
+      "unit_kind": "line"
+    },
+    {
+      "category": "project_context_or_verification",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "project_knowledge/GAME_MECHANICS.md",
+      "sha256": "61e0595497b291ae67972cdbabf0d2119b09d04bb7b856a4b9754618dfc388ea",
+      "size_bytes": 10218,
+      "unit_count": 59,
+      "unit_kind": "line"
+    },
+    {
+      "category": "project_context_or_verification",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "project_knowledge/KNOWLEDGE_INTEGRATION_LEDGER.md",
+      "sha256": "2b17bf24c89e038cfff14a538406e71af3bf7ce49c075a5fd6c925206c9006dc",
+      "size_bytes": 11211,
+      "unit_count": 56,
+      "unit_kind": "line"
+    },
+    {
+      "category": "project_context_or_verification",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "project_knowledge/MASTER_PROJECT_REQUIREMENTS.md",
+      "sha256": "59e439488e08ffae1119cee06fccb5357512dbdd2c008e1926ee67fa56686f85",
+      "size_bytes": 3749,
+      "unit_count": 32,
+      "unit_kind": "line"
+    },
+    {
+      "category": "project_context_or_verification",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "project_knowledge/README.md",
+      "sha256": "dd653000001bac0f5db22b01cf1b4c7680590bf70e96d4d60a05edcd214e1255",
+      "size_bytes": 1524,
+      "unit_count": 20,
+      "unit_kind": "line"
+    },
+    {
+      "category": "project_context_or_verification",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "project_knowledge/UNRESOLVED_QUESTIONS.md",
+      "sha256": "64e74aa1a8dcf9678552112126caf12318dd73cb3044f146c72f08fd44cf06f9",
+      "size_bytes": 1528,
+      "unit_count": 21,
+      "unit_kind": "line"
+    },
+    {
+      "category": "project_context_or_verification",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "project_knowledge/VERIFICATION_STATUS.md",
+      "sha256": "c9237a1b70e4de1ca2df9e171179022968f09a835424b3c127876116a6c4b175",
+      "size_bytes": 7187,
+      "unit_count": 46,
+      "unit_kind": "line"
+    },
+    {
+      "category": "project_context_or_verification",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "public/assets/aistudio/2026-12-06_22-26-35_9a2c9f61.txt",
+      "sha256": "9a2c9f6165cae7fbd4e39ee41f2bad85503b0637219f75b0a46838882fc49340",
+      "size_bytes": 25723,
+      "unit_count": 473,
+      "unit_kind": "line"
+    },
+    {
+      "category": "project_context_or_verification",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "public/assets/aistudio/2026-12-06_22-51-22_4af5d0b6.txt",
+      "sha256": "4af5d0b6209479994a531f2592210dfec9af23195eeb677c1ef91201a00d2e8f",
+      "size_bytes": 26340,
+      "unit_count": 485,
+      "unit_kind": "line"
+    },
+    {
+      "category": "project_context_or_verification",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "public/assets/aistudio/2026-12-06_23-08-54_97bec65d.txt",
+      "sha256": "97bec65d5c7f3eaf64f08ad7284e3ba7152836be375c490b5f1c142cf1b371b4",
+      "size_bytes": 21938,
+      "unit_count": 395,
+      "unit_kind": "line"
+    },
+    {
+      "category": "project_context_or_verification",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "public/assets/aistudio/Stage0_Verification_Report_0c05b9c4.txt",
+      "sha256": "0c05b9c4623a21fa975262761af284df06c440f232bf69e384cb2ef90c29c1d4",
+      "size_bytes": 4732,
+      "unit_count": 69,
+      "unit_kind": "line"
+    },
+    {
+      "category": "project_context_or_verification",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "public/assets/aistudio/Stage0_Verification_Report_323390a0.txt",
+      "sha256": "323390a07d7f41b010d02c174f24a306b6e124a485ff92987f38dfbd2ad0ebea",
+      "size_bytes": 4930,
+      "unit_count": 69,
+      "unit_kind": "line"
+    },
+    {
+      "category": "project_context_or_verification",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "public/assets/aistudio/Stage0_Verification_Report_584168ae.txt",
+      "sha256": "584168ae0592442b9365fb9c0be516e57510f54fad87629ee51cf2e6d67206b8",
+      "size_bytes": 4803,
+      "unit_count": 69,
+      "unit_kind": "line"
+    },
+    {
+      "category": "project_context_or_verification",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "public/assets/aistudio/Stage0_Verification_Report_6ccfbc4d.txt",
+      "sha256": "6ccfbc4d6aa49954726f9988864fced76b26bd59b58f65352a15cea0f4d1a2a2",
+      "size_bytes": 4772,
+      "unit_count": 69,
+      "unit_kind": "line"
+    },
+    {
+      "category": "project_context_or_verification",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "public/assets/aistudio/Stage0_Verification_Report_dde48cd5.txt",
+      "sha256": "dde48cd57ed61e3e349e673390ebd4b6a431b5cc7e7425388eb3f35b603e6df5",
+      "size_bytes": 4913,
+      "unit_count": 69,
+      "unit_kind": "line"
+    },
+    {
+      "category": "project_context_or_verification",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "public/assets/aistudio/Stage_0_c4163697.txt",
+      "sha256": "c4163697b2c107978feadc1f6f966e0bb0c525c701c105c3e0c2ddefd7eccd27",
+      "size_bytes": 34217,
+      "unit_count": 569,
+      "unit_kind": "line"
+    },
+    {
+      "category": "project_context_or_verification",
+      "decode_replacements": 0,
+      "parse_failures": 0,
+      "path": "public/assets/aistudio/cartobot_source_bundle_1__4dd07eea.txt",
+      "sha256": "4dd07eeaf817944942174017a1b3b8bc29d5acd0dce72ba5cadde95a123b8fc4",
+      "size_bytes": 480702,
+      "unit_count": 8269,
+      "unit_kind": "line"
+    },
+    {
+      "category": "project_context_or_verification",
+      "parse_failures": 0,
+      "path": "public/assets/aistudio/unnamed_66483ec5.jpg",
+      "sha256": "66483ec528a66dd3a68e9cfdac5ce3930f266c730c93754815ee1e1cfeb29877",
+      "size_bytes": 147397,
+      "unit_count": 1,
+      "unit_kind": "image_asset"
+    }
+  ],
+  "functional_integration": {
+    "denominator_complete": true,
+    "note": "Offline functional integration is reported only after complete source accounting and resolution of all ambiguous/conflicting units.",
+    "offline_verified_units": 55782,
+    "percent": 95.07,
+    "useful_units": 58677
+  },
+  "inventory_method": "deterministic_filesystem_walk; SHA-256 of exact bytes; line, JSONL-record, JSON-document, archive-member, or asset units by file type",
+  "live_verification": {
+    "note": "Live verification is separate from offline integration and requires explicit live evidence references.",
+    "percent": 0.0,
+    "useful_units": 58677,
+    "verified_units": 0
+  },
+  "repository": "dolphinesquidhunter-star/Squishums",
+  "schema_version": 1,
+  "semantic_disposition": {
+    "accounted_units": 71554,
+    "functional_integration_denominator_complete": true,
+    "functional_integration_percent": 95.07,
+    "functionally_integrated_units": 55782,
+    "live_verification_percent": 0.0,
+    "live_verified_units": 0,
+    "note": "Only non-overlapping ranges with a valid disposition count. Functional integration is withheld until every source unit is dispositioned and all conflicts/ambiguities are resolved.",
+    "source_accounting_percent": 100.0,
+    "total_units": 71554,
+    "unprocessed_units": 0,
+    "unresolved_units": 0,
+    "useful_evidence_units_dispositioned": 58677
+  },
+  "summary": {
+    "expected_but_not_tracked": [
+      {
+        "path": "cartobot-src (3).zip",
+        "tracked": false
+      },
+      {
+        "path": "dod_local_credentials.json",
+        "tracked": false
+      },
+      {
+        "path": "dod_master.db",
+        "tracked": false
+      }
+    ],
+    "external_discussion_unit_count": 9,
+    "file_count": 243,
+    "parse_failures": 0,
+    "tracked_database_files": [],
+    "tracked_file_unit_count": 71545,
+    "unit_count": 71554
+  },
+  "unavailable_or_untracked_sources": [
+    {
+      "note": "Local standalone runtime SQLite database (dod_master.db) excluded from tracked source inputs.",
+      "source_id": "local_dod_master_db",
+      "status": "BUILT_LOCAL_ARTIFACT"
+    },
+    {
+      "note": "Reconciled against unpacked Cartobot (3) reference and newer Dec 26 cartobot/ tree.",
+      "source_id": "cartobot_src_3",
+      "status": "RECONCILED_WITH_FALLBACK"
+    },
+    {
+      "note": "Credentials are excluded from source inventory and must never be added to the repository.",
+      "source_id": "local_credentials",
+      "status": "INTENTIONALLY_NOT_TRACKED"
+    }
+  ]
+}

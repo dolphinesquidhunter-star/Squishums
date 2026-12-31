@@ -1986,6 +1986,7 @@ class WorldIntelligenceEngine:
         structured: dict[str, Any],
         provenance: str = "documented",
         confidence: float = 0.75,
+        commit: bool = True,
     ) -> None:
         if category not in WORLD_INTEL_CATEGORIES:
             category = "mechanic"
@@ -2007,6 +2008,7 @@ class WorldIntelligenceEngine:
                 new_prov=provenance,
                 new_source=source_topic,
                 new_conf=confidence,
+                commit=commit,
             )
         self.db.upsert_world_knowledge_entry(
             entry_key=ek,
@@ -2018,6 +2020,7 @@ class WorldIntelligenceEngine:
             structured=structured,
             provenance=provenance,
             confidence=confidence,
+            commit=commit,
         )
 
     def _detect_and_log_contradictions(
@@ -2033,6 +2036,7 @@ class WorldIntelligenceEngine:
         new_prov: str,
         new_source: str,
         new_conf: float,
+        commit: bool = True,
     ) -> int:
         logged = 0
         shared_keys = set(prior_struct.keys()) & set(new_struct.keys())
@@ -2058,6 +2062,7 @@ class WorldIntelligenceEngine:
                     claim_b_confidence=new_conf,
                     status="open",
                     resolution_note="Both claims retained; higher provenance tier takes effective precedence.",
+                    commit=commit,
                 )
                 logged += 1
         return logged
@@ -3547,7 +3552,7 @@ class WorldIntelligenceEngine:
             "open_contradictions": contradictions,
         }
 
-    def sync_from_cartobot_tables(self) -> dict[str, int]:
+    def sync_from_cartobot_tables(self, *, commit: bool = True) -> dict[str, int]:
         """Project offline Cartobot web tables into WorldIntelligence strictly as unverified priors.
 
         Never overwrites empirical `live_observation` entries, filters AFK player rows via
@@ -3592,6 +3597,7 @@ class WorldIntelligenceEngine:
                 },
                 provenance="map_inferred",
                 confidence=0.45,
+                commit=commit,
             )
             counts["areas"] += 1
 
@@ -3610,6 +3616,7 @@ class WorldIntelligenceEngine:
                     source_topic="cartobot_web",
                     provenance="map_inferred",
                     confidence=0.45,
+                    commit=commit,
                 )
 
         for mb in self.db.list_cartobot_mobs():
@@ -3633,6 +3640,7 @@ class WorldIntelligenceEngine:
                 },
                 provenance="map_inferred",
                 confidence=0.42,
+                commit=commit,
             )
             counts["mobs"] += 1
 
@@ -3665,6 +3673,7 @@ class WorldIntelligenceEngine:
                 },
                 provenance="map_inferred",
                 confidence=0.42,
+                commit=commit,
             )
             if it.get("mob_source"):
                 self.db.upsert_world_relationship(
@@ -3677,6 +3686,7 @@ class WorldIntelligenceEngine:
                     source_topic="cartobot_web",
                     provenance="map_inferred",
                     confidence=0.40,
+                    commit=commit,
                 )
             counts["items"] += 1
 
@@ -3694,6 +3704,7 @@ class WorldIntelligenceEngine:
                 source_topic="cartobot_web",
                 provenance="map_inferred",
                 confidence=0.45,
+                commit=commit,
             )
             counts["passages"] += 1
         return counts
