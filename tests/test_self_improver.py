@@ -226,6 +226,35 @@ class TestSelfImprover(unittest.TestCase):
         self.assertIn("Strategy Experiments", krep)
         self.assertIn("lower_rest_hp_mult", krep)
 
+    def test_self_improver_experiments_and_telemetry_do_not_cross_remort(self) -> None:
+        self.db.update_character_vitals(
+            char_name="Kael", class_name="Warrior", level=12,
+            hp_cur=140, hp_max=150, room_area="Goblin Cave",
+        )
+        self._seed_combats(10, damage_taken=20, ttk=8.0, xp_gained=120, result="victory")
+        for _ in range(6):
+            self.db.record_perf_metric("rest", 30.0, area="Goblin Cave")
+        warrior = self.improver.review_and_refine()
+        self.assertEqual(len(warrior["started"]), 1)
+        warrior_scope = self.db.get_character_class_scope_key("global")
+        self.assertEqual(warrior["storage_scope"], warrior_scope)
+        self.assertEqual(len(self.improver._query_combat_logs(scope=warrior_scope)), 10)
+
+        self.db.update_character_vitals(class_name="Ranger", level=12)
+        ranger_scope = self.db.get_character_class_scope_key("global")
+        self.assertNotEqual(warrior_scope, ranger_scope)
+        self.assertEqual(self.improver._query_combat_logs(scope=ranger_scope), [])
+        self.assertEqual(self.improver._query_rest_duration(), 0.0)
+        ranger = self.improver.review_and_refine()
+        self.assertEqual(ranger["started"], [])
+        self.assertEqual(ranger["window"]["samples"], 0)
+        self.assertIsNone(self.db.get_adaptive_params(ranger_scope))
+        self.assertAlmostEqual(
+            self.db.get_merged_adaptive_params(class_name="Ranger")["rest_hp_mult"],
+            1.4,
+            places=3,
+        )
+
     def test_2_aggressive_regression_reverted_restored_and_put_on_cooldown(self) -> None:
         self.db.update_character_vitals(
             char_name="Kael",
