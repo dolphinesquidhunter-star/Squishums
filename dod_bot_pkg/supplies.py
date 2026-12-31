@@ -189,11 +189,10 @@ CONSUMABLE_NOEFFECT_RE = re.compile(
     re.IGNORECASE,
 )
 SHOP_BUY_CONFIRM_RE = re.compile(
-    # Only accept the explicit purchase verb observed in the repository's
-    # SMAUG shop-response fixture. Generic transfer/possession phrases can
-    # describe unrelated actions and must not authorize a purchase record.
-    r"^\s*you\s+buy\b",
-    re.IGNORECASE | re.MULTILINE,
+    # In a shop buy-command context, delivery language confirms the requested
+    # item was handed over. Quest handoffs use the separate quest execution path.
+    r"\\b(?:you\\s+buy|hands\\s+you|gives\\s+you|you\\s+receive)\\b",
+    re.IGNORECASE,
 )
 SHOP_BUY_REFUSE_RE = re.compile(
     r"\b(?:can't\s+carry|cannot\s+carry|can't\s+afford|cannot\s+afford|"
