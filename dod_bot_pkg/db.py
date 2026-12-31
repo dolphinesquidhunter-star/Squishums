@@ -14996,6 +14996,39 @@ class BotDatabase:
         ).fetchone()
         if existing is not None:
             cid = int(existing["id"])
+            # Re-importing an identical Cartobot claim must refresh its source
+            # fingerprint and importer metadata. Older rows may predate the
+            # effective-source hash, even though their claim identity is equal.
+            # Restrict this refresh to the same source table and source type so
+            # an import cannot overwrite stronger evidence from another source.
+            if (
+                source_table
+                and str(existing["source_table"] or "") == str(source_table)
+                and str(existing["source_type"] or "") == clean_src_type
+            ):
+                old_meta = self._json_load_obj(existing["metadata_json"], {})
+                merged_meta = dict(old_meta) if isinstance(old_meta, dict) else {}
+                if isinstance(metadata, dict):
+                    merged_meta.update(metadata)
+                self.conn.execute(
+                    """
+                    UPDATE knowledge_claims
+                    SET source_doc_hash = COALESCE(?, source_doc_hash),
+                        parser_version = ?,
+                        metadata_json = ?,
+                        updated_at_utc = ?,
+                        updated_at_iso = ?
+                    WHERE id = ?
+                    """,
+                    (
+                        source_doc_hash,
+                        parser_version,
+                        json.dumps(merged_meta, sort_keys=True),
+                        now_f,
+                        now_iso,
+                        cid,
+                    ),
+                )
             ev_type = "re_extraction" if clean_src_type == "help" else "duplicate_report"
             ev_id = self._insert_claim_evidence_row(
                 claim_id=cid,
