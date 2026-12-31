@@ -103,6 +103,38 @@ class TestEfficiencyPart1(unittest.TestCase):
         self.assertEqual(by_mob["a delayed rat"]["travel_share_sec"], 30.0)
         self.assertNotIn("a noxp wisp", by_mob)
 
+    def test_remort_class_resets_killring_zero_xp_and_flee_learning(self) -> None:
+        async def transport(_cmd: str) -> list[str]:
+            return []
+
+        room = self.db.upsert_room(4310, "Class Memory Field", "Vale", visited=True)
+        self.db.update_character_vitals(
+            char_name="Alden", class_name="Warrior", level=10,
+            room_area="Vale", room_key=room,
+        )
+        manager = HuntingManager(self.db, CommandGate(self.db, transport, clock=self.clock))
+        manager.record_kill_in_ring("a test rat", level=10, xp_gained=900)
+        manager.record_kill_in_ring("a test rat", level=10, xp_gained=900)
+        self.assertEqual(manager.get_repeat_kill_count("a test rat"), 2)
+        self.db.record_mob_zero_xp("a noxp wisp", 10)
+        self.assertTrue(self.db.is_mob_zero_xp("a noxp wisp", 10))
+        self.db.record_mob_flee_avoid("a dangerous brute", 10)
+        self.assertTrue(self.db.is_mob_flee_avoided("a dangerous brute", 10))
+
+        self.db.update_character_vitals(class_name="Ranger", level=1)
+        self.assertEqual(manager.get_repeat_kill_count("a test rat"), 0)
+        self.assertFalse(self.db.is_mob_zero_xp("a noxp wisp", 1))
+        self.assertFalse(self.db.is_mob_flee_avoided("a dangerous brute", 1))
+        manager.record_kill_in_ring("a test rat", level=1, xp_gained=100)
+        self.db.record_mob_zero_xp("a noxp wisp", 1)
+        self.db.record_mob_flee_avoid("a dangerous brute", 1)
+        self.assertEqual(manager.get_repeat_kill_count("a test rat"), 1)
+
+        self.db.update_character_vitals(class_name="Warrior", level=10)
+        self.assertEqual(manager.get_repeat_kill_count("a test rat"), 2)
+        self.assertTrue(self.db.is_mob_zero_xp("a noxp wisp", 10))
+        self.assertTrue(self.db.is_mob_flee_avoided("a dangerous brute", 10))
+
     def test_hunting_xp_evaluation_uses_only_active_character_class_and_level(self) -> None:
         async def transport(_cmd: str) -> list[str]:
             return []
