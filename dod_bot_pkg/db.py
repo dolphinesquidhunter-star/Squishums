@@ -3626,6 +3626,7 @@ class BotDatabase:
             self._migrate_shop_items_columns()
             self._migrate_mob_encounters_columns()
             self._migrate_mob_spawns_columns()
+            self._migrate_character_xp_metrics()
             self._migrate_knowledge_tables()
             self._migrate_discovery_tables()
             self._ensure_search_fts()
@@ -4173,6 +4174,47 @@ class BotDatabase:
                     ),
                 )
 
+    def _migrate_character_xp_metrics(self) -> None:
+        """Add character/level provenance to XP and performance measurements."""
+        migrations = {
+            "kill_history": (
+                ("char_key", "TEXT"),
+                ("player_level", "INTEGER"),
+            ),
+            "perf_metrics": (
+                ("char_key", "TEXT"),
+            ),
+        }
+        for table, columns in migrations.items():
+            existing = {
+                row["name"]
+                for row in self.conn.execute(f"PRAGMA table_info({table})").fetchall()
+            }
+            for column, definition in columns:
+                if column not in existing:
+                    self.conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+        self.conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS mob_xp_baselines_by_character (
+                mob_name TEXT NOT NULL,
+                char_key TEXT NOT NULL,
+                player_level INTEGER NOT NULL,
+                avg_xp REAL NOT NULL,
+                samples INTEGER NOT NULL DEFAULT 0,
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY (mob_name, char_key, player_level)
+            )
+            """
+        )
+        self.conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_kill_history_character_level "
+            "ON kill_history(char_key, player_level, id)"
+        )
+        self.conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_perf_metrics_character "
+            "ON perf_metrics(char_key, metric_type, area)"
+        )
+
     def _migrate_mob_spawns_columns(self) -> None:
         existing = {
             row["name"]
@@ -4505,6 +4547,8 @@ class BotDatabase:
         "last_fled_mob",
         "killtrack_fifo_ring",
         "flee_avoid_mobs",
+        "zero_xp_mobs",
+        "mob_align_deltas",
         "mob_consider_ts",
         "variety_cycle_recommended_for",
         "recommended_hunting_area",
@@ -9149,30 +9193,70 @@ class BotDatabase:
     ) -> None:
         clean_name = clean_mob_presence_name(mob_name) or str(mob_name or "").strip()
         now = utc_now_iso()
-        self.conn.execute(
-            """
-            INSERT INTO kill_history (
-                ts, mob_name, room_key, room_vnum, area, xp_gained, time_to_kill_sec, damage_taken, mob_alignment
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (now, clean_name, room_key, room_vnum, area, xp_gained, time_to_kill_sec, damage_taken, mob_alignment),
-        )
-        if xp_gained > 0:
+        state = self.get_character_state()
+        char_name = str(state.get("char_name") or "").strip()
+        char_key = char_name.lower() if char_name else "__unassigned__"
+        player_level = int(state["level"]) if state.get("level") is not None else None
+        columns = {
+            row["name"]
+            for row in self.conn.execute("PRAGMA table_info(kill_history)").fetchall()
+        }
+        if {"char_key", "player_level"}.issubset(columns):
+            self.conn.execute(
+                """
+                INSERT INTO kill_history (
+                    ts, mob_name, room_key, room_vnum, area, xp_gained,
+                    time_to_kill_sec, damage_taken, mob_alignment, char_key, player_level
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    now, clean_name, room_key, room_vnum, area, xp_gained,
+                    time_to_kill_sec, damage_taken, mob_alignment, char_key, player_level,
+                ),
+            )
+        else:
+            # Strict, non-migrating DB mode may expose an older schema. Keep the
+            # historical row, but it remains unscoped and is never used for ranking.
+            self.conn.execute(
+                """
+                INSERT INTO kill_history (
+                    ts, mob_name, room_key, room_vnum, area, xp_gained,
+                    time_to_kill_sec, damage_taken, mob_alignment
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (now, clean_name, room_key, room_vnum, area, xp_gained,
+                 time_to_kill_sec, damage_taken, mob_alignment),
+            )
+        baseline_table = self.conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='mob_xp_baselines_by_character'"
+        ).fetchone()
+        if xp_gained > 0 and player_level is not None and baseline_table:
             row = self.conn.execute(
-                "SELECT avg_xp, samples FROM mob_xp_baselines WHERE mob_name = ?",
-                (clean_name,),
+                """
+                SELECT avg_xp, samples FROM mob_xp_baselines_by_character
+                WHERE LOWER(mob_name) = LOWER(?) AND char_key = ? AND player_level = ?
+                """,
+                (clean_name, char_key, player_level),
             ).fetchone()
             if row:
                 samples = int(row["samples"]) + 1
                 avg = ((float(row["avg_xp"]) * int(row["samples"])) + xp_gained) / samples
                 self.conn.execute(
-                    "UPDATE mob_xp_baselines SET avg_xp = ?, samples = ?, updated_at = ? WHERE mob_name = ?",
-                    (avg, samples, now, clean_name),
+                    """
+                    UPDATE mob_xp_baselines_by_character
+                    SET avg_xp = ?, samples = ?, updated_at = ?
+                    WHERE LOWER(mob_name) = LOWER(?) AND char_key = ? AND player_level = ?
+                    """,
+                    (avg, samples, now, clean_name, char_key, player_level),
                 )
             else:
                 self.conn.execute(
-                    "INSERT INTO mob_xp_baselines (mob_name, avg_xp, samples, updated_at) VALUES (?, ?, 1, ?)",
-                    (clean_name, float(xp_gained), now),
+                    """
+                    INSERT INTO mob_xp_baselines_by_character
+                    (mob_name, char_key, player_level, avg_xp, samples, updated_at)
+                    VALUES (?, ?, ?, ?, 1, ?)
+                    """,
+                    (clean_name, char_key, player_level, float(xp_gained), now),
                 )
         self.conn.commit()
 
@@ -10928,22 +11012,37 @@ class BotDatabase:
         command: Optional[str] = None,
         detail: Optional[dict[str, Any]] = None,
     ) -> int:
-        cur = self.conn.execute(
-            """
-            INSERT INTO perf_metrics (
-                ts, metric_type, duration_sec, area, target, command, detail_json
-            ) VALUES (?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                utc_now_iso(),
-                metric_type.strip(),
-                max(0.0, float(duration_sec)),
-                area,
-                target,
-                command,
-                json.dumps(detail or {}),
-            ),
-        )
+        state = self.get_character_state()
+        char_name = str(state.get("char_name") or "").strip()
+        char_key = char_name.lower() if char_name else "__unassigned__"
+        columns = {
+            row["name"]
+            for row in self.conn.execute("PRAGMA table_info(perf_metrics)").fetchall()
+        }
+        if "char_key" in columns:
+            cur = self.conn.execute(
+                """
+                INSERT INTO perf_metrics (
+                    ts, metric_type, duration_sec, area, target, command, detail_json, char_key
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    utc_now_iso(), metric_type.strip(), max(0.0, float(duration_sec)),
+                    area, target, command, json.dumps(detail or {}), char_key,
+                ),
+            )
+        else:
+            cur = self.conn.execute(
+                """
+                INSERT INTO perf_metrics (
+                    ts, metric_type, duration_sec, area, target, command, detail_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    utc_now_iso(), metric_type.strip(), max(0.0, float(duration_sec)),
+                    area, target, command, json.dumps(detail or {}),
+                ),
+            )
         self.conn.commit()
         return int(cur.lastrowid)
 
@@ -10963,6 +11062,14 @@ class BotDatabase:
         return [dict(r) for r in rows]
 
     def get_top_time_sinks(self, limit: int = 3) -> list[dict[str, Any]]:
+        state = self.get_character_state()
+        char_name = str(state.get("char_name") or "").strip()
+        char_key = char_name.lower() if char_name else "__unassigned__"
+        columns = {
+            row["name"] for row in self.conn.execute("PRAGMA table_info(perf_metrics)").fetchall()
+        }
+        if "char_key" not in columns:
+            return []
         rows = self.conn.execute(
             """
             SELECT metric_type,
@@ -10971,11 +11078,12 @@ class BotDatabase:
                    ROUND(AVG(duration_sec), 3) AS avg_sec,
                    ROUND(MAX(duration_sec), 3) AS max_sec
             FROM perf_metrics
+            WHERE char_key = ?
             GROUP BY metric_type
             ORDER BY total_sec DESC, events DESC
             LIMIT ?
             """,
-            (int(limit),),
+            (char_key, int(limit)),
         ).fetchall()
         return [dict(r) for r in rows]
 
