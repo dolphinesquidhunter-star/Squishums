@@ -125,10 +125,20 @@ class SelfImprover:
     ) -> list[dict[str, Any]]:
         """Query Phase 2C mob_encounters + combat_rounds first, falling back to combat_logs if absent."""
         area_filter, mob_filter = self._parse_scope(scope)
+        state = self.db.get_character_state()
+        char_key = str(state.get("char_name") or "").strip().lower()
+        class_key = str(state.get("class_name") or "").strip().lower()
+        if not char_key or not class_key:
+            return []
 
         def _query_phase2c() -> list[dict[str, Any]]:
-            clauses: list[str] = []
-            params: list[Any] = []
+            columns = {
+                row["name"] for row in self.db.conn.execute("PRAGMA table_info(mob_encounters)").fetchall()
+            }
+            if not {"char_key", "class_key"}.issubset(columns):
+                return []
+            clauses: list[str] = ["char_key = ?", "class_key = ?"]
+            params: list[Any] = [char_key, class_key]
             if after_id is not None:
                 clauses.append("id > ?")
                 params.append(int(after_id))
@@ -218,8 +228,13 @@ class SelfImprover:
             return out
 
         def _query_legacy() -> list[dict[str, Any]]:
-            clauses: list[str] = []
-            params: list[Any] = []
+            columns = {
+                row["name"] for row in self.db.conn.execute("PRAGMA table_info(combat_logs)").fetchall()
+            }
+            if not {"char_key", "class_key"}.issubset(columns):
+                return []
+            clauses: list[str] = ["char_key = ?", "class_key = ?"]
+            params: list[Any] = [char_key, class_key]
             if after_id is not None:
                 clauses.append("id > ?")
                 params.append(int(after_id))
