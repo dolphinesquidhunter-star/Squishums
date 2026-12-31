@@ -110,6 +110,10 @@ async def monitor_until_target_level(
 
     def stop_for_limit(reason: str) -> None:
         try:
+            brain.kill_switch_active = True
+        except Exception:
+            pass
+        try:
             orchestrator.stop(reason, kill_switch=True)
         except Exception:
             pass
@@ -700,9 +704,12 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
             try:
                 if getattr(brain, "orchestrator", None) is not None:
                     brain.orchestrator.stop("live_test_window_complete", kill_switch=True)
+                brain.kill_switch_active = True
                 session.commands_sent = len(send_times)
                 session._sync_session_row(status="closed", mark_ended=True)
-                await session.close(reason="github_live_test_complete", send_quit=True)
+                # Closing the socket is sufficient; do not send another command
+                # after the test's command/death/time safety limits are reached.
+                await session.close(reason="github_live_test_complete", send_quit=False)
             except Exception:
                 pass
         try:
