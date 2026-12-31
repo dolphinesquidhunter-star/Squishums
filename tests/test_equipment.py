@@ -8,7 +8,7 @@ from dod_bot_pkg.command_gate import CommandGate
 from dod_bot_pkg.db import BotDatabase
 from dod_bot_pkg.equipment import EquipmentManager
 from dod_bot_pkg.survival import SurvivalPlanner
-from dod_bot_pkg.supplies import execute_buy_exact
+from dod_bot_pkg.supplies import SuppliesManager, execute_buy_exact
 
 
 class FakeClock:
@@ -681,6 +681,46 @@ class TestEquipmentManager(unittest.TestCase):
         self.assertTrue(result["bought"])
         self.assertEqual(result["paid_copper"], 100)
         self.assertEqual(self.db.get_character_state()["total_copper"], 9_900)
+
+
+    def test_shop_buy_marks_wallet_stale_when_confirmed_cost_exceeds_cached_balance(self) -> None:
+        async def transport(cmd: str) -> list[str]:
+            return ["You buy a sturdy leather backpack for 2 gold."]
+
+        self.db.update_character_vitals(total_copper=50)
+        gate = CommandGate(self.db, transport, clock=self.clock)
+        eq = EquipmentManager(self.db, gate, SurvivalPlanner(self.db, gate, clock=self.clock))
+        result = asyncio.run(
+            eq.buy_shop_item_guarded(
+                "test-shop", "a sturdy leather backpack", "backpack",
+                expected_price=1, currency="gold",
+            )
+        )
+        self.assertTrue(result["bought"])
+        self.assertTrue(result["wallet_reconciliation_required"])
+        self.assertEqual(self.db.get_character_state()["total_copper"], 50)
+        stale = self.db.get_kv("wallet_reconciliation_required")
+        self.assertEqual(stale["paid_copper"], 200)
+        self.assertEqual(stale["observed_balance"], 50)
+
+    def test_forced_score_refresh_reconciles_wallet_even_when_stats_are_cached(self) -> None:
+        sent: list[str] = []
+
+        async def transport(cmd: str) -> list[str]:
+            sent.append(cmd)
+            return ["Name: Aldric", "Intelligence: 13", "Charisma: 13", "Total Copper: 5,000"]
+
+        self.db.update_character_vitals(
+            intelligence=13, charisma=13, total_copper=50
+        )
+        self.db.set_kv("wallet_reconciliation_required", {"reason": "stale"})
+        gate = CommandGate(self.db, transport, clock=self.clock)
+        supplies = SuppliesManager(self.db, gate, auto_seed=False, clock=self.clock)
+        updates = asyncio.run(supplies.ensure_score_stats(force=True))
+        self.assertEqual(sent, ["score"])
+        self.assertEqual(updates["total_copper"], 5_000)
+        self.assertEqual(self.db.get_character_state()["total_copper"], 5_000)
+        self.assertIsNone(self.db.get_kv("wallet_reconciliation_required"))
 
 
 if __name__ == "__main__":
