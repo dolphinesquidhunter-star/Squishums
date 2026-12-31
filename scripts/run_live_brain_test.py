@@ -213,7 +213,7 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
         # mortal/immortal catalogue ceiling used by this project's crawler.
         help_crawl = await session.run_hlist_crawl(
             max_level=115,
-            refresh_hlist=False,
+            refresh_hlist=True,
             max_fetches=None,
         )
         report["help_crawl"] = help_crawl
