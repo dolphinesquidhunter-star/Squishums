@@ -92,6 +92,7 @@ on:
       - tests/test_planner_historical_vendor_context.py
       - tests/test_brain.py
       - tests/test_equipment.py
+      - dod_bot_pkg/command_gate.py
       - tests/test_command_gate.py
       - project_knowledge/ISSUE_2_CRITERION_EVIDENCE_LEDGER.md
       - project_knowledge/INDEPENDENT_WORKSTREAM_REGISTER.md
