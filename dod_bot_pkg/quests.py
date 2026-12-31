@@ -77,7 +77,7 @@ FIND_ITEM_CLAUSE_RE = re.compile(
     re.IGNORECASE,
 )
 QUEST_COMPLETE_RE = re.compile(
-    r"(?:You have completed (?:the|your) quest|Quest completed!?|Thank you for slaying Yigos|Congratulations! You receive|Reward:\s*(.+))",
+    r"(?:You have completed (?:the|your) quest|Quest completed!?|Thank you for slaying Yigos|Congratulations!?\s+You receive\b|Questmaster congratulates you!?\s+You receive\b)",
     re.IGNORECASE,
 )
 QUEST_PROGRESS_RE = re.compile(r"(?:progress|remaining|count)\s*[:(]?\s*(\d+)\s*/\s*(\d+)", re.IGNORECASE)
@@ -1923,13 +1923,9 @@ class QuestManager:
         low = joined.lower()
         if any(bad in low for bad in ("haven't finished", "not finished", "aren't on a quest", "no active quest", "incomplete")):
             return {"completed": False, "reason": joined}
-        success = bool(
-            QUEST_COMPLETE_RE.search(joined)
-            or "congratulations" in low
-            or "you receive" in low
-            or "quest points" in low
-            or "reward" in low
-        )
+        # Only explicit quest-completion language is authoritative. Generic reward,
+        # congratulations, or "you receive" text can occur without completing this quest.
+        success = bool(QUEST_COMPLETE_RE.search(joined))
         qrow = self.db.get_quest(quest_name) if quest_name else None
         if qrow is None:
             for q in self.db.get_quests():
