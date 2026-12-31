@@ -28,6 +28,10 @@ on:
       - "*.yml"
       - ".github/workflows/exhaustive-validation.yml"
 
+concurrency:
+  group: squishums-exhaustive-validation
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
