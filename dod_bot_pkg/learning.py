@@ -333,7 +333,7 @@ class LearningEngine:
             (mob_name.strip(), char_key, class_key, player_level),
         ).fetchone()
         latest_xp = int(positive_kills[-1].get("xp_gained") or 0)
-        pen_target = self.db.get_kv("variety_cycle_recommended_for")
+        pen_target = self.db.get_class_kv("variety_cycle_recommended_for")
         if pen_target and str(pen_target).strip().lower() == mob_name.strip().lower():
             if row and float(row["avg_xp"]) > 0 and latest_xp > 0:
                 return max(0.20, min(0.65, latest_xp / float(row["avg_xp"]))), True
@@ -468,7 +468,7 @@ class LearningEngine:
             )
 
         ranked.sort(key=lambda r: (r["xp_per_minute"], r["avg_xp"]), reverse=True)
-        self.db.set_kv("target_xp_per_min_ranking", ranked[:25])
+        self.db.set_class_kv("target_xp_per_min_ranking", ranked[:25])
         return ranked
 
     @staticmethod
@@ -646,7 +646,7 @@ class LearningEngine:
             )
 
         ranked.sort(key=lambda row: (row["xp_per_minute"], row["avg_xp"]), reverse=True)
-        self.db.set_kv("zone_xp_per_min_ranking", ranked[:25])
+        self.db.set_class_kv("zone_xp_per_min_ranking", ranked[:25])
         return ranked
 
     # ------------------------------------------------------------------
@@ -868,7 +868,7 @@ class LearningEngine:
         if not variety_target and cur_m and float(cur_m[0]["trend"]) < -150.0:
             active_mob = self.db.get_kv("active_hunt_target")
             if active_mob:
-                self.db.set_kv("variety_cycle_recommended_for", active_mob)
+                self.db.set_class_kv("variety_cycle_recommended_for", active_mob)
                 variety_target = active_mob
 
         # Refresh XP/min target & zone rankings on every kill / system feed
@@ -879,7 +879,7 @@ class LearningEngine:
             player_level=self.db.get_character_state().get("level")
         )
         if target_ranks and not variety_target:
-            self.db.set_kv("best_xp_per_min_target", target_ranks[0]["mob_name"])
+            self.db.set_class_kv("best_xp_per_min_target", target_ranks[0]["mob_name"])
 
         self_improver_res = None
         if self.self_improver is not None and hasattr(self.self_improver, "review_and_refine"):
