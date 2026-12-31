@@ -160,7 +160,14 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
             {},
         )
         observed_area = parse_where_area(list(where_result.get("plain_lines") or []), brain.db) or "Unknown Area"
-        room_key = await brain.mapper.sync_current_room(current_area=observed_area)
+        look_result = next(
+            (item for item in inspection.get("results", []) if item.get("command") == "look"),
+            {},
+        )
+        room_key = await brain.mapper.sync_current_room(
+            current_area=observed_area,
+            observed_lines=list(look_result.get("plain_lines") or []),
+        )
         report["room_mapping"] = {
             "room_key": room_key,
             "area_from_where": observed_area,
