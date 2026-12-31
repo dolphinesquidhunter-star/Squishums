@@ -155,6 +155,14 @@ class TestCommandGate(unittest.IsolatedAsyncioTestCase):
                 await restarted_gate.send("buy bread", respect_cooldown=False)
             self.assertEqual(sent, ["buy bread"])
 
+            # A remort/class switch for the same character must not create a fresh
+            # unconfirmed-command namespace and permit a duplicate dispatch.
+            db.update_character_vitals(class_name="Mage")
+            remorted_gate = CommandGate(db, transport)
+            with self.assertRaises(FailedActionError):
+                await remorted_gate.send("buy bread", respect_cooldown=False)
+            self.assertEqual(sent, ["buy bread"])
+
             with self.assertRaises(ValueError):
                 restarted_gate.resolve_unconfirmed_command_as_not_executed(
                     "buy bread", evidence=" "
