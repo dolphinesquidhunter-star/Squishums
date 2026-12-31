@@ -9845,7 +9845,12 @@ class BotDatabase:
         return int(cur.lastrowid)
 
     def get_combat_logs(
-        self, mob_name: Optional[str] = None, limit: Optional[int] = None
+        self,
+        mob_name: Optional[str] = None,
+        limit: Optional[int] = None,
+        *,
+        area: Optional[str] = None,
+        newest_first: bool = False,
     ) -> list[dict[str, Any]]:
         columns = {
             row["name"] for row in self.conn.execute("PRAGMA table_info(combat_logs)").fetchall()
@@ -9860,9 +9865,13 @@ class BotDatabase:
         clauses = ["char_key = ?", "class_key = ?"]
         params: list[Any] = [char_key, class_key]
         if mob_name:
-            clauses.append("mob_name = ?")
+            clauses.append("LOWER(mob_name) = LOWER(?)")
             params.append(mob_name)
-        sql = "SELECT * FROM combat_logs WHERE " + " AND ".join(clauses) + " ORDER BY id ASC"
+        if area:
+            clauses.append("LOWER(COALESCE(area, '')) = LOWER(?)")
+            params.append(str(area).strip())
+        order = "DESC" if newest_first else "ASC"
+        sql = "SELECT * FROM combat_logs WHERE " + " AND ".join(clauses) + f" ORDER BY id {order}"
         if limit is not None:
             sql += " LIMIT ?"
             params.append(int(limit))
@@ -14322,6 +14331,7 @@ class BotDatabase:
         mob_name: Optional[str] = None,
         *,
         norm_mob_name: Optional[str] = None,
+        area: Optional[str] = None,
         limit: Optional[int] = None,
         include_partial: bool = False,
         include_other_characters: bool = False,
@@ -14334,6 +14344,9 @@ class BotDatabase:
         if target_norm is not None:
             clauses.append("norm_mob_name = ?")
             params.append(target_norm)
+        if area:
+            clauses.append("LOWER(COALESCE(area, '')) = LOWER(?)")
+            params.append(str(area).strip())
         if not include_partial:
             clauses.append("is_partial_identity = 0")
         if not include_other_characters:
