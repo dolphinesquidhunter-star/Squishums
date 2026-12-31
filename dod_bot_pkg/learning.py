@@ -380,12 +380,15 @@ class LearningEngine:
 
         for r in kills:
             d = dict(r)
+            area = str(d.get("area") or "Unknown Area").strip() or "Unknown Area"
+            area_low = area.lower()
+            # Every observed kill consumes travel/rest time, even when its XP is
+            # zero or was not captured. Only positive XP observations contribute
+            # to the target's XP and TTK estimate.
+            area_kill_counts[area_low] = area_kill_counts.get(area_low, 0) + 1
             mob = str(d.get("mob_name") or "unknown").strip()
             if int(d.get("xp_gained") or 0) <= 0 or self.db.is_mob_zero_xp(mob, effective_level):
                 continue
-            area = str(d.get("area") or "Unknown Area").strip() or "Unknown Area"
-            area_low = area.lower()
-            area_kill_counts[area_low] = area_kill_counts.get(area_low, 0) + 1
             grouped.setdefault((mob, area), []).append(d)
 
         rt_until = valid_utc_epoch(self.db.get_kv("race_trouble_until"))
@@ -496,11 +499,13 @@ class LearningEngine:
         state = self.db.get_character_state()
         char_name = str(state.get("char_name") or "").strip()
         char_key = char_name.lower() if char_name else "__unassigned__"
+        class_name = str(state.get("class_name") or "").strip()
+        class_key = class_name.lower() if class_name else "__unassigned__"
         level = int(player_level if player_level is not None else (state.get("level") or 1))
         columns = {
             row["name"] for row in self.db.conn.execute("PRAGMA table_info(kill_history)").fetchall()
         }
-        if not {"char_key", "player_level"}.issubset(columns):
+        if not {"char_key", "player_level", "class_key"}.issubset(columns):
             return []
         rows = self.db.conn.execute(
             """
@@ -510,10 +515,10 @@ class LearningEngine:
                    COUNT(*) AS samples
             FROM kill_history kh
             LEFT JOIN mobs m ON LOWER(m.name) = LOWER(kh.mob_name)
-            WHERE kh.char_key = ? AND kh.player_level = ?
+            WHERE kh.char_key = ? AND kh.class_key = ? AND kh.player_level = ?
             GROUP BY LOWER(kh.mob_name), COALESCE(kh.area, 'Unknown Area')
             """,
-            (char_key, level),
+            (char_key, class_key, level),
         ).fetchall()
         out: list[dict[str, Any]] = []
         for r in rows:
