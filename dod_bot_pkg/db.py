@@ -4548,6 +4548,7 @@ class BotDatabase:
         "killtrack_fifo_ring",
         "flee_avoid_mobs",
         "zero_xp_mobs",
+        "mob_align_deltas",
         "mob_consider_ts",
         "variety_cycle_recommended_for",
         "recommended_hunting_area",
