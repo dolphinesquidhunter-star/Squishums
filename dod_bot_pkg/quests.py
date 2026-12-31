@@ -3518,6 +3518,25 @@ class QuestManager:
         """Fight quest mob/boss using multi-round CombatEngine + SkillsManager + BossEngine when available."""
         qname = quest["name"]
         mob_kw = _mob_kw(target_mob)
+
+        def _normalize_mob_label(value: Any) -> str:
+            normalized = re.sub(r"[^a-z0-9]+", " ", str(value or "").lower()).strip()
+            return re.sub(r"^(?:a|an|the)\s+", "", normalized)
+
+        target_name_norm = _normalize_mob_label(target_mob)
+
+        def _matches_target_name(actual_name: Any) -> bool:
+            return bool(target_name_norm and _normalize_mob_label(actual_name) == target_name_norm)
+
+        def _line_confirms_target_death(line: str) -> bool:
+            low = str(line or "").lower()
+            marker_match = re.search(r"\bdead!!|\bis\s+dead\b", low)
+            if marker_match is None:
+                return False
+            actual_prefix = low[:marker_match.start()].strip(" .,:;!?-")
+            actual_prefix = re.sub(r"\s+(?:is|was|has been)\s*$", "", actual_prefix)
+            return _normalize_mob_label(actual_prefix) == target_name_norm
+
         eff_combat = combat if combat is not None else self.combat
         eff_bosses = bosses if bosses is not None else (
             self.bosses if self.bosses is not None else getattr(eff_combat, "bosses", None)
@@ -3538,14 +3557,7 @@ class QuestManager:
             if NON_PROGRESS_ERROR_RE.search(joined_k):
                 self._record_cmd_failure(qname, cmd_kill, "mob_not_here")
                 return {"ok": False, "reason": "mob_not_here", "command": cmd_kill, "lines": k_lines}
-            target_dead_line = any(
-                ("dead!!" in line.lower() or re.search(r"\bis dead\b", line.lower()))
-                and (
-                    target_mob.lower() in line.lower()
-                    or bool(re.search(rf"\b{re.escape(mob_kw)}\b", line.lower()))
-                )
-                for line in joined_k.splitlines()
-            )
+            target_dead_line = any(_line_confirms_target_death(line) for line in k_lines)
             killed = bool(target_dead_line or QUEST_COMPLETE_RE.search(joined_k))
             return {
                 "ok": True,
@@ -3698,31 +3710,11 @@ class QuestManager:
 
             # Check victory signals across lines or CombatEngine active_fight / last_victory_info state
             cur_victory = getattr(eff_combat, "last_victory_info", None)
-            def _victory_name_matches_target(actual_name: Any) -> bool:
-                actual_norm = re.sub(r"[^a-z0-9]+", " ", str(actual_name or "").lower()).strip()
-                target_norm = re.sub(r"[^a-z0-9]+", " ", target_mob.lower()).strip()
-                return bool(
-                    actual_norm
-                    and (
-                        actual_norm == target_norm
-                        or actual_norm.endswith(" " + target_norm)
-                        or target_norm.endswith(" " + actual_norm)
-                        or mob_kw in actual_norm.split()
-                    )
-                )
-
-            target_dead_line = any(
-                ("dead!!" in line.lower() or re.search(r"\bis dead\b", line.lower()))
-                and (
-                    target_mob.lower() in line.lower()
-                    or bool(re.search(rf"\b{re.escape(mob_kw)}\b", line.lower()))
-                )
-                for line in joined_step.splitlines()
-            )
+            target_dead_line = any(_line_confirms_target_death(line) for line in step_lines)
             victory_updated = bool(
                 cur_victory is not None
                 and cur_victory is not prev_victory_info
-                and _victory_name_matches_target(cur_victory.get("mob_name"))
+                and _matches_target_name(cur_victory.get("mob_name"))
             )
             if target_dead_line or QUEST_COMPLETE_RE.search(joined_step) or victory_updated:
                 saw_mob_kill = True
@@ -3741,7 +3733,7 @@ class QuestManager:
                 # A closed fight counts for this quest only when its recorded victim
                 # is the requested mob; an unrelated victory is not quest progress.
                 victory_info = getattr(eff_combat, "last_victory_info", None) or {}
-                if _victory_name_matches_target(victory_info.get("mob_name")):
+                if _matches_target_name(victory_info.get("mob_name")):
                     saw_mob_kill = True
                     terminal_outcome = "victory"
                 else:
