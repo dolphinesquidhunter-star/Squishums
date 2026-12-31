@@ -604,6 +604,10 @@ class LearningEngine:
             any_penalized = False
             for mob_rows in by_area_mob[area].values():
                 m_name = str(mob_rows[-1].get("mob_name") or "unknown")
+                # A mob known to award no XP at this level still consumes the
+                # combat-time denominator, but contributes nothing to XP/hour.
+                if self.db.is_mob_zero_xp(m_name, effective_level):
+                    continue
                 xp_rows = [
                     item for item in mob_rows
                     if item.get("xp_gained") is not None and int(item.get("xp_gained") or 0) > 0
