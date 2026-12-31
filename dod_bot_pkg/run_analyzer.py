@@ -483,14 +483,19 @@ class RunAnalyzer:
         active_state = self.db.get_character_state()
         active_char_key = str(active_state.get("char_name") or "").strip().lower() or "__unassigned__"
         active_class_key = str(active_state.get("class_name") or "").strip().lower() or "__unassigned__"
-        latest_encounter_row = self.db.conn.execute(
-            """
-            SELECT * FROM mob_encounters
-            WHERE char_key = ? AND class_key = ?
-            ORDER BY utc_epoch DESC, id DESC LIMIT 1
-            """,
-            (active_char_key, active_class_key),
-        ).fetchone()
+        encounter_columns = {
+            c["name"] for c in self.db.conn.execute("PRAGMA table_info(mob_encounters)").fetchall()
+        }
+        latest_encounter_row = None
+        if {"char_key", "class_key"}.issubset(encounter_columns):
+            latest_encounter_row = self.db.conn.execute(
+                """
+                SELECT * FROM mob_encounters
+                WHERE char_key = ? AND class_key = ?
+                ORDER BY utc_epoch DESC, id DESC LIMIT 1
+                """,
+                (active_char_key, active_class_key),
+            ).fetchone()
         latest_enc = dict(latest_encounter_row) if latest_encounter_row else None
 
         latest_combat_d: Optional[dict[str, Any]] = None
@@ -507,14 +512,19 @@ class RunAnalyzer:
             eff_mob = mob_name or latest_enc.get("mob_name")
             eff_rounds = rounds if rounds is not None else int(latest_enc.get("rounds") or len(enc_rounds) or 0)
         else:
-            latest_combat = self.db.conn.execute(
-                """
-                SELECT * FROM combat_logs
-                WHERE char_key = ? AND class_key = ?
-                ORDER BY id DESC LIMIT 1
-                """,
-                (active_char_key, active_class_key),
-            ).fetchone()
+            combat_columns = {
+                c["name"] for c in self.db.conn.execute("PRAGMA table_info(combat_logs)").fetchall()
+            }
+            latest_combat = None
+            if {"char_key", "class_key"}.issubset(combat_columns):
+                latest_combat = self.db.conn.execute(
+                    """
+                    SELECT * FROM combat_logs
+                    WHERE char_key = ? AND class_key = ?
+                    ORDER BY id DESC LIMIT 1
+                    """,
+                    (active_char_key, active_class_key),
+                ).fetchone()
             latest_combat_d = dict(latest_combat) if latest_combat else None
             eff_mob = mob_name or (latest_combat_d.get("mob_name") if latest_combat_d else None)
             eff_rounds = rounds if rounds is not None else (int(latest_combat_d["rounds"]) if latest_combat_d else 0)
