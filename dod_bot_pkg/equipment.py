@@ -106,6 +106,10 @@ REPAIR_SEVERE_RE = re.compile(
     r"(?:great\s+need|dire\s+need|badly\s+worn|worthless|almost\s+broken|in\s+scraps|badly\s+damaged|broken|critical)",
     re.IGNORECASE,
 )
+PICKUP_CONFIRM_RE = re.compile(
+    r"^\\s*(?:you\\s+get|you\\s+pick\\s+up|you\\s+take|you\\s+retrieve)\\b",
+    re.IGNORECASE | re.MULTILINE,
+)
 REPAIR_CONFIRM_RE = re.compile(
     r"\b(?:repairs?\s+(?:your|the|a|an)\b|mends?\s+(?:your|the|a|an)\b|"
     r"fixes?\s+(?:your|the|a|an)\b|(?:you|he|she)\s+(?:repair|repairs|mend|mends|fix|fixes)\s+(?:your|the|a|an)\b|"
@@ -3221,9 +3225,9 @@ class EquipmentManager:
                         f"get {kw} corpse",
                         cooldown_key=f"equipment:get_corpse:{kw}",
                     )
-                    c_joined = "\n".join(strip_ansi(l).lower() for l in (cres.lines or []))
+                    c_joined = "\n".join(strip_ansi(l).strip() for l in (cres.lines or []))
                     corpse_missing_err = any(
-                        p in c_joined
+                        p in c_joined.lower()
                         for p in (
                             "not here",
                             "don't see",
@@ -3236,13 +3240,21 @@ class EquipmentManager:
                             "not in",
                         )
                     )
-                    picked = cres.outcome == "ok" and not corpse_missing_err
+                    picked = (
+                        cres.outcome == "ok"
+                        and not corpse_missing_err
+                        and bool(PICKUP_CONFIRM_RE.search(c_joined))
+                    )
                 except FailedActionError:
                     picked = False
             if not picked:
                 try:
                     gres = await self.gate.send(f"get {kw}", cooldown_key=f"equipment:get:{kw}")
-                    picked = gres.outcome == "ok"
+                    g_joined = "\n".join(strip_ansi(l).strip() for l in (gres.lines or []))
+                    picked = (
+                        gres.outcome == "ok"
+                        and bool(PICKUP_CONFIRM_RE.search(g_joined))
+                    )
                 except FailedActionError as exc:
                     return {"picked_up": False, "identified": False, "reason": str(exc)}
             if not picked:
