@@ -312,7 +312,7 @@ class TestHobgoblinKeepFeatureSetA(unittest.TestCase):
 
         # Never attack Gorstal below gate (7)
         self.assertFalse(bosses.can_attempt_keep_mob("Gorstal")["allowed"])
-        self.db.set_kv("active_hunt_target", "Gorstal")
+        self.db.set_class_kv("active_hunt_target", "Gorstal")
         self.db.update_quest_status("Slay Yigos", "blocked")
         task_gorstal_blocked = planner.plan_next_task(self.db.get_character_state())
         self.assertEqual(task_gorstal_blocked.target, "orc thief")
