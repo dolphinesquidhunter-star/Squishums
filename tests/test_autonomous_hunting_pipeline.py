@@ -432,7 +432,6 @@ class TestAutonomousHuntingPipeline(unittest.TestCase):
         self.db.upsert_character_skill(char_name="Kael", class_name="Warrior", skill_type="Spell", skill_name="cure light", unlocked_level=1, current_pct=80, adept_pct=80, category="heal", practice_verified=True)
         self.db.upsert_equipped_gear(slot="wield", item_key="sword", item_name="a steel sword", keyword="sword", score=10.0)
         self.db.set_kv("bootstrap_done", True)
-        self.db.set_kv("active_hunt_target", "orc thief")
         self.db.update_character_vitals(
             char_name="Kael",
             class_name="Warrior",
@@ -452,12 +451,13 @@ class TestAutonomousHuntingPipeline(unittest.TestCase):
             prompt_has_vnum=1,
             practice_points=0,
         )
+        self.db.set_class_kv("active_hunt_target", "orc thief")
         stack["orch"].start("#botstart")
 
         asyncio.run(stack["orch"].step_once())  # Travel to #202
         st_mid = self.db.get_character_state()
         self.assertEqual(int(st_mid["room_vnum"]), 202)
-        self.assertEqual(self.db.get_kv("active_hunt_keyword"), "thief")
+        self.assertEqual(self.db.get_class_kv("active_hunt_keyword"), "thief")
 
         asyncio.run(stack["orch"].step_once())  # Fight in #202
         self.assertIn("kill thief", sent)
@@ -538,7 +538,6 @@ class TestAutonomousHuntingPipeline(unittest.TestCase):
         plan = stack["hunting"].plan_target_acquisition("forest boar", self.db.get_character_state())
         self.assertEqual(plan["action"], "discover_mob")
         self.db.set_kv("bootstrap_done", True)
-        self.db.set_kv("active_hunt_target", "forest boar")
         self.db.upsert_equipped_gear(slot="wield", item_key="axe", item_name="an iron axe", keyword="axe", score=8.0)
         self.db.upsert_skill("Warrior", "Spell", 1, "cure light", 90)
         self.db.upsert_character_skill(char_name="Doran", class_name="Warrior", skill_type="Spell", skill_name="cure light", unlocked_level=1, current_pct=90, adept_pct=90, category="heal", practice_verified=True)
@@ -606,7 +605,6 @@ class TestAutonomousHuntingPipeline(unittest.TestCase):
         self.db.upsert_skill("Warrior", "Spell", 1, "cure light", 90)
         self.db.upsert_equipped_gear(slot="wield", item_key="sword", item_name="a sword", keyword="sword", score=5.0)
         self.db.set_kv("bootstrap_done", True)
-        self.db.set_kv("active_hunt_target", "orc thief")
         self.db.update_character_vitals(
             char_name="Kael",
             class_name="Warrior",
@@ -625,6 +623,8 @@ class TestAutonomousHuntingPipeline(unittest.TestCase):
             prompt_has_vnum=1,
             practice_points=0,
         )
+        self.db.set_class_kv("active_hunt_target", "forest boar")
+        self.db.set_class_kv("active_hunt_target", "orc thief")
         stack["orch"].start("#botstart")
 
         asyncio.run(stack["orch"].step_once())  # Goes to r401, finds absent
@@ -720,7 +720,6 @@ class TestAutonomousHuntingPipeline(unittest.TestCase):
         self.db.upsert_skill("Warrior", "Spell", 1, "cure light", 90)
         self.db.upsert_equipped_gear(slot="wield", item_key="sword", item_name="a sword", keyword="sword", score=5.0)
         self.db.set_kv("bootstrap_done", True)
-        self.db.set_kv("active_hunt_target", "skeleton")
         self.db.update_character_vitals(
             char_name="Doran",
             class_name="Warrior",
@@ -739,6 +738,7 @@ class TestAutonomousHuntingPipeline(unittest.TestCase):
             prompt_has_vnum=1,
             practice_points=0,
         )
+        self.db.set_class_kv("active_hunt_target", "skeleton")
         stack["orch"].start("#botstart")
 
         asyncio.run(stack["orch"].step_once())  # Attempts north -> fails -> marks r601 unreachable
@@ -831,7 +831,6 @@ class TestAutonomousHuntingPipeline(unittest.TestCase):
         self.db.upsert_skill("Cleric", "Spell", 1, "cure light", 95)
         self.db.upsert_equipped_gear(slot="wield", item_key="mace", item_name="a mace", keyword="mace", score=5.0)
         self.db.set_kv("bootstrap_done", True)
-        self.db.set_kv("active_hunt_target", "grey wolf")
         self.db.update_character_vitals(
             char_name="Seraphina",
             class_name="Cleric",
@@ -850,6 +849,7 @@ class TestAutonomousHuntingPipeline(unittest.TestCase):
             prompt_has_vnum=1,
             practice_points=0,
         )
+        self.db.set_class_kv("active_hunt_target", "grey wolf")
         stack["combat"].hunger_pending = True
         stack["combat"].thirst_pending = True
         stack["orch"].start("#botstart")
