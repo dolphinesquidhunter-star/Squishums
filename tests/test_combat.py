@@ -426,6 +426,10 @@ class TestCombatEngine(unittest.TestCase):
         self.assertTrue(flee_zero)
         self.assertEqual(reason_zero, "hp_telemetry_unknown")
         self.assertEqual(engine.current_hp_pct(), 0.0)
+        self.db.conn.execute(
+            "UPDATE character_state SET resource_cur = NULL, resource_max = NULL WHERE id = 1"
+        )
+        self.db.conn.commit()
         self.assertEqual(engine.current_resource_pct(), 0.0)
 
         # With verified hp_max=100, low HP (15/100 < 35%) MUST flee as before
