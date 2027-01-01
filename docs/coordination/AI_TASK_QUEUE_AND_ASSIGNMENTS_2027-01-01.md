@@ -180,3 +180,11 @@ P0 safety implementation and P1 independent verification supersede the earlier f
 - **Evidence:** own-corpse supplication and route recovery currently issue one `get all corpse` and one `wear all`; supplication clears the timer based on the supplicate command result without checking loot/wear results; route recovery clears based on the first loot command outcome. Existing test only uses one cloak. Multipass loot exists in EquipmentManager and is used for ordinary post-kill mob corpses, not in the inspected own-corpse recovery path.
 - **Acceptance:** multipass retrieval and coin/container handling; deadly 10-tick rule; favor/no-deity/no-supplicate handling; multiple corpses; only clear recovery after corpse-empty/inventory verification; tests that fail on current main.
 - **Restriction:** Hydrogen must not begin until P0 LIVE-025 is independently accepted and the director authorizes the task. No live test before the separate supervised-test gates.
+
+
+### B-07 — RECOVERY-001 end-to-end path trace update (ChatGPT)
+- Fresh main pull: `d852e1904bafbf303f6c3e5153c56badac11f49c`; relevant source blob SHAs unchanged.
+- Death handling: `combat.py` starts 900-second UTC timer at prompt HP<=0; `brain.py` emits death and engages kill switch; `integration.py` clears targets/buffs and records recovering; `planner.py` prioritizes active corpse timer; `orchestrator.py` dispatches corpse_recovery; explicit operator `start()` clears kill switch and resets supervisor.
+- **Important boundary:** static path is traced, but no end-to-end test yet proves death → stop → operator restart → corpse_recovery is first action with no unrelated command. No auto-restart is recommended.
+- Confirmed defect remains: own-corpse timer clears on command-level `ok`, not verified corpse-empty/inventory-complete state. Report section 10 updated; progress posted on issue #89.
+- **Status:** source trace advanced; runtime execution not performed; no edits to production code or live game.
