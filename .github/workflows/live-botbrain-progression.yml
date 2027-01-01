@@ -16,7 +16,7 @@ on:
       - "scripts/run_live_brain_test.py"
 
 concurrency:
-  group: dod-live-mud-test-character
+  group: squishums-single-live-game-session
   cancel-in-progress: false
 
 permissions:
