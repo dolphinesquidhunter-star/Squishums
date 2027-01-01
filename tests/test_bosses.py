@@ -346,6 +346,37 @@ class TestBossEnginePart2(unittest.TestCase):
         self.assertTrue(ok_imp)
         self.assertEqual(reason_imp, "readiness_improved_after_lockout")
 
+    def test_boss_readiness_blocks_unknown_mana_maximum(self) -> None:
+        room_key = self.db.upsert_room(30, "Tomb", "Tomb", visited=True)
+        self.db.update_character_vitals(
+            char_name="Vex",
+            class_name="Cleric",
+            level=20,
+            hp_cur=2000,
+            hp_max=2000,
+            resource_type="m",
+            resource_cur=100,
+            resource_max=100,
+            room_vnum=30,
+            room_area="Tomb",
+            room_key=room_key,
+        )
+        self.db.conn.execute(
+            "UPDATE character_state SET resource_max = NULL WHERE id = 1"
+        )
+        self.db.conn.commit()
+
+        async def noop(_cmd: str) -> list[str]:
+            return []
+
+        gate = CommandGate(self.db, noop, clock=self.clock)
+        surv = SurvivalPlanner(self.db, gate, clock=self.clock)
+        bosses = BossEngine(self.db, gate, surv, clock=self.clock)
+        result = bosses.check_readiness("Yigos", target_room_key=room_key)
+
+        self.assertFalse(result["resource_ok"])
+        self.assertIn("resource_telemetry_unknown", result["failed_checks"])
+
     def test_consumables_used_only_when_identified_and_count_tracked(self) -> None:
         self.db.upsert_skill("Mage", "Spell", 1, "identify", 95)
         self.db.upsert_character_skill(
