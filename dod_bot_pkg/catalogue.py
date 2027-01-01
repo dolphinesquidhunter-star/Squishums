@@ -995,7 +995,40 @@ class CatalogueManager:
         if not occupants and not shop_hint:
             return {"attempted": False, "reason": "no_occupant_or_shop_hint", "count": 0}
 
-        seller = occupants[0] if occupants else (title or f"UnknownShop_{room_key}")
+        # Never assume the first room occupant is the merchant: Cartobot
+        # learned shopkeepers separately, and a customer/guard may appear first.
+        known_sellers = {
+            str(r["shopkeeper"] or "").strip().lower()
+            for r in self.db.conn.execute(
+                "SELECT shopkeeper FROM shops WHERE shopkeeper IS NOT NULL"
+            ).fetchall()
+            if str(r["shopkeeper"] or "").strip()
+        }
+        known_sellers.update(
+            str(r["name"] or "").strip().lower()
+            for r in self.db.conn.execute(
+                "SELECT name FROM knat_entities WHERE role IN ('shopkeeper', 'banker', 'blacksmith', 'healer', 'trainer')"
+            ).fetchall()
+            if str(r["name"] or "").strip()
+        )
+        role_re = re.compile(
+            r"\\b(?:shopkeeper|merchant|shop owner|storekeeper|grocer|blacksmith|smith|"
+            r"armou?rer|healer|apothecary|provisioner|vendor|seller|trader|banker)\\b",
+            re.IGNORECASE,
+        )
+        seller_candidates = [
+            occ for occ in occupants
+            if role_re.search(occ)
+            or any(name in occ.lower() or occ.lower() in name for name in known_sellers)
+        ]
+        if len(seller_candidates) == 1:
+            seller = seller_candidates[0]
+        elif len(occupants) == 1:
+            seller = occupants[0]
+        else:
+            # Stock is still useful by room, but do not falsely attribute it to
+            # an arbitrary bystander when the seller cannot be distinguished.
+            seller = f"UnknownShop_{room_key}"
         ledger[room_key] = now
         self.db.set_kv("catalogue_shop_probe_ledger", ledger)
         try:
