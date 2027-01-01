@@ -3,6 +3,7 @@ import json
 import random
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from dod_bot_pkg.bosses import BossEngine
@@ -68,6 +69,73 @@ class TestSupervisorAndHunting(unittest.TestCase):
                     multiplier,
                     places=5,
                 )
+
+    def test_cartobot_rotation_waits_until_recent_earners_are_worn(self) -> None:
+        from dod_bot_pkg.hunting import HuntingManager
+
+        ring = [{"mob": "desert troll", "count": 8, "xp": 12000, "best_xp": 12000, "ts": self.clock()}]
+        self.db.set_kv("killtrack_fifo_ring", ring)
+        gate = CommandGate(self.db, lambda _cmd: [], clock=self.clock)
+        hunting = HuntingManager(self.db, gate, wall_clock=self.clock)
+        self.assertFalse(hunting._cartobot_rotation_needed())
+
+        ring[0]["count"] = 9
+        self.db.set_kv("killtrack_fifo_ring", ring)
+        self.assertTrue(hunting._cartobot_rotation_needed())
+
+        ring[0]["count"] = 9
+        ring[0]["ts"] = self.clock() - 86401
+        self.db.set_kv("killtrack_fifo_ring", ring)
+        self.assertFalse(hunting._cartobot_rotation_needed())
+
+    def test_cartobot_zero_xp_filler_requires_off_ring_and_five_safe_wins(self) -> None:
+        from dod_bot_pkg.hunting import HuntingManager
+
+        room_key = self.db.upsert_room(1999, "Test Room", "Test Area", visited=True)
+        self.db.update_character_vitals(
+            char_name="Test",
+            class_name="Warrior",
+            level=10,
+            hp_cur=100,
+            hp_max=100,
+            room_key=room_key,
+            room_vnum=1999,
+            room_area="Test Area",
+        )
+        self.db.upsert_mob(
+            name="rat",
+            consider_text="The rat looks like an even match for you.",
+            mob_level=10,
+        )
+        self.db.record_mob_zero_xp("rat", 10)
+        self.db.set_kv(
+            "killtrack_fifo_ring",
+            [{"mob": "desert troll", "count": 11, "xp": 12000, "best_xp": 12000, "ts": self.clock()}],
+        )
+        gate = CommandGate(self.db, lambda _cmd: [], clock=self.clock)
+        surv = SurvivalPlanner(self.db, gate, clock=self.clock)
+        bosses = BossEngine(self.db, gate, surv, clock=self.clock)
+        hunting = HuntingManager(self.db, gate, bosses=bosses, wall_clock=self.clock)
+        state = self.db.get_character_state()
+        safe_profile = {
+            "comparable": {
+                "victories": 5,
+                "flees": 0,
+                "deaths": 0,
+            }
+        }
+        with patch.object(self.db, "get_mob_combat_profile", return_value=safe_profile):
+            self.assertTrue(hunting._is_cartobot_rotation_filler("rat", state))
+
+            # A mob still in the FIFO cannot rotate the worn earner off it.
+            self.db.set_kv(
+                "killtrack_fifo_ring",
+                [
+                    {"mob": "desert troll", "count": 11, "xp": 12000, "best_xp": 12000, "ts": self.clock()},
+                    {"mob": "rat", "count": 1, "xp": 0, "best_xp": 0, "ts": self.clock()},
+                ],
+            )
+            self.assertFalse(hunting._is_cartobot_rotation_filler("rat", state))
 
     def test_hunting_pick_target_exclusions_xp_ranking_and_keep_wings(self) -> None:
         r_start = self.db.upsert_room(1600, "Keep Entry Hall", "Hobgoblin Keep", visited=True)
