@@ -978,3 +978,56 @@ def BootstrapManager_for_test(db, gate, mapper, eq, skills, surv, clock, tmp_dir
 
 if __name__ == "__main__":
     unittest.main()
+
+    def test_cartobot_consider_kill_level_blocks_marginal_target_until_level_up(self) -> None:
+        room_key = self.db.upsert_room(
+            1600, "Keep Entry Hall", "Hobgoblin Keep", visited=True
+        )
+        self.db.update_character_vitals(
+            char_name="Kael",
+            class_name="Warrior",
+            level=6,
+            hp_cur=120,
+            hp_max=120,
+            room_key=room_key,
+            room_vnum=1600,
+            room_area="Hobgoblin Keep",
+        )
+        sent: list[str] = []
+
+        async def fake_transport(command: str) -> list[str]:
+            sent.append(command)
+            if command.startswith("consider "):
+                return [
+                    "The forest brute is about as experienced and slightly stronger than you."
+                ]
+            return []
+
+        gate = CommandGate(self.db, fake_transport, clock=self.clock)
+        survival = SurvivalPlanner(self.db, gate, clock=self.clock)
+        skills = SkillsManager(self.db, gate, survival)
+        bosses = BossEngine(self.db, gate, survival, skills=skills, clock=self.clock)
+        combat = CombatEngine(self.db, gate, survival, bosses=bosses, clock=self.clock)
+        hunting = HuntingManager(
+            self.db, gate, bosses=bosses, combat=combat, skills=skills
+        )
+
+        pick = asyncio.run(
+            hunting.pick_target(
+                self.db.get_character_state(),
+                room_lines=[
+                    "Keep Entry Hall",
+                    "A forest brute is standing here.",
+                    "Exits: west",
+                ],
+            )
+        )
+
+        self.assertFalse(pick["found"])
+        self.assertTrue(
+            any("historical_kill_level_7_requires_7_for_6" in item["reason"]
+                for item in pick["excluded"])
+        )
+        self.assertIn("consider forest brute", sent)
+        mob = self.db.get_mob("forest brute")
+        self.assertEqual(mob["considered_player_level"], 6)
