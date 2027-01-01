@@ -134,3 +134,11 @@ Therefore, there is no game-mechanics justification for treating the practice-se
 6. Level-up must not set the balance to NULL and proceed. Query and persist the server-reported count first.
 7. Add regressions for positive/zero counts, anywhere query, missing count with skill rows, truncation, transport failure, reconnect failure, level-up, and `None` -> zero spend commands.
 **Status:** AUD-009 remains High; description corrected from generic unknown-balance permission to a precise sync-completeness/fail-open defect. No implementation or tests were performed in this audit update.
+
+## 2027-01-01 execution update — AUD-009 remediation PR #69
+- Revalidated the `main` baseline at `4385d0ddcbd5dd34f79ee9a22b623421216fe49a` and confirmed the AUD-009 fail-open behavior in `dod_bot_pkg/skills.py` and `dod_bot_pkg/planner.py`.
+- Opened draft PR #69: https://github.com/dolphinesquidhunter-star/Squishums/pull/69 (branch `chatgpt/aud009-practice-balance-fail-closed-20270101`).
+- Current PR changes require an explicit server-reported practice count for successful sync, gate skill training on a fresh query, invalidate stale cached counts after query failure, refresh after each successful spend, remove local count decrement assumptions, and remove the level-up NULL-reset behavior. Added a regression for skill-list output without an explicit count.
+- PR currently changes `dod_bot_pkg/skills.py` and `tests/test_skills.py`. The planner's separate `practice_points is None` eligibility condition is confirmed on `main` and remains an open follow-on within AUD-009; it has not yet been changed in PR #69.
+- Exact-head GitHub Actions runs and commit status checks were not returned. No local test suite was available or executed. PR remains draft and unaccepted; do not merge until tests run and edge cases are reviewed.
+- No production DB, credentials, live game session, or `main` branch was modified. No DE content or features entered Squishums.
