@@ -591,6 +591,21 @@ class TestCartobotAssimilation(unittest.TestCase):
         self.assertFalse(purs["pursued"])
         self.assertIn("destination_area_unsafe:", purs["reason"])
 
+        # Cartobot's pursuit gate requires known HP and >=70%; missing max HP is not a pass.
+        purs_unknown_hp = asyncio.run(
+            hunting.pursue_fleeing_target(
+                "goblin scout", "east",
+                player_state={"level": 20, "room_key": r1, "hp_cur": 250, "hp_max": None},
+            )
+        )
+        self.assertFalse(purs_unknown_hp["pursued"])
+        self.assertEqual(purs_unknown_hp["reason"], "hp_telemetry_unknown")
+
+        crowd = hunting._has_dangerous_room_bystander(
+            ["rat"] * 5, {"level": 20, "hp_cur": None, "hp_max": None}, room_key=r1
+        )
+        self.assertEqual(crowd, "overcrowded_room:5_mobs")
+
         # Harmless merchant exclusion
         excl, why = hunting.is_excluded_mob("A traveling merchant walks along.", {"level": 20, "room_key": r1})
         self.assertTrue(excl)
