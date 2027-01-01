@@ -131,6 +131,7 @@ class TestSupervisorAndHunting(unittest.TestCase):
         bosses = BossEngine(self.db, gate, surv, clock=self.clock)
         hunting = HuntingManager(self.db, gate, bosses=bosses, wall_clock=self.clock)
         state = self.db.get_character_state()
+        hunting.record_mob_zero_xp("rat", 10)
         safe_profile = {
             "comparable": {
                 "victories": 5,
