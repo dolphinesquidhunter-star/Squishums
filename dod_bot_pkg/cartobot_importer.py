@@ -1704,7 +1704,7 @@ def import_cartobot_bundle(
         zip_bytes is None
         and zip_path is None
         and bpath.suffix.lower() == ".py"
-        and re.search(r"(?:source\\s*3|source3|\\(3\\))", bpath.name, re.IGNORECASE)
+        and re.search(r"(?:source\s*3|source3|\(3\))", bpath.name, re.IGNORECASE)
     )
     if zip_bytes is None and (bpath.name == "cartobot-src (3).zip" or explicit_cartobot3_python):
         c3_status = {
