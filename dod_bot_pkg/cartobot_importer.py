@@ -198,8 +198,8 @@ def parse_cartobot_python_source(
         raise ValueError("Cartobot Python source is empty")
     # Validate syntax before recording it as executable-source provenance.
     ast.parse(source_text)
-    line_count = source_text.count("\\n") + (1 if source_text and not source_text.endswith("\\n") else 0)
-    clean_path = str(relpath or "cartobot/dodbot.py").replace("\\\\", "/").lstrip("/")
+    line_count = source_text.count("\n") + (1 if source_text and not source_text.endswith("\n") else 0)
+    clean_path = str(relpath or "cartobot/dodbot.py").replace("\\", "/").lstrip("/")
     if clean_path.startswith("../") or "/../" in clean_path:
         raise ValueError("Cartobot source path must not escape its logical root")
     return {
