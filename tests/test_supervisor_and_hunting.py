@@ -80,6 +80,9 @@ class TestSupervisorAndHunting(unittest.TestCase):
         self.assertTrue(hunting.is_mob_zero_xp("rat", 10))
         self.assertTrue(hunting.is_mob_zero_xp("rat", 11))
         self.assertFalse(hunting.is_mob_zero_xp("rat", 9))
+        # Like Cartobot, a later positive payout clears the stale no-XP mark.
+        hunting.record_kill_in_ring("rat", level=10, xp_gained=1200)
+        self.assertFalse(hunting.is_mob_zero_xp("rat", 10))
 
         hunting.record_kill_in_ring("wolf", level=10, xp_gained=100)
         hunting.record_kill_in_ring("wolf", level=10, xp_gained=0)
