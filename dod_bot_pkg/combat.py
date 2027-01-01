@@ -812,17 +812,17 @@ class CombatEngine:
         st = self.db.get_character_state()
         hp_cur = st.get("hp_cur")
         hp_max = st.get("hp_max")
-        if hp_cur is None or not hp_max or int(hp_max) <= 0:
-            return 1.0
-        return max(0.0, float(hp_cur) / float(hp_max))
+        if hp_cur is None or hp_max is None or int(hp_max) <= 0:
+            return 0.0
+        return max(0.0, min(1.0, float(hp_cur) / float(hp_max)))
 
     def current_resource_pct(self) -> float:
         st = self.db.get_character_state()
         res_cur = st.get("resource_cur")
         res_max = st.get("resource_max")
-        if res_cur is None or not res_max or int(res_max) <= 0:
-            return 1.0
-        return max(0.0, float(res_cur) / float(res_max))
+        if res_cur is None or res_max is None or int(res_max) <= 0:
+            return 0.0
+        return max(0.0, min(1.0, float(res_cur) / float(res_max)))
 
     def enemy_count(self) -> int:
         if self.active_fight is None:
@@ -882,7 +882,9 @@ class CombatEngine:
             if (raw_hp_max is not None and int(raw_hp_max) > 0)
             else None
         )
-        hp_pct: Optional[float] = self.current_hp_pct() if hp_max is not None else None
+        if st.get("hp_cur") is None or hp_max is None:
+            return True, "hp_telemetry_unknown"
+        hp_pct: Optional[float] = self.current_hp_pct()
 
         mob_name = self.active_fight.mob_name if self.active_fight else None
         area = (self.active_fight.area if self.active_fight else None) or st.get("room_area")
