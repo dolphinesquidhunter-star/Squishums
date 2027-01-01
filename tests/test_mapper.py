@@ -5,7 +5,7 @@ from pathlib import Path
 
 from dod_bot_pkg.command_gate import CommandGate
 from dod_bot_pkg.db import BotDatabase
-from dod_bot_pkg.mapper import WorldMapper, find_shortest_path
+from dod_bot_pkg.mapper import WorldMapper, find_shortest_path, parse_look_block
 
 
 class TestWorldMapper(unittest.TestCase):
@@ -17,6 +17,25 @@ class TestWorldMapper(unittest.TestCase):
     def tearDown(self) -> None:
         self.db.close()
         self.tmp.cleanup()
+
+    def test_falling_transition_parses_only_landing_room(self) -> None:
+        # Cartobot (3) strips the departure-room segment before parsing the
+        # room reached by a fall. Keep Squishums from assigning landing exits
+        # and occupants to the room we just left.
+        parsed = parse_look_block([
+            "Upper Ledge",
+            "A narrow ledge above a deep shaft.",
+            "[Exits: west down]",
+            "You're falling down...",
+            "Lower Chamber",
+            "You land on a pile of loose gravel.",
+            "[Exits: up east]",
+            "a cave rat is resting here.",
+        ], fallback_area="Test Caverns")
+
+        self.assertEqual(parsed.title, "Lower Chamber")
+        self.assertEqual([ex.direction for ex in parsed.exits], ["up", "east"])
+        self.assertEqual(parsed.mobs_seen, ["a cave rat is resting here."])
 
     def test_100_rooms_exploration_and_refused_move_blocked(self) -> None:
         # Linear world 1..100 connected east/west, plus a permanently blocked 'north' wall in room 1
