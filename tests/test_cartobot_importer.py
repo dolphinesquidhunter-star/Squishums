@@ -21,6 +21,7 @@ from dod_bot_pkg.cartobot_importer import (
     get_cartobot_avoid_advisory_for_vnum,
     get_cartobot_import_summary,
     import_cartobot_bundle,
+    parse_cartobot_python_source,
     query_imported_cartobot_knowledge,
     resolve_cartobot_bundle_path,
     split_bundle_sections,
@@ -75,6 +76,21 @@ class TestCartobotSourceBundleImporter(unittest.TestCase):
     def tearDown(self) -> None:
         self.db.close()
         self.tmp.cleanup()
+
+    def test_00_standalone_cartobot_python_source_is_parsed_without_execution(self) -> None:
+        source = (
+            "COIN_VALUE = {'cp': 1, 'sp': 10, 'ep': 50, 'gp': 100, 'pp': 500}\\n"
+            "class Bot:\\n"
+            "    def move(self, direction):\\n"
+            "        return direction\\n"
+        )
+        sections = parse_cartobot_python_source(source)
+        self.assertIn("cartobot/dodbot.py", sections)
+        self.assertEqual(sections["cartobot/dodbot.py"]["source_format"], "standalone_python")
+        self.assertEqual(sections["cartobot/dodbot.py"]["line_count"], 4)
+        facts = extract_dodbot_ast_facts(sections["cartobot/dodbot.py"]["content"])
+        self.assertEqual(facts["constants"]["COIN_VALUE"]["value"]["pp"], 500)
+        self.assertIn("Bot.move", facts["functions"])
 
     def test_01_bundle_section_splitting_and_ast_extraction(self) -> None:
         self.assertTrue(self.bundle_path.exists(), f"Bundle missing at {self.bundle_path}")
