@@ -998,7 +998,19 @@ class CatalogueManager:
         seller = occupants[0] if occupants else (title or f"UnknownShop_{room_key}")
         ledger[room_key] = now
         self.db.set_kv("catalogue_shop_probe_ledger", ledger)
-        result = await self.catalogue_shop(seller, room_key=room_key)
+        try:
+            result = await self.catalogue_shop(seller, room_key=room_key)
+        except FailedActionError as exc:
+            # A blocked/failed command is transient; retry after a short pause, not 30 minutes.
+            ledger[room_key] = now - max(0.0, float(retry_sec) - 60.0)
+            self.db.set_kv("catalogue_shop_probe_ledger", ledger)
+            return {
+                "attempted": True,
+                "found": False,
+                "room_key": room_key,
+                "count": 0,
+                "reason": f"probe_command_failed:{exc}",
+            }
         found = int(result.get("count") or 0) > 0
         return {
             "attempted": True,
