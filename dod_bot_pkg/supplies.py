@@ -192,6 +192,9 @@ SHOP_BUY_CONFIRM_RE = re.compile(
     r"\b(?:you\s+buy|you\s+now\s+have|hands\s+you|gives\s+you|you\s+receive)\b",
     re.IGNORECASE,
 )
+SHOP_PURCHASE_RESERVE_COPPER = 100  # Cartobot SHOP_RESERVE: retain food/ferry money.
+FLYING_SCROLL_RESERVE_COPPER = 10  # Cartobot FLY_RESERVE when acquiring the first two flight scrolls.
+
 SHOP_BUY_REFUSE_RE = re.compile(
     r"\b(?:can't\s+carry|cannot\s+carry|can't\s+afford|cannot\s+afford|"
     r"don't\s+have\s+enough\s+(?:money|gold|coins|copper|silver|platinum)|"
@@ -553,12 +556,28 @@ class SuppliesManager:
             eff_copper = gold * 100
         return eff_gold, eff_copper
 
-    def can_afford(self, price: Optional[int], currency: str = "gold") -> bool:
+    def shop_purchase_reserve(self, item: Optional[dict[str, Any]] = None) -> int:
+        """Preserve Cartobot's return/food reserve; keep only fare reserve for first flying scrolls."""
+        row = item or {}
+        name = str(row.get("item_name") or "")
+        key = str(row.get("item_key") or "")
+        if re.search(r"\bscroll\b.*\b(?:fly|flying)\b|\b(?:fly|flying)\b.*\bscroll\b", f"{key} {name}", re.IGNORECASE):
+            if int(row.get("count") or 0) < 2:
+                return FLYING_SCROLL_RESERVE_COPPER
+        return SHOP_PURCHASE_RESERVE_COPPER
+
+    def can_afford(
+        self,
+        price: Optional[int],
+        currency: str = "gold",
+        *,
+        reserve_copper: int = SHOP_PURCHASE_RESERVE_COPPER,
+    ) -> bool:
         if price is None or int(price) <= 0:
             return True
         need_copper = normalize_currency_to_copper(int(price), currency)
         _, eff_copper = self.effective_funds()
-        return eff_copper >= need_copper
+        return eff_copper >= need_copper + max(0, int(reserve_copper))
 
     def _get_verified_book(self, role: str) -> Optional[dict[str, Any]]:
         for r in self.db.get_all_consumables(include_empty=False, role=role):
@@ -2108,7 +2127,9 @@ class SuppliesManager:
             if c.get("source_type") == "shop" and c.get("source_room_key"):
                 price = int(c.get("price") or 0)
                 cur_unit = self._shop_currency_for_item(c)
-                if self.can_afford(price, cur_unit):
+                if self.can_afford(
+                    price, cur_unit, reserve_copper=self.shop_purchase_reserve(c)
+                ):
                     is_actionable = True
             elif c.get("source_type") in ("portal", "order_storage") and order_ok:
                 is_actionable = True
@@ -2223,7 +2244,9 @@ class SuppliesManager:
                     if hasattr(self.gate, "is_on_cooldown") and self.gate.is_on_cooldown(shop_key_cd):
                         continue
                     cur_unit = self._shop_currency_for_item(c)
-                    if c.get("price") is not None and not self.can_afford(int(c["price"]), cur_unit):
+                    if c.get("price") is not None and not self.can_afford(
+                        int(c["price"]), cur_unit, reserve_copper=self.shop_purchase_reserve(c)
+                    ):
                         continue
                     kw = c["keyword"]
                     try:
