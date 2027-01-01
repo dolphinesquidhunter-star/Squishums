@@ -372,3 +372,14 @@ The audit identifies 12 findings, including mandatory healing-reserve fall-throu
 These are code-inspected findings at the pinned SHA, not live-reproduced defects. Existing INT/T/MECH IDs remain unchanged; AUD IDs are cross-references only. Claude is the independent challenger; Hydrogen owns approved repairs and regression tests; ChatGPT reconciles and verifies acceptance. No production code or live gameplay was changed.
 
 - **2027-01-01:** Added pinned-main independent code audit and linked it from the master coordination record.
+
+
+## 17. Cartobot (3) source replacement — PR #68
+
+- **PR:** [#68 Replace legacy Cartobot sources with authoritative Cartobot (3)](https://github.com/dolphinesquidhunter-star/Squishums/pull/68)
+- **Branch:** `chatgpt/cartobot-source3-authoritative-20270101`
+- **Commit:** `6a43fca3c108e9dc5738c73ffafc0c947c4c9575`
+- **Authoritative archive:** root `cartobot-src (3).zip`, Git blob `9026a82204a4a85fb9b59ad85bef33e1512c68e0`, SHA-256 `23fa681d32e48bf683243a11c573c7abf35ce71676510c53c0703381f0c93fee`.
+- **Replacement scope:** PR deletes the Cartobot (1) archives, extracted legacy `cartobot/` source files and old embedded text bundle; it preserves world/site capture data, Squishums importer/web modules and the screenshot workflow. Importer resolution is changed to require Cartobot (3), and its test is updated to parse the ZIP.
+- **Current status:** PR open and GitHub reports it mergeable/clean. The repository currently has no Python test CI workflow; no checks were triggered for this PR. I did not merge it or claim the importer suite passes. Hydrogen's implementation/test ownership applies: run the focused importer tests and broader relevant suite on this exact SHA, then Claude independently reviews the result. Merge only after the test evidence is available.
+- **2027-01-01:** Created PR #68 to replace legacy Cartobot sources with the exact upstream Cartobot (3) archive.
