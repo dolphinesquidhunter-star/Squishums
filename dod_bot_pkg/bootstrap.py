@@ -112,6 +112,19 @@ def detect_weapon_type(weapon_name: str, extra_text: str = "") -> Optional[str]:
     return None
 
 
+# Side rooms of the starter Academy and the single step each takes toward the
+# hub (#1716 Underground Hideout), then from the hub to the chest room. Source:
+# knowledge/cartobot/site-capture/2026-12-28/data/vnums.jsonl. A step is taken
+# only when vnum AND title match the current room AND the live room shows the exit.
+ACADEMY_APPROACH_STEPS: dict[int, tuple[str, str]] = {
+    1713: ("hidden tunnel", "down"),
+    1715: ("newbie message board room", "north"),
+    1716: ("underground hideout", "northeast"),
+    1717: ("the reading room", "up"),
+    1729: ("training room", "east"),
+}
+
+
 class BootstrapManager:
     """Resumable SQLite-checkpointed starter bootstrap pipeline."""
 
@@ -180,7 +193,7 @@ class BootstrapManager:
         area_low = str(st.get("room_area") or "").strip().lower()
         if "hilorex" in area_low:
             return True
-        if vnum is not None and int(vnum) in (1729, 1730, 1731, 1732):
+        if vnum is not None and int(vnum) in (1730, 1731, 1732, *ACADEMY_APPROACH_STEPS):
             return True
         if (
             self.is_magical_room_match(title, text)
@@ -361,6 +374,8 @@ class BootstrapManager:
         has_wield = any(str(g.get("slot") or "").lower() == "wield" for g in self.db.get_equipped_gear())
         has_chest_or_gear = self._has_baseline_gear() or bool(self.db.get_kv("starter_chest_empty_verified"))
 
+        self._reopen_route_if_moved(has_chest_or_gear)
+
         for name in self.ORDERED_STEPS:
             row = self.db.get_bootstrap_step(name)
             if row is None:
@@ -377,14 +392,55 @@ class BootstrapManager:
                     continue
                 if name in ("route_to_chest", "starter_chest") and has_chest_or_gear:
                     continue
-                if name in ("move_to_smithy", "starter_smithy") and has_wield:
-                    continue
-                return name
+                # A skipped step is not re-run in place: returning it again would
+                # repeat the same skip on every tick. finalize records it as blocked.
+                continue
             if st_val == "failed":
                 # Allow finalize to record blocked status rather than returning None on unmet failures
                 continue
             return name
         return None
+
+    def _reopen_route_if_moved(self, has_chest_or_gear: bool) -> None:
+        """Retry a failed chest route once the character is somewhere else."""
+        if has_chest_or_gear:
+            return
+        row = self.db.get_bootstrap_step("route_to_chest")
+        if not row or str(row.get("status") or "").lower() != "failed":
+            return
+        room_key = self.db.get_character_state().get("room_key")
+        if not room_key or room_key == self.db.get_kv("bootstrap_route_failed_room"):
+            return
+        self.db.conn.execute(
+            "DELETE FROM bootstrap_steps WHERE step_name IN "
+            "('route_to_chest', 'starter_chest', 'move_to_smithy', 'starter_smithy', 'finalize')"
+        )
+        self.db.conn.commit()
+        self.db.set_kv("bootstrap_done", False)
+
+    async def _approach_chest_room(
+        self, title: str, text: str, exits: set[str], lines: list[str]
+    ) -> tuple[str, str, set[str], Optional[str], list[str]]:
+        """Walk from a known Academy side room to the chest room, one verified step at a time."""
+        r_key = self.db.get_character_state().get("room_key")
+        visited: set[int] = set()
+        while not self.is_chest_room_match(title, text, exits):
+            vnum = self.db.get_character_state().get("room_vnum")
+            step = ACADEMY_APPROACH_STEPS.get(int(vnum)) if vnum is not None else None
+            if step is None or int(vnum) in visited:
+                break
+            expected_title, direction = step
+            if title.strip().lower() != expected_title or direction not in self._normalize_exits(exits):
+                break
+            visited.add(int(vnum))
+            ok, moved = await self._move_and_capture(direction)
+            if not ok:
+                break
+            if not moved:
+                moved = await self._look_room_lines()
+            lines = moved
+            r_key, title, text, exits = self._current_room_info(moved)
+        return title, text, exits, r_key, lines
 
     # ------------------------------------------------------------------
     # Room Text/Exit Validators (NEVER identify Chest/Smithy by vnum alone)
@@ -548,6 +604,10 @@ class BootstrapManager:
             return []
 
     def _effective_step_timeout(self, step: str) -> float:
+        if step == "starter_chest" and self.step_timeout_sec >= 10.0:
+            # 13 starter items, each needing GET and WEAR at a 2s command interval,
+            # take well over the 45s default.
+            return max(self.step_timeout_sec, 180.0)
         if step == "starter_smithy" and self.step_timeout_sec >= 10.0:
             # Gurg allows up to 2 retries >= 30s apart (>60s elapsed); avoid false 45s timeout
             return max(self.step_timeout_sec, 100.0)
@@ -568,6 +628,10 @@ class BootstrapManager:
         try:
             coro = self._dispatch_step(step)
             result = await asyncio.wait_for(coro, timeout=eff_timeout)
+            if step == "route_to_chest" and result.get("status") == "failed":
+                self.db.set_kv(
+                    "bootstrap_route_failed_room", self.db.get_character_state().get("room_key")
+                )
             return result
         except asyncio.TimeoutError:
             reason = f"step_timeout:{eff_timeout}s"
@@ -678,6 +742,9 @@ class BootstrapManager:
         collected_replies: list[str] = []
         if lines:
             collected_replies.append("\n".join(lines))
+
+        if not self.is_smithy_room_match(title, text, exits):
+            title, text, exits, r_key, lines = await self._approach_chest_room(title, text, exits, lines)
 
         if self.is_smithy_room_match(title, text, exits):
             if "southwest" not in exits:
