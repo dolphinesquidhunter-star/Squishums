@@ -2758,9 +2758,13 @@ class CombatEngine:
                         lvl_now = int(self.db.get_character_state().get("level") or 1)
                         self.db.record_mob_zero_xp(self.active_fight.mob_name, lvl_now)
                     self._record_fight_event(self.active_fight, evt, post_kill_override=True)
-                    self.active_fight.xp_gained = xp
+                    # SMAUG awards XP per killed mob, including while an add phase is
+                    # still active. Accumulate it and only close the encounter after
+                    # the tracked enemy set has actually been cleared.
+                    self.active_fight.xp_gained += xp
                     self.active_fight.xp_observed = True
-                    self._finalize_fight("victory")
+                    if self.active_fight.kill_seen or not self.active_fight.enemies:
+                        self._finalize_fight("victory")
                 else:
                     self.catalogue.flush_pending_kill()
                 emitted.append({"kind": evt.kind, "xp": xp})

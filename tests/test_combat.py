@@ -436,5 +436,31 @@ class TestCombatEngine(unittest.TestCase):
         self.assertIn("low_hp:", str(reason_ok))
 
 
+    def test_xp_for_first_kill_does_not_finalize_multi_enemy_fight(self) -> None:
+        gate = CommandGate(self.db, lambda c: asyncio.sleep(0, result=[]), clock=self.clock)
+        surv = SurvivalPlanner(self.db, gate, clock=self.clock)
+        engine = CombatEngine(self.db, gate, surv, clock=self.clock)
+
+        fight = engine._ensure_fight("a big eel")
+        engine._add_enemy(fight, "a giant kraken")
+        engine.feed_line("a big eel is DEAD!!")
+        engine.feed_line("You receive 150 experience points.")
+
+        self.assertIs(engine.active_fight, fight)
+        self.assertFalse(fight.kill_seen)
+        self.assertEqual(fight.xp_gained, 150)
+        self.assertEqual(fight.enemies, {"a giant kraken"})
+
+        engine.feed_line("a giant kraken is DEAD!!")
+        engine.feed_line("You receive 75 experience points.")
+
+        self.assertIsNone(engine.active_fight)
+        logs = self.db.get_combat_logs()
+        self.assertTrue(logs)
+        self.assertEqual(logs[-1]["result"], "victory")
+        self.assertEqual(logs[-1]["xp_gained"], 225)
+
+
+
 if __name__ == "__main__":
     unittest.main()
