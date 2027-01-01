@@ -4547,6 +4547,7 @@ class BotDatabase:
         "last_killed_mob",
         "last_fled_mob",
         "killtrack_fifo_ring",
+        "mob_zero_xp_levels",
         "flee_avoid_mobs",
         "mob_consider_ts",
         "variety_cycle_recommended_for",
