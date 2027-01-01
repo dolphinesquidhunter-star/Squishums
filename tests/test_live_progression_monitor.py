@@ -211,19 +211,21 @@ class ProgressMonitorTests(unittest.TestCase):
             {"command": "inventory", "response_excerpt": "a steel longsword"},
             {"command": "wield longsword", "response_excerpt": "You wield a steel longsword."},
             {"command": "equipment", "response_excerpt": "<wielded> a steel longsword"},
-            {"command": "southwest", "response_excerpt": "Plain Underground Room, before the Smithy"},
-            {"command": "southwest", "response_excerpt": "Avatar of Hilorex"},
-            {"command": "north", "response_excerpt": "Outer Courtyard"},
-            {"command": "west", "response_excerpt": "Northern Outer Courtyard - West Wing. An orc thief is sneaking around here."},
-            {"command": "consider thief", "response_excerpt": "The orc thief is an easy match."},
-            {"command": "kill thief", "response_excerpt": "The orc thief is DEAD!!"},
+            {"command": "southwest", "response_excerpt": "A Plain Underground Room, before the Smithy"},
+            {"command": "southwest", "response_excerpt": "Underground Hideout (#1716)"},
+            {"command": "up", "response_excerpt": "Hidden Tunnel (#1713)"},
+            {"command": "west", "response_excerpt": "Southeast Outer Courtyard (#1605)"},
+            {"command": "consider hobgoblin", "response_excerpt": "The hobgoblin looks like an easy match."},
+            {"command": "kill hobgoblin", "response_excerpt": "The hobgoblin is DEAD!!"},
         ]
         result = evaluate_level5_acceptance(
             target_level_verified=True,
             return_to_avatar_step={
                 "status": "done",
                 "detail_json": json.dumps({
-                    "title": "Avatar of Hilorex",
+                    "title": "Underground Hideout",
+                    "room_vnum": 1716,
+                    "avatar_confirmed": True,
                     "path": ["southwest", "southwest"],
                 }),
             },

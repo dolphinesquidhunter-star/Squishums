@@ -789,7 +789,7 @@ class TaskPlanner:
         player_state: dict[str, Any],
         knowledge_context: dict[str, Any],
     ) -> Optional[PlannedTask]:
-        """Route low-level characters through the verified starter chest/smithy rooms."""
+        """Route incomplete starter gear using the unified local + Cartobot map."""
         try:
             level = int(player_state.get("level") or 0)
             room_vnum = int(player_state.get("room_vnum") or 0)
@@ -798,44 +798,64 @@ class TaskPlanner:
         if not (1 <= level <= 5) or self.mapper is None:
             return None
         area = str(player_state.get("room_area") or "").strip().lower()
-        if not (area.startswith("hobgoblin keep") or room_vnum in (1730, 1731, 1732)):
+        if area != "hobgoblin keep" or room_vnum not in (1715, 1716, 1729, 1730, 1731, 1732):
             return None
         start_key = str(player_state.get("room_key") or "").strip()
         if not start_key:
             return None
 
+        weapon_slots = {"wield", "wielded", "main_hand", "weapon", "dual_wield"}
+        non_armor_slots = weapon_slots | {"light"}
+        equipped = self.db.get_equipped_gear()
+        has_weapon = any(
+            str(row.get("slot") or "").strip().lower() in weapon_slots for row in equipped
+        )
+        armor_slots = {
+            str(row.get("slot") or "").strip().lower()
+            for row in equipped
+            if str(row.get("slot") or "").strip().lower() not in non_armor_slots
+        }
+        has_starter_armor = len(armor_slots) >= 2
         chest_processed = bool(
             self.db.get_kv("starter_chest_processed")
-            or self.db.get_kv("starter_chest_empty_verified")  # legacy state compatibility
-        )
-        has_weapon = bool(
-            self.db.get_equipped_gear("wield")
-            or self.db.get_equipped_gear("dual_wield")
+            or self.db.get_kv("starter_chest_empty_verified")
+            or has_starter_armor
         )
         if not chest_processed:
-            goal_vnum = 1731
-            goal_name = "starter chest"
+            goal_vnum, goal_name = 1731, "starter chest"
         elif not has_weapon:
-            goal_vnum = 1732
-            goal_name = "Gurg's smithy"
+            goal_vnum, goal_name = 1732, "Gurg's Smithy"
         else:
             return None
         if room_vnum == goal_vnum:
             return None
 
-        row = self.db.conn.execute(
-            """
-            SELECT room_key
-            FROM rooms
-            WHERE vnum = ? AND LOWER(area) LIKE 'hobgoblin keep%'
-            ORDER BY dangerous ASC, room_key ASC
-            LIMIT 1
-            """,
-            (goal_vnum,),
-        ).fetchone()
-        if row is None:
-            return None
-        goal_key = str(row["room_key"] or "").strip()
+        try:
+            _, room_meta = self.db.get_unified_adjacency(
+                include_cartobot=True,
+                include_unverified=True,
+            )
+        except Exception:
+            room_meta = {}
+        candidates = [
+            (str(key), meta) for key, meta in room_meta.items()
+            if int(meta.get("vnum") or 0) == goal_vnum
+        ]
+        candidates.sort(
+            key=lambda item: (
+                bool(item[1].get("is_virtual_cartobot")),
+                not bool(item[1].get("visited")),
+                item[0],
+            )
+        )
+        goal_key = candidates[0][0] if candidates else None
+        if not goal_key:
+            row = self.db.conn.execute(
+                "SELECT name, area FROM cartobot_rooms WHERE vnum = ? LIMIT 1",
+                (goal_vnum,),
+            ).fetchone()
+            if row:
+                goal_key = f"{goal_vnum}::{row['name']}::{row['area']}"
         if not goal_key or goal_key == start_key:
             return None
 
@@ -1062,9 +1082,33 @@ class TaskPlanner:
         if starter_route is not None:
             return starter_route
 
+        # In the starter Keep, do the first safe hunts before optional practice
+        # once the character already has a real weapon and starter armor.
+        try:
+            early_level = int(player_state.get("level") or 0)
+        except (TypeError, ValueError):
+            early_level = 0
+        early_area = str(player_state.get("room_area") or "").strip().lower()
+        equipped_slots = {
+            str(row.get("slot") or "").strip().lower()
+            for row in self.db.get_equipped_gear()
+        }
+        early_weapon = bool(
+            equipped_slots & {"wield", "wielded", "main_hand", "weapon", "dual_wield"}
+        )
+        early_armor = equipped_slots - {
+            "wield", "wielded", "main_hand", "weapon", "dual_wield", "light"
+        }
+        prioritize_starter_hunting = (
+            1 <= early_level <= 5
+            and early_area == "hobgoblin keep"
+            and early_weapon
+            and len(early_armor) >= 2
+        )
+
         # 3. TRAINING (unlocked untrained skills or available stat train_points)
         pts = player_state.get("practice_points")
-        if (pts is None or int(pts) > 0) and not (
+        if not prioritize_starter_hunting and (pts is None or int(pts) > 0) and not (
             hasattr(self.skills, "is_skill_training_backed_off")
             and self.skills.is_skill_training_backed_off()
         ):
@@ -1092,7 +1136,7 @@ class TaskPlanner:
                     },
                 )
         train_pts = int(player_state.get("train_points") or 0)
-        if train_pts > 0 and not (
+        if not prioritize_starter_hunting and train_pts > 0 and not (
             hasattr(self.skills, "is_stat_training_backed_off")
             and self.skills.is_stat_training_backed_off()
         ):
@@ -1597,7 +1641,7 @@ class TaskPlanner:
         local_starter_area = (
             current_area_low.startswith("academy of hilorex")
             or current_area_low.startswith("hobgoblin keep")
-            or current_vnum in (1729, 1730, 1731, 1732)
+            or current_vnum in (1713, 1715, 1716, 1605, 1729, 1730, 1731, 1732)
         )
         if self.hunting is not None and 1 <= level <= 5 and local_starter_area:
             local_mobs = self.hunting._mobs_in_current_room(player_state)

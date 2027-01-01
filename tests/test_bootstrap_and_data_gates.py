@@ -71,6 +71,73 @@ class TestBootstrapAndDataGates(unittest.TestCase):
     def _clock(self) -> float:
         return self.clock_now[0]
 
+    def test_real_keep_start_with_armor_but_no_weapon_still_runs_bootstrap(self) -> None:
+        room = self.db.upsert_room(
+            1715,
+            "Newbie Message Board Room",
+            "Hobgoblin Keep",
+            description="A large sign hangs on the west wall.",
+            exits_raw="Exits: north",
+            visited=True,
+        )
+        self.db.update_character_vitals(
+            char_name="Testi",
+            class_name="Angel",
+            level=2,
+            hp_cur=38,
+            hp_max=38,
+            resource_type="mana",
+            resource_cur=106,
+            resource_max=106,
+            mv_cur=210,
+            mv_max=210,
+            room_key=room,
+            room_vnum=1715,
+            room_title="Newbie Message Board Room",
+            room_area="Hobgoblin Keep",
+        )
+        for slot, item in (
+            ("body", "an iron breastplate"),
+            ("legs", "leather leggings"),
+            ("hands", "a pair of leather gloves"),
+            ("head", "a plain basinet"),
+            ("feet", "a pair of soft leather boots"),
+            ("neck", "a medallion of defense"),
+        ):
+            self.db.upsert_equipped_gear(
+                slot=slot,
+                item_key=None,
+                item_name=item,
+                keyword=item.split()[-1],
+                score=0.0,
+            )
+
+        async def fake_transport(command: str) -> list[str]:
+            if command == "look":
+                return ["Newbie Message Board Room", "A large sign hangs on the west wall.", "Exits: north"]
+            return ["Ok."]
+
+        gate = CommandGate(self.db, fake_transport, clock=self._clock)
+        survival = SurvivalPlanner(self.db, gate, clock=self._clock)
+        skills = SkillsManager(self.db, gate, survival)
+        catalogue = CatalogueManager(self.db, gate, clock=self._clock)
+        equipment = EquipmentManager(self.db, gate, survival, catalogue=catalogue)
+        mapper = WorldMapper(self.db, gate, clock=self._clock)
+        boot = BootstrapManager(
+            self.db, gate, mapper, equipment, skills, survival,
+            clock=self._clock, report_path=self.report_path,
+        )
+
+        state = self.db.get_character_state()
+        self.assertTrue(boot._has_starter_armor())
+        self.assertFalse(boot._has_wielded_weapon())
+        self.assertTrue(boot.is_in_or_near_hilorex(state))
+        self.assertTrue(
+            boot.should_run(state),
+            "armor-only starter equipment must not bypass Gurg's weapon request",
+        )
+        self.assertEqual(boot.next_pending_step(), "starter_guide")
+
     def test_help_start_fact_extraction_and_hilorex_say_no_login_capture(self) -> None:
         facts = parse_help_start_facts(HELP_START_SAMPLE)
         self.assertEqual(facts["smithy_phrase"], "say I need a weapon")

@@ -202,77 +202,70 @@ def evaluate_level5_acceptance(
     kill_count_delta: int,
     kill_xp_delta: int,
 ) -> dict[str, Any]:
-    """Require the requested starter route and a real kill/XP delta before PASS."""
-    normalized = [
+    """Require weapon, SW/SW return to #1716, up/west route, kill and XP."""
+    rows = [
         {
-            "index": index,
+            "index": i,
             "command": str(row.get("command") or "").strip().lower(),
-            "outcome": str(row.get("outcome") or "").strip().lower(),
             "response": str(row.get("response_excerpt") or "").lower(),
         }
-        for index, row in enumerate(commands)
+        for i, row in enumerate(commands)
     ]
 
     def find_after(start: int, predicate: Any) -> int | None:
-        for row in normalized:
-            if row["index"] > start and predicate(row):
-                return int(row["index"])
-        return None
+        return next((int(row["index"]) for row in rows if row["index"] > start and predicate(row)), None)
 
     request_idx = next(
-        (r["index"] for r in normalized if r["command"] in ("say i need a weapon", 'say "i need a weapon"')),
+        (row["index"] for row in rows if row["command"] in ("say i need a weapon", 'say "i need a weapon"')),
         None,
     )
-    wield_idx = (
-        find_after(request_idx, lambda r: r["command"].startswith("wield "))
-        if request_idx is not None else None
-    )
-    southwest_indices = (
-        [r["index"] for r in normalized if r["index"] > wield_idx and r["command"] in ("southwest", "sw")]
-        if wield_idx is not None else []
-    )
+    wield_idx = find_after(request_idx, lambda row: row["command"].startswith("wield ")) if request_idx is not None else None
+    southwest_indices = [
+        row["index"] for row in rows
+        if wield_idx is not None and row["index"] > wield_idx and row["command"] in ("southwest", "sw")
+    ]
     return_step = return_to_avatar_step or {}
     try:
         return_detail = json.loads(return_step.get("detail_json") or "{}")
     except Exception:
         return_detail = {}
+    return_title = str(return_detail.get("title") or "").lower()
     return_path = [str(x).strip().lower() for x in (return_detail.get("path") or [])]
-    avatar_confirmed = (
+    hideout_confirmed = (
         str(return_step.get("status") or "").lower() == "done"
-        and "avatar of hilorex" in str(return_detail.get("title") or return_step.get("reply_text") or "").lower()
-        and sum(1 for x in return_path if x in ("southwest", "sw")) >= 2
+        and (
+            bool(return_detail.get("avatar_confirmed"))
+            or int(return_detail.get("room_vnum") or 0) == 1716
+            or "underground hideout" in return_title
+        )
+        and len([x for x in return_path if x in ("southwest", "sw")]) >= 2
         and len(southwest_indices) >= 2
     )
-    last_backtrack_idx = southwest_indices[-1] if len(southwest_indices) >= 2 else -1
-    up_idx = find_after(last_backtrack_idx, lambda r: r["command"] in ("north", "up", "u"))
-    west_idx = find_after(up_idx, lambda r: r["command"] in ("west", "w")) if up_idx is not None else None
-    kill_idx = (
-        find_after(west_idx, lambda r: r["command"].startswith("kill "))
-        if west_idx is not None else None
-    )
-    north_response = normalized[up_idx]["response"] if up_idx is not None else ""
-    west_response = normalized[west_idx]["response"] if west_idx is not None else ""
-    north_room_confirmed = any(x in north_response for x in ("courtyard", "outer"))
-    west_room_confirmed = any(x in west_response for x in ("west wing", "west courtyard", "western"))
-    west_mob_seen = any(
-        x in west_response
-        for x in ("orc thief", "hobgoblin", "goblin", "is sneaking", "is standing", "stands here", "is here")
-    )
-    slot_names = {str(x.get("slot") or "").strip().lower() for x in equipped_gear}
-    weapon_wielded = bool(slot_names & {"wield", "wielded", "main_hand", "weapon", "dual_wield"})
+    last_southwest = southwest_indices[-1] if len(southwest_indices) >= 2 else -1
+    up_idx = find_after(last_southwest, lambda row: row["command"] in ("up", "u"))
+    west_idx = find_after(up_idx, lambda row: row["command"] in ("west", "w")) if up_idx is not None else None
+    consider_idx = find_after(west_idx, lambda row: row["command"].startswith("consider ")) if west_idx is not None else None
+    kill_idx = find_after(west_idx, lambda row: row["command"].startswith("kill ")) if west_idx is not None else None
+    up_response = rows[up_idx]["response"] if up_idx is not None else ""
+    west_response = rows[west_idx]["response"] if west_idx is not None else ""
+    tunnel_ok = "hidden tunnel" in up_response or "1713" in up_response
+    courtyard_ok = "southeast outer courtyard" in west_response or "1605" in west_response
+    slots = {str(x.get("slot") or "").strip().lower() for x in equipped_gear}
+    weapon_wielded = bool(slots & {"wield", "wielded", "main_hand", "weapon", "dual_wield"})
     armor_slots = sorted(
-        x for x in slot_names
-        if x not in {"wield", "wielded", "main_hand", "weapon", "dual_wield", "light"}
+        slot for slot in slots
+        if slot not in {"wield", "wielded", "main_hand", "weapon", "dual_wield", "light"}
     )
     checks = {
         "weapon_request_seen": request_idx is not None,
         "weapon_wield_command_after_request": wield_idx is not None,
         "weapon_verified_in_wield_slot": weapon_wielded,
         "starter_armor_verified": len(armor_slots) >= 2,
-        "southwest_southwest_return_to_avatar": avatar_confirmed,
-        "upward_exit_after_avatar": up_idx is not None and north_room_confirmed,
-        "westward_mob_area_confirmed": west_idx is not None and west_room_confirmed and west_mob_seen,
-        "kill_after_westward_entry": kill_idx is not None and int(kill_count_delta) > 0,
+        "southwest_southwest_return_to_hideout_1716": hideout_confirmed,
+        "up_to_hidden_tunnel_1713": up_idx is not None and tunnel_ok,
+        "west_to_southeast_courtyard_1605": west_idx is not None and courtyard_ok,
+        "mob_considered_after_route": consider_idx is not None,
+        "kill_after_route": kill_idx is not None and int(kill_count_delta) > 0,
         "positive_kill_xp": int(kill_xp_delta) > 0,
         "server_score_confirms_level_5": bool(target_level_verified),
     }
@@ -285,16 +278,18 @@ def evaluate_level5_acceptance(
             "weapon_request": request_idx,
             "wield": wield_idx,
             "southwest_moves": southwest_indices,
-            "avatar_upward_exit": up_idx,
+            "hideout_up": up_idx,
             "west": west_idx,
-            "first_kill_after_west": kill_idx,
+            "consider": consider_idx,
+            "kill": kill_idx,
         },
         "return_to_avatar": {
             "status": return_step.get("status"),
-            "title": return_detail.get("title"),
+            "title": return_title,
+            "room_vnum": return_detail.get("room_vnum"),
             "path": return_path,
         },
-        "equipped_slots": sorted(slot_names),
+        "equipped_slots": sorted(slots),
         "armor_slots": armor_slots,
         "kill_count_delta": int(kill_count_delta),
         "kill_xp_delta": int(kill_xp_delta),
@@ -424,7 +419,7 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
 
         # Read-only commands only: no movement, combat, purchases, or character changes.
         inspection = await session.inspect_world(
-            commands=("score", "look", "where", "quests", "exits", "affected", "commands", "areas", "inventory", "equipment", "worth", "time", "weather", "slist", "statreport", "who", "balance", "group", "deities"),
+            commands=("score", "look", "where", "exits", "inventory", "equipment"),
             index_after=False,
         )
         report["inspection"] = [
@@ -661,21 +656,37 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
                 "failed_checks": ["server_score_did_not_confirm_level_5"],
             }
         if level_target_verified and report["level5_acceptance"].get("passed"):
-            print("LIVE_TEST: level five and complete starter route verified; beginning deferred HLIST crawl", flush=True)
-            try:
-                help_crawl = await session.run_hlist_crawl(
-                    max_level=115,
-                    refresh_hlist=True,
-                    max_fetches=None,
-                )
-                report["help_crawl"] = help_crawl
-                report["knowledge_readiness_after_crawl"] = brain.inspect_persistent_knowledge()
-                report["world_intelligence_after_crawl"] = brain.world_intel.get_summary()
-            except Exception as crawl_exc:
+            readiness = report.get("knowledge_readiness_before_live") or {}
+            counts = readiness.get("counts") or {}
+            help_topics_count = int(counts.get("help_topics") or 0)
+            manifest_count = int(counts.get("hlist_manifest") or 0)
+            if manifest_count > 0 and help_topics_count >= manifest_count:
                 report["help_crawl"] = {
-                    "is_complete": False,
-                    "error": f"{type(crawl_exc).__name__}: {str(crawl_exc)[:500]}",
+                    "is_complete": True,
+                    "skipped": True,
+                    "reason": "static_hlist_corpus_already_complete",
+                    "help_topics": help_topics_count,
+                    "hlist_manifest": manifest_count,
                 }
+                report["knowledge_readiness_after_crawl"] = readiness
+                report["world_intelligence_after_crawl"] = brain.world_intel.get_summary()
+                print("LIVE_TEST: HLIST refresh skipped; complete static corpus already loaded", flush=True)
+            else:
+                print("LIVE_TEST: level five accepted; refreshing incomplete HLIST corpus", flush=True)
+                try:
+                    help_crawl = await session.run_hlist_crawl(
+                        max_level=115,
+                        refresh_hlist=True,
+                        max_fetches=None,
+                    )
+                    report["help_crawl"] = help_crawl
+                    report["knowledge_readiness_after_crawl"] = brain.inspect_persistent_knowledge()
+                    report["world_intelligence_after_crawl"] = brain.world_intel.get_summary()
+                except Exception as crawl_exc:
+                    report["help_crawl"] = {
+                        "is_complete": False,
+                        "error": f"{type(crawl_exc).__name__}: {str(crawl_exc)[:500]}",
+                    }
         else:
             help_crawl = {
                 "is_complete": False,
