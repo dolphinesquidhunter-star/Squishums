@@ -10,7 +10,7 @@ on:
       - "tests/test_mapper.py"
       - "tests/test_cartobot_assimilation.py"
       - "tests/test_combat.py"
-            test_catalogue.py \
+      - "tests/test_catalogue.py"
       - "tests/test_survival.py"
       - ".github/workflows/cartobot-behavior-bridge-tests.yml"
 
@@ -32,7 +32,7 @@ jobs:
             test_mapper.py \
             test_cartobot_assimilation.py \
             test_combat.py \
-            test_catalogue.py \\
+            test_catalogue.py \
             test_survival.py; do
             echo "=== $test_file ==="
             python -m unittest discover -s tests -p "$test_file" -v
