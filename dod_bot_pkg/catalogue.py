@@ -968,6 +968,11 @@ class CatalogueManager:
         previous = scan_state.get(room_key) or {}
         now = time.time()
         was_shop = bool(previous.get("is_shop"))
+        if not previous:
+            known_shop = self.db.conn.execute(
+                "SELECT 1 FROM shops WHERE room_key = ? LIMIT 1", (room_key,)
+            ).fetchone()
+            was_shop = bool(known_shop)
         try:
             last_attempt = float(previous.get("last_attempt") or 0.0)
         except (TypeError, ValueError):
@@ -989,7 +994,9 @@ class CatalogueManager:
         self.db.set_kv("catalogue_shop_scan_state", scan_state)
 
         result = await self.catalogue_shop(shopkeeper, room_key=room_key)
-        is_shop = int(result.get("count") or 0) > 0
+        # Once a room is known to be a shop, an empty/temporarily sold-out
+        # list must not demote it to an ordinary room.
+        is_shop = was_shop or int(result.get("count") or 0) > 0
         scan_state[room_key] = {"last_attempt": now, "is_shop": is_shop}
         self.db.set_kv("catalogue_shop_scan_state", scan_state)
         return {"attempted": True, "shopkeeper": shopkeeper, **result}
