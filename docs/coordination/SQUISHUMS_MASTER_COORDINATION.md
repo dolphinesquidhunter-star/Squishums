@@ -307,3 +307,14 @@ Cross-review must state **AGREE**, **DISAGREE**, or **PARTIAL** for each materia
 ## Change log
 
 - **2027-01-01:** Initial coordination baseline created from COORD-001, Hydrogen's Interim Engineering Report, COORD-003, and ChatGPT's synthesis available in the coordination conversation. Claude COORD-002 and Hydrogen's mechanics audit are explicitly marked pending/unconfirmed. No production code, DB, or default-branch changes are included in this document.
+
+
+## 12. Companion operating charter
+
+The detailed role allocation, evidence-qualified strengths, responsibility boundaries, work-allocation matrix, cross-review rules, ChatGPT's recommended next steps, and guidance for the project director are maintained in the companion document:
+
+- [AI Responsibilities and ChatGPT Next Steps](AI_RESPONSIBILITIES_AND_CHATGPT_NEXT_STEPS.md)
+
+The companion charter is part of this coordination baseline. If role ownership changes, update the charter and record the decision here. The project director retains final authority; all strength claims remain subject to periodic reassessment against actual results.
+
+- **2027-01-01:** Added the companion AI responsibility charter and ChatGPT next-step plan on the coordination branch. No production code, database, or live gameplay was changed.
