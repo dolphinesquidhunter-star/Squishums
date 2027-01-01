@@ -956,27 +956,6 @@ class TestSupervisorAndHunting(unittest.TestCase):
         self.assertGreaterEqual(float(evts[0]["ts"]), 1_000_000_000.0)
 
 
-def BootstrapManager_for_test(db, gate, mapper, eq, skills, surv, clock, tmp_dir, sleep_fn=None):
-    from dod_bot_pkg.bootstrap import BootstrapManager
-
-    async def _fast_sleep(dur: float) -> None:
-        if hasattr(clock, "advance"):
-            clock.advance(dur)
-
-    return BootstrapManager(
-        db,
-        gate,
-        mapper,
-        eq,
-        skills,
-        surv,
-        clock=clock,
-        sleep_fn=sleep_fn or _fast_sleep,
-        report_path=str(Path(tmp_dir) / "bootstrap_report.txt"),
-    )
-
-
-
     def test_cartobot_consider_kill_level_blocks_marginal_target_until_level_up(self) -> None:
         room_key = self.db.upsert_room(
             1600, "Keep Entry Hall", "Hobgoblin Keep", visited=True
@@ -1029,6 +1008,27 @@ def BootstrapManager_for_test(db, gate, mapper, eq, skills, surv, clock, tmp_dir
         self.assertTrue(any(command.startswith("consider ") for command in sent))
         mob = self.db.get_mob("forest brute")
         self.assertEqual(mob["considered_player_level"], 6)
+
+
+def BootstrapManager_for_test(db, gate, mapper, eq, skills, surv, clock, tmp_dir, sleep_fn=None):
+    from dod_bot_pkg.bootstrap import BootstrapManager
+
+    async def _fast_sleep(dur: float) -> None:
+        if hasattr(clock, "advance"):
+            clock.advance(dur)
+
+    return BootstrapManager(
+        db,
+        gate,
+        mapper,
+        eq,
+        skills,
+        surv,
+        clock=clock,
+        sleep_fn=sleep_fn or _fast_sleep,
+        report_path=str(Path(tmp_dir) / "bootstrap_report.txt"),
+    )
+
 
 
 if __name__ == "__main__":
