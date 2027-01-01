@@ -48,6 +48,7 @@ jobs:
             test_gear_bank_survival_upgrades.py \
             test_orchestrator.py \
             test_bosses.py \
+            test_supervisor_and_hunting.py \
             test_brain.py \
             test_repository_knowledge.py; do
             echo "=== $test_file ==="
