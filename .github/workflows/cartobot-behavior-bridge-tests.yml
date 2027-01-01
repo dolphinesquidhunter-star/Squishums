@@ -12,7 +12,7 @@ on:
       - "tests/test_combat.py"
       - "tests/test_catalogue.py"
       - "tests/test_survival.py"
-      - "tests/test_gear_bank_survival_upgrades.py"
+            test_gear_bank_survival_upgrades.py \
       - "tests/test_orchestrator.py"
       - ".github/workflows/cartobot-behavior-bridge-tests.yml"
 
