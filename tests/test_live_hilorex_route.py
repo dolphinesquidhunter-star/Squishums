@@ -95,7 +95,7 @@ class LiveHilorexRouteTests(unittest.TestCase):
         gate = CommandGate(self.db, transport, clock=self._clock)
         survival = SurvivalPlanner(self.db, gate, clock=self._clock)
         skills = SkillsManager(self.db, gate, survival)
-        catalogue = CatalogueManager(self.db, gate, clock=self._clock)
+        catalogue = CatalogueManager(self.db, gate, survival, clock=self._clock)
         equipment = EquipmentManager(self.db, gate, survival, catalogue=catalogue)
         mapper = WorldMapper(self.db, gate, clock=self._clock)
         bootstrap = BootstrapManager(
