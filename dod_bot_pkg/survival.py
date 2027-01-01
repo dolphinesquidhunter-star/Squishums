@@ -29,6 +29,10 @@ from dod_bot_pkg.supplies import (
 HILOREX_APPEAR_RE = re.compile(r"^(.+?)\s+suddenly appears\.?$", re.IGNORECASE)
 GET_ITEM_RE = re.compile(r"^You get (.+?)\.$", re.IGNORECASE)
 COOK_ITEM_RE = re.compile(r"^You cook (.+?)\.$", re.IGNORECASE)
+SHOP_BUY_CONFIRM_RE = re.compile(
+    r"\b(?:you\s+buy|you\s+now\s+have|hands\s+you|gives\s+you|you\s+receive)\b",
+    re.IGNORECASE,
+)
 
 FOUNTAIN_TEXTS: tuple[str, ...] = (
     "A fancy stone fountain spouts water here.",
@@ -1871,7 +1875,7 @@ class SurvivalPlanner:
             commands_tried.append(bcmd_used)
             if bres and bres.outcome == "ok":
                 joined_b = "\n".join(strip_ansi(l) for l in (bres.lines or []))
-                if not SHOP_BUY_REFUSE_RE.search(joined_b):
+                if not SHOP_BUY_REFUSE_RE.search(joined_b) and SHOP_BUY_CONFIRM_RE.search(joined_b):
                     self._debit_resupply_purchase(offer["price"], offer["currency"])
                     ecmd = f"eat {kw}"
                     commands_tried.append(ecmd)
@@ -2928,6 +2932,10 @@ class SurvivalPlanner:
                     if not bres or bres.outcome != "ok":
                         failed[need] = (bres.failure_reason or bres.outcome) if bres else "buy_failed"
                         continue
+                    buy_text = "\n".join(strip_ansi(l) for l in (bres.lines or []))
+                    if SHOP_BUY_REFUSE_RE.search(buy_text) or not SHOP_BUY_CONFIRM_RE.search(buy_text):
+                        failed[need] = "unconfirmed_buy_response"
+                        continue
                     self._debit_resupply_purchase(dest.get("price"), str(dest.get("currency") or "gold"))
                     ecmd = f"eat {kw}"
                     commands_tried.append(ecmd)
@@ -2951,7 +2959,8 @@ class SurvivalPlanner:
                 commands_tried.append(bcmd)
                 try:
                     bres = await self.gate.send(bcmd, cooldown_key=f"survival:remote_buy_heal:{kw}")
-                    if bres.outcome == "ok":
+                    buy_text = "\n".join(strip_ansi(l) for l in (bres.lines or []))
+                    if bres.outcome == "ok" and not SHOP_BUY_REFUSE_RE.search(buy_text) and SHOP_BUY_CONFIRM_RE.search(buy_text):
                         self._debit_resupply_purchase(dest.get("price"), str(dest.get("currency") or "gold"))
                         item_key = "scroll_wehesl" if "wehesl" in str(dest["item_name"]).lower() else f"shop_{kw}"
                         self.db.upsert_consumable(
