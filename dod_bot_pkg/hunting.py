@@ -585,6 +585,8 @@ class HuntingManager:
             exploration_bonus = 0.0
         exploration_bonus = round(max(0.0, min(MAX_EXPLORATION_BONUS, exploration_bonus)), 2)
 
+        repeat_kill_count = self.get_repeat_kill_count(clean or mob_name)
+        killtrack_xp_multiplier = self.compute_killtrack_xp_multiplier(repeat_kill_count)
         if safety_excluded:
             effective_xp_per_min = 0.0
             score = 0.0
@@ -595,7 +597,9 @@ class HuntingManager:
                 else (estimated_xp_per_min or 0.0)
             )
             conf_mult = (0.75 + 0.25 * confidence) if xp_source == "measured" else 1.0
-            effective_xp_per_min = round(base_rate * survival_prob * conf_mult, 2)
+            effective_xp_per_min = round(
+                base_rate * survival_prob * conf_mult * killtrack_xp_multiplier, 2
+            )
             score = effective_xp_per_min + exploration_bonus
             if (
                 self.lessons is not None
@@ -667,6 +671,8 @@ class HuntingManager:
             "measured_xp_per_min": measured_xp_per_min,
             "estimated_xp_per_min": estimated_xp_per_min,
             "effective_xp_per_min": effective_xp_per_min,
+            "repeat_kill_count": repeat_kill_count,
+            "killtrack_xp_multiplier": killtrack_xp_multiplier,
             "avg_duration_sec": avg_duration_sec,
             "survival_prob": round(survival_prob, 4),
             "confidence": round(confidence, 4),
@@ -1033,6 +1039,23 @@ class HuntingManager:
     def compute_round_xp_taper(mob_level: int, player_level: int) -> float:
         """SMAUG fight.c xp_compute worth taper: max(0, min(13, mob_level - player_level + 10)) / 13.0."""
         return float(max(0, min(13, int(mob_level) - int(player_level) + 10))) / 13.0
+
+    @staticmethod
+    def compute_killtrack_xp_multiplier(kills_already_recorded: int) -> float:
+        """Mirror SMAUG fight.c's repeat-kind XP taper used by Cartobot.
+
+        The count is the number of prior kills of this mob kind still present
+        in the character's FIFO kill ring, before the next fight is started.
+        """
+        count = max(0, int(kills_already_recorded or 0))
+        if count >= 20:
+            return 0.0
+        multiplier = (20.0 - count) / 20.0
+        if count > 15:
+            multiplier /= 3.0
+        elif count > 10:
+            multiplier /= 2.0
+        return round(multiplier, 6)
 
     @staticmethod
     def _normalize_killtrack_ring(raw_ring: Any) -> list[dict[str, Any]]:
