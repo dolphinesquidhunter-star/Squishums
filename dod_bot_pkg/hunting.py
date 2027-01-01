@@ -1133,6 +1133,16 @@ class HuntingManager:
         marks[bare] = min(int(prior), int(level)) if prior is not None else int(level)
         self.db.set_kv("mob_zero_xp_levels", marks)
 
+    def clear_mob_zero_xp(self, mob_name: str) -> None:
+        clean = clean_mob_name_from_presence(mob_name) or str(mob_name or "").strip()
+        bare = re.sub(r"^(?:a|an|the)\\s+", "", clean, flags=re.IGNORECASE).strip().lower()
+        if not bare:
+            return
+        marks = self.db.get_kv("mob_zero_xp_levels")
+        if isinstance(marks, dict) and bare in marks:
+            marks.pop(bare, None)
+            self.db.set_kv("mob_zero_xp_levels", marks)
+
     def is_mob_zero_xp(self, mob_name: str, level: int) -> bool:
         clean = clean_mob_name_from_presence(mob_name) or str(mob_name or "").strip()
         bare = re.sub(r"^(?:a|an|the)\s+", "", clean, flags=re.IGNORECASE).strip().lower()
@@ -1195,7 +1205,9 @@ class HuntingManager:
         self.db.set_kv("killtrack_fifo_ring", ring)
         # Only a zero-XP first kill is evidence of a genuinely non-paying mob.
         # Later zeroes may be the SMAUG repeat-kind killtrack penalty (>=16).
-        if (
+        if xp_gained is not None and int(xp_gained) > 0:
+            self.clear_mob_zero_xp(bare)
+        elif (
             xp_gained is not None
             and int(xp_gained) <= 0
             and prior_count < 16
