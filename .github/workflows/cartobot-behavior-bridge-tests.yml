@@ -27,7 +27,8 @@ jobs:
       - name: Run Cartobot bridge regression suites
         shell: bash
         run: |
-          set -euo pipefail
+          set -uo pipefail
+          status=0
           for test_file in \
             test_cartobot_importer.py \
             test_mapper.py \
@@ -37,5 +38,8 @@ jobs:
             test_survival.py \
             test_gear_bank_survival_upgrades.py; do
             echo "=== $test_file ==="
-            python -m unittest discover -s tests -p "$test_file" -v
+            if ! python -m unittest discover -s tests -p "$test_file" -v; then
+              status=1
+            fi
           done
+          exit "$status"
