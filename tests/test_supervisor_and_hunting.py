@@ -70,6 +70,21 @@ class TestSupervisorAndHunting(unittest.TestCase):
                     places=5,
                 )
 
+    def test_zero_xp_marks_only_first_zero_payout_not_repeat_kill_taper(self) -> None:
+        from dod_bot_pkg.hunting import HuntingManager
+
+        gate = CommandGate(self.db, lambda _cmd: [], clock=self.clock)
+        hunting = HuntingManager(self.db, gate, wall_clock=self.clock)
+
+        hunting.record_kill_in_ring("a rat", level=10, xp_gained=0)
+        self.assertTrue(hunting.is_mob_zero_xp("rat", 10))
+        self.assertTrue(hunting.is_mob_zero_xp("rat", 11))
+        self.assertFalse(hunting.is_mob_zero_xp("rat", 9))
+
+        hunting.record_kill_in_ring("wolf", level=10, xp_gained=100)
+        hunting.record_kill_in_ring("wolf", level=10, xp_gained=0)
+        self.assertFalse(hunting.is_mob_zero_xp("wolf", 10))
+
     def test_cartobot_rotation_waits_until_recent_earners_are_worn(self) -> None:
         from dod_bot_pkg.hunting import HuntingManager
 
@@ -107,7 +122,6 @@ class TestSupervisorAndHunting(unittest.TestCase):
             consider_text="The rat looks like an even match for you.",
             mob_level=10,
         )
-        self.db.record_mob_zero_xp("rat", 10)
         self.db.set_kv(
             "killtrack_fifo_ring",
             [{"mob": "desert troll", "count": 11, "xp": 12000, "best_xp": 12000, "ts": self.clock()}],
