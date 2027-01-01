@@ -319,6 +319,13 @@ class TestOrchestratorAndLogin(unittest.TestCase):
         self.assertEqual(fake_plan.calls, 0)
         self.assertEqual(fake_comb.calls, [])
 
+        # Even a mapper success flag is insufficient if the live state remains in limbo.
+        fake_map.escape_result = {"escaped": True, "room_key": room_key}
+        second = asyncio.run(orch.step_once())
+        self.assertFalse(second["executed"])
+        self.assertEqual(second["reason"], "escape_destination_not_verified")
+        self.assertEqual(fake_plan.calls, 0)
+
     def test_botstop_halts_within_one_second_and_sends_nothing_while_stopped(self) -> None:
         sent: list[str] = []
         emitted: list[dict[str, Any]] = []
