@@ -105,20 +105,28 @@ def resolve_cartobot_bundle_path(bundle_path: Optional[str | Path] = None) -> Pa
     ):
         if source3_cand.exists():
             return source3_cand
-    if DEFAULT_CARTOBOT_BUNDLE_PATH.exists():
-        return DEFAULT_CARTOBOT_BUNDLE_PATH
-    alt = Path("public/assets/aistudio/cartobot_source_bundle_1__4dd07eea.txt")
-    if alt.exists():
-        return alt
-    for zip_cand in (
-        root_dir / "cartobot" / "cartobot-src (1).zip",
-        Path("cartobot/cartobot-src (1).zip"),
-        root_dir / "cartobot-src.zip",
-        Path("cartobot-src.zip"),
-    ):
-        if zip_cand.exists():
-            return zip_cand
-    return DEFAULT_CARTOBOT_BUNDLE_PATH
+    allow_legacy = os.environ.get("SQUISHUMS_ALLOW_LEGACY_CARTOBOT_FALLBACK", "0").strip().lower() in {"1", "true", "yes"}
+    if allow_legacy:
+        if DEFAULT_CARTOBOT_BUNDLE_PATH.exists():
+            return DEFAULT_CARTOBOT_BUNDLE_PATH
+        alt = Path("public/assets/aistudio/cartobot_source_bundle_1__4dd07eea.txt")
+        if alt.exists():
+            return alt
+        for zip_cand in (
+            root_dir / "cartobot" / "cartobot-src (1).zip",
+            Path("cartobot/cartobot-src (1).zip"),
+            root_dir / "cartobot-src.zip",
+            Path("cartobot-src.zip"),
+        ):
+            if zip_cand.exists():
+                return zip_cand
+        raise FileNotFoundError(f"Legacy Cartobot fallback requested but not found: {DEFAULT_CARTOBOT_BUNDLE_PATH}")
+    raise FileNotFoundError(
+        "Authoritative Cartobot (3) source not found. Set SQUISHUMS_CARTOBOT3_SOURCE "
+        "or place cartobot-dodbot-source3_2.py / cartobot-src (3).zip in the repository. "
+        "Legacy fallback is disabled; set SQUISHUMS_ALLOW_LEGACY_CARTOBOT_FALLBACK=1 "
+        "only for an intentional temporary fallback."
+    )
 
 
 def cartobot_3_source_status() -> dict[str, Any]:
