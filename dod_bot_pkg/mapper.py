@@ -437,7 +437,7 @@ def parse_look_block(lines: list[str], fallback_area: str = "Unknown Area") -> P
     # departure room before "You're falling down..." and the landing room
     # after it in the same response. Parsing both as one look assigns the
     # landing exits/contents to the departure title and can poison the map.
-    joined_plain = "\\n".join(plain_lines)
+    joined_plain = "\n".join(plain_lines)
     falling_marker = "you're falling down..."
     falling_at = joined_plain.lower().rfind(falling_marker)
     if falling_at >= 0:
