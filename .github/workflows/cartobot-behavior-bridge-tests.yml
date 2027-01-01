@@ -12,7 +12,7 @@ on:
       - "tests/test_combat.py"
       - "tests/test_catalogue.py"
       - "tests/test_survival.py"
-            test_gear_bank_survival_upgrades.py \
+      - "tests/test_gear_bank_survival_upgrades.py"
       - "tests/test_orchestrator.py"
       - ".github/workflows/cartobot-behavior-bridge-tests.yml"
 
@@ -37,7 +37,7 @@ jobs:
             test_combat.py \
             test_catalogue.py \
             test_survival.py \
-            test_gear_bank_survival_upgrades.py \\
+            test_gear_bank_survival_upgrades.py \
             test_orchestrator.py; do
             echo "=== $test_file ==="
             if ! python -m unittest discover -s tests -p "$test_file" -v; then
