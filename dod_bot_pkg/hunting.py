@@ -1271,9 +1271,10 @@ class HuntingManager:
 
         hp_cur = st.get("hp_cur")
         hp_max = st.get("hp_max")
-        if hp_cur is not None and hp_max and int(hp_max) > 0:
-            if (float(hp_cur) / float(hp_max)) < 0.70:
-                return {"pursued": False, "reason": "hp_below_70pct"}
+        if hp_cur is None or hp_max is None or int(hp_max) <= 0:
+            return {"pursued": False, "reason": "hp_telemetry_unknown"}
+        if int(hp_cur) < 0 or (float(hp_cur) / float(hp_max)) < 0.70:
+            return {"pursued": False, "reason": "hp_below_70pct"}
 
         cur_rk = st.get("room_key")
         excl, excl_why = self.is_excluded_mob(clean_mob, st, room_key=cur_rk)
