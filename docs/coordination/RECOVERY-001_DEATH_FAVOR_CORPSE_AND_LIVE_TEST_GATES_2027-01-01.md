@@ -86,3 +86,15 @@ A further fresh trace at main SHA `d852e1904bafbf303f6c3e5153c56badac11f49c` est
 - Existing `tests/test_survival.py` covers a fake corpse with one cloak and a short-time supplication decision, plus timer persistence. It does not test full inventory, multiple loot passes, leftover corpse items, coins, multiple corpses, no-corpse response, deadly wait, or timer-clear verification. This is a confirmed test-coverage gap.
 ### New bounded implementation backlog
 - **RECOVERY-002:** [Issue #90](https://github.com/dolphinesquidhunter-star/Squishums/issues/90) — complete corpse recovery verification and multipass item retrieval. Owner: Hydrogen after P0 LIVE-025 acceptance only. Status: BLOCKED ON P0; do not begin implementation or live testing before explicit authorization.
+
+
+## 10. End-to-end death stop and restart path — source trace update
+Fresh main pull still resolves to `d852e1904bafbf303f6c3e5153c56badac11f49c`; relevant source blob SHAs are unchanged.
+- `combat.py` starts the persistent 900-second UTC corpse timer when a prompt reports HP at or below zero during an active fight; it stores death room vnum/key and flags known Ankheg/Yigos/unrecoverable hazards.
+- `brain.py` handles parsed `combat_death` and fallback `You have been KILLED` text by feeding the combat parser, emitting the integration death event, and calling `halt_with_alert`. That engages orchestrator stop and persisted `kill_switch_active`; the HTTP outbound queue is filtered for command packets.
+- `integration.py::_on_death` clears hunt target and buff/debuff state and records supervisor activity as recovering. It does not start the corpse timer or dispatch a recovery task.
+- `planner.py` has a priority-first corpse check: while `corpse_time_remaining()` is non-None and not on corpse-recovery backoff, it returns `corpse_recovery` before lower-priority work, using the persisted death room key as target.
+- `orchestrator.py` dispatches `corpse_recovery` to `SurvivalPlanner.recover_corpse()`. Explicit `orchestrator.start()` clears the kill switch and resets supervisor recovery state; with the corpse timer still active, the planner should then select corpse recovery before progression.
+- **Unverified integration boundary:** this is a static source-path trace, not an executed end-to-end test. No test currently demonstrates death → halt → operator-authorized restart → first planner task is corpse_recovery, with no intervening unrelated action. Add that as a required integration test. The restart is an explicit operator action; do not auto-restart after death.
+- **Confirmed timer-completion gap:** supplicate path clears the timer after supplication GateResult `ok`, ignoring loot/wear outcomes; route path clears after one `get all corpse` GateResult `ok`. Neither verifies corpse-empty state or inventory completeness. Existing one-cloak test does not exercise this.
+- **Scope:** no code edits, DB changes, live commands or merges. Recovery implementation remains blocked on P0 LIVE-025 acceptance and explicit director authorization.
