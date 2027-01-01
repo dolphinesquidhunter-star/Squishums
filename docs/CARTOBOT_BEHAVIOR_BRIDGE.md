@@ -40,7 +40,8 @@ Squishums has broader modular coverage and stronger infrastructure (CommandGate,
 - dod_bot_pkg/mapper.py: fail-closed one-way descent; escape only after reaching the full verified safe path; probe/trigger escape must land in a known safe, non-quarantined room; transport travel must verify requested destination.
 - dod_bot_pkg/hunting.py: fleeing-target pursuit requires known HP >=70%; five-or-more-mob crowd guard matches Cartobot's unconditional behavior.
 - dod_bot_pkg/catalogue.py + dod_bot_pkg/orchestrator.py: Cartobot-style general occupied-room shop probing is wired into non-critical OOC cycles with a 30-minute per-room throttle; non-shop list responses do not create empty shop rows.
-- dod_bot_pkg/supplies.py: shop restock inventory/currency is only updated when the buy response explicitly confirms purchase (including 'hands you' / 'gives you' in buy-command context).
+- dod_bot_pkg/supplies.py + dod_bot_pkg/survival.py: shop restock, local food, remote food and remote heal inventory/currency are only updated when the buy response explicitly confirms purchase (including 'hands you' / 'gives you' in buy-command context).
+- .github/workflows/cartobot-behavior-bridge-tests.yml: targeted regression workflow added for the affected test modules; no run has been observed yet.
 - dod_bot_pkg/combat.py: unknown HP/resource percentages return 0 rather than 100%; unknown HP during combat triggers an emergency-flee decision.
 - Regression tests updated/added in tests/test_cartobot_importer.py, tests/test_mapper.py, tests/test_cartobot_assimilation.py, tests/test_combat.py, and tests/test_catalogue.py.
 ## Remaining bridge work (not yet complete)
