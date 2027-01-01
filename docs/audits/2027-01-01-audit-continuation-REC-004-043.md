@@ -279,3 +279,19 @@ Do not describe the ledger as complete until these backfills and the older maste
 - **Verification:** source/SQL inspection only; no tests run.
 - **Cartobot (3):** no equivalent identify queue.
 - **Dependencies / links:** REC-040, REC-044, REC-045, REC-046; coordinate with the ownership evidence model rather than fixing queue status in isolation.
+
+## REC-048 — Identifying a potion/scroll increments owned consumable count without acquisition evidence
+
+- **Severity / class:** HIGH; consumable inventory/accounting correctness and unsafe resource planning.
+- **Status:** PRESENT by source inspection; downstream use decisions require separate audit.
+- **Source snapshot:** `work/cartobot-fast-track-2027-01-01`; `catalogue.py` SHA `5307fd2b0864ce154a7bb380da9cd1ee725632f7`; `db.py` SHA `514f0b9e89ec5066079beefc85b4627c4f10242e`.
+- **Exact anchors:** `catalogue.py::_record_identified_output()` lines 730–804 calls `db.upsert_consumable(..., count_delta=1, identified=True, ...)` for any parsed potion/scroll item type. `db.py::upsert_consumable()` lines 11247–11288 adds `count_delta` to the existing count when the same `item_key` already exists; for a new row it initializes count from `count_delta` (defaulting to one if no count is supplied).
+- **Observed behavior:** successful identification of a potion or scroll changes the consumables table count by +1. The code path is an identify/inspect result handler, not an acquisition event handler. Re-identifying an already-known consumable can therefore increment the count again even if no new copy was acquired. The same path can be reached from identify-queue entries sourced from observations/reward text (REC-040/045), so item knowledge and inventory quantity can become conflated.
+- **Root cause:** `upsert_consumable()` is being used both to persist item classification/effects and to mutate owned quantity. `count_delta=1` encodes an acquisition assumption into the identification operation.
+- **Failure chain:** item is observed or reward-announced → identify task runs → identify output classifies it as potion/scroll → consumables row increments count → survival/planner logic may believe an extra usable consumable is held → use command may be planned against nonexistent stock or reserve accounting becomes inaccurate.
+- **Required repair:** make identification update metadata only (`count` unchanged / `count_delta=None`). Quantity changes must come from explicit acquisition evidence (fresh inventory delta, verified pickup/buy/grant) and consumption evidence (verified use/consumption message or inventory delta). Separate `known_item`, `owned_count`, and `identified` state. For initial inventory reconciliation, set an authoritative count rather than adding a delta. Make acquisition event IDs idempotent so replayed messages cannot double-increment.
+- **Acceptance criteria:** repeated identify/inspect of one consumable leaves owned count unchanged; identifying a catalogue-only potion does not create owned stock; confirmed pickup increments exactly once; inventory snapshot sets actual quantity; verified use decrements exactly once; reconnect/replay does not change counts absent new evidence.
+- **Regression tests:** new potion identification without acquisition; existing potion re-identification; duplicate identify queue run; scroll discovered on mob equipment; quest reward candidate not granted; confirmed get; confirmed shop purchase; inventory reports 3 copies; one verified use; repeated use message; restart/replay idempotency.
+- **Verification:** source and SQL logic inspected; no tests run; no live consumable grant/use transcript verified.
+- **Cartobot (3):** no equivalent consumable inventory ledger for quest rewards; no direct port.
+- **Dependencies / links:** REC-040, REC-044–REC-047, REC-006, REC-038/039. Must be repaired as part of one evidence-based inventory quantity model, not as an isolated counter adjustment.
