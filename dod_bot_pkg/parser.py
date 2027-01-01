@@ -668,11 +668,25 @@ FAVOR_RANKS: tuple[str, ...] = (
 
 
 def parse_mental_state_line(text: str) -> Optional[int]:
-    """Parse SMAUG/DoD prose mental state from `score` output into [-100..100]."""
-    clean = strip_ansi(str(text or "")).lower()
+    """Parse SMAUG/DoD mental-state prose from score output into [-100..100]."""
+    clean = strip_ansi(str(text or "")).strip().lower()
     if not clean:
         return None
 
+    # Explicit numeric variants are authoritative when a server exposes them.
+    numeric = re.search(r"\bmental\s+state\s*(?:is|:|=)\s*(-?\d+)\b", clean)
+    if numeric:
+        return max(-100, min(100, int(numeric.group(1))))
+
+    # Verified DoD/SMAUG endpoint phrases. Keep unknown prose unclassified rather
+    # than inventing a percentage from unrelated score text.
+    if re.search(r"\b(?:supreme\s+entity|completely\s+sane|perfect\s+mental\s+state)\b", clean):
+        return 100
+    if re.search(r"\bcompletely\s+messed\s+up\b", clean):
+        return -100
+    if re.search(r"\bnormal\s+mental\s+state\b", clean):
+        return 0
+    return None
 
 _QUEST_ANN_CHAT_GUARD_RE = re.compile(
     r"^(?:You\s+(?:chat|say|tell|gossip|yell|shout|whisper|auction)\b|"
