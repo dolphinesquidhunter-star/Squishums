@@ -82,15 +82,20 @@ def resolve_cartobot_bundle_path(bundle_path: Optional[str | Path] = None) -> Pa
     if bundle_path is not None:
         return Path(bundle_path)
     root_dir = Path(__file__).resolve().parent.parent
-    # Prefer newest comprehensive Cartobot (3) archive whenever present on disk
-    for zip3_cand in (
+    # Prefer the authoritative Cartobot (3) export in either standalone Python
+    # or archive form; never silently select an older fallback when source3 is present.
+    for source3_cand in (
+        root_dir / "cartobot-dodbot-source3_2.py",
+        Path("cartobot-dodbot-source3_2.py"),
+        root_dir / "cartobot" / "cartobot-dodbot-source3_2.py",
+        Path("cartobot/cartobot-dodbot-source3_2.py"),
         root_dir / "cartobot-src (3).zip",
         Path("cartobot-src (3).zip"),
         root_dir / "cartobot" / "cartobot-src (3).zip",
         Path("cartobot/cartobot-src (3).zip"),
     ):
-        if zip3_cand.exists():
-            return zip3_cand
+        if source3_cand.exists():
+            return source3_cand
     if DEFAULT_CARTOBOT_BUNDLE_PATH.exists():
         return DEFAULT_CARTOBOT_BUNDLE_PATH
     alt = Path("public/assets/aistudio/cartobot_source_bundle_1__4dd07eea.txt")
@@ -111,6 +116,8 @@ def cartobot_3_source_status() -> dict[str, Any]:
     """Report whether Cartobot (3) exists on disk and which fallback sources are active."""
     root_dir = Path(__file__).resolve().parent.parent
     c3_candidates = (
+        root_dir / "cartobot-dodbot-source3_2.py",
+        root_dir / "cartobot" / "cartobot-dodbot-source3_2.py",
         root_dir / "cartobot-src (3).zip",
         root_dir / "cartobot" / "cartobot-src (3).zip",
     )
@@ -147,7 +154,7 @@ def compute_cartobot_effective_source_hash(
     parts = [f"bundle:{base_hash}"]
     root_dir = Path(__file__).resolve().parent.parent
     applies_supplements = (
-        bundle_path is None
+        (bundle_path is None and bpath.suffix.lower() != ".py")
         or (bpath.exists() and bpath.resolve() == DEFAULT_CARTOBOT_BUNDLE_PATH.resolve())
     )
     if applies_supplements:
@@ -1689,7 +1696,10 @@ def import_cartobot_bundle(
 
     disk_supplements: list[str] = []
     if zip_bytes is None and zip_path is None:
-        if bundle_path is None or (bpath.exists() and bpath.resolve() == DEFAULT_CARTOBOT_BUNDLE_PATH.resolve()):
+        if (
+            (bundle_path is None and bpath.suffix.lower() != ".py")
+            or (bpath.exists() and bpath.resolve() == DEFAULT_CARTOBOT_BUNDLE_PATH.resolve())
+        ):
             disk_supplements = supplement_sections_from_disk_cartobot(sections)
 
     effective_parts = [f"bundle:{bundle_hash}"]
