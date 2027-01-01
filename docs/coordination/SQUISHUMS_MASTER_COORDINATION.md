@@ -597,3 +597,18 @@ The existing game-knowledge ledger now tracks this as **EQ-006**, adjacent to EQ
 This requirement is part of the existing P3 item/equipment/shop audit, not a separate import project. Extend **AUDIT-CB-ITEMS-001** to trace combat damage parser events → item/copy identity → persistent DB ledger → equipment risk evaluation → repair scheduler → blacksmith route/transaction verification. Reconcile EQ-005 and EQ-006 with existing T-15, existing `damaged_worn_items`/dual-copy repair references, and any current implementation before creating new duplicate findings. Do not implement or alter the database without explicit authorization.
 
 - **2027-01-01:** Added EQ-006 and the cost-aware equipment damage/repair requirements. Documentation-only update; no code, tests, operational DB or live game changed.
+
+
+## 25. Shared AI task queue and active assignments
+
+The authoritative numbered execution queue and current cross-agent work packages are maintained in:
+
+- [AI Task Queue and Assignments — 2027-01-01](AI_TASK_QUEUE_AND_ASSIGNMENTS_2027-01-01.md)
+
+The queue records the initial assignments for ChatGPT (COORD-003A coordination and P0 reconciliation), Claude (COORD-002 independent P0 audit), and Hydrogen (LIVE-025A evidence and integration return), followed by the sequential P0–P7 work packages and their dependencies, acceptance gates, and handoff rules.
+
+These are assignments recorded in the shared repository. **Receipt or execution by any agent is not confirmed merely by this record.** Each agent must verify access, read the mandatory coordination documents, and report the exact refs and work-package ID. The project director retains final authority for production changes, database mutations, live gameplay, merges, and releases. The queue does not grant those permissions.
+
+The existing P0–P7 order remains controlling. In particular, P0 safety work precedes P1/P2 integration and the existing P3 `AUDIT-CB-ITEMS-001`; that P3 task remains in the queue and includes EQ-006 equipment damage/repair requirements.
+
+- **2027-01-01:** Added the shared AI task queue and linked it here. Documentation-only update; no production code, operational DB, credentials, or live game state changed.
