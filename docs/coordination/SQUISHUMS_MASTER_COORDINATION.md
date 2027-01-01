@@ -563,3 +563,37 @@ This order controls audit attention, not implementation authorization. P0 safety
 ### 23.9 Change-control log
 
 - **2027-01-01:** Added mandatory pre-work document reads, explicit AI ownership, ChatGPT's coordination-ledger accountability, work-package contract, evidence-based status vocabulary, binding Cartobot source policy, current CB/RM findings and ordered audit priorities. Documentation-only coordination update; no production code, tests, operational DB, credentials, live game or default branch changed.
+
+
+## 24. Equipment damage ledger and cost-aware blacksmith scheduling
+
+The director identified an additional gameplay requirement: equipment damage is reported during combat (for example, a message that an iron bracer is damaged). Squishums must turn those messages into persistent working state and make deliberate repair decisions rather than ignore the reports or immediately repair every minor item.
+
+### 24.1 Required behavior
+- Maintain a per-character, per-item/per-copy equipment-condition ledger. Parse each combat damage report and record item identity, copy/slot where available, resulting wear tag/condition, timestamp, source text and evidence confidence.
+- Accumulate condition changes across fights and persist them across restarts. A damage report updates the working ledger; it must not be discarded when combat ends.
+- Periodically reconcile the ledger with authoritative equipment/inventory inspection when stale, contradictory, materially damaged, before high-risk encounters, or when already planning a blacksmith visit. Do not spam checks every round or rediscover condition that remains current.
+- Make repair decisions using condition severity, number/value/importance of affected items, expected repair price, current funds, blacksmith location/travel cost, safety and whether multiple repairs can be batched into one trip.
+- Defer expensive repair of minor wear when safe and economically sensible, especially at low levels. However, severe wear or damage to critical equipment must trigger a safety threshold before high-risk fights; economy must never override combat safety.
+- Verify repair using authoritative transaction output and a fresh condition check. Command dispatch, generic acknowledgement or assumed full restoration is not proof.
+
+### 24.2 Evidence and unresolved Level-50s mechanic
+The user reports a blacksmith exploit becoming available in approximately the Level 50s that changes repair economics. This is recorded as **USER-REPORTED, not independently verified**. Do not hardcode its unlock level, assume a discount, or automate its use until the exact mechanic, requirements, price effect and consequences are established from authoritative DoD help/source evidence and the director approves its use. Treat it as a future economic modifier, not as a reason to postpone ordinary repair safety.
+
+The existing game-knowledge ledger now tracks this as **EQ-006**, adjacent to EQ-005's existing wear-tag and severe-wear safety rule. Existing legacy Cartobot-derived code/test references for `damaged_worn_items`, numbered dual-copy repairs and `repair_severe` are leads for audit only; they do not prove that current Squishums main has the complete persistent damage-event ledger or cost-aware batching behavior.
+
+### 24.3 Acceptance tests required
+1. Multiple damage reports across several fights update one persistent per-character ledger without losing earlier damage.
+2. Similar item names and dual copies are tracked separately when the source identifies them; ambiguity remains explicit otherwise.
+3. An authoritative inspection reconciles stale, replaced, removed or contradicted items without overwriting stronger evidence incorrectly.
+4. Minor wear below the economic threshold can be deferred safely; severe wear on critical gear blocks or changes high-risk combat plans.
+5. Multiple damaged items are batched when the expected combined repair is worthwhile.
+6. Low-level repair cost/funds and travel opportunity cost influence scheduling; no unsupported assumption of free/cheap repair.
+7. The reported Level-50s mechanic is not applied until its unlock and actual economics are source-verified and explicitly approved.
+8. Failed/partial repair, insufficient funds, shop refusal and ambiguous acknowledgement do not mark items repaired; verify currency delta and refreshed condition.
+9. Ledger state survives restart and remains character-scoped across remort/class changes.
+
+### 24.4 Audit integration and priority
+This requirement is part of the existing P3 item/equipment/shop audit, not a separate import project. Extend **AUDIT-CB-ITEMS-001** to trace combat damage parser events → item/copy identity → persistent DB ledger → equipment risk evaluation → repair scheduler → blacksmith route/transaction verification. Reconcile EQ-005 and EQ-006 with existing T-15, existing `damaged_worn_items`/dual-copy repair references, and any current implementation before creating new duplicate findings. Do not implement or alter the database without explicit authorization.
+
+- **2027-01-01:** Added EQ-006 and the cost-aware equipment damage/repair requirements. Documentation-only update; no code, tests, operational DB or live game changed.
