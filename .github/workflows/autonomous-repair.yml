@@ -1,0 +1,108 @@
+name: Squishums Autonomous Repair
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "23 */2 * * *"
+  push:
+    branches:
+      - automation/autonomous-repair-bootstrap
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: squishums-autonomous-repair
+  cancel-in-progress: false
+
+jobs:
+  repair:
+    name: Inspect, repair, test, and propose one bounded fix
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install test runner
+        run: python -m pip install --disable-pip-version-check pytest
+
+      - name: Verify agent credential is configured
+        id: credential
+        shell: bash
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          if [ -n "$OPENAI_API_KEY" ]; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+            echo "Codex API credential is configured."
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::OPENAI_API_KEY repository secret is not configured. Autonomous repair agent will be skipped."
+          fi
+
+      - name: Run Codex autonomous repair
+        id: codex
+        if: steps.credential.outputs.available == 'true'
+        uses: openai/codex-action@v1
+        with:
+          openai-api-key: ${{ secrets.OPENAI_API_KEY }}
+          prompt-file: .github/prompts/autonomous-repair.md
+          output-file: AUTONOMOUS_REPAIR_REPORT.md
+          permission-profile: ":workspace"
+          safety-strategy: drop-sudo
+          timeout: "2400"
+
+      - name: Publish validated changes as a draft pull request
+        if: steps.credential.outputs.available == 'true'
+        uses: peter-evans/create-pull-request@v7
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          branch: automation/autonomous-repair
+          base: main
+          delete-branch: false
+          draft: true
+          title: "Autonomous repair: bounded Squishums improvement"
+          body: |
+            Automated repair proposal produced by the scheduled Squishums maintenance agent.
+
+            Review `AUTONOMOUS_REPAIR_REPORT.md` for the selected task, source evidence, changed files, exact test commands/results, and remaining blockers. This PR is draft-only and must receive human review. No automated merge is permitted.
+          commit-message: "Autonomous repair: bounded Squishums improvement"
+          add-paths: |
+            dod_bot_pkg/**
+            tests/**
+            project_knowledge/**
+            AUTONOMOUS_REPAIR_REPORT.md
+
+      - name: Record execution status
+        if: always()
+        shell: bash
+        env:
+          CREDENTIAL_AVAILABLE: ${{ steps.credential.outputs.available }}
+          CODEX_OUTCOME: ${{ steps.codex.outcome }}
+        run: |
+          {
+            echo "## Squishums autonomous repair"
+            echo "- Trigger: ${{ github.event_name }}"
+            echo "- Commit: ${{ github.sha }}"
+            if [ "$CREDENTIAL_AVAILABLE" = "true" ]; then
+              echo "- Agent step: $CODEX_OUTCOME"
+              echo "- A draft PR is created only when validated source/test/report changes exist."
+            else
+              echo "- Agent step: skipped — add repository Actions secret OPENAI_API_KEY."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
