@@ -358,9 +358,10 @@ class HuntingManager:
             return True, "permanent_avoid"
         if hasattr(self.db, "is_mob_flee_avoided") and self.db.is_mob_flee_avoided(clean, lvl):
             return True, "fled_previously_wait_level_up"
-        if hasattr(self.db, "is_mob_zero_xp") and self.db.is_mob_zero_xp(clean, lvl):
+        rotation_filler = self._is_cartobot_rotation_filler(clean, player_state)
+        if hasattr(self.db, "is_mob_zero_xp") and self.db.is_mob_zero_xp(clean, lvl) and not rotation_filler:
             return True, "zero_xp_mob"
-        if self.is_mob_killtrack_exhausted(clean):
+        if self.is_mob_killtrack_exhausted(clean) and not rotation_filler:
             return True, "killtrack_repeat_exhausted"
 
         if "ankheg" in low:
@@ -587,6 +588,10 @@ class HuntingManager:
 
         repeat_kill_count = self.get_repeat_kill_count(clean or mob_name)
         killtrack_xp_multiplier = self.compute_killtrack_xp_multiplier(repeat_kill_count)
+        rotation_filler = bool(
+            not safety_excluded
+            and self._is_cartobot_rotation_filler(clean or mob_name, st)
+        )
         if safety_excluded:
             effective_xp_per_min = 0.0
             score = 0.0
@@ -601,6 +606,10 @@ class HuntingManager:
                 base_rate * survival_prob * conf_mult * killtrack_xp_multiplier, 2
             )
             score = effective_xp_per_min + exploration_bonus
+            if rotation_filler:
+                # Fillers are a last-resort FIFO refresh: any positive-XP prey
+                # remains more valuable, but a proven safe filler beats idling.
+                score += 0.5
             if (
                 self.lessons is not None
                 and player_state is not None
@@ -673,6 +682,7 @@ class HuntingManager:
             "effective_xp_per_min": effective_xp_per_min,
             "repeat_kill_count": repeat_kill_count,
             "killtrack_xp_multiplier": killtrack_xp_multiplier,
+            "rotation_filler": rotation_filler,
             "avg_duration_sec": avg_duration_sec,
             "survival_prob": round(survival_prob, 4),
             "confidence": round(confidence, 4),
@@ -1113,11 +1123,21 @@ class HuntingManager:
             if entry["mob"] == bare:
                 entry["count"] = min(50, int(entry.get("count") or 1) + 1)
                 entry["xp"] = xp_gained
+                entry["best_xp"] = max(
+                    int(entry.get("best_xp") or 0),
+                    int(xp_gained or 0),
+                )
                 entry["ts"] = now_u
                 matched = entry
                 break
         if matched is None:
-            matched = {"mob": bare, "count": 1, "xp": xp_gained, "ts": now_u}
+            matched = {
+                "mob": bare,
+                "count": 1,
+                "xp": xp_gained,
+                "best_xp": max(0, int(xp_gained or 0)),
+                "ts": now_u,
+            }
             ring.append(matched)
         if len(ring) > cap:
             ring = ring[-cap:]
@@ -1165,7 +1185,7 @@ class HuntingManager:
         if not self.db.is_mob_zero_xp(mob_name, lvl):
             return False
 
-        bare = re.sub(r"^(?:a|an|the)\\s+", "", mob_name, flags=re.IGNORECASE).strip().lower()
+        bare = re.sub(r"^(?:a|an|the)\s+", "", mob_name, flags=re.IGNORECASE).strip().lower()
         ring = self._normalize_killtrack_ring(self.db.get_kv("killtrack_fifo_ring"))
         if any(str(entry.get("mob") or "").lower() == bare for entry in ring):
             return False
