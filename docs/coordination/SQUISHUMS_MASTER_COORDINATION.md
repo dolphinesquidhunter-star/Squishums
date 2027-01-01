@@ -177,8 +177,7 @@ The proposed read-only assignment covers all available help topics/captured help
 - The reported knowledge DB population does not establish that the runtime can retrieve and apply the information; the knowledge-to-action chain remains a major audit target.
 - The live evidence currently available in these reports does not establish a verified kill, XP gain, or level-up beyond the Level 2 baseline.
 - The earlier 6-failure/29-error cross-file test result should not be labelled a product defect until reproduced in a clean, isolated, single-process run; the reported cleanup race is plausible but not proven.
-- PR #67 and diagnostic branches must be checked for current state and overlapping fixes before assigning code changes.- The first real gameplay proof remains the first autonomous kill, XP verification, and level-up—not a larger report or another simulation.
-## 6. Current focus — work in this order
+- PR #67 and diagnostic branches must be checked for current state and overlapping fixes before assigning code changes.- The first real gameplay proof remains the first autonomous kill, XP verification, and level-up—not a larger report or another simulation.## 6. Current focus — work in this order
 
 ### FOCUS-1: Establish a trustworthy shared baseline
 - Receive Claude COORD-002 and reconcile it with Hydrogen COORD-001/INT findings.
@@ -358,7 +357,6 @@ The companion charter now contains the binding system-by-system responsibility m
 - **2027-01-01:** Expanded role charter and master record with detailed system ownership, test/verification boundaries, task handoff contract and separate MUD connection repository discovery requirement.
 
 ## 16. ChatGPT independent pinned-main code audit
-
 ChatGPT completed a static code and test-coverage review at Squishums `main@4385d0ddcbd5dd34f79ee9a22b623421216fe49a`. The full report, including file blob SHAs, line references, test gaps, cross-references and proposed acceptance tests, is maintained at:
 
 - [ChatGPT Independent Code Audit — AUD-001](CHATGPT_INDEPENDENT_CODE_AUDIT_2027-01-01.md)
@@ -537,8 +535,7 @@ The latest source inspection in this audit continuation is pinned to **Squishums
 | P2 | Mob catalogue and hunting | Join verified mob catalogue facts to captured area/room relationships; resolve duplicate keywords; make historical statistics available to hunting decisions with correct semantics; verify planner-to-task handoff. | CB-01/CB-04/#088 open |
 | P3 | Items, drops, shops and equipment | Preserve all item stats and multiple locations; trace seller/source, price, mob drop and item VNUM to acquisition and class/stat-aware equipment choices. | CB-02/CB-03/CB-06 open || P4 | Other world services and progression | Trace captured quests, quest givers, trainers, healers, shops, banks, transports and passages into runtime selection and verified actions. | Not yet fully audited |
 | P5 | Database integrity and performance | Verify actual built-in DB schema/rows/indexes/readiness, query plans, duplicate sources of truth, stale cache behavior and restart/migration persistence. | Operational DB unavailable to this audit; cannot certify |
-| P6 | Architecture simplification | Map module/caller/dependency graph; identify redundant logic and expensive loops; propose only behavior-preserving consolidation with regression/performance evidence. | Deferred until P0–P5 paths are understood |
-| P7 | Full class progression | Verify all 13 classes' level/unlock/MinPos/cost/target rules and class-specific combat/equipment progression through Level 100/remort. | Ongoing; exact mechanics must be source-backed |
+| P6 | Architecture simplification | Map module/caller/dependency graph; identify redundant logic and expensive loops; propose only behavior-preserving consolidation with regression/performance evidence. | Deferred until P0–P5 paths are understood || P7 | Full class progression | Verify all 13 classes' level/unlock/MinPos/cost/target rules and class-specific combat/equipment progression through Level 100/remort. | Ongoing; exact mechanics must be source-backed |
 
 This order controls audit attention, not implementation authorization. P0 safety must not be bypassed by progressing to later workstreams. Continue read-only research until the director explicitly authorizes a repair batch.
 
@@ -695,3 +692,19 @@ Live testing cannot resume until COORD-003 P0 safety defects are repaired and in
 **Status:** issues #88 and #89 opened; recovery research active; no code edits; no live commands; LIVE-025 remains stop-ship; no live test authorized.
 
 - **2027-01-01:** Started a new read-only batch for DoD deity/favor/corpse mechanics and Squishums death-to-recovery runtime. Fresh main SHA and source blob SHAs recorded; shared task queue updated; report created.
+
+## 28. RECOVERY-001 completed source-trace findings and RECOVERY-002 backlog
+A deeper fresh source trace at main `d852e1904bafbf303f6c3e5153c56badac11f49c` found:
+- Corpse timer start is in `dod_bot_pkg/combat.py` blob `9758c540b73b78a07403935f52ae961fe6727056`, triggered by prompt HP reaching zero or parsed death text. The handler also flags the death room dangerous and marks some Ankheg/Yigos cases supplicate-only.
+- `dod_bot_pkg/integration.py` blob `4c145cb5f5f192a55cf8e08185348f5f6a92136d` clears hunt targets/buffs and records supervisor recovery state on death; it does not itself start the timer or schedule recovery. The bot's kill-switch halt and later orchestrator restart/resume path remains to be proven end-to-end.
+- Own-corpse recovery in `survival.py` has a concrete completion-verification gap: supplication path ignores the `get all corpse` and `wear all` results, clears timer based on supplicate GateResult `ok`, and records recovered; route path checks only the first `get all corpse` outcome and clears timer when it is `ok`. Neither path verifies corpse-empty state or all items/coins recovered.
+- `EquipmentManager.loot_corpse_multipass()` exists in `dod_bot_pkg/equipment.py` blob `c0be904216a4d7f8f35939b68f6eb2ecb39361f9`; it is used for ordinary post-kill mob loot when carry capacity is tight, not by the inspected own-corpse recovery path. Its suitability must be assessed before reuse.
+- Existing `tests/test_survival.py` blob `d263da09aa3e0a3b236d0cb2807d8c9e5e8ab18b` covers a fake one-cloak corpse and timer persistence, but not multipass, full inventory, leftover items, coins, multiple corpses, deadly wait or verified corpse-empty completion.
+
+**RECOVERY-002:** [Issue #90](https://github.com/dolphinesquidhunter-star/Squishums/issues/90) opened for Hydrogen, blocked until P0 LIVE-025 acceptance and explicit director authorization. Scope: multipass own-corpse retrieval, favor/no-deity/no-supplicate/deadly 10-tick handling, coin/container recovery, multiple corpses, and only clear timer after server-confirmed complete retrieval. This is queued, not started implementation.
+
+**Current active batch:** Claude COORD-005 issue #88 (receipt/execution not confirmed); ChatGPT RECOVERY-001 issue #89 (source trace completed for initial findings; further end-to-end path verification remains); Hydrogen LIVE-025 P0 continues; Hydrogen RECOVERY-002 issue #90 is blocked on P0.
+
+Detailed source trace and acceptance criteria are in [RECOVERY-001 report](RECOVERY-001_DEATH_FAVOR_CORPSE_AND_LIVE_TEST_GATES_2027-01-01.md). No code edits, DB changes, live commands or merges were made.
+
+- **2027-01-01:** Added verified corpse-recovery completion gap and queued RECOVERY-002 after P0.
