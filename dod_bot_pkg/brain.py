@@ -1642,6 +1642,7 @@ class BotBrain:
         "cartobot_mobs": 800,
         "cartobot_items": 700,
         "cartobot_repository_records": 5900,
+        "cartobot3_source_present": 1,
         "map_svg": 46,
         "map_dot": 15,
         "screenshot": 124,
@@ -1690,6 +1691,31 @@ class BotBrain:
                 counts[asset_type] = int(row[0]) if row else 0
             except Exception:
                 counts[asset_type] = 0
+
+        # Historical Cartobot rows are not proof that the authoritative Cartobot (3)
+        # source was imported. Require a current source file and matching importer ledger.
+        cartobot3_ready = False
+        try:
+            from dod_bot_pkg.cartobot_importer import (
+                CARTOBOT_IMPORTER_VERSION,
+                resolve_cartobot_bundle_path,
+            )
+
+            source_path = resolve_cartobot_bundle_path()
+            ledger = self.db.get_kv("cartobot_bundle_import_ledger", {}) or {}
+            if isinstance(ledger, dict) and source_path.is_file():
+                source_hash = _hashlib.sha256(source_path.read_bytes()).hexdigest()
+                ledger_path = Path(str(ledger.get("bundle_path") or "")).expanduser()
+                cartobot3_ready = bool(
+                    ledger.get("cartobot_3_present") is True
+                    and ledger.get("importer_version") == CARTOBOT_IMPORTER_VERSION
+                    and ledger.get("bundle_hash") == source_hash
+                    and ledger_path.exists()
+                    and ledger_path.resolve() == source_path.resolve()
+                )
+        except Exception as exc:
+            logger.debug("Authoritative Cartobot (3) readiness check failed: %s", exc)
+        counts["cartobot3_source_present"] = int(cartobot3_ready)
 
         missing: list[str] = []
         for metric, minimum in self._PERSISTENT_KNOWLEDGE_THRESHOLDS.items():
