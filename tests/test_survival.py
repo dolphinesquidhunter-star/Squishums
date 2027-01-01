@@ -1,8 +1,10 @@
 import asyncio
+import json
 import tempfile
 import unittest
 from pathlib import Path
 
+from dod_bot_pkg.catalogue import CatalogueManager
 from dod_bot_pkg.command_gate import CommandGate, FailedActionError
 from dod_bot_pkg.db import BotDatabase, SEED_FOOD_ITEMS
 from dod_bot_pkg.survival import SurvivalPlanner
@@ -128,6 +130,55 @@ class TestSurvivalPlanner(unittest.TestCase):
         foods = {r["name"]: r for r in self.db.get_food_items()}
         self.assertIn("crusty loaf", foods)
         self.assertEqual(foods["crusty loaf"]["eat_keyword"], "loaf")
+
+    def test_cartobot_shop_discovery_to_food_purchase_and_eat(self) -> None:
+        sent: list[str] = []
+        self.db.update_character_vitals(total_copper=100)
+        room_key = self.db.upsert_room(1716, "Knat Market", "Knat", visited=True)
+        self.db.update_character_vitals(
+            room_key=room_key, room_vnum=1716, room_title="Knat Market", room_area="Knat"
+        )
+        self.db.conn.execute(
+            "UPDATE rooms SET mobs_seen_json = ? WHERE room_key = ?",
+            (json.dumps(["Theodore Dobbins is standing here."]), room_key),
+        )
+        self.db.conn.commit()
+
+        async def transport(cmd: str) -> list[str]:
+            sent.append(cmd)
+            if cmd == "list":
+                return [
+                    "[Lv  Price] Item",
+                    "[ 1     1 copper] a loaf of bread",
+                ]
+            if cmd.startswith("buy "):
+                return ["Theodore Dobbins hands you a loaf of bread."]
+            if cmd == "eat bread":
+                return ["You eat a loaf of bread."]
+            return []
+
+        gate = CommandGate(self.db, transport, clock=self.clock)
+        planner = SurvivalPlanner(self.db, gate, clock=self.clock)
+        catalogue = CatalogueManager(self.db, gate, planner, clock=self.clock)
+
+        discovered = asyncio.run(catalogue.probe_current_room_shop())
+        self.assertTrue(discovered["found"])
+        self.assertEqual(discovered["shopkeeper"], "Theodore Dobbins")
+        self.assertEqual(discovered["count"], 1)
+
+        result = asyncio.run(
+            planner.satisfy_hunger(
+                inventory_lines=["You are carrying:", "  nothing."],
+                room_lines=["Theodore Dobbins is standing here."],
+                allow_remote_resupply=False,
+            )
+        )
+        self.assertTrue(result.satisfied)
+        self.assertEqual(result.source_used, "local_shop")
+        self.assertEqual(result.item_used, "a loaf of bread")
+        self.assertIn("buy 'a loaf of bread'", sent)
+        self.assertIn("eat bread", sent)
+        self.assertEqual(self.db.get_character_state()["total_copper"], 99)
 
     def test_water_planner_never_repeats_failed_option(self) -> None:
         self.db.update_character_vitals(level=5)
