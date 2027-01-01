@@ -35,6 +35,12 @@ class TestBotBrain(unittest.TestCase):
         self.brain.db.close()
         self.tmp.cleanup()
 
+    def test_persistent_knowledge_requires_authoritative_cartobot3_import(self) -> None:
+        summary = self.brain.inspect_persistent_knowledge()
+        self.assertEqual(summary["counts"]["cartobot3_source_present"], 0)
+        self.assertIn("cartobot3_source_present:0<1", summary["missing"])
+        self.assertFalse(summary["ready"])
+
     def test_rule7_trusted_follow_no_pvp_no_public_chat(self) -> None:
         self.assertTrue(self.brain.can_follow_player("AllyOne"))
         self.assertFalse(self.brain.can_follow_player("RandomStranger"))
