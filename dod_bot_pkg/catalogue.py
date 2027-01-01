@@ -1022,9 +1022,9 @@ class CatalogueManager:
             or any(name in occ.lower() or occ.lower() in name for name in known_sellers)
         ]
         if len(seller_candidates) == 1:
-            seller = seller_candidates[0]
+            seller = re.sub(r"^(?:a|an|the)\\s+", "", seller_candidates[0], flags=re.IGNORECASE)
         elif len(occupants) == 1:
-            seller = occupants[0]
+            seller = re.sub(r"^(?:a|an|the)\\s+", "", occupants[0], flags=re.IGNORECASE)
         else:
             # Stock is still useful by room, but do not falsely attribute it to
             # an arbitrary bystander when the seller cannot be distinguished.
