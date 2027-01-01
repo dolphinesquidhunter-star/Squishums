@@ -6,8 +6,9 @@ on:
       - main
       - ops/ci-nightly-20270101
   schedule:
-    # 21:17, 00:17 and 03:17 Eastern during standard time.
-    - cron: "17 2,5,8 * * *"
+    # Every three hours, eight runs daily. UTC cadence is fixed; Eastern wall-clock
+    # times shift by one hour when daylight saving time changes.
+    - cron: "17 2,5,8,11,14,17,20,23 * * *"
   workflow_dispatch:
 
 permissions:
