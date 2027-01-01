@@ -54,3 +54,6 @@ Status: offline tests only. Not live-verified.
 - `dod_bot_pkg/live_intelligence.py`: `time`/`weather` and `inventory`/`equipment` no longer share a redundancy family.
 - `starter_chest` now has a 180s step timeout (same change as branch `diagnostics/level5-validation-20261231`).
 - Tests: `tests/test_bootstrap_academy_recovery.py`, `tests/test_redundancy_families.py`; full suite `python3 -m pytest -q` 626 passed.
+
+## 2026-12-31 — reconciliation with PR #66
+Mapped-route startup from PR #66 is combined with the verified Academy fallback used when the map has no path. Offline suite: 632 passed. Not yet confirmed live.
