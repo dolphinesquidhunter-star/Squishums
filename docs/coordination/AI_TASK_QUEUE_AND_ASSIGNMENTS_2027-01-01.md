@@ -141,3 +141,33 @@ Each agent must report exact refs read and verify access to the repositories it 
 - **Status:** ASSIGNED by project director request; receipt/execution not yet confirmed.
 ### Updated gate
 P0 safety implementation and P1 independent verification supersede the earlier first-kill milestone. Existing progression, Cartobot parity, economy, equipment and remort tasks remain in the queue but cannot start live until COORD-003 acceptance criteria are satisfied and the director explicitly authorizes a supervised test.
+
+
+## 9. Immediate active work batch — recovery mechanics and runtime audit (2027-01-01)
+**Fresh baseline used for this batch:** main `d852e1904bafbf303f6c3e5153c56badac11f49c` (fetched directly from GitHub at task start). The Squishums current-main tree and source files were freshly fetched at this SHA. The coordination queue was freshly fetched from `coordination/master-operating-record-20270101` immediately before this update. Before every follow-up task, fetch current main, the coordination branch, and the relevant candidate branch again; record each exact SHA.
+### B-01 — Claude: COORD-005, DoD favor/death/corpse/item mechanics research
+- GitHub issue: [#88](https://github.com/dolphinesquidhunter-star/Squishums/issues/88).
+- **Status:** OPEN / assigned in the issue body to Claude; agent receipt and execution are not confirmed.
+- **Scope:** exact DoD HELP FAVOR/FAVOR_LEVELS/DEITIES/DEVOTE/SUPPLICATE/REMAINS/DEATH and item retrieval; deity/favor constraints; no-supplicate/deadly delay; corpse decay; multipass loot; item/coin/container handling; level/area/killer-specific pursuit or summon risks; current runtime data mapping.
+- **Important exclusion:** Dyrdex/Realms of Despair deity pages are a different MUD and are not authoritative for DoD. Do not transplant A'enari/Vl'aresch, their thresholds, or their favor costs into DoD.
+- **Restrictions:** read-only; no live commands, code/DB changes, PR changes, or interference with Hydrogen's LIVE-025 assignment.
+### B-02 — ChatGPT: RECOVERY-001, death-to-corpse-retrieval runtime audit
+- GitHub issue: [#89](https://github.com/dolphinesquidhunter-star/Squishums/issues/89).
+- **Status:** OPEN / active investigation started in this session; no source edits.
+- **Fresh main SHA:** `d852e1904bafbf303f6c3e5153c56badac11f49c`.
+- **Fresh source blob SHAs:** `brain.py` `2c2c9b78b07a153dca026ebb3b55f10333a71f9a`; `survival.py` `fa4a2727a870b5355c5d303b05da590448321d34`; `orchestrator.py` `b6ecff142decebc3350557e126405af7f1628338`; `cartobot/dodbot.py` `8541cada8b89e65dbaec66ea52f5853435337a92`; `tests/test_survival.py` `d263da09aa3e0a3b236d0cb2807d8c9e5e8ab18b`; `tests/test_brain.py` `2b7e4bb81509bf1901923253f2844ed88910d4c1`.
+- **Initial source findings:** `survival.py` has a corpse recovery timer, route cost estimator, no-supplicate/hazard checks, and supplicate-vs-route decision. `orchestrator.py` has a `corpse_recovery` task branch and lost-corpse regear planning. `brain.py` routes parsed death events to an alert/kill-switch stop. `tests/test_survival.py` covers timer persistence and a fake supplication path; `tests/test_brain.py` asserts death starts the 15-minute timer. The complete integration path between the death stop, event emission, timer start, orchestrator restart and recovery task still requires line-by-line trace; do not infer a defect solely from partial excerpts.
+- **Cartobot evidence:** current-main `cartobot/README.md` describes a pursuer close behind after flee/attack and rapid return-scroll use; `cartobot/dodbot.py` has immediate escape behavior, quarantine of dangerous rooms, mob death/flee accounting, and repeated corpse/coin handling. It does not, from the inspected excerpt, prove the user's specific post-death summon-back mechanic. That mechanic remains user-reported pending exact mob/area/log evidence.
+- **Restrictions:** read-only; no edits, branches, DB changes, or live MUD commands.
+### B-03 — Hydrogen: continue existing LIVE-025 P0 repair assignment
+- This is not a new repair path. Continue the existing assigned work only; do not start corpse-recovery code changes while P0 safety work remains open.
+- Required next handoff: exact candidate branch/PR/SHA; changed-file list; test commands and raw logs/artifacts; F1–F8 and F11–F15 status; T1–T21 coverage; workflow restrictions. No claim of completion without source and test evidence.
+### B-04 — Immediate CI status
+- PR #87 remains open and mergeable, not merged. Latest workflow run inspected: `53182876839`, head `ef5d3a877a93e7fdea0fdacff0cf6e8c6eef7e3b`; TypeScript/test/typecheck/build job completed successfully; Python regression job was still in progress at last fresh poll. Do not mark this PR's CI fully green until the Python job is completed successfully.
+- This is an event-triggered PR CI run, not a scheduled run. No manual workflow-dispatch action is available through the connected GitHub actions in this session; no unsupported dispatch was claimed.
+### B-05 — Work sequencing
+1. Hydrogen finishes LIVE-025 P0 repairs and publishes a pinned candidate.
+2. Claude COORD-005 returns exact DoD mechanics evidence (parallel, no source overlap).
+3. ChatGPT RECOVERY-001 completes source-path audit and identifies defects/test gaps.
+4. Reconcile mechanics against runtime behavior; create one bounded corpse-recovery implementation task only after P0 acceptance and no overlap with active repairs.
+5. Offline tests and CI first; live corpse-recovery validation only after the live-test gates below are satisfied.
