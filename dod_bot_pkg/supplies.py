@@ -2244,6 +2244,10 @@ class SuppliesManager:
                         joined_buy = "\n".join(strip_ansi(l) for l in (res.lines or []))
                         if SHOP_BUY_REFUSE_RE.search(joined_buy):
                             continue
+                        # A successful transport/command outcome is not proof of a purchase.
+                        # Cartobot's handover text is meaningful confirmation in buy context.
+                        if res.outcome != "ok" or not SHOP_BUY_CONFIRM_RE.search(joined_buy):
+                            continue
                         if res.outcome == "ok":
                             if c.get("price") is not None:
                                 self._debit_currency(int(c["price"]), cur_unit)
