@@ -122,3 +122,22 @@ Each agent must report exact refs read and verify access to the repositories it 
 
 ## 7. Change log
 - **2027-01-01:** Created the shared AI assignment register and sequential P0–P7 work queue. Initial assignments recorded for ChatGPT (COORD-003A), Claude (COORD-002), and Hydrogen (LIVE-025A). Agent receipt and execution are not confirmed. Documentation-only change; no production code, operational DB, credentials, or live game state changed.
+
+
+## 8. COORD-003 update — LIVE-025 stop-ship findings and next assignment
+**Updated:** 2027-01-01. **Current main checked:** `d852e1904bafbf303f6c3e5153c56badac11f49c`. **Independent report:** [COORD-003 LIVE-025 Safety Audit and Workflow Status](COORD-003_LIVE-025_SAFETY_AUDIT_AND_WORKFLOW_STATUS_2027-01-01.md).
+- Claude's uploaded COORD-003 report identifies F1–F8 as confirmed critical/high defects on audited main `fa24677f70c934ede110be7f32b473618bdb5490`, plus F9–F10 and F11–F15 as detailed in the report. Main has since advanced only by the CI schedule commit `d852e19`; no LIVE-025 safety repair was found in that delta.
+- LIVE-025 repairs are **NOT ACCEPTED / NOT PROVEN IN MAIN**. Hydrogen's completion claims remain reported until the exact candidate SHA, diff, and tests are independently verified. Do not start live progression.
+- CI is active and passing offline: main scheduled run `53175263509` succeeded; both Python and TypeScript/build jobs passed. This is CI evidence only.
+- PR #85's three inspected runs completed their jobs but skipped the Codex repair step; the autonomous repair agent did not execute in those runs.
+- PR #67 still contains two live workflows on its non-main base branch with different concurrency groups. Do not merge it into that branch until the live triggers are manual-only and share one concurrency group.
+### A-04 — COORD-004: Independent LIVE-025 repair-candidate and workflow safety verification
+- **Owner:** Claude. **Priority:** P0 stop-ship. **Mode:** read-only. **Coordinator:** ChatGPT.
+- **Baseline:** current main `d852e1904bafbf303f6c3e5153c56badac11f49c`; locate and pin the exact Hydrogen candidate branch/PR/commit rather than assuming reported repairs exist.
+- **Objective:** independently verify F1–F8 and F11–F15 against main and the candidate; test coverage T1–T21; one-wire-writer enforcement; stop persistence across send lock, pager, bridge, telnet, restart, reconnect and orchestrator start; and all live workflow triggers/concurrency groups.
+- **Required output:** exact SHAs and paths; per-finding PRESENT / FIXED-IN-CANDIDATE / INTEGRATED-IN-MAIN / PARTIAL / NOT REPRODUCIBLE / BLOCKED; T1–T21-to-test mapping with assertion quality; exact workflow run/artifact evidence; counterexamples; remaining gaps; go/no-go.
+- **Acceptance:** no claim based solely on a summary or green workflow badge; test execution must have logs/artifacts; no unmerged fix is described as integrated; if no candidate can be found, return BLOCKED with the missing artifact named.
+- **Prohibitions:** no edits, workflow or PR changes, merges, DB mutation, or live MUD commands. Claude must not present review of its own COORD-003 report as independent review.
+- **Status:** ASSIGNED by project director request; receipt/execution not yet confirmed.
+### Updated gate
+P0 safety implementation and P1 independent verification supersede the earlier first-kill milestone. Existing progression, Cartobot parity, economy, equipment and remort tasks remain in the queue but cannot start live until COORD-003 acceptance criteria are satisfied and the director explicitly authorizes a supervised test.
