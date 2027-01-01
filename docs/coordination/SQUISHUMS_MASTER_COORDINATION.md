@@ -396,3 +396,12 @@ The current workstreams, owners, deliverables, acceptance measures, audit invent
 **Forecast discipline:** phases A–F are estimated at 31–78+ focused person-days under stated assumptions. Level 21–100, remort and Class 2 cannot yet be responsibly forecast because verified XP/hour, level XP curve, uptime, survival/recovery rate and remort mechanics are not measured. Calendar dates must not be inferred from documentation throughput. Recalculate after at least three completed repair/review/test batches and two controlled live sessions.
 
 - **2027-01-01:** Added the quantified work report and linked it here. No production code, database, default-branch or live-gameplay changes were made.
+
+## 19. Supplemental ChatGPT source audit
+The work report now includes Section 12 with additional direct source inspection of the current `main` file blobs:
+- Planner healing-reserve fall-through and unknown practice-point scheduling (AUD-001 / AUD-009).
+- Persisted room mob observations promoted to confirmed presence without an occupancy-age check; broad consider matching and crowd count behavior (AUD-004 / AUD-005 / AUD-007 / AUD-012).
+- Positive CommandGate protections: kill switch, global lockout, blocked-exit checks, cooldown, repeat suppression, redundancy checks, transport dispatch and outcome logging.
+- Additional confirmation of the variety-cycle direct-kill/false-attribution concern and missing-room safety bypass (AUD-002 / AUD-006).
+These are source-inspected confirmations at the cited file blob SHAs, not live reproductions. Repository-wide proof that all transport calls exclusively pass through CommandGate remains open. No tests were executed and no production fixes were made.
+- **2027-01-01:** Appended supplemental source audit and evidence limitations to the ChatGPT work report.
