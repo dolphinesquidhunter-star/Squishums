@@ -178,7 +178,6 @@ The proposed read-only assignment covers all available help topics/captured help
 - The live evidence currently available in these reports does not establish a verified kill, XP gain, or level-up beyond the Level 2 baseline.
 - The earlier 6-failure/29-error cross-file test result should not be labelled a product defect until reproduced in a clean, isolated, single-process run; the reported cleanup race is plausible but not proven.
 - PR #67 and diagnostic branches must be checked for current state and overlapping fixes before assigning code changes.- The first real gameplay proof remains the first autonomous kill, XP verification, and level-up—not a larger report or another simulation.
-
 ## 6. Current focus — work in this order
 
 ### FOCUS-1: Establish a trustworthy shared baseline
@@ -358,7 +357,6 @@ The companion charter now contains the binding system-by-system responsibility m
 **Important shared dependency:** the director has stated that a separate MUD connection/runtime repository exists and Hydrogen has not been consistently aware of it. Its exact GitHub identity is not yet verified. ChatGPT owns discovery and documentation; all agents must not guess its identity or duplicate/modify it until verified. The Squishums-side `mudlet/dod_bot_bridge.lua` is a known related component, not a substitute for identifying the separate repository.
 - **2027-01-01:** Expanded role charter and master record with detailed system ownership, test/verification boundaries, task handoff contract and separate MUD connection repository discovery requirement.
 
-
 ## 16. ChatGPT independent pinned-main code audit
 
 ChatGPT completed a static code and test-coverage review at Squishums `main@4385d0ddcbd5dd34f79ee9a22b623421216fe49a`. The full report, including file blob SHAs, line references, test gaps, cross-references and proposed acceptance tests, is maintained at:
@@ -537,8 +535,7 @@ The latest source inspection in this audit continuation is pinned to **Squishums
 |---|---|---|---|
 | P0 | Critical safety | Reconcile stop-ship safety issues, especially #86 and AUD-001 mandatory healing reserve, AUD-002 room identity, AUD-006 variety-cycle safety/kill attribution. Verify current main/PR fixes and exact-head tests before any live progression. | Open audit; no new fix accepted in this continuation || P1 | Highest knowledge integration | Complete Cartobot room/VNUM/area/exit reconciliation: static identity, duplicate/collision handling, one-way/blocked exits, route eligibility, frontier use, current-room comparison and evidence-preserving mismatch handling. | RM-01–RM-08 source-inspected; DB/runtime tests not run |
 | P2 | Mob catalogue and hunting | Join verified mob catalogue facts to captured area/room relationships; resolve duplicate keywords; make historical statistics available to hunting decisions with correct semantics; verify planner-to-task handoff. | CB-01/CB-04/#088 open |
-| P3 | Items, drops, shops and equipment | Preserve all item stats and multiple locations; trace seller/source, price, mob drop and item VNUM to acquisition and class/stat-aware equipment choices. | CB-02/CB-03/CB-06 open |
-| P4 | Other world services and progression | Trace captured quests, quest givers, trainers, healers, shops, banks, transports and passages into runtime selection and verified actions. | Not yet fully audited |
+| P3 | Items, drops, shops and equipment | Preserve all item stats and multiple locations; trace seller/source, price, mob drop and item VNUM to acquisition and class/stat-aware equipment choices. | CB-02/CB-03/CB-06 open || P4 | Other world services and progression | Trace captured quests, quest givers, trainers, healers, shops, banks, transports and passages into runtime selection and verified actions. | Not yet fully audited |
 | P5 | Database integrity and performance | Verify actual built-in DB schema/rows/indexes/readiness, query plans, duplicate sources of truth, stale cache behavior and restart/migration persistence. | Operational DB unavailable to this audit; cannot certify |
 | P6 | Architecture simplification | Map module/caller/dependency graph; identify redundant logic and expensive loops; propose only behavior-preserving consolidation with regression/performance evidence. | Deferred until P0–P5 paths are understood |
 | P7 | Full class progression | Verify all 13 classes' level/unlock/MinPos/cost/target rules and class-specific combat/equipment progression through Level 100/remort. | Ongoing; exact mechanics must be source-backed |
@@ -655,3 +652,46 @@ Claude is assigned **COORD-004 — Independent LIVE-025 repair-candidate and wor
 **Status:** COORD-003 received and recorded; LIVE-025 not accepted; COORD-004 assigned but receipt/execution not confirmed; live progression prohibited pending acceptance and director authorization.
 
 - **2027-01-01:** Added COORD-003 safety findings, workflow evidence, revised priorities, and Claude's COORD-004 assignment. Documentation-only coordination update; no production code, operational DB, credentials, live game or main-branch changes.
+
+## 27. Immediate active batch — death, deity favor, corpse and item recovery (2027-01-01)
+
+**Fresh main baseline pulled:** `d852e1904bafbf303f6c3e5153c56badac11f49c`. **Coordination task queue commit:** `fb3b54553d5938babcbffb0eb4a77f6cfa1c1257`. **Detailed report:** [RECOVERY-001 — Death, Favor, Corpse Retrieval and Live-Test Gates](RECOVERY-001_DEATH_FAVOR_CORPSE_AND_LIVE_TEST_GATES_2027-01-01.md).
+
+### 27.1 New tasks opened
+- **Claude COORD-005:** [Issue #88](https://github.com/dolphinesquidhunter-star/Squishums/issues/88) — read-only verification of DoD deity/favor/death/corpse supplication and item recovery mechanics, with mob/area/level pursuit/summon evidence. Issue opened; agent receipt/execution not confirmed.
+- **ChatGPT RECOVERY-001:** [Issue #89](https://github.com/dolphinesquidhunter-star/Squishums/issues/89) — read-only source-path audit from death detection through corpse timer, halt/restart, route/supplication, complete item recovery and safe resumption. Started in this session.
+- **Hydrogen:** continue existing LIVE-025 P0 repair task only. No overlapping corpse-recovery implementation while safety repairs remain open.
+
+### 27.2 DoD mechanics now grounded in in-game help sweep
+The existing 822-topic sweep in the Library contains:
+- HELP FAVOR: favor ranges -2500 to +2500; it rises/falls with deity principles; high favor improves chance rolls/weapon bonuses; low favor penalizes; supplications spend variable amounts; alignment deviation can penalize favor.
+- HELP FAVOR_LEVELS: Loved, Cherished, Honored, Praised, Favored, Respected, Liked, Tolerated, Ignored (0), Shunned, Disliked, Dishonored, Disowned, Abandoned, Despised, Hated, Damned (-2500). Intermediate numeric boundaries are not given in this help.
+- HELP DEVOTE: `devote <deity>` / `devote none`; changing deities requires leaving the current deity first, sets favor to -1000 and causes temporary blindness.
+- HELP SUPPLICATE: `supplicate corpse`, `supplicate object`, `supplicate recall`; corpse is moved to the character's feet; object creates deity sigil; recall returns to the normal recall point and bypasses norecall; costs vary. Deadly characters wait 10 ticks before corpse supplication.
+- HELP DEITIES names DoD pantheon entries including Tecklai, Aer'isalia, Indadareth, etc. Deity-specific thresholds/benefits must be verified from DoD's own entries.
+- HELP SUMMON documents a spell that summons another character, stuns the caster, and cannot summon a character who is fighting. It does not establish that a mob can summon the player after death.
+- Full HELP REMAINS output, exact corpse decay time, and numeric supplication costs were not recovered in this pass; remain unknown until exact evidence is retrieved.
+
+**Cross-game exclusion:** Dyrdex/Realms of Despair web pages are not DoD sources. Do not apply A'enari/Vl'aresch, numeric favor thresholds/costs, or their recommendations to DoD.
+
+### 27.3 Runtime source map and initial findings
+At fresh main `d852e19`:
+- `brain.py` blob `2c2c9b78b07a153dca026ebb3b55f10333a71f9a`: death parser path emits death event and engages alert/kill switch.
+- `survival.py` blob `fa4a2727a870b5355c5d303b05da590448321d34`: UTC corpse timer, recall/supplicate help lookup, route cost, hazard/no-supplicate checks, and supplicate-versus-route recovery.
+- `orchestrator.py` blob `b6ecff142decebc3350557e126405af7f1628338`: corpse_recovery task branch and lost-corpse regear planning.
+- `db.py` blob `514f0b9e89ec5066079beefc85b4627c4f10242e`: corpse recovery logs, death analyses and favor fields.
+- `tests/test_survival.py` blob `d263da09aa3e0a3b236d0cb2807d8c9e5e8ab18b`: timer persistence and fake supplication path.
+- `tests/test_brain.py` blob `2b7e4bb81509bf1901923253f2844ed88910d4c1`: death test asserts timer starts and death room becomes dangerous.
+- `cartobot/dodbot.py` blob `8541cada8b89e65dbaec66ea52f5853435337a92`; `cartobot/README.md` blob `c77c5eba505336b0d877f67d42feffe5553c8562`: favor farming, mob/room quarantine, immediate retreat from pursuing mobs, and multipass corpse/coin recovery.
+
+Initial source observation: Squishums' supplication path appears to issue one `get all corpse` and one `wear all` before clearing recovery, while Cartobot's precedent repeats loot/wear due the five-item inventory limit and separately verifies coins/items left. This is a concrete audit target, not yet a confirmed runtime defect. The full death-event → timer-start → orchestrator-resume path remains under trace; partial excerpts do not establish it is broken.
+
+### 27.4 User-reported mob summoning hazard
+The user reports that depending on character level, area and the mob that killed the character, mobs may summon the naked character back after death/area exit, causing repeated deaths; complex retrieval may require supplication. Retain as a high-priority hazard hypothesis. Cartobot documents pursuing/roaming mobs close behind after flee, but that does not independently prove post-death summoning. COORD-005 must identify specific mob/area/level/log/help evidence and distinguish summoning from pursuit or persistent aggro.
+
+### 27.5 Live-test gate reaffirmed
+Live testing cannot resume until COORD-003 P0 safety defects are repaired and independently accepted; T1–T21 pass with baseline-failing tests; randomized 10,000-step test and incident replay show no writes after halt; static single-writer proof exists; all required offline CI jobs pass on the pinned candidate; live workflows are manual-only with one shared concurrency group and dedicated test identity; recovery-specific tests cover favor/no-supplicate/deadly delay/multiple corpses/full inventory/coins/pursuers; and the user explicitly authorizes a supervised canary. The full ten-gate list is in RECOVERY-001.
+
+**Status:** issues #88 and #89 opened; recovery research active; no code edits; no live commands; LIVE-025 remains stop-ship; no live test authorized.
+
+- **2027-01-01:** Started a new read-only batch for DoD deity/favor/corpse mechanics and Squishums death-to-recovery runtime. Fresh main SHA and source blob SHAs recorded; shared task queue updated; report created.
