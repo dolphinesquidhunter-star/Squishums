@@ -383,3 +383,16 @@ These are code-inspected findings at the pinned SHA, not live-reproduced defects
 - **Replacement scope:** PR deletes the Cartobot (1) archives, extracted legacy `cartobot/` source files and old embedded text bundle; it preserves world/site capture data, Squishums importer/web modules and the screenshot workflow. Importer resolution is changed to require Cartobot (3), and its test is updated to parse the ZIP.
 - **Current status:** PR open and GitHub reports it mergeable/clean. The repository currently has no Python test CI workflow; no checks were triggered for this PR. I did not merge it or claim the importer suite passes. Hydrogen's implementation/test ownership applies: run the focused importer tests and broader relevant suite on this exact SHA, then Claude independently reviews the result. Merge only after the test evidence is available.
 - **2027-01-01:** Created PR #68 to replace legacy Cartobot sources with the exact upstream Cartobot (3) archive.
+
+
+## 18. ChatGPT work report, quantified roadmap and forecast
+
+The current workstreams, owners, deliverables, acceptance measures, audit inventory, verified session output, throughput limitations, effort ranges, progression gates and next execution tasks are documented in:
+
+- [ChatGPT Work Report and Quantified Roadmap — 2027-01-01](CHATGPT_WORK_REPORT_AND_QUANTIFIED_ROADMAP_2027-01-01.md)
+
+**Current measurable status:** 12 static AUD findings (3 critical, 8 high, 1 medium); PR #68 remains open pending focused tests and independent review; 0 AUD fixes accepted in this coordination cycle; 0 new tests executed by ChatGPT in this cycle; 0 accepted live kills, kill-attributed XP gains or level-ups in the evidence reviewed. These are evidence counts, not an estimate of total code completion.
+
+**Forecast discipline:** phases A–F are estimated at 31–78+ focused person-days under stated assumptions. Level 21–100, remort and Class 2 cannot yet be responsibly forecast because verified XP/hour, level XP curve, uptime, survival/recovery rate and remort mechanics are not measured. Calendar dates must not be inferred from documentation throughput. Recalculate after at least three completed repair/review/test batches and two controlled live sessions.
+
+- **2027-01-01:** Added the quantified work report and linked it here. No production code, database, default-branch or live-gameplay changes were made.
