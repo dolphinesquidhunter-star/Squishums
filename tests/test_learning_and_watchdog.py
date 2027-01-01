@@ -369,5 +369,23 @@ class TestLearningAndWatchdog(unittest.TestCase):
             self.assertIn(expected, text)
 
 
+    def test_level_xp_curve_tracks_latest_remaining_xp(self) -> None:
+        # The prompt's xp_cur is lifetime/current XP and xp_needed is remaining XP
+        # to the next level. Remaining XP can decrease with kills and increase after
+        # an XP penalty, so the level snapshot must track the latest observation.
+        self.db.upsert_level_xp_curve(level=64, xp_needed=44513, xp_cur_seen=49237)
+        self.db.upsert_level_xp_curve(level=64, xp_needed=43000, xp_cur_seen=50750)
+        row = next(r for r in self.db.get_level_xp_curve() if int(r["level"]) == 64)
+        self.assertEqual(int(row["xp_needed"]), 43000)
+        self.assertEqual(int(row["xp_cur_seen"]), 50750)
+
+        # A later XP loss can increase the remaining amount; the row must follow it.
+        self.db.upsert_level_xp_curve(level=64, xp_needed=45000, xp_cur_seen=48750)
+        row = next(r for r in self.db.get_level_xp_curve() if int(r["level"]) == 64)
+        self.assertEqual(int(row["xp_needed"]), 45000)
+        self.assertEqual(int(row["xp_cur_seen"]), 48750)
+
+
+
 if __name__ == "__main__":
     unittest.main()
