@@ -1532,7 +1532,7 @@ class SkillsManager:
             char_name=cname,
             authoritative=True,
         )
-        if parsed["skills"] or parsed["practice_points"] is not None:
+        if parsed["practice_points"] is not None:
             self.db.set_kv("practice_query_requires_trainer", False)
             self.build_combat_rotation(class_name=cls)
             hub = getattr(self, "integration", None)
@@ -1788,8 +1788,19 @@ class SkillsManager:
         if not cls or lvl is None:
             return {"trained": [], "practice_points": st.get("practice_points"), "reason": "missing_character_state"}
 
-        pts_init = st.get("practice_points")
-        if pts_init is not None and int(pts_init) <= 0:
+        # PRACTICE is a read-only balance query available anywhere. Never treat a
+        # cached or unknown balance as permission to spend; require a fresh server count.
+        practice_sync = await self.sync_practice_status(force=True)
+        if not practice_sync.get("synced") or practice_sync.get("practice_points") is None:
+            return {
+                "trained": [],
+                "practice_points": self.db.get_character_state().get("practice_points"),
+                "reason": "trainer_absent_in_room" if practice_sync.get("restricted_to_trainer") else "practice_balance_unverified",
+                "practice_sync_reason": practice_sync.get("reason"),
+            }
+        st = self.db.get_character_state()
+        pts_init = practice_sync["practice_points"]
+        if int(pts_init) <= 0:
             if train_pts > 0 and not self.is_stat_training_backed_off():
                 stat_res = await self.train_stats_at_trainer(mapper=mapper)
                 return {
@@ -1942,6 +1953,7 @@ class SkillsManager:
         trained_summary: list[dict[str, Any]] = []
         failed_skills: list[dict[str, str]] = []
         spent = 0
+        balance_sync_failed = False
 
         for idx, sk in enumerate(to_train):
             sk_name = sk["name"]
@@ -2172,11 +2184,17 @@ class SkillsManager:
                 )
                 spent += 1
 
-                if parsed_resp["practice_points"] is not None:
-                    pts = parsed_resp["practice_points"]
-                elif pts is not None:
-                    pts = max(0, int(pts) - 1)
-                    self.db.update_character_vitals(practice_points=pts)
+                # Refresh the server balance after every successful spend. Never infer
+                # the remaining balance by decrementing a cached local value.
+                balance_sync = await self.sync_practice_status(
+                    force=True,
+                    cooldown_key=f"skills:practice_balance:{sk_low}:{safety_iters}",
+                )
+                if not balance_sync.get("synced") or balance_sync.get("practice_points") is None:
+                    pts = None
+                    balance_sync_failed = True
+                else:
+                    pts = int(balance_sync["practice_points"])
 
                 trained_summary.append(
                     {
@@ -2213,7 +2231,7 @@ class SkillsManager:
                     )
                 self._skill_training_backoff_until = now_t + 120.0
                 break
-            if pts is not None and int(pts) <= 0:
+            if balance_sync_failed or (pts is not None and int(pts) <= 0):
                 break
 
         stat_res: dict[str, Any] = {}
@@ -2256,12 +2274,12 @@ class SkillsManager:
                     )
                 except Exception:
                     pass
-        reason_out = "ok"
-        if not trained_summary and any(f.get("reason") == "trainer_absent_in_room" for f in failed_skills):
+        reason_out = "practice_balance_unverified" if balance_sync_failed else "ok"
+        if not balance_sync_failed and not trained_summary and any(f.get("reason") == "trainer_absent_in_room" for f in failed_skills):
             reason_out = "trainer_absent_in_room"
-        elif not trained_summary and not failed_skills and pts is not None and int(pts) <= 0:
+        elif not balance_sync_failed and not trained_summary and not failed_skills and pts is not None and int(pts) <= 0:
             reason_out = "no_practice_points"
-        elif failed_skills:
+        elif not balance_sync_failed and failed_skills:
             reason_out = "partial_or_deferred"
         return {
             "trained": trained_summary,
@@ -2347,10 +2365,7 @@ class SkillsManager:
             triggered = True
             leveled_up = True
 
-        if leveled_up and int(st.get("practice_points") or 0) <= 0:
-            # Level-up grants class practice points even if line omitted exact count; clear stale 0
-            self.db.conn.execute("UPDATE character_state SET practice_points = NULL WHERE id = 1")
-            self.db.conn.commit()
+        # Practice balance is refreshed authoritatively inside train_unlocked_skills.
 
         untrained = self.get_untrained_unlocked_skills()
         if not triggered and not untrained:
