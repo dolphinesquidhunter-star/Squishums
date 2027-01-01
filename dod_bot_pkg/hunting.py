@@ -1120,7 +1120,7 @@ class HuntingManager:
 
     def record_mob_zero_xp(self, mob_name: str, level: int) -> None:
         clean = clean_mob_name_from_presence(mob_name) or str(mob_name or "").strip()
-        bare = re.sub(r"^(?:a|an|the)\\s+", "", clean, flags=re.IGNORECASE).strip().lower()
+        bare = re.sub(r"^(?:a|an|the)\s+", "", clean, flags=re.IGNORECASE).strip().lower()
         if not bare:
             return
         marks = self.db.get_kv("mob_zero_xp_levels")
