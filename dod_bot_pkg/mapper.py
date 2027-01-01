@@ -1196,6 +1196,7 @@ class WorldMapper:
             int(r.get("count") or 0)
             for r in self.db.get_consumables(identified_only=True)
             if str(r.get("role") or "").lower() == "recall"
+            and str(r.get("item_type") or "").lower() == "scroll"
         )
         # Cartobot requires two return scrolls, or one plus verified favor.
         # Favor is not currently represented in character_state, so fail
