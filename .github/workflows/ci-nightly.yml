@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - ops/ci-nightly-20270101
   schedule:
     # 21:17, 00:17 and 03:17 Eastern during standard time.
     - cron: "17 2,5,8 * * *"
