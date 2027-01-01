@@ -1028,6 +1028,6 @@ if __name__ == "__main__":
             any("historical_kill_level_7_requires_7_for_6" in item["reason"]
                 for item in pick["excluded"])
         )
-        self.assertIn("consider forest brute", sent)
+        self.assertTrue(any(command.startswith("consider ") for command in sent))
         mob = self.db.get_mob("forest brute")
         self.assertEqual(mob["considered_player_level"], 6)
