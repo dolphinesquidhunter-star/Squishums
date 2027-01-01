@@ -31,7 +31,7 @@ from dod_bot_pkg.knowledge import (
     sha256_text,
 )
 
-CARTOBOT_IMPORTER_VERSION = "cartobot_bundle_importer_v2.6"
+CARTOBOT_IMPORTER_VERSION = "cartobot_bundle_importer_v2.7"
 
 DEFAULT_CARTOBOT_ZIP_URL = "https://gangien8000.ngrok.app/cartobot-src.zip"
 
