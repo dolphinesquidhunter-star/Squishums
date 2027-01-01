@@ -1532,6 +1532,31 @@ class BotOrchestrator:
             elif self.supervisor.mode == "RECOVERING":
                 self.supervisor.reset_recovery()
 
+        # Cartobot parity: opportunistically catalogue occupied rooms so shops outside
+        # the special Knat survey become operational shop/shop_items rows too. Survival,
+        # corpse, retreat and active-combat decisions always take priority.
+        if (
+            self.catalogue is not None
+            and hasattr(self.catalogue, "probe_current_room_shop")
+            and not player_state.get("in_combat")
+            and plan.task_type not in (
+                "rest", "corpse_recovery", "roaming_retreat", "bp_refill",
+                "hunger", "thirst", "cast_heal", "alert_prompt_max_hp",
+            )
+        ):
+            try:
+                shop_probe = await self.catalogue.probe_current_room_shop(player_state)
+                if shop_probe.get("found"):
+                    logger.info(
+                        "Cartobot bridge catalogued shop %s in %s (%s stock rows)",
+                        shop_probe.get("shopkeeper"),
+                        shop_probe.get("room_key"),
+                        shop_probe.get("count"),
+                    )
+                    player_state = self.db.get_character_state()
+            except Exception as exc:
+                logger.debug("Current-room shop probe skipped: %s", exc)
+
         meta_top = plan.metadata or {}
         if self.supervisor is not None:
             if self.supervisor.mode == "BLOCKED":
