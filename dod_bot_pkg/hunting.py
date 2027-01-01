@@ -1195,7 +1195,12 @@ class HuntingManager:
         self.db.set_kv("killtrack_fifo_ring", ring)
         # Only a zero-XP first kill is evidence of a genuinely non-paying mob.
         # Later zeroes may be the SMAUG repeat-kind killtrack penalty (>=16).
-        if xp_gained is not None and int(xp_gained) <= 0 and prior_count == 0:
+        if (
+            xp_gained is not None
+            and int(xp_gained) <= 0
+            and prior_count < 16
+            and int(matched.get("best_xp") or 0) <= 0
+        ):
             self.record_mob_zero_xp(bare, eff_lvl)
         cnt = int(matched["count"])
         return {"mob": bare, "count": cnt, "cap": cap, "exhausted": cnt >= 16}
