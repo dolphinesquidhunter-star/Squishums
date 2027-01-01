@@ -31,7 +31,7 @@ from dod_bot_pkg.knowledge import (
     sha256_text,
 )
 
-CARTOBOT_IMPORTER_VERSION = "cartobot_bundle_importer_v2.8"
+CARTOBOT_IMPORTER_VERSION = "cartobot_bundle_importer_v2.9"
 
 DEFAULT_CARTOBOT_ZIP_URL = "https://gangien8000.ngrok.app/cartobot-src.zip"
 
@@ -178,12 +178,18 @@ def compute_cartobot_effective_source_hash(
         (bundle_path is None and bpath.suffix.lower() != ".py")
         or (bpath.exists() and bpath.resolve() == DEFAULT_CARTOBOT_BUNDLE_PATH.resolve())
     )
-    if applies_supplements:
-        for rel in ("cartobot/dodbot.py", "cartobot/README.md"):
-            disk_file = root_dir / rel
-            if disk_file.exists():
-                fhash = hashlib.sha256(disk_file.read_bytes()).hexdigest()
-                parts.append(f"{rel}:{fhash}")
+    supplement_paths = (
+        ("cartobot/dodbot.py", "cartobot/README.md")
+        if applies_supplements
+        else ("cartobot/README.md",)
+        if bpath.suffix.lower() == ".py"
+        else ()
+    )
+    for rel in supplement_paths:
+        disk_file = root_dir / rel
+        if disk_file.exists():
+            fhash = hashlib.sha256(disk_file.read_bytes()).hexdigest()
+            parts.append(f"{rel}:{fhash}")
     return hashlib.sha256("|".join(parts).encode("utf-8")).hexdigest()
 
 
@@ -271,11 +277,14 @@ def parse_cartobot_zip_bytes(zip_bytes: bytes) -> dict[str, dict[str, Any]]:
 def supplement_sections_from_disk_cartobot(
     sections: dict[str, dict[str, Any]],
     repo_root: Optional[str | Path] = None,
+    *,
+    include_dodbot: bool = True,
 ) -> list[str]:
-    """Supplement bundle sections with newer on-disk `/cartobot/` files when more complete than embedded snapshots."""
+    """Supplement reference material without replacing authoritative source3 code."""
     root = Path(repo_root) if repo_root is not None else Path(__file__).resolve().parent.parent
     updated: list[str] = []
-    for relpath in ("cartobot/dodbot.py", "cartobot/README.md"):
+    relpaths = ("cartobot/dodbot.py", "cartobot/README.md") if include_dodbot else ("cartobot/README.md",)
+    for relpath in relpaths:
         disk_file = root / relpath
         if not disk_file.is_file():
             continue
@@ -1723,6 +1732,11 @@ def import_cartobot_bundle(
             or (bpath.exists() and bpath.resolve() == DEFAULT_CARTOBOT_BUNDLE_PATH.resolve())
         ):
             disk_supplements = supplement_sections_from_disk_cartobot(sections)
+        elif bpath.suffix.lower() == ".py":
+            # Keep README reference material, but never let older dodbot.py replace source3.
+            disk_supplements = supplement_sections_from_disk_cartobot(
+                sections, include_dodbot=False
+            )
 
     effective_parts = [f"bundle:{bundle_hash}"]
     root_dir = Path(__file__).resolve().parent.parent
