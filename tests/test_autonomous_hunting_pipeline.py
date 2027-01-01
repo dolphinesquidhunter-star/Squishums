@@ -897,33 +897,42 @@ class TestAutonomousHuntingPipeline(unittest.TestCase):
 
 
     def test_11_low_level_keep_frontier_precedes_remote_zone_relocation(self) -> None:
-        """At the Avatar with no known spawn, discover the north/west Keep corridor first."""
-        r_avatar = self.db.upsert_room(
-            1730, "Avatar of Hilorex", "Academy of Hilorex",
-            description="The Avatar watches over the sanctuary.", visited=True
+        """From #1605, use safe west Cartobot frontier and reject danger north."""
+        current = self.db.upsert_room(
+            1605,
+            "Southeast Outer Courtyard",
+            "Hobgoblin Keep",
+            description="The southeast courtyard opens onto the keep.",
+            exits_raw="Exits: north east west",
+            visited=True,
         )
-        r_outer = self.db.upsert_room(
-            1607, "Outer Courtyard", "Hobgoblin Keep",
-            description="Cracked flagstones surround the keep.", visited=True
+        self.db.upsert_area(
+            "Hobgoblin Keep",
+            raw_line="(avg mob level 11, recommended 1-5)",
+            level_range="1-5",
+            avg_mob_level=11,
+            rec_min_level=1,
+            rec_max_level=5,
         )
-        self.db.upsert_room_exit(
-            from_room_key=r_avatar, direction="north",
-            to_room_key=r_outer, to_vnum=1607, verified=True,
+        self.db.upsert_cartobot_room(
+            vnum=1604,
+            name="Southern Outer Courtyard",
+            area="Hobgoblin Keep",
+            flags="",
+            visits=7160,
+            raw_exits="north east south west",
         )
-        self.db.upsert_room_exit(
-            from_room_key=r_outer, direction="west",
-            to_room_key=None, to_vnum=None, verified=False,
+        self.db.upsert_cartobot_room(
+            vnum=1606,
+            name="Northeast Outer Courtyard",
+            area="Hobgoblin Keep",
+            flags="danger",
+            visits=2772,
+            raw_exits="south west",
         )
-        stack = _build_stack(
-            self.db,
-            lambda _command: asyncio.sleep(0, result=[]),
-            self.clock,
-        )
-        self.db.upsert_equipped_gear(slot="wield", item_key="sword", item_name="a steel longsword", keyword="sword", score=20.0)
-        self.db.upsert_equipped_gear(slot="body", item_key="armor", item_name="an iron breastplate", keyword="breastplate", score=10.0)
-        self.db.upsert_equipped_gear(slot="legs", item_key="leggings", item_name="leather leggings", keyword="leggings", score=5.0)
-        self.db.set_kv("bootstrap_done", True)
-        self.db.set_kv("starter_chest_processed", True)
+        self.db.upsert_cartobot_exit(from_vnum=1605, direction="west", to_vnum=1604)
+        self.db.upsert_cartobot_exit(from_vnum=1605, direction="north", to_vnum=1606)
+
         self.db.update_character_vitals(
             char_name="Testi",
             class_name="Warrior",
@@ -935,10 +944,10 @@ class TestAutonomousHuntingPipeline(unittest.TestCase):
             resource_max=50,
             mv_cur=100,
             mv_max=100,
-            room_key=r_avatar,
-            room_vnum=1730,
-            room_title="Avatar of Hilorex",
-            room_area="Academy of Hilorex",
+            room_key=current,
+            room_vnum=1605,
+            room_title="Southeast Outer Courtyard",
+            room_area="Hobgoblin Keep",
             inventory_count=0,
             carrying_max=50,
             practice_points=0,
@@ -946,16 +955,50 @@ class TestAutonomousHuntingPipeline(unittest.TestCase):
             prompt_verified=1,
             prompt_has_vnum=1,
         )
+        self.db.set_kv("bootstrap_done", True)
+        self.db.set_kv("starter_chest_processed", True)
+        self.db.upsert_equipped_gear(
+            slot="wield", item_key="sword", item_name="a steel longsword", keyword="sword", score=20.0
+        )
+        self.db.upsert_equipped_gear(
+            slot="body", item_key="armor", item_name="an iron breastplate", keyword="breastplate", score=10.0
+        )
+        self.db.upsert_equipped_gear(
+            slot="legs", item_key="leggings", item_name="leather leggings", keyword="leggings", score=5.0
+        )
+
+        stack = _build_stack(
+            self.db,
+            lambda _command: asyncio.sleep(0, result=[]),
+            self.clock,
+        )
         stack["supplies"].needs_restock = lambda: None
-        stack["hunting"].find_best_hunting_zone_or_room = lambda _state: {
-            "action": "relocate_zone",
-            "area": "Remote High-XP Field",
-            "path": [],
-        }
+
+        class UnsafeAreaReadiness:
+            def evaluate_area_for_mapping(self, _area: str) -> Any:
+                return type("Readiness", (), {"safe": False, "reasons": ["avg_mob_level_too_high"]})()
+
+        stack["planner"].area_readiness = UnsafeAreaReadiness()
+        remote_fallback_calls: list[str] = []
+
+        def remote_zone(_state: dict[str, Any]) -> dict[str, Any]:
+            remote_fallback_calls.append("Abandoned City of Calis")
+            return {
+                "action": "relocate_zone",
+                "area": "Abandoned City of Calis",
+                "path": [],
+            }
+
+        stack["hunting"].find_best_hunting_zone_or_room = remote_zone
         planned = stack["planner"].plan_next_task(self.db.get_character_state())
         self.assertEqual(planned.task_type, "travel", planned)
-        self.assertEqual((planned.metadata or {}).get("action"), "explore", planned)
-        self.assertTrue((planned.metadata or {}).get("local_starter_corridor"))
+        self.assertEqual((planned.metadata or {}).get("action"), "relocate_zone", planned)
+        frontier = (planned.metadata or {}).get("starter_keep_frontier") or {}
+        self.assertEqual(frontier.get("vnum"), 1604)
+        self.assertEqual((planned.metadata or {}).get("path")[0][0], "west")
+        self.assertNotEqual(frontier.get("vnum"), 1606)
+        self.assertEqual(remote_fallback_calls, [])
+
 
 
 

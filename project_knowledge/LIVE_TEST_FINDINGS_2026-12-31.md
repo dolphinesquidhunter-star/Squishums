@@ -246,3 +246,10 @@ The current live acceptance run must show all of the following from a real Testi
 **Repair:** The starter Keep branch now ranks and returns a safe live-observed local mob before invoking remote bottleneck/zone relocation. The planned action is the existing pick-and-hunt operation; the orchestrator remains responsible for live target picking, consider checks, deity/alignment gates, and combat execution.
 
 **Regression:** The room-frontier test now uses a fake learning model that strongly recommends Abandoned City of Calis. It first requires travel west from #1605 to safe room #1604, then injects a live-observed orc thief into #1604 and requires the planner to choose the local mob with action pick_and_hunt and never query the remote bottleneck estimate. This tests both halves of the progression loop: explore a safe mapped room, then hunt a live-observed safe mob there.
+
+
+## LIVE-024 — Legacy Keep-frontier regression still modeled the retired north/west route
+
+The partial Python evidence from exhaustive validation run #114 / artifact 18378744447 showed test_11_low_level_keep_frontier_precedes_remote_zone_relocation erroring. The old fixture began in fictional Avatar room #1730, moved north to #1607, and expected the old explore action. The live route is now grounded at #1605 Southeast Outer Courtyard, with safe west edge #1604 and danger-flagged north edge #1606.
+
+The fixture is replaced with the actual Cartobot topology, a level-2 equipped character, and an area-readiness double that deliberately marks the whole Keep unsafe due its average mob level. Acceptance requires a room-level safe route west to #1604, rejects #1606, and verifies that the remote-zone fallback is not called. This resolves a stale test model; it does not claim a live kill or level-up.
