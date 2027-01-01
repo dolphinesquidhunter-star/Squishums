@@ -8,6 +8,7 @@ from dod_bot_pkg.catalogue import CatalogueManager
 from dod_bot_pkg.command_gate import CommandGate
 from dod_bot_pkg.db import BotDatabase
 from dod_bot_pkg.survival import SurvivalPlanner
+from dod_bot_pkg.supplies import SHOP_BUY_CONFIRM_RE
 
 
 class FakeClock:
@@ -229,6 +230,12 @@ class TestCatalogue(unittest.TestCase):
         self.assertFalse(second["attempted"])
         self.assertEqual(second["reason"], "probe_cooldown")
         self.assertEqual(sent.count("list"), 1)
+
+    def test_shopkeeper_handover_is_valid_buy_confirmation(self) -> None:
+        self.assertTrue(SHOP_BUY_CONFIRM_RE.search("The shopkeeper hands you a loaf of bread."))
+        self.assertTrue(SHOP_BUY_CONFIRM_RE.search("The merchant gives you a healing scroll."))
+        self.assertTrue(SHOP_BUY_CONFIRM_RE.search("You buy a loaf of bread."))
+        self.assertFalse(SHOP_BUY_CONFIRM_RE.search("Ok."))
 
     def test_shop_listing_stored(self) -> None:
         async def transport(cmd: str) -> list[str]:
