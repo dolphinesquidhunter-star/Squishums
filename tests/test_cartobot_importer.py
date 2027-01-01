@@ -125,6 +125,16 @@ class TestCartobotSourceBundleImporter(unittest.TestCase):
                 self.assertTrue(status["cartobot_3_present"])
                 self.assertEqual(Path(status["cartobot_3_path"]), source3)
 
+            configured = root / "external" / "authoritative.py"
+            configured.parent.mkdir()
+            configured.write_text("class Bot:\n    def move(self):\n        return True\n", encoding="utf-8")
+            with patch.dict(os.environ, {"SQUISHUMS_CARTOBOT3_SOURCE": str(configured)}):
+                with patch("dod_bot_pkg.cartobot_importer.__file__", str(fake_module)):
+                    self.assertEqual(resolve_cartobot_bundle_path(), configured)
+                    self.assertTrue(cartobot_3_source_status()["cartobot_3_present"])
+                    imported = import_cartobot_bundle(self.db, bundle_path=configured)
+                    self.assertTrue(imported["cartobot_3_present"])
+
     def test_01_bundle_section_splitting_and_ast_extraction(self) -> None:
         self.assertTrue(self.bundle_path.exists(), f"Bundle missing at {self.bundle_path}")
         raw = self.bundle_path.read_text(encoding="utf-8", errors="replace")
