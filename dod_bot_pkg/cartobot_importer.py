@@ -31,7 +31,7 @@ from dod_bot_pkg.knowledge import (
     sha256_text,
 )
 
-CARTOBOT_IMPORTER_VERSION = "cartobot_bundle_importer_v2.7"
+CARTOBOT_IMPORTER_VERSION = "cartobot_bundle_importer_v2.8"
 
 DEFAULT_CARTOBOT_ZIP_URL = "https://gangien8000.ngrok.app/cartobot-src.zip"
 
@@ -1708,8 +1708,9 @@ def import_cartobot_bundle(
             sections = parse_cartobot_zip_bytes(raw_zip)
             bundle_text = "\n".join(s["content"] for s in sections.values())
         else:
-            bundle_text = bpath.read_text(encoding="utf-8", errors="replace")
-            bundle_hash = hashlib.sha256(bundle_text.encode("utf-8", errors="replace")).hexdigest()
+            raw_source = bpath.read_bytes()
+            bundle_text = raw_source.decode("utf-8", errors="replace")
+            bundle_hash = hashlib.sha256(raw_source).hexdigest()
             if bpath.suffix.lower() == ".py":
                 sections = parse_cartobot_python_source(bundle_text)
             else:
