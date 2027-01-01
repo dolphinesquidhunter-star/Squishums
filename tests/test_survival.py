@@ -176,7 +176,7 @@ class TestSurvivalPlanner(unittest.TestCase):
         self.assertTrue(result.satisfied)
         self.assertEqual(result.source_used, "local_shop")
         self.assertEqual(result.item_used, "a loaf of bread")
-        self.assertIn("buy 'a loaf of bread'", sent)
+        self.assertIn("buy 'loaf of bread'", sent)
         self.assertIn("eat bread", sent)
         self.assertEqual(self.db.get_character_state()["total_copper"], 99)
 
