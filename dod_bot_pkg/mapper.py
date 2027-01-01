@@ -1178,13 +1178,29 @@ class WorldMapper:
         st = self.db.get_character_state()
         cls = st.get("class_name")
         lvl = int(st.get("level") or 1)
-        has_wor = bool(
+        has_wor_skill = bool(
             cls and self.db.character_has_usable_skill(cls, "word of recall", lvl, char_name=st.get("char_name"))
         )
-        has_recall_book = any(
-            str(r.get("role") or "").lower() == "recall" and int(r.get("count") or 0) > 0
-            for r in self.db.get_consumables(identified_only=True)
+        # A learned spell with unknown/empty current resource is not a verified
+        # escape capability. Do not assume it can be cast after the drop.
+        res_cur = st.get("resource_cur")
+        res_max = st.get("resource_max")
+        has_wor = bool(
+            has_wor_skill
+            and res_cur is not None
+            and res_max is not None
+            and int(res_cur) > 0
+            and int(res_max) > 0
         )
+        recall_scroll_count = sum(
+            int(r.get("count") or 0)
+            for r in self.db.get_consumables(identified_only=True)
+            if str(r.get("role") or "").lower() == "recall"
+        )
+        # Cartobot requires two return scrolls, or one plus verified favor.
+        # Favor is not currently represented in character_state, so fail
+        # closed on a single scroll rather than assuming prayer will work.
+        has_recall_book = recall_scroll_count >= 2
         cur_room = self.db.get_room(room_key)
         cur_area = cur_room.get("area") if cur_room else st.get("room_area")
         area_row = self.db.get_area(str(cur_area)) if cur_area else None
