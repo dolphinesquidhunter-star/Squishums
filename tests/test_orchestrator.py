@@ -113,6 +113,11 @@ class FakeEquipment:
 class FakeMapper:
     def __init__(self) -> None:
         self.calls: list[str] = []
+        self.escape_result: dict[str, Any] = {"escaped": True}
+
+    async def escape_pocket(self) -> dict[str, Any]:
+        self.calls.append("escape_pocket")
+        return self.escape_result
 
     async def sync_current_room(self, current_area: str | None = None) -> dict[str, Any]:
         self.calls.append("sync_current_room")
@@ -259,6 +264,60 @@ class TestOrchestratorAndLogin(unittest.TestCase):
         r2 = asyncio.run(orch.step_once())
         self.assertEqual(r2["task"], "hunting")
         self.assertEqual(fake_comb.calls, ["combat:goblin"])
+
+    def test_orchestrator_blocks_normal_tasks_until_trap_escape_is_verified(self) -> None:
+        room_key = self.db.upsert_room(2, "Trap Pocket", "Test Depth", visited=True)
+        self.db.update_character_vitals(
+            char_name="Moradin",
+            class_name="Warrior",
+            level=10,
+            hp_cur=100,
+            hp_max=100,
+            room_vnum=2,
+            room_area="Test Depth",
+            room_key=room_key,
+        )
+        sent: list[str] = []
+
+        async def transport(cmd: str) -> list[str]:
+            sent.append(cmd)
+            return []
+
+        gate = CommandGate(self.db, transport, clock=self.clock)
+        fake_surv = FakeSurvival()
+        fake_comb = FakeCombat()
+        fake_sk = FakeSkills()
+        fake_eq = FakeEquipment()
+        fake_map = FakeMapper()
+        fake_map.escape_result = {
+            "escaped": False,
+            "reason": "escape_path_incomplete_or_destination_not_safe",
+            "room_key": room_key,
+        }
+        fake_plan = FakePlanner([
+            PlannedTask(task_type="hunting", category="hunting", reason="Hunt", target="rat")
+        ])
+        orch = BotOrchestrator(
+            db=self.db,
+            gate=gate,
+            survival=fake_surv,
+            combat=fake_comb,
+            skills=fake_sk,
+            equipment=fake_eq,
+            mapper=fake_map,
+            catalogue=FakeCatalogue(),
+            planner=fake_plan,
+            clock=self.clock,
+        )
+        orch.start("#botstart")
+
+        result = asyncio.run(orch.step_once())
+        self.assertFalse(result["executed"])
+        self.assertEqual(result["task"], "escape_pocket_recovery")
+        self.assertEqual(result["reason"], "escape_path_incomplete_or_destination_not_safe")
+        self.assertEqual(fake_map.calls, ["escape_pocket"])
+        self.assertEqual(fake_plan.calls, 0)
+        self.assertEqual(fake_comb.calls, [])
 
     def test_botstop_halts_within_one_second_and_sends_nothing_while_stopped(self) -> None:
         sent: list[str] = []
