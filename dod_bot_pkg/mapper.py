@@ -3987,6 +3987,15 @@ class WorldMapper:
             return {"arrived": False, "reason": "stopped"}
         cur_key = self.current_room_key or self.db.get_character_state().get("room_key")
         cur_area = str(self.db.get_character_state().get("room_area") or "").strip()
+
+        def requested_destination_reached(room_key: Optional[str], area_name: Optional[str]) -> bool:
+            if goal_room_key:
+                return bool(room_key and str(room_key) == str(goal_room_key))
+            return bool(
+                destination_area
+                and str(area_name or "").strip().lower() == destination_area.strip().lower()
+            )
+
         if goal_room_key and cur_key == goal_room_key:
             return {"arrived": True, "method": "already_there", "room_key": cur_key}
         if destination_area and (not goal_room_key) and cur_area.lower() == destination_area.lower():
@@ -4003,10 +4012,12 @@ class WorldMapper:
             m = p.get("method")
             if m == "walk_path" and p.get("goal_room_key"):
                 res_nav = await self.navigate_to(str(p["goal_room_key"]), max_steps=max_steps)
-                if res_nav.get("arrived") or (
-                    destination_area and str(self.db.get_character_state().get("room_area") or "").lower() == destination_area.lower()
+                walk_state = self.db.get_character_state()
+                if res_nav.get("arrived") and requested_destination_reached(
+                    res_nav.get("room_key") or walk_state.get("room_key"),
+                    walk_state.get("room_area"),
                 ):
-                    return {"arrived": True, "method": "walk_path", **res_nav}
+                    return {"arrived": True, "method": "walk_path", "destination_verified": True, **res_nav}
             elif m == "portal" and (
                 (destination_area and str(p.get("dest_area") or "").lower() == destination_area.lower())
                 or (goal_room_key and p.get("dest_room_key") == goal_room_key)
@@ -4014,11 +4025,12 @@ class WorldMapper:
             ):
                 pres = await self.traverse_portal(str(p["command"]))
                 if pres.get("traversed"):
-                    if (
-                        (goal_room_key and pres.get("room_key") == goal_room_key)
-                        or (destination_area and str(pres.get("dest_area") or "").lower() == destination_area.lower())
+                    portal_state = self.db.get_character_state()
+                    if requested_destination_reached(
+                        pres.get("room_key") or portal_state.get("room_key"),
+                        pres.get("dest_area") or portal_state.get("room_area"),
                     ):
-                        return {"arrived": True, "method": "portal", **pres}
+                        return {"arrived": True, "method": "portal", "destination_verified": True, **pres}
             elif m == "transport" and (
                 (destination_area and str(p.get("dest_area") or "").lower() == destination_area.lower())
                 or (goal_room_key and p.get("dest_room_key") == goal_room_key)
@@ -4027,9 +4039,8 @@ class WorldMapper:
                 actual_room_key = str(tres.get("room_key") or "")
                 actual_state = self.db.get_character_state()
                 actual_area = str(actual_state.get("room_area") or tres.get("dest_area") or "").strip().lower()
-                reached_requested_room = bool(goal_room_key and actual_room_key == str(goal_room_key))
-                reached_requested_area = bool(destination_area and actual_area == destination_area.strip().lower())
-                if tres.get("boarded") and (reached_requested_room or reached_requested_area):
+                reached_requested = requested_destination_reached(actual_room_key, actual_area)
+                if tres.get("boarded") and reached_requested:
                     return {
                         "arrived": True,
                         "method": "transport",
@@ -4054,7 +4065,22 @@ class WorldMapper:
                 if cur_area.lower() == hub.lower():
                     hres = await ladder.follow_route_hint(destination_area, mapper=self)
                     if hres.get("arrived"):
-                        return {"arrived": True, "method": "route_hint", **hres}
+                        if goal_room_key:
+                            hnav = await self.navigate_to(str(goal_room_key), max_steps=max_steps)
+                            hstate = self.db.get_character_state()
+                            if hnav.get("arrived") and requested_destination_reached(
+                                hnav.get("room_key") or hstate.get("room_key"),
+                                hstate.get("room_area"),
+                            ):
+                                return {
+                                    "arrived": True,
+                                    "method": "route_hint_then_walk",
+                                    "destination_verified": True,
+                                    "route_hint": hres,
+                                    **hnav,
+                                }
+                        else:
+                            return {"arrived": True, "method": "route_hint", "destination_verified": True, **hres}
 
         # Fallback: word of recall toward hub if destination is hub/Knat
         if destination_area and destination_area.lower() == "knat":
@@ -4062,11 +4088,32 @@ class WorldMapper:
             if "word of recall" in learned:
                 sres = await self.execute_travel_spell("word of recall", world_intel=world_intel)
                 if sres.get("moved"):
-                    return {"arrived": str(sres.get("dest_area") or "").lower() == "knat", "method": "word of recall", **sres}
+                    spell_state = self.db.get_character_state()
+                    if goal_room_key:
+                        spell_nav = await self.navigate_to(str(goal_room_key), max_steps=max_steps)
+                        spell_state = self.db.get_character_state()
+                        if spell_nav.get("arrived") and requested_destination_reached(
+                            spell_nav.get("room_key") or spell_state.get("room_key"),
+                            spell_state.get("room_area"),
+                        ):
+                            return {"arrived": True, "method": "recall_then_walk", "destination_verified": True, **spell_nav}
+                    elif requested_destination_reached(
+                        spell_state.get("room_key"), spell_state.get("room_area") or sres.get("dest_area")
+                    ):
+                        return {"arrived": True, "method": "word of recall", "destination_verified": True, **sres}
             ok_r, _, _, _ = await self._run_via_gate("recall", cooldown_key="mapper:recall_dest")
             new_rk = await self.sync_current_room() if ok_r else None
             if new_rk and str(self.db.get_character_state().get("room_area") or "").lower() == "knat":
-                return {"arrived": True, "method": "recall", "room_key": new_rk}
+                if goal_room_key:
+                    recall_nav = await self.navigate_to(str(goal_room_key), max_steps=max_steps)
+                    recall_state = self.db.get_character_state()
+                    if recall_nav.get("arrived") and requested_destination_reached(
+                        recall_nav.get("room_key") or recall_state.get("room_key"),
+                        recall_state.get("room_area"),
+                    ):
+                        return {"arrived": True, "method": "recall_then_walk", "destination_verified": True, **recall_nav}
+                elif requested_destination_reached(new_rk, self.db.get_character_state().get("room_area")):
+                    return {"arrived": True, "method": "recall", "destination_verified": True, "room_key": new_rk}
 
         return {"arrived": False, "reason": "no_verified_route_to_destination", "plans_considered": len(plans)}
 
