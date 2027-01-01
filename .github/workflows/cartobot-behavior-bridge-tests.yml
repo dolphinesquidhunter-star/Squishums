@@ -16,6 +16,7 @@ on:
       - "tests/test_orchestrator.py"
       - "tests/test_bosses.py"
       - "tests/test_brain.py"
+      - "tests/test_repository_knowledge.py"
       - ".github/workflows/cartobot-behavior-bridge-tests.yml"
 
 concurrency:
@@ -46,7 +47,8 @@ jobs:
             test_gear_bank_survival_upgrades.py \
             test_orchestrator.py \
             test_bosses.py \
-            test_brain.py; do
+            test_brain.py \
+            test_repository_knowledge.py; do
             echo "=== $test_file ==="
             if ! python -m unittest discover -s tests -p "$test_file" -v; then
               status=1
