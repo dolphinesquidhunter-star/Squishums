@@ -227,3 +227,39 @@ The compact table above is an index, not a complete Hydrogen implementation spec
 - For every ID, add Hydrogen disposition, implementation commit, test command/output, and live-verification blocker as work progresses. These fields remain OPEN until actually supplied.
 
 Do not describe the ledger as complete until these backfills and the older master crosswalk are done.
+
+---
+
+# Next audit batch — identify queue and acquisition workflow (REC-045–REC-046)
+
+## REC-045 — Identify queue drains catalogue candidates without checking current ownership first
+
+- **Severity / class:** MEDIUM-HIGH; unnecessary commands/resource consumption and false processing of non-owned items.
+- **Status:** PRESENT for missing preflight; actual game response varies and is not live-verified.
+- **Source snapshot:** `work/cartobot-fast-track-2027-01-01`; `catalogue.py` SHA `5307fd2b0864ce154a7bb380da9cd1ee725632f7`; `db.py` SHA `514f0b9e89ec5066079beefc85b4627c4f10242e`; `equipment.py` SHA `c0be904216a4d7f8f35939b68f6eb2ecb39361f9`.
+- **Exact anchors:** `catalogue.py::drain_identify_queue()` lines 1262–1286 fetches pending rows and calls `self.identify_item(kw, item_name_hint=row["item_name"])` for each row without checking inventory membership first. `db.py::get_pending_identify_queue()` lines 11796–11801 selects every `pending` row ordered by `queued_at`. `catalogue.py::identify_or_inspect_item()` lines 806–904 may cast identify and then fall back to `examine`, `value`, and `compare`. `equipment.py::identify_item()` lines 1198–1241 checks parsed identification and recognizes some “not held/not carrying” response phrases only after the commands have been sent; it then marks the queue row `not_held`.
+- **Observed behavior:** the identify queue is populated from catalogue encounter sources, not exclusively from owned inventory. REC-040's quest reward path is one such source; mob equipment inspection and other discovery paths also log items. Queue draining processes pending entries indiscriminately. A missing-item response is handled after an identify/inspect attempt rather than through an inventory preflight.
+- **Root cause:** queue semantics mean “item knowledge needs identification,” but the executor assumes “item can be targeted by the character now.” The DB queue has no ownership state or acquisition evidence field.
+- **Failure chain:** world/shop/mob/reward observation → catalogue record and identify queue entry → queue drain → identify/examine/value/compare command sent → server reports item absent or gives ambiguous response → queue marked `not_held` or remains unresolved/retried. This wastes a command and may consume class resource when the spell path is used. It also hides the distinction between “known item, not owned” and “owned but unidentified.”
+- **Required repair:** split identification of *world knowledge* from identification of *held items*. Add an ownership/acquisition preflight before the action; if not held, retain the item as catalogue knowledge with status `not_owned`/`awaiting_acquisition` and do not issue character-held identify commands. A mob-worn item may need a separate inspect-mob path, not an inventory identify path. The queue should encode target context (`held_item`, `mob_equipment`, `shop_listing`, `quest_reward_candidate`) and only dispatch to a compatible executor. Do not use `not_held` as terminal rejection of the item knowledge itself.
+- **Acceptance criteria:** pending catalogue-only items do not cause held-item commands; acquired items become eligible after fresh inventory proof; mob gear is handled through mob inspection if supported; reward candidates remain non-actionable until acquired; no item knowledge is lost when a candidate is not owned.
+- **Regression tests:** queue item from mob gear but not held; quest reward candidate absent; shop listing candidate; item acquired later; stale inventory; inventory parser says absent; explicit “not carrying” response; identify-capable and fallback classes; ensure no spell/resource expenditure for non-owned candidate; character isolation.
+- **Verification:** source-inspected only; no tests run; live server command semantics unverified.
+- **Cartobot (3):** no identify queue analogue suitable for direct port.
+- **Dependencies / links:** REC-040, REC-044, REC-006, REC-038/039.
+
+## REC-046 — Identify queue retries have no durable retry ceiling or backoff policy
+
+- **Severity / class:** MEDIUM-HIGH; repeated command traffic and resource churn.
+- **Status:** PRESENT in queue API and drain loop.
+- **Source snapshot:** `work/cartobot-fast-track-2027-01-01`; `catalogue.py` SHA `5307fd2b0864ce154a7bb380da9cd1ee725632f7`; `db.py` SHA `514f0b9e89ec5066079beefc85b4627c4f10242e`.
+- **Exact anchors:** identify queue schema in `db.py` lines 1668–1677 includes `attempts` but no `next_attempt_at`, `last_attempt_at`, `last_error`, or terminal failure reason. `db.py::get_pending_identify_queue()` lines 11796–11801 filters only `status='pending'`; it does not cap attempts or respect retry time. `db.py::increment_identify_queue_attempt()` lines 11803–11808 increments the counter without changing status or scheduling a delay. `catalogue.py::drain_identify_queue()` lines 1262–1286 retries each pending row on each drain call and increments attempts on unsuccessful identification.
+- **Observed behavior:** the attempt counter is recorded but does not influence selection or retry timing. The drain method has a per-call `max_items` limit, but this is not a durable per-item retry policy. CommandGate cooldowns may temporarily suppress individual command forms; they do not replace a queue-level retry schedule, permanent-failure classification, or a bounded attempt policy.
+- **Root cause:** attempts are telemetry only. Queue state machine has pending/done-like statuses but no explicit transient-failure, deferred, exhausted, or retry-due state.
+- **Failure chain:** item cannot be identified (not held, unsupported item, parser mismatch, unavailable spell/book, transient server failure) → attempt incremented → row remains pending → subsequent drain selects it again → repeated commands/cooldown churn and repeated resource checks until another path marks it done or the queue is manually changed.
+- **Required repair:** introduce explicit statuses (`pending`, `deferred`, `not_owned`, `done`, `needs_review`, `exhausted`) plus `attempts`, `last_attempt_at`, `next_attempt_at`, `last_outcome`, and reason. Classify transient versus permanent failures. Apply bounded exponential backoff with jitter only if needed, a conservative max-attempt policy, and manual/automatic reactivation when ownership or capability changes. Re-evaluate character class/resource capability before each attempt. Keep CommandGate as the sole execution path and respect global stop/rate-limit controls.
+- **Acceptance criteria:** a transient failure is not retried before due time; permanent not-owned/unsupported outcomes are not repeatedly dispatched; acquiring the item or unlocking identify can requeue it once; max attempts transition to an inspectable terminal state; global kill switch/CommandGate still blocks all commands.
+- **Regression tests:** repeated transient timeout; unsupported identify class; not-owned result; parser mismatch; item becomes held; identify skill unlock; verified identify book becomes available; max-attempt exhaustion; restart preserves retry schedule; global stop during drain; mixed queue rows do not exceed command budget.
+- **Verification:** source-inspected only; no tests run.
+- **Cartobot (3):** no equivalent identify-queue policy.
+- **Dependencies / links:** REC-040, REC-044, REC-045, and global command-burst safety REC-022.
