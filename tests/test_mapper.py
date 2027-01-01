@@ -90,8 +90,45 @@ class TestWorldMapper(unittest.TestCase):
         self.assertFalse(allowed)
         self.assertEqual(reason, "one_way_without_verified_escape")
 
-        # A known recall skill does not excuse missing health telemetry.
-        self.db.update_character_vitals(class_name="Cleric", hp_cur=100)
+        self.db.upsert_consumable(
+            item_key="return_scroll",
+            item_name="scroll of return",
+            keyword="return",
+            item_type="scroll",
+            role="recall",
+            count=1,
+            identified=True,
+        )
+        allowed_one_scroll, reason_one_scroll = mapper.check_provision_below(src, "down")
+        self.assertFalse(allowed_one_scroll)
+        self.assertEqual(reason_one_scroll, "one_way_without_verified_escape")
+
+        self.db.upsert_consumable(
+            item_key="return_scroll",
+            item_name="scroll of return",
+            keyword="return",
+            item_type="scroll",
+            role="recall",
+            count=2,
+            identified=True,
+        )
+        allowed_two_scrolls, reason_two_scrolls = mapper.check_provision_below(src, "down")
+        self.assertTrue(allowed_two_scrolls)
+        self.assertEqual(reason_two_scrolls, "provisioned")
+
+        # A known recall skill with unknown current resource is not a verified escape.
+        self.db.upsert_consumable(
+            item_key="return_scroll",
+            item_name="scroll of return",
+            keyword="return",
+            item_type="scroll",
+            role="recall",
+            count=0,
+            identified=True,
+        )
+        self.db.update_character_vitals(
+            class_name="Cleric", hp_cur=100, resource_cur=10, resource_max=100
+        )
         self.db.conn.execute("UPDATE character_state SET hp_max = NULL WHERE id = 1")
         self.db.conn.commit()
         self.db.upsert_skill("Cleric", "Spell", 1, "word of recall", 100)
