@@ -137,6 +137,11 @@ class TestCartobotSourceBundleImporter(unittest.TestCase):
                     imported = import_cartobot_bundle(self.db, bundle_path=configured)
                     self.assertTrue(imported["cartobot_3_present"])
 
+            with patch.dict(os.environ, {"SQUISHUMS_CARTOBOT3_SOURCE": str(root / "missing-source3.py")}):
+                with patch("dod_bot_pkg.cartobot_importer.__file__", str(fake_module)):
+                    with self.assertRaises(FileNotFoundError):
+                        resolve_cartobot_bundle_path()
+
     def test_01_bundle_section_splitting_and_ast_extraction(self) -> None:
         self.assertTrue(self.bundle_path.exists(), f"Bundle missing at {self.bundle_path}")
         raw = self.bundle_path.read_text(encoding="utf-8", errors="replace")
