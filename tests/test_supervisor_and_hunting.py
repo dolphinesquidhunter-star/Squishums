@@ -201,6 +201,12 @@ class TestSupervisorAndHunting(unittest.TestCase):
 
         async def fake_transport(cmd: str) -> list[str]:
             sent.append(cmd)
+            if cmd == "look":
+                return [
+                    "Hilorex's Smithy",
+                    "A huge Cyclopean blacksmith is here forging weapons and armor.",
+                    "Exits: southwest",
+                ]
             if cmd == "inventory":
                 lines = ["You are carrying:"]
                 if inv_weapon[0]:
