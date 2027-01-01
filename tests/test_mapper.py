@@ -141,6 +141,31 @@ class TestWorldMapper(unittest.TestCase):
         self.assertFalse(allowed_unknown_hp)
         self.assertEqual(reason_unknown_hp, "unknown_hp_before_one_way_drop")
 
+    def test_unclassified_down_exit_without_verified_return_is_not_assumed_safe(self) -> None:
+        async def noop_transport(cmd: str) -> list[str]:
+            return []
+
+        gate = CommandGate(self.db, noop_transport)
+        mapper = WorldMapper(self.db, gate, mirror_to_mudlet=False)
+        src = self.db.upsert_room(513, "Unknown Drop", "Test Depth", visited=True)
+        dst = self.db.upsert_room(514, "Lower Chamber", "Test Depth", visited=True)
+        self.db.upsert_room_exit(src, "down", dst, verified=True)
+        # Deliberately do not mark the exit one-way and do not create a verified reverse.
+        self.db.update_character_vitals(
+            char_name="Test",
+            class_name="Warrior",
+            level=10,
+            hp_cur=100,
+            hp_max=100,
+            room_key=src,
+            room_vnum=513,
+            room_area="Test Depth",
+        )
+
+        allowed, reason = mapper.check_provision_below(src, "down")
+        self.assertFalse(allowed)
+        self.assertEqual(reason, "one_way_without_verified_escape")
+
     def test_step_move_cannot_bypass_one_way_provision_gate(self) -> None:
         sent: list[str] = []
 
