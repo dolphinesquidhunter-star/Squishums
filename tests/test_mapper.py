@@ -72,6 +72,92 @@ class TestWorldMapper(unittest.TestCase):
         self.assertFalse(ok2)
         self.assertEqual(sent.count("north"), 1)
 
+    def test_one_way_drop_requires_escape_capability_and_verified_hp(self) -> None:
+        async def noop_transport(cmd: str) -> list[str]:
+            return []
+
+        gate = CommandGate(self.db, noop_transport)
+        mapper = WorldMapper(self.db, gate, mirror_to_mudlet=False)
+        src = self.db.upsert_room(501, "Drop Ledge", "Test Depth", visited=True)
+        dst = self.db.upsert_room(502, "Lower Pit", "Test Depth", visited=True)
+        self.db.upsert_room_exit(src, "down", dst, verified=True)
+        self.db.mark_exit_one_way(src, "down")
+        self.db.update_character_vitals(
+            char_name="Test", class_name="Warrior", level=10,
+            hp_cur=100, hp_max=100, room_key=src, room_vnum=501, room_area="Test Depth",
+        )
+        allowed, reason = mapper.check_provision_below(src, "down")
+        self.assertFalse(allowed)
+        self.assertEqual(reason, "one_way_without_verified_escape")
+
+        # A known recall skill does not excuse missing health telemetry.
+        self.db.update_character_vitals(class_name="Cleric", hp_cur=100, hp_max=None)
+        self.db.upsert_skill("Cleric", "Spell", 1, "word of recall", 100)
+        self.db.upsert_character_skill(
+            char_name="Test", class_name="Cleric", skill_type="Spell",
+            skill_name="word of recall", unlocked_level=1, current_pct=100,
+            adept_pct=100, category="survival",
+        )
+        allowed_unknown_hp, reason_unknown_hp = mapper.check_provision_below(src, "down")
+        self.assertFalse(allowed_unknown_hp)
+        self.assertEqual(reason_unknown_hp, "unknown_hp_before_one_way_drop")
+
+    def test_escape_pocket_does_not_claim_success_on_partial_path(self) -> None:
+        async def noop_transport(cmd: str) -> list[str]:
+            return []
+
+        gate = CommandGate(self.db, noop_transport)
+        mapper = WorldMapper(self.db, gate, mirror_to_mudlet=False)
+        start = self.db.upsert_room(601, "Trap Pocket", "Test Depth", visited=True)
+        middle = self.db.upsert_room(602, "Narrow Passage", "Test Depth", visited=True)
+        safe = self.db.upsert_room(603, "Safe Clearing", "Test Depth", visited=True)
+        self.db.update_character_vitals(room_key=start, room_vnum=601, room_area="Test Depth")
+        mapper.current_room_key = start
+        mapper.find_escape_path = lambda _start: [("east", middle), ("east", safe)]
+
+        async def fake_step_move(direction: str, expected_to_key: str | None = None):
+            mapper.current_room_key = expected_to_key
+            room = self.db.get_room(expected_to_key)
+            self.db.update_character_vitals(
+                room_key=expected_to_key,
+                room_vnum=room.get("vnum"),
+                room_title=room.get("title"),
+                room_area=room.get("area"),
+            )
+            return True, expected_to_key
+
+        mapper.step_move = fake_step_move
+        result = asyncio.run(mapper.escape_pocket(max_steps=1))
+        self.assertFalse(result["escaped"])
+        self.assertEqual(result["reason"], "escape_path_incomplete_or_destination_not_safe")
+        self.assertEqual(result["room_key"], middle)
+
+    def test_transport_dock_cue_does_not_substitute_for_requested_destination(self) -> None:
+        async def noop_transport(cmd: str) -> list[str]:
+            return []
+
+        gate = CommandGate(self.db, noop_transport)
+        mapper = WorldMapper(self.db, gate, mirror_to_mudlet=False)
+        home = self.db.upsert_room(701, "Home Dock", "Home", visited=True)
+        wrong = self.db.upsert_room(702, "Wrong Port", "Other Port", visited=True)
+        self.db.update_character_vitals(room_key=home, room_vnum=701, room_area="Home")
+        mapper.current_room_key = home
+        mapper.plan_travel_methods = lambda **_kwargs: [
+            {"feasible": True, "method": "transport", "command": "board ferry", "dest_area": "Target Port"}
+        ]
+
+        async def fake_board_transport(_command: str):
+            mapper.current_room_key = wrong
+            self.db.update_character_vitals(room_key=wrong, room_vnum=702, room_area="Other Port")
+            return {
+                "boarded": True, "docked": True, "room_key": wrong,
+                "dest_area": "Other Port",
+            }
+
+        mapper.board_transport = fake_board_transport
+        result = asyncio.run(mapper.travel_to_destination(destination_area="Target Port"))
+        self.assertFalse(result["arrived"])
+
     def test_secret_exit_discovery_and_desync_recovery(self) -> None:
         self.db.upsert_help_topic("SEARCH", 0, ["SEARCH"], "SEARCH", body_plain="Syntax: search")
         self.db.upsert_help_topic("EXAMINE", 0, ["EXAMINE"], "EXAMINE", body_plain="Syntax: examine <obj>")
