@@ -118,3 +118,28 @@ class TestWorldMapper(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+    def test_verified_route_stops_after_first_failed_move(self) -> None:
+        gate = CommandGate(self.db, lambda cmd: asyncio.sleep(0, result=[]))
+        mapper = WorldMapper(self.db, gate, mirror_to_mudlet=False)
+        sent: list[tuple[str, str]] = []
+
+        async def fake_step_move(direction: str, expected_to_key: str | None = None):
+            sent.append((direction, str(expected_to_key or "")))
+            if direction == "west":
+                return False, mapper.current_room_key
+            return True, expected_to_key
+
+        mapper.step_move = fake_step_move
+        path = [
+            ("west", "2::Intermediate Room::Test Area"),
+            ("south", "3::Safe Room::Test Area"),
+        ]
+        steps, completed = asyncio.run(mapper._walk_verified_path(path))
+
+        self.assertEqual(steps, 1)
+        self.assertFalse(completed)
+        self.assertEqual(
+            sent,
+            [("west", "2::Intermediate Room::Test Area")],
+        )
