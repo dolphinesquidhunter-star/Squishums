@@ -12,6 +12,7 @@ Part B:
 
 from __future__ import annotations
 
+import json
 import re
 import time
 from dataclasses import dataclass, field
@@ -942,6 +943,73 @@ class CatalogueManager:
             logged.append({**entry, "item_key": item_key})
         return logged
 
+    async def probe_current_room_shop(
+        self,
+        player_state: Optional[dict[str, Any]] = None,
+        *,
+        retry_sec: float = 1800.0,
+    ) -> dict[str, Any]:
+        """Cartobot-style opportunistic shop discovery in any occupied room.
+
+        A room is probed at most once per retry window. The command is harmless in
+        non-shop rooms; only a parsed non-empty list creates operational shop rows.
+        """
+        st = player_state or self.db.get_character_state()
+        if st.get("in_combat"):
+            return {"attempted": False, "reason": "in_combat", "count": 0}
+        room_key = str(st.get("room_key") or "").strip()
+        if not room_key:
+            return {"attempted": False, "reason": "unknown_room", "count": 0}
+        room = self.db.get_room(room_key)
+        if not room:
+            return {"attempted": False, "reason": "room_not_mapped", "count": 0}
+
+        now = time.time()
+        ledger = self.db.get_kv("catalogue_shop_probe_ledger", {}) or {}
+        if not isinstance(ledger, dict):
+            ledger = {}
+        last = float(ledger.get(room_key) or 0.0)
+        if last > 0 and now - last < max(0.0, float(retry_sec)):
+            return {"attempted": False, "reason": "probe_cooldown", "count": 0}
+
+        occupants: list[str] = []
+        raw_mobs = room.get("mobs_seen_json")
+        if raw_mobs:
+            try:
+                parsed = json.loads(raw_mobs) if isinstance(raw_mobs, str) else raw_mobs
+                if isinstance(parsed, list):
+                    for raw in parsed:
+                        name = clean_mob_presence_name(str(raw))
+                        if name and name.lower() not in {x.lower() for x in occupants}:
+                            occupants.append(name)
+            except (TypeError, ValueError, json.JSONDecodeError):
+                occupants = []
+
+        title = str(room.get("title") or st.get("room_title") or "").strip()
+        desc = str(room.get("description") or "").strip()
+        shop_hint = bool(re.search(
+            r"\\b(?:shop|store|shopkeeper|merchant|grocer|armou?r(?:er|y)|blacksmith|smith|"
+            r"emporium|bakery|provisioner|apothecary|healer|general goods)\\b",
+            f"{title} {desc}", re.IGNORECASE,
+        ))
+        if not occupants and not shop_hint:
+            return {"attempted": False, "reason": "no_occupant_or_shop_hint", "count": 0}
+
+        seller = occupants[0] if occupants else (title or f"UnknownShop_{room_key}")
+        ledger[room_key] = now
+        self.db.set_kv("catalogue_shop_probe_ledger", ledger)
+        result = await self.catalogue_shop(seller, room_key=room_key)
+        found = int(result.get("count") or 0) > 0
+        return {
+            "attempted": True,
+            "found": found,
+            "shopkeeper": seller if found else None,
+            "room_key": room_key,
+            "count": int(result.get("count") or 0),
+            "shop_key": result.get("shop_key"),
+            "reason": "shop_catalogued" if found else "no_parseable_stock",
+        }
+
     async def catalogue_shop(
         self, shopkeeper: str, room_key: Optional[str] = None
     ) -> dict[str, Any]:
@@ -958,6 +1026,8 @@ class CatalogueManager:
         parsed_items, unknown = parse_shop_list_output(res.lines)
         for u in unknown:
             self.db.log_unknown_line(u, u, "catalogue_shop_list", room_vnum=r_vnum)
+        if not parsed_items:
+            return {"shop_key": None, "count": 0, "unknown_count": len(unknown), "items": []}
 
         shop_key = self.db.upsert_shop(
             shopkeeper=shopkeeper,
