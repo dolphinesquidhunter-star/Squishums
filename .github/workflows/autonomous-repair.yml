@@ -52,7 +52,7 @@ jobs:
             echo "Codex API credential is configured."
           else
             echo "available=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::OPENAI_API_KEY repository secret is not configured. Autonomous repair agent will be skipped."
+            echo "::error::OPENAI_API_KEY repository secret is missing. Autonomous repair cannot execute."\n            exit 1
           fi
 
       - name: Run Codex autonomous repair
