@@ -329,3 +329,20 @@ The current daily record of coordination work, carried-forward technical finding
 This report distinguishes GitHub documentation work verified during the coordination session from Hydrogen findings that remain report-derived and Claude/Hydrogen assignments that are still pending or unconfirmed. Refresh its time-sensitive repository and branch facts before implementation.
 
 - **2027-01-01:** Added the daily progress report and linked it from the master coordination record.
+
+
+## 14. Hydrogen mechanics and knowledge-integrity audit received
+
+On 2027-01-01, Hydrogen supplied an interim read-only mechanics and knowledge-integrity audit. The detailed report is maintained at:
+
+- [Hydrogen Mechanics and Knowledge-Integrity Audit](HYDROGEN_MECHANICS_AND_KNOWLEDGE_INTEGRITY_AUDIT.md)
+
+New findings are tracked as MECH-01..MECH-21; existing INT-01..INT-12 and T-01..T-32 remain unchanged. The report materially strengthens the evidence base for source/SLIST/database/runtime traceability, but its findings remain interim and report-derived pending pinned-SHA verification, exact DB/source inspection, regression tests, and independent review.
+
+**Immediate implications:** prioritize INT-06/T-02, INT-08/T-10/T-11, INT-07/T-03, INT-10, INT-09/T-09, and early-game MECH-09/11/12/03/10. Do not treat additional raw data import as the primary answer: the reported gap is that existing knowledge is missing, inaccurate, disconnected, or unused by runtime decision paths.
+
+**Important comparator caveat:** Hydrogen reports that the exact Cartobot (3) archive was absent from its inspected workspace and used an older on-disk Cartobot source for comparison. This does not satisfy the director's Cartobot (3) requirement. Obtain and inspect the exact Cartobot (3) source before accepting comparative claims or porting behavior.
+
+The report also identifies MECH-18/19 (layered equipment and enchanting) as later-game requirements. Preserve the knowledge, but defer implementation until the Level 1–20 loop is reliable.
+
+- **2027-01-01:** Added the interim mechanics audit to the coordination record. No production implementation or live gameplay was authorized by receipt of the report.
