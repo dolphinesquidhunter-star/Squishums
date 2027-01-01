@@ -436,3 +436,130 @@ This index identifies the three required repositories (Squishums, Carto, and Squ
 The director must grant the appropriate read-only repository/team permissions or provide an approved secure access method. Do not make the private-data repository public or copy its full database/credentials into the public repository. Keep the coordination index in Squishums and sensitive operational data in Squishums-private-data.
 
 - **2027-01-01:** Added mandatory cross-repository access/index protocol and linked it from the master coordination record. No production code, operational database, credentials, workflows, or live game state were changed.
+
+
+## 23. Mandatory AI coordination-ledger protocol and explicit work ownership
+
+**Effective immediately for every AI session and work batch.** This section supplements Sections 2–3, 15 and 22; it does not replace them.
+
+### 23.1 Mandatory pre-work read order
+
+Before any AI researches, audits, reviews, tests, implements, or delegates work, it must read and acknowledge the current versions of:
+
+1. This master coordination record — objective, decisions, current assignments, audit results, blockers and priorities.
+2. [AI Responsibilities and ChatGPT Next Steps](AI_RESPONSIBILITIES_AND_CHATGPT_NEXT_STEPS.md) — role boundaries, system ownership and handoff rules.
+3. [AI Shared Repository Access and File Index](AI_SHARED_REPOSITORY_ACCESS_AND_FILE_INDEX.md) — repository roles, access requirements and source locations.
+4. `project_knowledge/DOD_GAME_KNOWLEDGE_LEDGER.md` — authoritative DoD mechanics, evidence classes and session checklist.
+5. `project_knowledge/KNOWLEDGE_INTEGRATION_LEDGER.md` — source-to-database-to-runtime integration requirements.
+6. The current audit/work report linked from this record, plus the exact issue/PR or work-package record being continued.
+
+The agent must record the exact branch/commit SHA it read, the assigned work-package ID, permitted files/systems, excluded work, and expected deliverable. If a required document or repository is inaccessible, stale, or inconsistent, stop and report the access/context blocker; do not reconstruct missing instructions from memory or guess.
+
+### 23.2 Role ownership and decision rights
+
+| Agent / person | Single accountable responsibility | Must not do |
+|---|---|---|
+| Project director (user) | Final priorities, scope changes, production/live authorization, merge and release decisions | Be treated as having authorized an action merely because it appears in a proposal |
+| ChatGPT | **Coordination-ledger owner and integration coordinator**; maintain the master record, assign/reconcile work-package ownership when authorized, maintain stable finding IDs and priority order, prevent overlap, reconcile reports, challenge unsupported claims, define acceptance criteria, and independently assess returned evidence | Claim another agent was contacted or reviewed work without evidence; silently change scope or mark its own work independently reviewed |
+| Claude | Independent read-only auditor and adversarial reviewer; verify source interpretation, trace paths, challenge tests and implementation, identify omissions and disagreements | Implement or modify the same assigned files; accept its own findings or another agent's fixes |
+| Hydrogen | Designated implementation engineer for explicitly approved work packages; implement scoped repairs, integration and regression tests on isolated branches/DBs; return exact evidence | Expand scope, change authoritative data or architecture unilaterally, overlap another implementer's files, perform unapproved live/production actions, or self-certify |
+
+ChatGPT is responsible for coordinating other AIs **through this ledger**: checking assignments before work, recording the owner and scope, tracking returned reports, resolving overlaps, and ensuring the next agent receives the complete current context. A role description alone is not an assignment. No agent is presumed active or contacted until an actual handoff/report exists.
+
+### 23.3 Required work-package contract
+
+Every cross-agent assignment must have a stable ID and record all of the following before work starts:
+
+- **Objective and priority:** the specific defect or deliverable and why it matters to autonomous DoD progression.
+- **Accountable owner:** exactly one implementer or auditor; name the independent reviewer separately.
+- **Baseline:** repository, branch, full commit SHA, and any relevant database/schema version.
+- **Read/write boundary:** exact files, modules, tables or systems the agent may inspect or modify.
+- **In scope / out of scope:** explicit inclusions, exclusions, and adjacent work that must not be started.
+- **Dependencies and overlap check:** related finding/issue/PR IDs, other agents' active files, and prerequisite decisions.
+- **Required evidence:** source references, DB keys/records, test paths and commands, baseline reproduction, fixed result, regression results, CI and/or live evidence as applicable.
+- **Acceptance criteria:** observable conditions that must be met; who independently reviews them.
+- **Return format:** changed paths and diff/commit SHA (if implementation), test output, unresolved questions, risks, and updated status.
+
+No two agents may implement the same files or mutate the same DB concurrently. Parallel read-only reviews are allowed only when their scopes and baselines are explicit. When scopes overlap, ChatGPT must reconcile them and designate one owner before implementation. If a task is not authorized, it remains proposed/blocked, not assigned/in progress.
+
+### 23.4 Mandatory status vocabulary
+
+Use only evidence-accurate states: `PROPOSED`, `ASSIGNED`, `IN_PROGRESS`, `RETURNED`, `CODE_INSPECTED`, `OFFLINE_TESTED`, `CI_VERIFIED`, `LIVE_OBSERVED`, `INDEPENDENTLY_REVIEWED`, `ACCEPTED`, `REJECTED`, or `BLOCKED`. These are not interchangeable. Record partial results and disagreements without deleting prior history. ChatGPT updates this master record when an assignment is made, returned, re-scoped, reviewed, accepted, rejected or blocked. Agent reports remain separately attributable; the master record links and reconciles them rather than rewriting their authorship.
+
+### 23.5 Binding project-wide do's and don'ts
+
+**Do:**
+- Preserve the existing self-contained Squishums MUD client, built-in bot and built-in authoritative MUD database.
+- Treat verified Cartobot website-capture facts as authoritative source knowledge. The captured room VNUMs, area VNUMs/ranges, room-to-area relationships and mapped topology must align and be used as captured; do not demote them to speculative data or demand live rediscovery of static site facts.
+- Trace every knowledge path end to end: captured source → persisted database record → indexed retrieval → planner/mapper/hunting/quest/shop/equipment decision → guarded command → authoritative result.
+- Reuse verified knowledge. Refresh dynamic facts only when movement, expiry, contradiction, state change or genuine uncertainty makes refresh necessary.
+- Keep source verification distinct from the freshness of dynamic state. A verified historical mob record establishes the published catalogue fact; it does not establish current room occupancy. A verified mapped exit establishes captured topology; it does not prove a character has traversed it in the current session.
+- Preserve source identity, provenance, exact identifiers and stronger evidence when reconciling records.
+- Require tests that fail on the baseline defect, pass with the fix, and cover adjacent regressions. Record exact commands and results.
+- Prefer fewer, clearer, faster decision paths; demonstrate caller/dependency coverage and behavior preservation before any consolidation.
+
+**Do not:**
+- Re-import, re-crawl or rediscover Cartobot data by default. First prove a specific missing or inaccessible source fact.
+- Introduce a second authoritative database, external runtime importer, launch-time ingestion dependency, or a large new subsystem to bypass integration defects.
+- Treat an absent relationship in one archive file as proof the relationship is absent from all captured sources; join using the verified VNUM/area/map records already in scope.
+- Treat historical mob kill levels or win/flee/death counts as guaranteed live combat outcomes; keep their documented semantics.
+- Replace stronger verified facts with weaker runtime observations, infer missing VNUMs/areas, or convert ambiguity into permission to act.
+- Claim tests ran, a database was inspected, an agent reviewed, a command succeeded, or a live milestone was reached unless the corresponding evidence was actually obtained.
+- Make production edits, alter the operational database, send live commands, merge or close PRs, or expand scope without the director's authorization.
+
+### 23.6 Current audit baseline and findings carried forward
+
+The latest source inspection in this audit continuation is pinned to **Squishums main `d852e1904bafbf303f6c3e5153c56badac11f49c`**. The coordination branch is a documentation branch and is not a substitute for that code baseline. The findings below are source-inspected, not locally executed or live-reproduced. No tests were run in this continuation; the operational `dod_master.db` was not available for direct inspection.
+
+**Cartobot data-to-runtime findings:**
+- **CB-01 / existing #088 — mob-to-area association gap:** the JSONL mob catalogue records do not themselves carry an area field; `repository_knowledge.py` currently initializes `guessed_areas=[]`. `world_intelligence.py::get_cartobot_area_intelligence()` filters area mobs using that field, so the catalogue records are omitted from area-specific results. This must be repaired by joining authoritative captured mob, room, VNUM and area sources where the relationship is actually established—not by guessing locations.
+- **CB-02 — item statistics remain unstructured:** archive conversion stores `structured_stats={}` and preserves identification text as raw text; runtime item intelligence expects structured fields. Trace all captured item properties into item comparison/equipment selection.
+- **CB-03 — item multi-location loss:** `repository_knowledge.py::_item_location()` retains only one location from a potentially multi-location source record. Quantify and preserve all valid source locations.
+- **CB-04 — mob prior retrieval:** `KnowledgeRepository.get_mob_prior()` scans the full mob table and resolves by overly restrictive exact line/keyword matching; duplicate keywords can be ambiguous. Use indexed identity/alias resolution and return explicit ambiguity rather than a wrong mob.
+- **CB-05 — room telemetry query cost:** `get_room_telemetry()` reads broad room/death/frontier records and filters requested VNUMs in Python. Verify indexes and replace unnecessary full scans with bounded VNUM queries, preserving results.
+- **CB-06 — item source query cost:** `get_item_sources()` uses a leading-wildcard name match. Quantify usage and replace with indexed identity/alias retrieval where behavior can be preserved.
+- **CB-07 — repository readiness is weak:** `KnowledgeRepository.available` and `get_status()` do not independently establish the completeness/integrity of all Cartobot tables, relationships and indexes. Readiness must reflect actual usable knowledge, not merely FTS/archive presence.
+- **#088 / mob hunting use:** hunting ranking in `hunting.py::evaluate_mob_value()` uses encounter profiles, kill history and XP baselines; the inspected path did not directly consume Cartobot mob catalogue priors. Planner retrieval of a repository prior does not prove the hunting score uses it. Verify where source mob statistics should influence target ranking without confusing historical catalogue values with empirical character combat measurements.
+
+**Room, VNUM and route findings:**
+- **RM-01:** Cartobot rooms are incorporated into the unified adjacency representation, including virtual records for Cartobot-only rooms.
+- **RM-02:** Cartobot exits are optional in unified routing and require the explicit Cartobot/unverified inclusion path.
+- **RM-03 / CB-05:** room telemetry retrieval has broad table-scan behavior.
+- **RM-04:** `resolve_room_for_vnum()` prefers local visited records but does not itself compare room title/area against the captured Cartobot identity and surface a conflict.
+- **RM-05:** unexplored-frontier queries and `WorldMapper.explore()` use local `room_exits`, not the captured `cartobot_exits`; known distant Cartobot frontier leads are therefore not directly available to exploration selection.
+- **RM-06:** Cartobot-assisted routing is not consistently used by all navigation callers. Verified-only routing may be intentional for emergency safety; the system must distinguish a known historical route awaiting verification from no known route, without silently allowing unsafe edges.
+- **RM-07:** `mapper.py::sync_current_room()` does not directly compare the observed room identity against the captured Cartobot VNUM/title/area record; the inspected mapper path contains no direct Cartobot reconciliation call.
+- **RM-08:** `sync_current_room()` defaults to `skip_if_known=False`; recovery paths may issue repeated looks. Determine which refreshes are justified by movement/desync/teleport and which repeat without a state change.
+
+**Existing related findings:** reconcile rather than duplicate the existing #088 mob-catalogue-to-hunting finding and #089 planner recommendation-to-task-selection finding. Preserve CB/RM IDs and all existing INT/T/MECH/AUD IDs.
+
+### 23.7 Explicit audit priorities — read-only until separately authorized
+
+| Order | Priority | Workstream and deliverable | Current disposition |
+|---|---|---|---|
+| P0 | Critical safety | Reconcile stop-ship safety issues, especially #86 and AUD-001 mandatory healing reserve, AUD-002 room identity, AUD-006 variety-cycle safety/kill attribution. Verify current main/PR fixes and exact-head tests before any live progression. | Open audit; no new fix accepted in this continuation |
+| P1 | Highest knowledge integration | Complete Cartobot room/VNUM/area/exit reconciliation: static identity, duplicate/collision handling, one-way/blocked exits, route eligibility, frontier use, current-room comparison and evidence-preserving mismatch handling. | RM-01–RM-08 source-inspected; DB/runtime tests not run |
+| P2 | Mob catalogue and hunting | Join verified mob catalogue facts to captured area/room relationships; resolve duplicate keywords; make historical statistics available to hunting decisions with correct semantics; verify planner-to-task handoff. | CB-01/CB-04/#088 open |
+| P3 | Items, drops, shops and equipment | Preserve all item stats and multiple locations; trace seller/source, price, mob drop and item VNUM to acquisition and class/stat-aware equipment choices. | CB-02/CB-03/CB-06 open |
+| P4 | Other world services and progression | Trace captured quests, quest givers, trainers, healers, shops, banks, transports and passages into runtime selection and verified actions. | Not yet fully audited |
+| P5 | Database integrity and performance | Verify actual built-in DB schema/rows/indexes/readiness, query plans, duplicate sources of truth, stale cache behavior and restart/migration persistence. | Operational DB unavailable to this audit; cannot certify |
+| P6 | Architecture simplification | Map module/caller/dependency graph; identify redundant logic and expensive loops; propose only behavior-preserving consolidation with regression/performance evidence. | Deferred until P0–P5 paths are understood |
+| P7 | Full class progression | Verify all 13 classes' level/unlock/MinPos/cost/target rules and class-specific combat/equipment progression through Level 100/remort. | Ongoing; exact mechanics must be source-backed |
+
+This order controls audit attention, not implementation authorization. P0 safety must not be bypassed by progressing to later workstreams. Continue read-only research until the director explicitly authorizes a repair batch.
+
+### 23.8 Immediate next audit assignment
+
+**Work package AUDIT-CB-ITEMS-001 — ChatGPT, read-only audit.**
+- **Objective:** continue from the mob/hunting audit into item statistics, acquisition sources and equipment/shop decisions.
+- **Baseline:** Squishums `main@d852e1904bafbf303f6c3e5153c56badac11f49c`.
+- **Inspect:** `repository_knowledge.py`, `knowledge_access.py`, `db.py`, `world_intelligence.py`, item/equipment/shop/hunting/planner consumers, Cartobot captured `items.jsonl` and related room/mob/map sources, plus focused tests.
+- **In scope:** exact item identity/VNUM, all captured identification statistics, multiple locations, seller/source/price/drop relations, database representation, retrieval, class/stat-aware comparison, shopping/equipment decision and test coverage.
+- **Out of scope:** re-import/re-crawl, production edits, schema changes, live shopping, unrelated feature work, and assigning Hydrogen/Claude without a separately recorded work package.
+- **Deliverable:** source-to-runtime trace, stable finding IDs (reconcile CB-02/03/06), exact file/method references, missing/ignored/misparsed facts, test gaps and acceptance tests. State explicitly what could not be inspected or executed.
+- **Reviewer:** Claude only if an actual independent review is requested and returned; no review is presumed.
+- **Status:** ASSIGNED TO CHATGPT FOR READ-ONLY AUDIT; not implementation-authorized.
+
+### 23.9 Change-control log
+
+- **2027-01-01:** Added mandatory pre-work document reads, explicit AI ownership, ChatGPT's coordination-ledger accountability, work-package contract, evidence-based status vocabulary, binding Cartobot source policy, current CB/RM findings and ordered audit priorities. Documentation-only coordination update; no production code, tests, operational DB, credentials, live game or default branch changed.
