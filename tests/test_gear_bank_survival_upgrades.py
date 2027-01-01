@@ -556,7 +556,8 @@ class TestMultiCurrencyAndBank(unittest.TestCase):
         )
         self.assertEqual(parsed["total_copper"], 745)
         self.assertEqual(parsed["gold"], 7)
-        self.assertTrue(sup.can_afford(70, "silver"))  # 700c <= 745c
+        self.assertFalse(sup.can_afford(70, "silver"))  # 700c + 100c Cartobot reserve > 745c
+        self.assertTrue(sup.can_afford(64, "silver"))  # 640c + 100c reserve <= 745c
         self.assertTrue(sup.can_afford(1, "platinum"))
         self.assertFalse(sup.can_afford(2, "platinum"))
 
