@@ -65,8 +65,8 @@ class DynamicNeedsAssessmentTests(unittest.TestCase):
         r_avatar = self.db.upsert_room(1730, "Avatar of Hilorex", "Academy of Hilorex", description="The Avatar of Hilorex watches.", visited=True)
         r_chest = self.db.upsert_room(1731, "Plain Underground Room, before the Smithy", "Academy of Hilorex", description="Smoke drifts from the smithy. A chest full of armor lies open.", visited=True)
         r_smithy = self.db.upsert_room(1732, "Hilorex's Smithy", "Academy of Hilorex", description="A huge Cyclopean blacksmith is here forging weapons.", visited=True)
-        r_outer = self.db.upsert_room(1607, "Outer Courtyard", "Hobgoblin Keep", description="Cracked flagstones surround the keep courtyard.", visited=True)
-        r_west = self.db.upsert_room(1608, "Northern Outer Courtyard - West Wing", "Hobgoblin Keep", description="Orc thieves sneak here.", visited=True)
+        r_outer = self.db.upsert_room(1713, "Hidden Tunnel", "Hobgoblin Keep", description="A narrow tunnel beneath the keep.", visited=True)
+        r_west = self.db.upsert_room(1605, "Southeast Outer Courtyard", "Hobgoblin Keep", description="Orc thieves patrol the southeast courtyard.", visited=True)
 
         self.db.upsert_room_exit(from_room_key=r_magic, direction="ne", to_room_key=r_avatar, to_vnum=1730, verified=True)
         self.db.upsert_room_exit(from_room_key=r_avatar, direction="sw", to_room_key=r_magic, to_vnum=1729, verified=True)
@@ -74,10 +74,10 @@ class DynamicNeedsAssessmentTests(unittest.TestCase):
         self.db.upsert_room_exit(from_room_key=r_chest, direction="sw", to_room_key=r_avatar, to_vnum=1730, verified=True)
         self.db.upsert_room_exit(from_room_key=r_chest, direction="ne", to_room_key=r_smithy, to_vnum=1732, verified=True)
         self.db.upsert_room_exit(from_room_key=r_smithy, direction="sw", to_room_key=r_chest, to_vnum=1731, verified=True)
-        self.db.upsert_room_exit(from_room_key=r_avatar, direction="north", to_room_key=r_outer, to_vnum=1607, verified=True)
-        self.db.upsert_room_exit(from_room_key=r_outer, direction="south", to_room_key=r_avatar, to_vnum=1730, verified=True)
-        self.db.upsert_room_exit(from_room_key=r_outer, direction="west", to_room_key=r_west, to_vnum=1608, verified=True)
-        self.db.upsert_room_exit(from_room_key=r_west, direction="east", to_room_key=r_outer, to_vnum=1607, verified=True)
+        self.db.upsert_room_exit(from_room_key=r_avatar, direction="up", to_room_key=r_outer, to_vnum=1713, verified=True)
+        self.db.upsert_room_exit(from_room_key=r_outer, direction="down", to_room_key=r_avatar, to_vnum=1730, verified=True)
+        self.db.upsert_room_exit(from_room_key=r_outer, direction="west", to_room_key=r_west, to_vnum=1605, verified=True)
+        self.db.upsert_room_exit(from_room_key=r_west, direction="east", to_room_key=r_outer, to_vnum=1713, verified=True)
         self.db.conn.execute(
             "UPDATE rooms SET mobs_seen_json = ? WHERE room_key = ?",
             (json.dumps(["An orc thief is sneaking around here."]), r_west),
@@ -132,19 +132,19 @@ class DynamicNeedsAssessmentTests(unittest.TestCase):
                 if vnum == 1729:
                     return ["Magical Room", "Mana regenerates fast here.", "Exits: ne."]
                 if vnum == 1730:
-                    return ["Avatar of Hilorex", "The Avatar of Hilorex watches.", "Exits: ne sw north."]
+                    return ["Avatar of Hilorex", "The Avatar of Hilorex watches.", "Exits: ne sw up."]
                 if vnum == 1731:
                     return ["Plain Underground Room, before the Smithy", "A chest full of armor lies open.", "Exits: ne sw."]
                 if vnum == 1732:
                     return ["Hilorex's Smithy", "A huge Cyclopean blacksmith is here forging weapons.", "Exits: sw."]
-                if vnum == 1607:
-                    return ["Outer Courtyard", "Cracked flagstones surround the keep courtyard.", "Exits: south west."]
-                if vnum == 1608:
-                    return ["Northern Outer Courtyard - West Wing", "An orc thief is sneaking around here.", "Exits: east."]
+                if vnum == 1713:
+                    return ["Hidden Tunnel", "A narrow tunnel beneath the keep.", "Exits: down west."]
+                if vnum == 1605:
+                    return ["Southeast Outer Courtyard", "An orc thief is sneaking around here.", "Exits: east."]
             if cmd in ("northeast", "ne"):
                 if vnum == 1729:
                     self.db.update_character_vitals(room_key=r_avatar, room_vnum=1730, room_title="Avatar of Hilorex")
-                    return ["Avatar of Hilorex", "The Avatar of Hilorex watches.", "Exits: ne sw north."]
+                    return ["Avatar of Hilorex", "The Avatar of Hilorex watches.", "Exits: ne sw up."]
                 if vnum == 1730:
                     self.db.update_character_vitals(room_key=r_chest, room_vnum=1731, room_title="Plain Underground Room, before the Smithy")
                     return ["Plain Underground Room, before the Smithy", "A chest full of armor lies open.", "Exits: ne sw."]
@@ -157,13 +157,13 @@ class DynamicNeedsAssessmentTests(unittest.TestCase):
                     return ["Plain Underground Room, before the Smithy", "Exits: ne sw."]
                 if vnum == 1731:
                     self.db.update_character_vitals(room_key=r_avatar, room_vnum=1730)
-                    return ["Avatar of Hilorex", "Exits: ne sw north."]
-            if cmd == "north" and vnum == 1730:
-                self.db.update_character_vitals(room_key=r_outer, room_vnum=1607, room_area="Hobgoblin Keep", room_title="Outer Courtyard")
-                return ["Outer Courtyard", "Cracked flagstones surround the keep courtyard.", "Exits: south west."]
-            if cmd == "west" and vnum == 1607:
-                self.db.update_character_vitals(room_key=r_west, room_vnum=1608, room_area="Hobgoblin Keep", room_title="Northern Outer Courtyard - West Wing")
-                return ["Northern Outer Courtyard - West Wing", "An orc thief is sneaking around here.", "Exits: east."]
+                    return ["Avatar of Hilorex", "Exits: ne sw up."]
+            if cmd == "up" and vnum == 1730:
+                self.db.update_character_vitals(room_key=r_outer, room_vnum=1713, room_area="Hobgoblin Keep", room_title="Hidden Tunnel")
+                return ["Hidden Tunnel", "A narrow tunnel beneath the keep.", "Exits: down west."]
+            if cmd == "west" and vnum == 1713:
+                self.db.update_character_vitals(room_key=r_west, room_vnum=1605, room_area="Hobgoblin Keep", room_title="Southeast Outer Courtyard")
+                return ["Southeast Outer Courtyard", "An orc thief is sneaking around here.", "Exits: east."]
             if cmd == "look in chest":
                 return [
                     "a chest of armor contains:",
@@ -199,7 +199,7 @@ class DynamicNeedsAssessmentTests(unittest.TestCase):
             if cmd.startswith("consider "):
                 return ["The orc thief is an easy match for you."]
             if cmd.startswith("kill "):
-                self.db.record_kill("orc thief", r_west, 1608, "Hobgoblin Keep", xp_gained=100, time_to_kill_sec=4.0)
+                self.db.record_kill("orc thief", r_west, 1605, "Hobgoblin Keep", xp_gained=100, time_to_kill_sec=4.0)
                 return ["The orc thief is DEAD!!", "You receive 100 experience points."]
             return ["Ok."]
 
@@ -286,10 +286,10 @@ class DynamicNeedsAssessmentTests(unittest.TestCase):
                 if i > weapon_idx and cmd == "southwest"
             ]
             self.assertGreaterEqual(len(backtrack_indices), 2)
-            north_idx = cmds_sent.index("north", backtrack_indices[1] + 1)
-            west_idx = cmds_sent.index("west", north_idx + 1)
+            up_idx = cmds_sent.index("up", backtrack_indices[1] + 1)
+            west_idx = cmds_sent.index("west", up_idx + 1)
             kill_idx = cmds_sent.index("kill thief", west_idx + 1)
-            self.assertLess(north_idx, west_idx)
+            self.assertLess(up_idx, west_idx)
             self.assertLess(west_idx, kill_idx)
             self.assertTrue(saw_leveling)
 

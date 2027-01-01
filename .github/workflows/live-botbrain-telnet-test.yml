@@ -13,6 +13,10 @@ on:
       - diagnostics/live-telnet-probe-20261230
       - diagnostics/chest-timeout-repair-20261231
       - diagnostics/level5-validation-20261231
+    paths:
+      - "dod_bot_pkg/**"
+      - "scripts/run_live_brain_test.py"
+      - ".github/workflows/live-botbrain-telnet-test.yml"
 # This workflow owns a real character session. Do not start it for pull
 # requests: PR validation must never compete with the single live MUD session.
 concurrency:

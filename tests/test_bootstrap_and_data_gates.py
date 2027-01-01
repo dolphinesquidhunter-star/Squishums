@@ -120,7 +120,7 @@ class TestBootstrapAndDataGates(unittest.TestCase):
         gate = CommandGate(self.db, fake_transport, clock=self._clock)
         survival = SurvivalPlanner(self.db, gate, clock=self._clock)
         skills = SkillsManager(self.db, gate, survival)
-        catalogue = CatalogueManager(self.db, gate, clock=self._clock)
+        catalogue = CatalogueManager(self.db, gate, survival, clock=self._clock)
         equipment = EquipmentManager(self.db, gate, survival, catalogue=catalogue)
         mapper = WorldMapper(self.db, gate, clock=self._clock)
         boot = BootstrapManager(
@@ -173,7 +173,7 @@ class TestBootstrapAndDataGates(unittest.TestCase):
         self.assertIn("Gurg for a weapon", guides[0]["raw_text"])
         self.assertTrue(bool(self.db.get_kv("hilorex_say_no_done")))
 
-    def test_route_verification_fails_step_on_room_mismatch_and_suppresses_stuck(self) -> None:
+    def test_route_verification_fails_cleanly_when_starter_chest_is_not_in_the_map(self) -> None:
         r_magic = self.db.upsert_room(1729, "Magical Room", "Academy of Hilorex", description="Mana flows fast.", visited=True)
         r_wrong = self.db.upsert_room(9999, "Dusty Closet", "Nowhere", description="Empty broom closet.", visited=True)
         self.db.upsert_room_exit(from_room_key=r_magic, direction="northeast", to_room_key=r_wrong, to_vnum=9999, verified=True)
@@ -243,10 +243,10 @@ class TestBootstrapAndDataGates(unittest.TestCase):
         async def run() -> None:
             r1 = await orch.step_once()  # starter_guide
             self.assertEqual(r1["outcome"]["step"], "starter_guide")
-            r2 = await orch.step_once()  # route_to_chest -> fails cleanly on room mismatch!
+            r2 = await orch.step_once()  # route_to_chest -> fails cleanly when the destination is absent from the unified map.
             self.assertEqual(r2["outcome"]["step"], "route_to_chest")
             self.assertEqual(r2["outcome"]["status"], "failed")
-            self.assertIn("route_mismatch", r2["outcome"]["reason"])
+            self.assertIn("cartobot_route_to_chest_unverified", r2["outcome"]["reason"])
 
         asyncio.run(run())
         step_row = self.db.get_bootstrap_step("route_to_chest")
@@ -304,12 +304,30 @@ class TestBootstrapAndDataGates(unittest.TestCase):
                     description="A huge Cyclopean blacksmith is here forging weapons and armor.",
                     visited=True,
                 )
+                r_tunnel = db.upsert_room(
+                    1713,
+                    "Hidden Tunnel",
+                    "Hobgoblin Keep",
+                    description="A narrow tunnel beneath the keep.",
+                    visited=True,
+                )
+                r_courtyard = db.upsert_room(
+                    1605,
+                    "Southeast Outer Courtyard",
+                    "Hobgoblin Keep",
+                    description="The southeast courtyard is open to the sky.",
+                    visited=True,
+                )
                 db.upsert_room_exit(from_room_key=r_magic, direction="northeast", to_room_key=r_avatar, to_vnum=1730, verified=True)
                 db.upsert_room_exit(from_room_key=r_avatar, direction="southwest", to_room_key=r_magic, to_vnum=1729, verified=True)
                 db.upsert_room_exit(from_room_key=r_avatar, direction="northeast", to_room_key=r_chest, to_vnum=1731, verified=True)
                 db.upsert_room_exit(from_room_key=r_chest, direction="southwest", to_room_key=r_avatar, to_vnum=1730, verified=True)
                 db.upsert_room_exit(from_room_key=r_chest, direction="northeast", to_room_key=r_smithy, to_vnum=1732, verified=True)
                 db.upsert_room_exit(from_room_key=r_smithy, direction="southwest", to_room_key=r_chest, to_vnum=1731, verified=True)
+                db.upsert_room_exit(from_room_key=r_avatar, direction="up", to_room_key=r_tunnel, to_vnum=1713, verified=True)
+                db.upsert_room_exit(from_room_key=r_tunnel, direction="down", to_room_key=r_avatar, to_vnum=1730, verified=True)
+                db.upsert_room_exit(from_room_key=r_tunnel, direction="west", to_room_key=r_courtyard, to_vnum=1605, verified=True)
+                db.upsert_room_exit(from_room_key=r_courtyard, direction="east", to_room_key=r_tunnel, to_vnum=1713, verified=True)
 
                 db.update_character_vitals(
                     char_name=char_name,
@@ -356,7 +374,11 @@ class TestBootstrapAndDataGates(unittest.TestCase):
                         if cur_vnum == 1729:
                             return ["Magical Room", "Mana regenerates fast here.", "Exits: northeast."]
                         if cur_vnum == 1730:
-                            return ["Avatar of Hilorex", "The Avatar of Hilorex smiles gently.", "Exits: northeast southwest."]
+                            return ["Avatar of Hilorex", "The Avatar of Hilorex smiles gently.", "Exits: northeast southwest up"]
+                        if cur_vnum == 1713:
+                            return ["Hidden Tunnel", "A narrow tunnel beneath the keep.", "Exits: down west"]
+                        if cur_vnum == 1605:
+                            return ["Southeast Outer Courtyard", "A goblin patrol moves nearby.", "Exits: east"]
                         if cur_vnum == 1731:
                             return [
                                 "Plain Underground Room, before the Smithy",
@@ -393,6 +415,18 @@ class TestBootstrapAndDataGates(unittest.TestCase):
                                 'Gurg tells you, "I make what can, so only take what need."',
                                 "Exits: southwest.",
                             ]
+                    if cmd == "up" and cur_vnum == 1730:
+                        db.update_character_vitals(
+                            room_key=r_tunnel, room_vnum=1713,
+                            room_title="Hidden Tunnel", room_area="Hobgoblin Keep",
+                        )
+                        return ["Hidden Tunnel", "A narrow tunnel beneath the keep.", "Exits: down west"]
+                    if cmd == "west" and cur_vnum == 1713:
+                        db.update_character_vitals(
+                            room_key=r_courtyard, room_vnum=1605,
+                            room_title="Southeast Outer Courtyard", room_area="Hobgoblin Keep",
+                        )
+                        return ["Southeast Outer Courtyard", "A goblin patrol moves nearby.", "Exits: east"]
                     if cmd == "look in chest":
                         return list(CHEST_13_OUTPUT)
                     if cmd.startswith("get "):
@@ -455,12 +489,20 @@ class TestBootstrapAndDataGates(unittest.TestCase):
                 )
 
                 async def run_all() -> None:
-                    while not bool(db.get_kv("bootstrap_done")):
+                    for _ in range(20):
+                        if bool(db.get_kv("bootstrap_done")):
+                            return
                         await boot.run_next_step()
+                        final_row = db.get_bootstrap_step("finalize")
+                        if final_row and str(final_row.get("status") or "").lower() == "blocked":
+                            return
 
                 asyncio.run(run_all())
 
-                self.assertTrue(bool(db.get_kv("bootstrap_done")))
+                self.assertTrue(
+                    bool(db.get_kv("bootstrap_done")),
+                    f"bootstrap did not finish: {db.get_kv('bootstrap_blocked_reasons')}",
+                )
                 # Resume check: calling should_run() must now be False
                 self.assertFalse(boot.should_run())
                 # Verify checkpointing skips already done steps cleanly
