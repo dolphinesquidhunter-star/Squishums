@@ -2675,6 +2675,20 @@ class WorldMapper:
             return False
         return True
 
+    async def _walk_verified_path(
+        self, path: list[tuple[str, str]]
+    ) -> tuple[int, bool]:
+        """Follow a planned route only while every preceding move succeeds."""
+        steps = 0
+        for direction, expected_room_key in path:
+            if self.is_stopped():
+                return steps, False
+            ok, _ = await self.step_move(direction, expected_to_key=expected_room_key)
+            steps += 1
+            if not ok:
+                return steps, False
+        return steps, True
+
     async def explore(self, max_steps: int = 200, inventory_items: Optional[list[str]] = None) -> int:
         if inventory_items is not None:
             inv = list(inventory_items)
@@ -2824,8 +2838,9 @@ class WorldMapper:
                             self.db, dest_key, cur_key, avoid_dangerous=False, escape=True, allow_loose_reverse=True, now_utc=self._now_utc()
                         )
                         if back_path:
-                            for d, nxt in back_path:
-                                await self.step_move(d, expected_to_key=nxt)
+                            route_steps, _ = await self._walk_verified_path(back_path)
+                            steps_taken += route_steps
+                        # Replan from the actual room after any failed escape step.
                         continue
 
                     self.backtrack_stack.append(cur_key)
