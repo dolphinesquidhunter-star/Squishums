@@ -318,3 +318,14 @@ The detailed role allocation, evidence-qualified strengths, responsibility bound
 The companion charter is part of this coordination baseline. If role ownership changes, update the charter and record the decision here. The project director retains final authority; all strength claims remain subject to periodic reassessment against actual results.
 
 - **2027-01-01:** Added the companion AI responsibility charter and ChatGPT next-step plan on the coordination branch. No production code, database, or live gameplay was changed.
+
+
+## 13. Daily progress and next-priorities report
+
+The current daily record of coordination work, carried-forward technical findings, evidence gaps, and the ordered next priorities is maintained here:
+
+- [Daily Progress and Next Priorities — 2027-01-01](DAILY_PROGRESS_AND_NEXT_PRIORITIES_2027-01-01.md)
+
+This report distinguishes GitHub documentation work verified during the coordination session from Hydrogen findings that remain report-derived and Claude/Hydrogen assignments that are still pending or unconfirmed. Refresh its time-sensitive repository and branch facts before implementation.
+
+- **2027-01-01:** Added the daily progress report and linked it from the master coordination record.
