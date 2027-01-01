@@ -137,6 +137,36 @@ class TestSupervisorAndHunting(unittest.TestCase):
             )
             self.assertFalse(hunting._is_cartobot_rotation_filler("rat", state))
 
+    def test_nonaggressive_strong_bystander_blocks_unless_proven_safe(self) -> None:
+        from dod_bot_pkg.hunting import HuntingManager
+
+        room_key = self.db.upsert_room(1998, "Hunting Room", "Test Area", visited=True)
+        self.db.update_character_vitals(
+            char_name="Test",
+            class_name="Warrior",
+            level=10,
+            hp_cur=100,
+            hp_max=100,
+            room_key=room_key,
+            room_vnum=1998,
+            room_area="Test Area",
+        )
+        self.db.upsert_mob(name="hulking troll", mob_level=13, aggro=False)
+        gate = CommandGate(self.db, lambda _cmd: [], clock=self.clock)
+        hunting = HuntingManager(self.db, gate, wall_clock=self.clock)
+        state = self.db.get_character_state()
+        mobs = ["A hulking troll is standing here."]
+        reason = hunting._has_dangerous_room_bystander(mobs, state, room_key=room_key)
+        self.assertEqual(reason, "strong_high_level_bystander:hulking troll")
+
+        proven_safe = {
+            "comparable": {"victories": 5, "flees": 1, "deaths": 0}
+        }
+        with patch.object(self.db, "get_mob_combat_profile", return_value=proven_safe):
+            self.assertIsNone(
+                hunting._has_dangerous_room_bystander(mobs, state, room_key=room_key)
+            )
+
     def test_hunting_pick_target_exclusions_xp_ranking_and_keep_wings(self) -> None:
         r_start = self.db.upsert_room(1600, "Keep Entry Hall", "Hobgoblin Keep", visited=True)
         r_west = self.db.upsert_room(
