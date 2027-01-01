@@ -1192,13 +1192,16 @@ class WorldMapper:
 
         if is_one_way and area_norecall:
             return False, "one_way_in_norecall_area"
-        if is_one_way and not (has_wor or has_recall_book or lvl >= 1):
-            return False, "one_way_without_recall"
+        if is_one_way and not (has_wor or has_recall_book):
+            return False, "one_way_without_verified_escape"
 
         hp_cur = st.get("hp_cur")
         hp_max = st.get("hp_max")
-        if is_one_way and hp_cur is not None and hp_max and int(hp_max) > 0 and (int(hp_cur) / int(hp_max)) < 0.70:
-            return False, "low_hp_before_one_way_drop"
+        if is_one_way:
+            if hp_cur is None or hp_max is None or int(hp_max) <= 0:
+                return False, "unknown_hp_before_one_way_drop"
+            if int(hp_cur) < 0 or int(hp_cur) / int(hp_max) < 0.70:
+                return False, "low_hp_before_one_way_drop"
         return True, "provisioned"
 
     def _save_stack(self) -> None:
@@ -3029,7 +3032,15 @@ class WorldMapper:
             ok_t, _, _, _ = await self._run_via_gate(cmd, cooldown_key=f"mapper:trap_esc:{cur_key}:{cmd}")
             if ok_t:
                 synced = await self.sync_current_room()
-                if synced and synced != cur_key:
+                dest_after_trigger = self.db.get_room(synced) if synced else None
+                trigger_destination_safe = bool(
+                    synced and synced != cur_key and dest_after_trigger
+                    and not dest_after_trigger.get("dangerous")
+                    and not dest_after_trigger.get("aggro_on_entry")
+                    and not dest_after_trigger.get("is_trap_pocket")
+                    and not self.db.is_room_quarantined(synced, now_utc=self._now_utc())
+                )
+                if trigger_destination_safe:
                     self.db.upsert_room_special_trigger(
                         room_key=cur_key,
                         trigger_command=cmd,
@@ -3053,10 +3064,31 @@ class WorldMapper:
                     steps += 1
                 else:
                     break
-            if self.current_room_key and self.current_room_key != cur_key:
+            reached_escape_goal = bool(
+                len(esc_path) <= max(0, int(max_steps))
+                and steps == len(esc_path)
+                and self.current_room_key == esc_path[-1][1]
+            )
+            reached_room = self.db.get_room(self.current_room_key) if self.current_room_key else None
+            reached_safe_room = bool(
+                reached_escape_goal and reached_room
+                and not reached_room.get("dangerous")
+                and not reached_room.get("aggro_on_entry")
+                and not reached_room.get("is_trap_pocket")
+                and not self.db.is_room_quarantined(self.current_room_key, now_utc=self._now_utc())
+            )
+            if reached_safe_room:
                 if self.area_readiness is not None and cur_area:
                     self.area_readiness.record_verified_area_escape(str(cur_area), method="escape_bfs")
                 return {"escaped": True, "method": "escape_bfs", "steps": steps, "room_key": self.current_room_key}
+            if steps or (self.current_room_key and self.current_room_key != cur_key):
+                return {
+                    "escaped": False,
+                    "reason": "escape_path_incomplete_or_destination_not_safe",
+                    "steps": steps,
+                    "room_key": self.current_room_key,
+                    "expected_room_key": esc_path[-1][1],
+                }
 
         # Last-resort directional probe of unblocked exits in pocket room
         for ex in self.db.get_room_exits(cur_key):
@@ -3066,9 +3098,19 @@ class WorldMapper:
                 continue
             ok_m, new_k = await self.step_move(str(ex["direction"]))
             if ok_m and new_k and new_k != cur_key:
-                if self.area_readiness is not None and cur_area:
-                    self.area_readiness.record_verified_area_escape(str(cur_area), method=f"probe_exit:{ex['direction']}")
-                return {"escaped": True, "method": "probe_exit", "direction": ex["direction"], "room_key": new_k}
+                dest_probe = self.db.get_room(new_k)
+                probe_destination_safe = bool(
+                    dest_probe
+                    and not dest_probe.get("dangerous")
+                    and not dest_probe.get("aggro_on_entry")
+                    and not dest_probe.get("is_trap_pocket")
+                    and not self.db.is_room_quarantined(new_k, now_utc=self._now_utc())
+                )
+                if probe_destination_safe:
+                    if self.area_readiness is not None and cur_area:
+                        self.area_readiness.record_verified_area_escape(str(cur_area), method=f"probe_exit:{ex['direction']}")
+                    return {"escaped": True, "method": "probe_exit", "direction": ex["direction"], "room_key": new_k}
+                return {"escaped": False, "reason": "probe_moved_but_destination_not_safe", "direction": ex["direction"], "room_key": new_k}
 
         return {"escaped": False, "reason": "trapped_no_exit_found"}
 
@@ -3446,7 +3488,8 @@ class WorldMapper:
 
         new_key = await self.sync_current_room()
         dest_room = self.db.get_room(new_key) if new_key else None
-        completed = bool(docked or (new_key and new_key != cur_key))
+        room_changed = bool(new_key and new_key != cur_key)
+        completed = bool(docked or room_changed)
         if completed:
             self.db.upsert_discovered_transport(
                 room_key=cur_key,
@@ -3467,7 +3510,8 @@ class WorldMapper:
         return {
             "boarded": True,
             "waiting_seen": waiting,
-            "docked": completed,
+            "docked": bool(docked),
+            "room_changed": room_changed,
             "from_room_key": cur_key,
             "room_key": new_key,
             "dest_area": (dest_room or {}).get("area"),
@@ -3980,10 +4024,18 @@ class WorldMapper:
                 or (goal_room_key and p.get("dest_room_key") == goal_room_key)
             ):
                 tres = await self.board_transport(str(p["command"]))
-                if tres.get("docked") or (
-                    destination_area and str(tres.get("dest_area") or "").lower() == destination_area.lower()
-                ):
-                    return {"arrived": True, "method": "transport", **tres}
+                actual_room_key = str(tres.get("room_key") or "")
+                actual_state = self.db.get_character_state()
+                actual_area = str(actual_state.get("room_area") or tres.get("dest_area") or "").strip().lower()
+                reached_requested_room = bool(goal_room_key and actual_room_key == str(goal_room_key))
+                reached_requested_area = bool(destination_area and actual_area == destination_area.strip().lower())
+                if tres.get("boarded") and (reached_requested_room or reached_requested_area):
+                    return {
+                        "arrived": True,
+                        "method": "transport",
+                        "destination_verified": True,
+                        **tres,
+                    }
 
         # Try ladder route hint when starting from/recalling to hub (e.g. Knat)
         if destination_area and ladder is not None and hasattr(ladder, "follow_route_hint"):
