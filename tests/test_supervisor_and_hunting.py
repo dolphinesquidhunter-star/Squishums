@@ -99,7 +99,8 @@ class TestSupervisorAndHunting(unittest.TestCase):
         self.assertTrue(hunting._cartobot_rotation_needed())
 
         ring[0]["count"] = 9
-        ring[0]["ts"] = self.clock() - 86401
+        ring[0]["best_paid_ts"] = self.clock() - 86401
+        ring[0]["ts"] = self.clock()  # repeat zero-XP kills must not renew the earner window
         self.db.set_kv("killtrack_fifo_ring", ring)
         self.assertFalse(hunting._cartobot_rotation_needed())
 
