@@ -1765,6 +1765,57 @@ class TaskPlanner:
                 for mob_name in local_mobs
             )
             known_mob_destination = self.hunting.find_mob_room_destination(player_state)
+            if safe_local_mob:
+                # A live-observed safe mob in this room beats generic remote
+                # bottleneck/zone ranking. The orchestrator still runs the
+                # normal pick/consider/combat safety pipeline before attacking.
+                safe_ranked_local: list[tuple[float, int, str, dict[str, Any]]] = []
+                for mob_name in local_mobs:
+                    excluded, _ = self.hunting.is_excluded_mob(
+                        mob_name, player_state, room_key=player_state.get("room_key")
+                    )
+                    if excluded:
+                        continue
+                    guidance = self._query_unified(
+                        mob_name,
+                        domain="combat_encounter",
+                        entity_type="mob",
+                        player_state=player_state,
+                    )
+                    if guidance.get("avoid_mob"):
+                        continue
+                    safe_ranked_local.append((
+                        self.hunting.score_mob_xp_per_min(mob_name, player_state),
+                        0 if self._mob_is_consider_verified(mob_name) else 1,
+                        mob_name,
+                        guidance,
+                    ))
+                if safe_ranked_local:
+                    safe_ranked_local.sort(key=lambda item: (-item[0], item[1], item[2]))
+                    best_local = safe_ranked_local[0][2]
+                    best_guidance = safe_ranked_local[0][3]
+                    best_keyword = (
+                        self._short_target_keyword(best_local, player_state=player_state)
+                        or CombatEngine._keyword_from_mob(best_local)
+                    )
+                    return PlannedTask(
+                        task_type="hunting",
+                        category="hunting",
+                        reason=f"Safe live mob in current Keep room: '{best_local}'",
+                        target=best_keyword,
+                        metadata={
+                            "action": "pick_and_hunt",
+                            "mob_name": best_local,
+                            "knowledge_context": k_ctx,
+                            "target_guidance": {
+                                "provenance_tier": best_guidance.get("provenance_tier"),
+                                "immune_actions": best_guidance.get("immune_actions", []),
+                                "vulnerable_actions": best_guidance.get("vulnerable_actions", []),
+                                "uncertainty_flags": best_guidance.get("uncertainty_flags", []),
+                            },
+                        },
+                    )
+
             if not safe_local_mob and known_mob_destination is None:
                 # Prefer short, room-level safe Cartobot frontiers. The whole
                 # Keep's avg mob level may be high even when adjacent courtyard

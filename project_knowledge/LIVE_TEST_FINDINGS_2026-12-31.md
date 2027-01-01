@@ -237,3 +237,12 @@ The current live acceptance run must show all of the following from a real Testi
 **Repair in this commit:** Added _find_local_starter_cartobot_frontier() to TaskPlanner. It queries the unified local+Cartobot topology, evaluates each candidate room's own danger/aggro/trap/healer/no-fight flags and recommended minimum, requires a short reachable path, and checks every path destination for room-level danger. It does not use the area's average mob rating as a blanket rejection for this corridor. The local planner returns a room-targeted path to the nearest safe unvisited Keep frontier before generic remote-area ranking. The dangerous #1606 north branch is explicitly rejected. Live look/mob parsing and the existing consider/exclusion/combat gates remain the authority before any attack.
 
 **Required retest:** A regression constructs the exact #1605 state with #1604 safe-west and #1606 danger-north while a fake area-readiness gate reports the entire area unsafe. It requires the planner to choose west to #1604 and never #1606. The next live Testi run must confirm the westward move, inspect the new room, consider an actually observed safe mob, record a kill/positive XP, and continue progressing. Level 5 is still not live-verified; do not close the overall acceptance item.
+
+
+## LIVE-023 — A safe local mob must outrank remote bottleneck relocation
+
+**Code-path finding from the LIVE-022 repair:** The planner's current-room mob selector ran after the bottleneck zone-estimation branch. Even after safe Cartobot frontier exploration found a room with a live-observed eligible mob, a bottleneck estimate could still redirect the bot to a remote area before selecting the mob in front of it.
+
+**Repair:** The starter Keep branch now ranks and returns a safe live-observed local mob before invoking remote bottleneck/zone relocation. The planned action is the existing pick-and-hunt operation; the orchestrator remains responsible for live target picking, consider checks, deity/alignment gates, and combat execution.
+
+**Regression:** The room-frontier test now uses a fake learning model that strongly recommends Abandoned City of Calis. It first requires travel west from #1605 to safe room #1604, then injects a live-observed orc thief into #1604 and requires the planner to choose the local mob with action pick_and_hunt and never query the remote bottleneck estimate. This tests both halves of the progression loop: explore a safe mapped room, then hunt a live-observed safe mob there.

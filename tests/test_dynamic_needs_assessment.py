@@ -409,11 +409,67 @@ class DynamicNeedsAssessmentTests(unittest.TestCase):
         self.assertEqual(chosen["path"][0][0], "west")
         self.assertNotEqual(chosen["vnum"], 1606)
 
+        # The local room has no live mob yet, so the bot should move west
+        # to the nearest safe room rather than selecting the remote zone.
         plan = planner.plan_next_task(state)
         self.assertEqual(plan.task_type, "travel", plan)
         self.assertEqual((plan.metadata or {}).get("action"), "relocate_zone", plan)
         self.assertEqual((plan.metadata or {}).get("starter_keep_frontier", {}).get("vnum"), 1604)
         self.assertEqual((plan.metadata or {}).get("path")[0][0], "west")
+
+        # Once the new room is observed and it contains an allowed target, that
+        # local mob must beat the fake remote bottleneck recommendation.
+        target_key = self.db.upsert_room(
+            1604,
+            "Southern Outer Courtyard",
+            "Hobgoblin Keep",
+            description="An orc thief is sneaking around here.",
+            visited=True,
+        )
+        self.db.conn.execute(
+            "UPDATE rooms SET mobs_seen_json = ? WHERE room_key = ?",
+            (json.dumps(["An orc thief is sneaking around here."]), target_key),
+        )
+        self.db.conn.commit()
+        self.db.update_character_vitals(
+            room_key=target_key,
+            room_vnum=1604,
+            room_title="Southern Outer Courtyard",
+            room_area="Hobgoblin Keep",
+        )
+        remote_zone_calls = []
+
+        class RemoteBottleneckLearning:
+            def rank_zones_by_xp_per_minute(self, **_kwargs: Any) -> list[dict[str, Any]]:
+                return [{"area": "Abandoned City of Calis", "xp_per_min": 999.0}]
+
+            def get_quest_metrics(self) -> dict[str, Any]:
+                return {}
+
+            def is_bottleneck_level(self, _level: int) -> bool:
+                return True
+
+            def estimate_time_to_level_by_zone(self, _level: int) -> list[dict[str, Any]]:
+                remote_zone_calls.append("Abandoned City of Calis")
+                return [{"area": "Abandoned City of Calis", "est_time_to_level_sec": 1}]
+
+        local_first_planner = TaskPlanner(
+            self.db,
+            survival,
+            combat,
+            skills,
+            equipment,
+            learning=RemoteBottleneckLearning(),
+            mapper=mapper,
+            catalogue=catalogue,
+            hunting=hunting,
+            area_readiness=UnsafeAreaReadiness(),
+        )
+        local_hunt = local_first_planner.plan_next_task(self.db.get_character_state())
+        self.assertEqual(local_hunt.task_type, "hunting", local_hunt)
+        self.assertEqual((local_hunt.metadata or {}).get("action"), "pick_and_hunt", local_hunt)
+        self.assertIn("orc thief", str((local_hunt.metadata or {}).get("mob_name") or "").lower())
+        self.assertEqual(remote_zone_calls, [])
 
     def test_naked_lv5_outside_hilorex_does_not_stall_hunts_weak_mobs_and_equips_drops(self) -> None:
         # FAKE_MUD_FIXTURE: Lv5 naked Warrior in Hobgoblin Keep (no Hilorex route, no reachable shop)
