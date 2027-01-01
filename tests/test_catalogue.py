@@ -374,8 +374,6 @@ class TestCatalogue(unittest.TestCase):
         self.assertTrue(selected[0]["uses_cartobot"])
         self.assertEqual(cat.get_lowest_coverage_areas(level=2, limit=0), [])
 
-if __name__ == "__main__":
-    unittest.main()
 
     def test_opportunistic_shop_scan_discovers_room_shop_once(self) -> None:
         room_key = self.db.upsert_room(
@@ -481,3 +479,6 @@ if __name__ == "__main__":
         self.assertFalse(second["attempted"])
         self.assertTrue(self.db.get_kv("catalogue_shop_scan_state")[room_key]["is_shop"])
         self.assertEqual(sent, ["list"])
+
+if __name__ == "__main__":
+    unittest.main()
