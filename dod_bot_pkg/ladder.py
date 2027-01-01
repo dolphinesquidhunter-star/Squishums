@@ -35,7 +35,11 @@ from dod_bot_pkg.config import BotConfig
 from dod_bot_pkg.db import BotDatabase, utc_now_iso
 from dod_bot_pkg.mapper import STANDARD_DIRS, detect_quest_clerk_info, find_shortest_path, normalize_area_name
 from dod_bot_pkg.parser import IN_BANK_RE, strip_ansi
-from dod_bot_pkg.supplies import normalize_currency_to_copper
+from dod_bot_pkg.supplies import (
+    SHOP_BUY_CONFIRM_RE,
+    SHOP_BUY_REFUSE_RE,
+    normalize_currency_to_copper,
+)
 
 logger = logging.getLogger("dod_ladder")
 
@@ -1603,8 +1607,13 @@ class KnatSurveyManager:
 
         joined = "\n".join(strip_ansi(l) for l in res.lines).lower()
         refused_phrases = ("cannot afford", "can't afford", "don't sell", "do not sell", "cannot carry", "too heavy", "not enough", "haven't got", "no such item")
-        if res.outcome != "ok" or any(p in joined for p in refused_phrases):
-            why = res.failure_reason or joined.strip() or res.outcome
+        if (
+            res.outcome != "ok"
+            or SHOP_BUY_REFUSE_RE.search(joined)
+            or any(p in joined for p in refused_phrases)
+            or not SHOP_BUY_CONFIRM_RE.search(joined)
+        ):
+            why = res.failure_reason or joined.strip() or (res.outcome if res.outcome != "ok" else "unconfirmed_buy_response")
             self.db.record_knat_budget_entry(
                 item_name=item_name,
                 category=category,

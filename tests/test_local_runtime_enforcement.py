@@ -163,17 +163,19 @@ class LocalRuntimeEnforcementTests(unittest.TestCase):
                     self.assertFalse(ver["cartobot_sync_enabled"])
 
                     # Prove runtime consumers query local DB directly
-                    class_skills = brain.skills.db.get_class_skills("Mage")
+                    class_skills = brain.db.get_unlocked_skills("Mage", 100)
                     self.assertGreater(len(class_skills), 20)
-                    search_hits = brain.knowledge_repo.search("questmaster")
+                    search_hits = brain.knowledge_repo.search("Hobgoblin", domain="quests")
                     self.assertGreater(len(search_hits), 0)
-                    help_body = brain.db.get_help_topic_body("QUEST")
+                    general_hits = brain.knowledge_repo.search("quest")
+                    self.assertGreater(len(general_hits), 0)
+                    help_body = brain.db.get_help_topic_body("QUESTS")
                     self.assertIsNotNone(help_body)
                     ctx = brain.planner.get_knowledge_guided_priorities(
                         player_state={"level": 10, "class_name": "Mage", "room_area": "Myrlith"},
-                        limit=3,
                     )
-                    self.assertIsInstance(ctx, list)
+                    self.assertIsInstance(ctx, dict)
+                    self.assertIn("knowledge_context", ctx)
                 finally:
                     brain.db.close()
 

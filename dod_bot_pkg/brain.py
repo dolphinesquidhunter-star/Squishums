@@ -404,10 +404,18 @@ class BotBrain:
         from dod_bot_pkg.world_intelligence import WorldIntelligenceEngine
 
         self.knowledge = KnowledgeManager(self.db, clock=self._wall_clock)
-        if self.db.conn.execute(
-            "SELECT 1 FROM knowledge_claims WHERE source_table = 'player_input' LIMIT 1"
-        ).fetchone():
-            self.knowledge_seed_summary = {"seeded": 0, "skipped_existing": True}
+        existing_player_row = self.db.conn.execute(
+            "SELECT COUNT(*) AS cnt FROM knowledge_claims WHERE source_table = 'player_input'"
+        ).fetchone()
+        existing_player_cnt = int(existing_player_row["cnt"] if existing_player_row else 0)
+        if existing_player_cnt > 0:
+            self.knowledge_seed_summary = {
+                "seeded": 0,
+                "skipped_existing": True,
+                "claims_created": 0,
+                "claims_duplicate": 0,
+                "claims_unchanged": existing_player_cnt,
+            }
         else:
             self.knowledge_seed_summary = seed_player_knowledge(self.knowledge)
         self.world_intel = WorldIntelligenceEngine(self.db, wall_clock=self._wall_clock)

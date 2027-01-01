@@ -4194,22 +4194,32 @@ class QuestManager:
         resolved = self.resolve_quest_targets(quest)
         cur_key = st.get("room_key")
 
+        cur_stage = str(quest.get("quest_stage") or "").strip().lower()
+        if (
+            req.get("awaiting_completion_verification")
+            or cur_stage in ("item_given", "npc_acknowledged")
+        ):
+            return {
+                "executed": True,
+                "quest": qname,
+                "completed": False,
+                "awaiting_completion": True,
+                "step": "turn_in" if any(s.get("step") == "turn_in" for s in steps) else (qtype or "turn_in"),
+                "stage": cur_stage or ("item_given" if req.get("item_given") else "npc_acknowledged"),
+                "reason": "awaiting_authoritative_completion",
+            }
+
         # Handle explicit turn_in step when current_step_index points at turn_in
         if cur_step_idx < len(steps) and steps[cur_step_idx].get("step") == "turn_in":
             turn_step = steps[cur_step_idx]
-            cur_stage = str(quest.get("quest_stage") or "").strip().lower()
-            if (
-                req.get("awaiting_completion_verification")
-                or req.get("item_given")
-                or cur_stage in ("item_given", "npc_acknowledged")
-            ):
+            if req.get("item_given"):
                 return {
                     "executed": True,
                     "quest": qname,
                     "completed": False,
                     "awaiting_completion": True,
                     "step": "turn_in",
-                    "stage": cur_stage or ("item_given" if req.get("item_given") else "npc_acknowledged"),
+                    "stage": cur_stage or "item_given",
                     "reason": "awaiting_authoritative_completion",
                 }
             turn_npc = turn_step.get("npc") or req.get("return_npc") or target_npc
@@ -4401,7 +4411,7 @@ class QuestManager:
                         ok_sd, sd_lines, _ = await self._send_quest_command(qname, cmd)
                         if ok_sd:
                             joined_sd = "\n".join(strip_ansi(l) for l in sd_lines)
-                            if QUEST_COMPLETE_RE.search(joined_sd) and not self._has_pending_turn_in(steps):
+                            if self._is_authoritative_completion_text(joined_sd) and not self._has_pending_turn_in(steps):
                                 rew = self._extract_reward_from_text(joined_sd, quest.get("rewards_text"))
                                 self._complete_quest(quest, rewards_text=rew)
                                 return {"executed": True, "quest": qname, "completed": True, "rewards": rew, "command": cmd}
@@ -4420,7 +4430,7 @@ class QuestManager:
                             lev_cmd,
                             joined_lv[:300],
                         )
-                        if QUEST_COMPLETE_RE.search(joined_lv) and not self._has_pending_turn_in(steps):
+                        if self._is_authoritative_completion_text(joined_lv) and not self._has_pending_turn_in(steps):
                             rew = self._extract_reward_from_text(joined_lv, quest.get("rewards_text"))
                             self._complete_quest(quest, rewards_text=rew)
                             return {"executed": True, "quest": qname, "completed": True, "rewards": rew, "command": lev_cmd}
@@ -4470,7 +4480,7 @@ class QuestManager:
                 s_step["done"] = True
                 next_idx = self._first_pending_step_index(steps, script_idx + 1)
                 self._save_step_progress(qname, steps, next_idx, requirements=req)
-                if QUEST_COMPLETE_RE.search(joined_si) and not self._has_pending_turn_in(steps):
+                if self._is_authoritative_completion_text(joined_si) and not self._has_pending_turn_in(steps):
                     rew = self._extract_reward_from_text(joined_si, quest.get("rewards_text")) or "scripted_completed"
                     self._complete_quest(quest, rewards_text=rew)
                     return {"executed": True, "quest": qname, "completed": True, "step": "scripted_interaction", "command": s_cmd, "rewards": rew}
@@ -4512,7 +4522,7 @@ class QuestManager:
                 next_idx = self._first_pending_step_index(steps, riddle_idx + 1)
                 self._save_step_progress(qname, steps, next_idx, requirements=req)
                 joined_r = "\n".join(strip_ansi(l) for l in (r_res.get("lines") or []))
-                if QUEST_COMPLETE_RE.search(joined_r) or next_idx >= len(steps):
+                if self._is_authoritative_completion_text(joined_r) or (next_idx >= len(steps) and not AUTHORITATIVE_NOT_COMPLETE_RE.search(joined_r)):
                     rew = self._extract_reward_from_text(joined_r, quest.get("rewards_text")) or "riddle_solved"
                     self._complete_quest(quest, rewards_text=rew)
                     return {"executed": True, "quest": qname, "completed": True, "step": "riddle", "riddle": r_res, "rewards": rew}
@@ -4772,7 +4782,7 @@ class QuestManager:
                 )
                 if c_res.get("ok"):
                     joined_km = c_res.get("joined") or ""
-                    if QUEST_COMPLETE_RE.search(joined_km):
+                    if self._is_authoritative_completion_text(joined_km) and not self._has_pending_turn_in(steps):
                         rew = self._extract_reward_from_text(joined_km, quest.get("rewards_text"))
                         self._complete_quest(quest, rewards_text=rew)
                         return {"executed": True, "quest": qname, "completed": True, "rewards": rew}
@@ -4789,7 +4799,7 @@ class QuestManager:
                     ):
                         self._record_cmd_failure(qname, cmd_get, "item_not_found")
                         return {"executed": False, "quest": qname, "reason": "item_not_found"}
-                    if QUEST_COMPLETE_RE.search(joined_get):
+                    if self._is_authoritative_completion_text(joined_get) and not self._has_pending_turn_in(steps):
                         rew = self._extract_reward_from_text(joined_get, quest.get("rewards_text"))
                         self._complete_quest(quest, rewards_text=rew)
                         return {"executed": True, "quest": qname, "completed": True, "rewards": rew}
@@ -4846,7 +4856,7 @@ class QuestManager:
                 ok_get, get_lines, err_get = await self._send_quest_command(qname, cmd_get)
                 if ok_get:
                     joined_get = "\n".join(strip_ansi(l) for l in get_lines)
-                    if QUEST_COMPLETE_RE.search(joined_get):
+                    if self._is_authoritative_completion_text(joined_get) and not self._has_pending_turn_in(steps):
                         rew = self._extract_reward_from_text(joined_get, quest.get("rewards_text"))
                         self._complete_quest(quest, rewards_text=rew)
                         return {"executed": True, "quest": qname, "completed": True, "rewards": rew}
@@ -4902,7 +4912,7 @@ class QuestManager:
             req["target_count"] = target_count
             self.db.update_quest_status(qname, "in_progress", requirements=req)
 
-            if QUEST_COMPLETE_RE.search(joined_k):
+            if self._is_authoritative_completion_text(joined_k) and not self._has_pending_turn_in(steps):
                 rew = self._extract_reward_from_text(joined_k, quest.get("rewards_text")) or "quest_target_slain"
                 self._complete_quest(quest, rewards_text=rew)
                 return {

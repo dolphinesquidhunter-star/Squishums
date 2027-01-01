@@ -12,6 +12,7 @@ from dod_bot_pkg.command_gate import CommandGate
 from dod_bot_pkg.config import BotConfig
 from dod_bot_pkg.db import BotDatabase
 from dod_bot_pkg.learning import LearningEngine
+from dod_bot_pkg.login import LoginState
 from dod_bot_pkg.mapper import WorldMapper
 from dod_bot_pkg.parser import StreamParser, parse_quest_announcement_line
 from dod_bot_pkg.quests import QuestManager
@@ -90,7 +91,8 @@ class QuestBroadcastAndTurnInTests(unittest.TestCase):
                 in_combat=1,
                 glory=10,
             )
-            brain.login.is_logged_in = True
+            brain.login.state = LoginState.LOGGED_IN
+            brain.login._logged_in_event.set()
             brain.db.upsert_quest_record(
                 "Missing Parcel",
                 "Deliver the sealed parcel to Guard Captain in Myrlith.",
@@ -190,7 +192,7 @@ class QuestBroadcastAndTurnInTests(unittest.TestCase):
             r_npc = db.upsert_room(5002, "Aldric's Hall", "Myrlith", "Aldric is here.", "south")
             db.upsert_room_exit(r_sq, "north", to_room_key=r_npc, to_vnum=5002, verified=True)
             db.upsert_room_exit(r_npc, "south", to_room_key=r_sq, to_vnum=5001, verified=True)
-            db.record_mob_sighting("Mayor Aldric", r_npc, area="Myrlith")
+            db.record_mob_spawn("Mayor Aldric", r_npc, 5002, "Myrlith")
             db.update_character_vitals(
                 char_name="Kaldris",
                 class_name="Mage",
@@ -291,6 +293,92 @@ class QuestBroadcastAndTurnInTests(unittest.TestCase):
             self.assertEqual(r_sp.get("stage"), "npc_acknowledged")
             self.assertEqual(db.get_quest("Password Quest")["status"], "in_progress")
             self.assertEqual(db.get_quest("Password Quest")["quest_stage"], "npc_acknowledged")
+        finally:
+            db.close()
+
+    def test_multistep_quest_turnin_never_falls_through_to_combat_or_get(self) -> None:
+        db = BotDatabase(self.db_path)
+        try:
+            r_npc = db.upsert_room(5002, "Aldric's Hall", "Myrlith", "Aldric is here.", "south")
+            db.record_mob_spawn("Mayor Aldric", r_npc, 5002, "Myrlith")
+            db.record_mob_spawn("Sewer Rat", r_npc, 5002, "Myrlith")
+            db.update_character_vitals(
+                char_name="Kaldris",
+                class_name="Warrior",
+                level=15,
+                hp_cur=200,
+                hp_max=200,
+                room_vnum=5002,
+                room_title="Aldric's Hall",
+                room_area="Myrlith",
+                room_key=r_npc,
+            )
+            sent_cmds: list[str] = []
+
+            async def transport(cmd: str) -> list[str]:
+                sent_cmds.append(cmd)
+                if cmd == "give tail aldric":
+                    return [
+                        "You give a rat tail to Mayor Aldric.",
+                        "Mayor Aldric smiles and says, 'Thank you!'",
+                    ]
+                return ["Ok."]
+
+            gate = CommandGate(db, transport, clock=self._clock)
+            surv = SurvivalPlanner(db, gate, clock=self._clock)
+            mapper = WorldMapper(db, gate, mirror_to_mudlet=False)
+            mapper.current_room_key = r_npc
+            qm = QuestManager(db, gate, surv, learning=LearningEngine(db, clock=self._clock))
+
+            db.upsert_quest_record(
+                "Sewer Menace",
+                "Slay the sewer rat and bring the rat tail to Mayor Aldric.",
+                status="in_progress",
+                quest_type="kill_mob",
+                target_mob="sewer rat",
+                target_item="rat tail",
+                target_area="Myrlith",
+                requirements={
+                    "quest_type": "kill_mob",
+                    "target_mob": "sewer rat",
+                    "target_item": "rat tail",
+                    "target_npc": "Mayor Aldric",
+                    "requires_turn_in": True,
+                    "steps": [
+                        {"step": "kill", "mob": "sewer rat", "done": True},
+                        {"step": "turn_in", "npc": "Mayor Aldric", "item": "rat tail", "done": False},
+                    ],
+                },
+                steps=[
+                    {"step": "kill", "mob": "sewer rat", "done": True},
+                    {"step": "turn_in", "npc": "Mayor Aldric", "item": "rat tail", "done": False},
+                ],
+                current_step_index=1,
+            )
+
+            res1 = asyncio.run(qm.run_quest_step(target_quest="Sewer Menace", mapper=mapper))
+            self.assertFalse(res1["completed"])
+            self.assertTrue(res1.get("awaiting_completion"))
+            self.assertEqual(res1.get("step"), "turn_in")
+            self.assertEqual(res1.get("stage"), "item_given")
+            self.assertEqual(db.get_quest("Sewer Menace")["current_step_index"], 2)
+
+            # Second tick must stop cleanly at awaiting_completion and NEVER repeat give, kill, or get!
+            sent_before = list(sent_cmds)
+            res2 = asyncio.run(qm.run_quest_step(target_quest="Sewer Menace", mapper=mapper))
+            self.assertFalse(res2["completed"])
+            self.assertTrue(res2.get("awaiting_completion"))
+            self.assertEqual(res2.get("reason"), "awaiting_authoritative_completion")
+            self.assertEqual(sent_cmds, sent_before)
+            self.assertFalse(any(c.startswith(("kill ", "get ")) for c in sent_cmds))
+
+            ann = qm.observe_public_quest_announcement(
+                raw_line="[Quest] Kaldris has completed the quest 'Sewer Menace' for 500 xp and 4 glory!",
+                clock_ts=1200.0,
+            )
+            self.assertTrue(ann["completed"])
+            self.assertEqual(db.get_quest("Sewer Menace")["status"], "completed")
+            self.assertEqual(db.get_quest("Sewer Menace")["quest_stage"], "quest_completed")
         finally:
             db.close()
 

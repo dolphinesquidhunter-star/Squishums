@@ -21,6 +21,7 @@ from dod_bot_pkg.db import BotDatabase, valid_utc_epoch as _valid_utc_epoch
 from dod_bot_pkg.mapper import find_shortest_path
 from dod_bot_pkg.parser import FAVOR_RANKS, FUMBLE_RE, STUN_HOLD_SEC, StreamParser, strip_ansi, strip_item_flags
 from dod_bot_pkg.supplies import (
+    SHOP_BUY_CONFIRM_RE,
     SHOP_BUY_REFUSE_RE,
     execute_buy_exact,
     normalize_currency_to_copper,
@@ -1871,7 +1872,7 @@ class SurvivalPlanner:
             commands_tried.append(bcmd_used)
             if bres and bres.outcome == "ok":
                 joined_b = "\n".join(strip_ansi(l) for l in (bres.lines or []))
-                if not SHOP_BUY_REFUSE_RE.search(joined_b):
+                if not SHOP_BUY_REFUSE_RE.search(joined_b) and SHOP_BUY_CONFIRM_RE.search(joined_b):
                     self._debit_resupply_purchase(offer["price"], offer["currency"])
                     ecmd = f"eat {kw}"
                     commands_tried.append(ecmd)
@@ -2880,8 +2881,9 @@ class SurvivalPlanner:
                     except FailedActionError as exc:
                         failed[need] = str(exc)
                         continue
-                    if bres.outcome != "ok":
-                        failed[need] = bres.failure_reason or bres.outcome
+                    joined_bw = "\n".join(strip_ansi(l) for l in (bres.lines or []))
+                    if bres.outcome != "ok" or SHOP_BUY_REFUSE_RE.search(joined_bw) or not SHOP_BUY_CONFIRM_RE.search(joined_bw):
+                        failed[need] = bres.failure_reason or (bres.outcome if bres.outcome != "ok" else "unconfirmed_buy_response")
                         continue
                     self._debit_resupply_purchase(dest.get("price"), str(dest.get("currency") or "gold"))
                     dcmd = f"drink {kw}"
@@ -2925,8 +2927,18 @@ class SurvivalPlanner:
                         failed[need] = str(exc)
                         continue
                     commands_tried.append(bcmd)
-                    if not bres or bres.outcome != "ok":
-                        failed[need] = (bres.failure_reason or bres.outcome) if bres else "buy_failed"
+                    joined_bf = "\n".join(strip_ansi(l) for l in (bres.lines or [])) if bres else ""
+                    if (
+                        not bres
+                        or bres.outcome != "ok"
+                        or SHOP_BUY_REFUSE_RE.search(joined_bf)
+                        or not SHOP_BUY_CONFIRM_RE.search(joined_bf)
+                    ):
+                        failed[need] = (
+                            (bres.failure_reason or (bres.outcome if bres.outcome != "ok" else "unconfirmed_buy_response"))
+                            if bres
+                            else "buy_failed"
+                        )
                         continue
                     self._debit_resupply_purchase(dest.get("price"), str(dest.get("currency") or "gold"))
                     ecmd = f"eat {kw}"
@@ -2951,7 +2963,12 @@ class SurvivalPlanner:
                 commands_tried.append(bcmd)
                 try:
                     bres = await self.gate.send(bcmd, cooldown_key=f"survival:remote_buy_heal:{kw}")
-                    if bres.outcome == "ok":
+                    joined_bh = "\n".join(strip_ansi(l) for l in (bres.lines or []))
+                    if (
+                        bres.outcome == "ok"
+                        and not SHOP_BUY_REFUSE_RE.search(joined_bh)
+                        and SHOP_BUY_CONFIRM_RE.search(joined_bh)
+                    ):
                         self._debit_resupply_purchase(dest.get("price"), str(dest.get("currency") or "gold"))
                         item_key = "scroll_wehesl" if "wehesl" in str(dest["item_name"]).lower() else f"shop_{kw}"
                         self.db.upsert_consumable(
@@ -2970,7 +2987,7 @@ class SurvivalPlanner:
                         satisfied.append("heal")
                         out_meta["heal_item"] = dest["item_name"]
                     else:
-                        failed[need] = bres.failure_reason or bres.outcome
+                        failed[need] = bres.failure_reason or (bres.outcome if bres.outcome != "ok" else "unconfirmed_buy_response")
                 except FailedActionError as exc:
                     failed[need] = str(exc)
 
@@ -2983,8 +3000,9 @@ class SurvivalPlanner:
                 except FailedActionError as exc:
                     failed[need] = str(exc)
                     continue
-                if bres.outcome != "ok":
-                    failed[need] = bres.failure_reason or bres.outcome
+                joined_bl = "\n".join(strip_ansi(l) for l in (bres.lines or []))
+                if bres.outcome != "ok" or SHOP_BUY_REFUSE_RE.search(joined_bl) or not SHOP_BUY_CONFIRM_RE.search(joined_bl):
+                    failed[need] = bres.failure_reason or (bres.outcome if bres.outcome != "ok" else "unconfirmed_buy_response")
                     continue
                 self._debit_resupply_purchase(dest.get("price"), str(dest.get("currency") or "gold"))
                 hcmd = f"hold {kw}"

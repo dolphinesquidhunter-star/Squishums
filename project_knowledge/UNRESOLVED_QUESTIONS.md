@@ -17,5 +17,6 @@ Ask questions only when complete available evidence cannot resolve an ambiguity.
 3. Corpse timing: help sources reportedly conflict. Prefer immediate recovery after natural death; do not test by deliberately dying.
 4. Exact Mental Barrier INT increase and duration: inspect complete help corpus and captures before asking.
 5. Scroll threshold boundary conditions and equipment/buff interactions: inspect exact help and live evidence before asking.
+6. Verbatim public quest completion broadcast format (`public_quest_announcement_unverified_format` in `dod_bot_pkg/parser.py` and `dod_bot_pkg/quests.py`): live server output on `tdod.org:4000` when completing a quest has not been captured in current repository logs (`egg.txt`, `kzi.txt`, `LL.txt`). Exact channel tag (`[Quest]` vs untagged vs `"Congratulations to ..."`), punctuation, and inline reward fields (XP, glory, quest points, gold) must be verified from a real server broadcast capture. Offline parsing/reconciliation works against candidate formats while rejecting chat/tell/say chatter, so progression logic need not block on this pending live observation.
 
 Do not ask the user to repeat information already present in project files, logs, previous corrections, or these notes. Do not block independent fixes while awaiting clarification.

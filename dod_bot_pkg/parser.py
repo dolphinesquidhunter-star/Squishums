@@ -672,6 +672,10 @@ def parse_mental_state_line(text: str) -> Optional[int]:
     clean = strip_ansi(str(text or "")).lower()
     if not clean:
         return None
+    for phrase, score in MENTAL_LINES:
+        if phrase.lower() in clean:
+            return int(score)
+    return None
 
 
 _QUEST_ANN_CHAT_GUARD_RE = re.compile(

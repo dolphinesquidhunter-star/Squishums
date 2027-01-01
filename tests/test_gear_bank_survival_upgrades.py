@@ -862,6 +862,79 @@ class TestWaterFillAndRemoteResupply(unittest.TestCase):
         self.assertIn("drink fountain", sent)
         self.assertEqual(self.db.get_character_state()["room_key"], self.r_sq)
 
+    def test_unconfirmed_shop_purchases_never_debit_or_grant_items(self) -> None:
+        self.db.update_character_vitals(
+            room_vnum=12,
+            room_title="Nestor Emporium",
+            room_area="Knat",
+            room_key=self.r_shop,
+            gold=100,
+            total_copper=10000,
+        )
+        self.db.upsert_consumable(
+            item_key="scroll_wehesl",
+            item_name="a scroll of wehesl",
+            keyword="wehesl",
+            item_type="scroll",
+            role="healing",
+            effects=["heal"],
+            count=0,
+            identified=True,
+            source_type="shop",
+            source_name="Nestor",
+            source_room_key=self.r_shop,
+            price=15,
+            needs_verification=False,
+        )
+
+        async def deceptive_shop_transport(cmd: str) -> list[str]:
+            if cmd.startswith("buy "):
+                return ["You see no shopkeeper here to buy from."]
+            return ["Ok."]
+
+        gate = CommandGate(self.db, deceptive_shop_transport, clock=self.clock)
+        mapper = WorldMapper(self.db, gate)
+        sup = SuppliesManager(self.db, gate, auto_seed=False)
+        surv = SurvivalPlanner(self.db, gate, clock=self.clock, supplies=sup, mapper=mapper)
+        knat = KnatSurveyManager(self.db, gate, survival=surv, supplies=sup, clock=self.clock)
+
+        # 1. supplies.restock_supplies must not debit currency or increment count
+        rs = asyncio.run(sup.restock_supplies(mapper=mapper))
+        self.assertFalse(rs["restocked"])
+        self.assertEqual(self.db.get_character_state()["total_copper"], 10000)
+        self.assertEqual(self.db.get_consumables(role="healing"), [])
+        row_c = self.db.conn.execute("SELECT count FROM consumables WHERE item_key = 'scroll_wehesl'").fetchone()
+        self.assertEqual(int(row_c["count"] or 0), 0)
+
+        # 2. survival.resupply_remote_needs (`food`, `heal`, `light`) must not debit or credit phantom gear/consumables
+        res_remote = asyncio.run(surv.resupply_remote_needs(["food", "heal", "light"], return_to_origin=False))
+        self.assertEqual(res_remote["satisfied"], [])
+        self.assertEqual(set(res_remote["failed"].keys()), {"food", "heal", "light"})
+        self.assertEqual(self.db.get_character_state()["total_copper"], 10000)
+        self.assertEqual(self.db.get_equipped_gear("light"), [])
+
+        # 3. survival.satisfy_hunger local shop buy must not debit or learn food
+        h_res = asyncio.run(surv.satisfy_hunger(room_lines=["Nestor Emporium"], allow_remote_resupply=False))
+        self.assertFalse(h_res.satisfied)
+        self.assertEqual(self.db.get_character_state()["total_copper"], 10000)
+
+        # 4. ladder._attempt_shop_purchase must refuse unconfirmed reply without debiting funds
+        lad_res = asyncio.run(
+            knat._attempt_shop_purchase(
+                item_name="an everburning torch",
+                keyword="torch",
+                price=10,
+                currency="gold",
+                category="light",
+                shop_room_key=self.r_shop,
+                gold_floor=20,
+                max_refused=3,
+                mapper=mapper,
+            )
+        )
+        self.assertFalse(lad_res["bought"])
+        self.assertEqual(self.db.get_character_state()["total_copper"], 10000)
+
 
 if __name__ == "__main__":
     unittest.main()
