@@ -73,7 +73,8 @@ class TestCartobotSourceBundleImporter(unittest.TestCase):
             total_copper=5000,
             position="standing",
         )
-        self.bundle_path = resolve_cartobot_bundle_path()
+        with patch.dict(os.environ, {"SQUISHUMS_ALLOW_LEGACY_CARTOBOT_FALLBACK": "1"}):
+            self.bundle_path = resolve_cartobot_bundle_path()
 
     def tearDown(self) -> None:
         self.db.close()
@@ -110,6 +111,28 @@ class TestCartobotSourceBundleImporter(unittest.TestCase):
         self.assertIn("cartobot/dodbot.py", ledger["embedded_files"])
         self.assertEqual(set(ledger["embedded_files"]), {"cartobot/dodbot.py"})
         self.assertEqual(ledger["bundle_hash"], hashlib.sha256(source.encode("utf-8")).hexdigest())
+
+    def test_default_resolver_fails_closed_without_cartobot3_source(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "dod_bot_pkg").mkdir()
+            fake_module = root / "dod_bot_pkg" / "cartobot_importer.py"
+            fake_module.write_text("# test module path", encoding="utf-8")
+            env = {
+                "SQUISHUMS_CARTOBOT3_SOURCE": "",
+                "SQUISHUMS_ALLOW_LEGACY_CARTOBOT_FALLBACK": "0",
+            }
+            with patch.dict(os.environ, env):
+                with patch("dod_bot_pkg.cartobot_importer.__file__", str(fake_module)):
+                    with self.assertRaises(FileNotFoundError):
+                        resolve_cartobot_bundle_path()
+
+            with patch.dict(os.environ, {
+                "SQUISHUMS_CARTOBOT3_SOURCE": "",
+                "SQUISHUMS_ALLOW_LEGACY_CARTOBOT_FALLBACK": "1",
+            }):
+                with patch("dod_bot_pkg.cartobot_importer.__file__", str(fake_module)):
+                    self.assertTrue(resolve_cartobot_bundle_path().exists())
 
     def test_default_resolver_prefers_standalone_cartobot3_source(self) -> None:
         with tempfile.TemporaryDirectory() as td:
