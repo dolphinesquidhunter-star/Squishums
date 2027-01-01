@@ -109,7 +109,10 @@ class TestCartobotSourceBundleImporter(unittest.TestCase):
         self.assertEqual(result["cartobot_3_status"], "present")
         ledger = self.db.get_kv("cartobot_bundle_import_ledger")
         self.assertIn("cartobot/dodbot.py", ledger["embedded_files"])
-        self.assertEqual(set(ledger["embedded_files"]), {"cartobot/dodbot.py"})
+        expected_embedded = {"cartobot/dodbot.py"}
+        if (Path(__file__).resolve().parent.parent / "cartobot" / "README.md").is_file():
+            expected_embedded.add("cartobot/README.md")
+        self.assertEqual(set(ledger["embedded_files"]), expected_embedded)
         self.assertEqual(ledger["bundle_hash"], hashlib.sha256(source.encode("utf-8")).hexdigest())
 
     def test_default_resolver_fails_closed_without_cartobot3_source(self) -> None:
