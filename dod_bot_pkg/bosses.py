@@ -1299,8 +1299,10 @@ class BossEngine:
 
         hp_cur = int(st.get("hp_cur") or 0)
         hp_max = self._effective_hp_scale(st)
-        res_cur = int(st.get("resource_cur") or 0)
-        res_max = int(st.get("resource_max") or 0)
+        raw_res_cur = st.get("resource_cur")
+        raw_res_max = st.get("resource_max")
+        res_cur = int(raw_res_cur or 0)
+        res_max = int(raw_res_max or 0)
         res_type = (st.get("resource_type") or "mana").lower()
 
         reasons: list[str] = []
@@ -1349,11 +1351,6 @@ class BossEngine:
 
         # 2. Resource / bp buffer & target_bp boss gate (full resource required for Yigos)
         resource_ok = True
-        if yigos_strict and res_max > 0 and res_cur < res_max:
-            resource_ok = False
-            failed_checks.append("resource_not_full")
-            reasons.append(f"res_cur={res_cur}<full({res_max})")
-
         if self.survival.uses_blood_points():
             if self.blood is not None:
                 if not self.blood.has_boss_bp():
@@ -1365,7 +1362,7 @@ class BossEngine:
                     )
             else:
                 target_bp_fallback = int(res_max * 0.80) if res_max > 0 else (self.survival.bp_safety_buffer + 30)
-                if res_cur < target_bp_fallback:
+                if raw_res_cur is None or res_cur < target_bp_fallback:
                     resource_ok = False
                     failed_checks.append("bp_below_target")
                     reasons.append(f"bp_cur={res_cur}<target_bp({target_bp_fallback})")
@@ -1376,11 +1373,23 @@ class BossEngine:
                 if "bp_buffer" not in failed_checks:
                     failed_checks.append("bp_buffer")
                     reasons.append(bp_msg)
-        elif res_max > 0 and res_type in ("m", "mana", "psi"):
-            if res_cur < int(res_max * 0.35):
+        elif res_type in ("m", "mana", "psi"):
+            if raw_res_cur is None or raw_res_max is None or res_max <= 0:
+                resource_ok = False
+                failed_checks.append("resource_telemetry_unknown")
+                reasons.append("resource_current_or_maximum_unknown")
+            elif yigos_strict and res_cur < res_max:
+                resource_ok = False
+                failed_checks.append("resource_not_full")
+                reasons.append(f"res_cur={res_cur}<full({res_max})")
+            elif res_cur < int(res_max * 0.35):
                 resource_ok = False
                 failed_checks.append("low_mana")
                 reasons.append(f"res_cur={res_cur}<35%_of_{res_max}")
+        elif yigos_strict:
+            resource_ok = False
+            failed_checks.append("resource_type_unknown")
+            reasons.append(f"resource_type_unverified:{res_type}")
 
         # 3. Buffs applied (every required pre-combat buff must be active)
         buffs_ok = True
