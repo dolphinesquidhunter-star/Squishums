@@ -1,0 +1,37 @@
+name: Cartobot behavior bridge regression tests
+
+on:
+  push:
+    branches:
+      - cartobot-behavior-bridge-20261231
+    paths:
+      - "dod_bot_pkg/**"
+      - "tests/test_cartobot_importer.py"
+      - "tests/test_mapper.py"
+      - "tests/test_cartobot_assimilation.py"
+      - "tests/test_combat.py"
+      - "tests/test_catalogue.py"
+      - ".github/workflows/cartobot-behavior-bridge-tests.yml"
+
+jobs:
+  targeted-regressions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Run Cartobot bridge regression suites
+        shell: bash
+        run: |
+          set -euo pipefail
+          for test_file in \
+            test_cartobot_importer.py \
+            test_mapper.py \
+            test_cartobot_assimilation.py \
+            test_combat.py \
+            test_catalogue.py; do
+            echo "=== $test_file ==="
+            python -m unittest discover -s tests -p "$test_file" -v
+          done
