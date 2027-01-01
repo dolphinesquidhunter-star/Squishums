@@ -811,18 +811,11 @@ class HuntingManager:
         """Return reason string if an aggressive lethal bystander or dangerous crowd guards this room."""
         if not mobs_here:
             return None
-        hp_cur = player_state.get("hp_cur")
-        hp_max = player_state.get("hp_max")
         lvl = int(player_state.get("level") or 1)
+        # Cartobot's proven strong_bystander guard refuses five-or-more-mob
+        # rooms regardless of HP; unknown telemetry must never weaken this guard.
         if len(mobs_here) >= 5:
-            # Cartobot's proven strong_bystander guard refuses five-or-more-mob
-            # rooms regardless of current HP; do not weaken that guard when HP is unknown.
             return f"overcrowded_room:{len(mobs_here)}_mobs"
-        if hp_cur is None or hp_max is None or int(hp_max) <= 0:
-            return "hp_telemetry_unknown_with_bystanders"
-        hp_frac = float(hp_cur) / float(hp_max)
-        if hp_frac < 0.80 and len(mobs_here) >= 3:
-            return f"overcrowded_room_while_wounded:{len(mobs_here)}_mobs"
 
         for mob_name in mobs_here:
             clean = clean_mob_name_from_presence(mob_name)
