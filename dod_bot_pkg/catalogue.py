@@ -988,8 +988,8 @@ class CatalogueManager:
         title = str(room.get("title") or st.get("room_title") or "").strip()
         desc = str(room.get("description") or "").strip()
         shop_hint = bool(re.search(
-            r"\\b(?:shop|store|shopkeeper|merchant|grocer|armou?r(?:er|y)|blacksmith|smith|"
-            r"emporium|bakery|provisioner|apothecary|healer|general goods)\\b",
+            r"\b(?:shop|store|shopkeeper|merchant|grocer|armou?r(?:er|y)|blacksmith|smith|"
+            r"emporium|bakery|provisioner|apothecary|healer|general goods)\b",
             f"{title} {desc}", re.IGNORECASE,
         ))
         if not occupants and not shop_hint:
