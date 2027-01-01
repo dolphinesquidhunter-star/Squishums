@@ -263,3 +263,26 @@ The user does not need to resolve code-level disagreements manually; ChatGPT sho
 ## 9. Change log
 
 - **2027-01-01:** Initial daily progress and next-priorities report created. Records coordination-document creation, AI role charter updates, carried-forward Hydrogen findings, Claude's pending audit, and the evidence-backed next sequence. No production code, master database, default branch, or live character was changed.
+
+
+## 10. Subsequent update — Hydrogen mechanics audit received
+
+After the initial daily report was drafted, Hydrogen supplied the interim read-only mechanics and knowledge-integrity audit. It is recorded in [Hydrogen Mechanics and Knowledge-Integrity Audit](HYDROGEN_MECHANICS_AND_KNOWLEDGE_INTEGRITY_AUDIT.md) and linked from the master record.
+
+This changes the pending-work picture:
+- Hydrogen's mechanics audit is no longer simply unconfirmed; an interim report has been received.
+- The report is not yet independently accepted. It records 29 files inspected and some failed reads/listings, so completeness must be qualified.
+- Claude COORD-002 remains pending in the information available here.
+- The exact Cartobot (3) source was reportedly unavailable in Hydrogen's inspected workspace; its older-Cartobot comparison is provisional and must not replace the director's authoritative comparator.
+- MECH-01..MECH-21 are new report-derived findings. INT-01..INT-12 and T-01..T-32 remain unchanged.
+
+### Updated next priorities
+
+1. **ChatGPT — reconcile the two Hydrogen reports and preserve the stable issue register.** Map the new MECH findings to existing INT/T issues where they overlap; do not duplicate or renumber.
+2. **Claude — deliver COORD-002 and challenge critical code-path findings.** Prioritize independent review of INT-06/T-02, INT-07/T-03, INT-08/T-10/T-11, INT-09/T-09, INT-10, and the early-game MECH findings.
+3. **Project team — obtain exact Cartobot (3) source.** Re-run the comparison against that source; do not treat older Cartobot as the authoritative baseline.
+4. **Hydrogen — clarify audit provenance and gaps.** Supply the pinned commit/DB snapshot, exact files successfully read, failed paths, and source references for the key mechanics. Proposed tests must be distinguished from tests actually written/run.
+5. **After independent confirmation and director approval — implement only the narrow early-game batch.** Begin with healing safety, truthful success accounting, and training pre-emption; then starter-area/consider/SLIST/navigation/quest-catalog blockers based on the reconciled evidence.
+6. **Defer midgame and late-game work.** Cartobot map promotion, kill-cap rotation, deity/favor, ferries, alignment, layered equipment, enchanting, and Glory remain staged behind reliable Level 1–20 progression.
+
+No new implementation, DB mutation, or live gameplay is implied by receipt of the mechanics report. The next milestone remains one server-confirmed autonomous kill followed by verified XP and a fresh level check.
