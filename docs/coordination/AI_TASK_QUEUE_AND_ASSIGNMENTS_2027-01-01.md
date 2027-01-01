@@ -188,3 +188,11 @@ P0 safety implementation and P1 independent verification supersede the earlier f
 - **Important boundary:** static path is traced, but no end-to-end test yet proves death → stop → operator restart → corpse_recovery is first action with no unrelated command. No auto-restart is recommended.
 - Confirmed defect remains: own-corpse timer clears on command-level `ok`, not verified corpse-empty/inventory-complete state. Report section 10 updated; progress posted on issue #89.
 - **Status:** source trace advanced; runtime execution not performed; no edits to production code or live game.
+
+
+### B-08 — Latest coordination CI poll (2027-01-01 18:56 UTC)
+- PR #87 remains open; current coordination head is `f14726fc218f29754dbfba57470d706848c67ec5`; base main. No merge performed.
+- Latest PR-triggered workflow run: [53183946072](https://github.com/dolphinesquidhunter-star/Squishums/actions/runs/53183946072), event `pull_request`, head SHA `f14726fc218f29754dbfba57470d706848c67ec5`.
+- At last poll: run queued; Python unit/regression job in progress; TypeScript tests/typecheck/build job queued. No conclusion yet. Previous rapid-commit runs were cancelled by newer PR updates; do not count those as passes.
+- Main's latest scheduled offline CI run `53175263509` on `d852e1904bafbf303f6c3e5153c56badac11f49c` completed successfully, but that is not validation of the newer coordination documentation head or any LIVE-025 code candidate.
+- Claude issue #88 still has no comments/receipt; assignment has been recorded but agent execution is unconfirmed. ChatGPT issue #89 has one progress comment and source audit is ongoing. Hydrogen issue #90 remains blocked on P0 acceptance.
