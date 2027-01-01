@@ -132,6 +132,10 @@ class FakeCatalogue:
     def __init__(self) -> None:
         self.calls: list[str] = []
 
+    async def probe_current_room_shop(self, player_state: dict[str, Any] | None = None) -> dict[str, Any]:
+        self.calls.append("probe_shop")
+        return {"attempted": True, "found": False}
+
     async def inspect_mob_consider(self, mob_keyword: str, mob_name: str) -> dict[str, Any]:
         self.calls.append(f"consider:{mob_keyword}")
         return {"ok": True}
@@ -236,6 +240,11 @@ class TestOrchestratorAndLogin(unittest.TestCase):
                     target="1720::Dark Alley::Midgaard",
                 ),
                 PlannedTask(
+                    task_type="hunger",
+                    category="survival",
+                    reason="Hunger pending",
+                ),
+                PlannedTask(
                     task_type="hunting",
                     category="hunting",
                     reason="Hunt goblin",
@@ -262,7 +271,13 @@ class TestOrchestratorAndLogin(unittest.TestCase):
         self.assertEqual(fake_comb.calls, [])
 
         r2 = asyncio.run(orch.step_once())
-        self.assertEqual(r2["task"], "hunting")
+        self.assertEqual(r2["task"], "hunger")
+        self.assertEqual(fake_cat.calls, ["probe_shop"])
+        self.assertIn("satisfy_hunger", fake_surv.calls)
+        self.assertEqual(fake_comb.calls, [])
+
+        r3 = asyncio.run(orch.step_once())
+        self.assertEqual(r3["task"], "hunting")
         self.assertEqual(fake_comb.calls, ["combat:goblin"])
 
     def test_orchestrator_blocks_normal_tasks_until_trap_escape_is_verified(self) -> None:
