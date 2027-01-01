@@ -85,6 +85,10 @@ class TestSupervisorAndHunting(unittest.TestCase):
         hunting.record_kill_in_ring("wolf", level=10, xp_gained=0)
         self.assertFalse(hunting.is_mob_zero_xp("wolf", 10))
 
+        hunting.record_kill_in_ring("boar", level=10, xp_gained=None)
+        hunting.record_kill_in_ring("boar", level=10, xp_gained=0)
+        self.assertTrue(hunting.is_mob_zero_xp("boar", 10))
+
     def test_zero_xp_marks_are_scoped_to_character_snapshot(self) -> None:
         from dod_bot_pkg.hunting import HuntingManager
 
