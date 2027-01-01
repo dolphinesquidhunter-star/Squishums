@@ -433,6 +433,19 @@ def parse_look_block(lines: list[str], fallback_area: str = "Unknown Area") -> P
     if not plain_lines:
         return ParsedRoomLook(title="Unknown Room", description="", area_hint=fallback_area)
 
+    # Cartobot (3) discards the pre-fall room block: SMAUG can include the
+    # departure room before "You're falling down..." and the landing room
+    # after it in the same response. Parsing both as one look assigns the
+    # landing exits/contents to the departure title and can poison the map.
+    joined_plain = "\\n".join(plain_lines)
+    falling_marker = "you're falling down..."
+    falling_at = joined_plain.lower().rfind(falling_marker)
+    if falling_at >= 0:
+        joined_plain = joined_plain[falling_at + len(falling_marker):]
+        plain_lines = [line.rstrip() for line in joined_plain.splitlines() if line.strip()]
+        if not plain_lines:
+            return ParsedRoomLook(title="Unknown Room", description="", area_hint=fallback_area)
+
     area_banner: Optional[tuple[int, int, int]] = None
     filtered: list[str] = []
     in_inventory_block = False
