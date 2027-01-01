@@ -1012,8 +1012,8 @@ class CatalogueManager:
             if str(r["name"] or "").strip()
         )
         role_re = re.compile(
-            r"\\b(?:shopkeeper|merchant|shop owner|storekeeper|grocer|blacksmith|smith|"
-            r"armou?rer|healer|apothecary|provisioner|vendor|seller|trader|banker)\\b",
+            r"\b(?:shopkeeper|merchant|shop owner|storekeeper|grocer|blacksmith|smith|"
+            r"armou?rer|healer|apothecary|provisioner|vendor|seller|trader|banker)\b",
             re.IGNORECASE,
         )
         seller_candidates = [
