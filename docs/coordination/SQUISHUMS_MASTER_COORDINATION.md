@@ -359,3 +359,16 @@ The companion charter now contains the binding system-by-system responsibility m
 **Important shared dependency:** the director has stated that a separate MUD connection/runtime repository exists and Hydrogen has not been consistently aware of it. Its exact GitHub identity is not yet verified. ChatGPT owns discovery and documentation; all agents must not guess its identity or duplicate/modify it until verified. The Squishums-side `mudlet/dod_bot_bridge.lua` is a known related component, not a substitute for identifying the separate repository.
 
 - **2027-01-01:** Expanded role charter and master record with detailed system ownership, test/verification boundaries, task handoff contract and separate MUD connection repository discovery requirement.
+
+
+## 16. ChatGPT independent pinned-main code audit
+
+ChatGPT completed a static code and test-coverage review at Squishums `main@4385d0ddcbd5dd34f79ee9a22b623421216fe49a`. The full report, including file blob SHAs, line references, test gaps, cross-references and proposed acceptance tests, is maintained at:
+
+- [ChatGPT Independent Code Audit — AUD-001](CHATGPT_INDEPENDENT_CODE_AUDIT_2027-01-01.md)
+
+The audit identifies 12 findings, including mandatory healing-reserve fall-through, missing-room fail-open target acquisition, inconsistent room safety across hunt paths, crowd classification, stale room mob observations, variety-cycle combat bypass/false kill attribution, weak consider identity matching, area-wide candidate suppression, unknown practice-point scheduling, unknown-HP combat policy conflict, and missing ordinary pre-combat buff preparation.
+
+These are code-inspected findings at the pinned SHA, not live-reproduced defects. Existing INT/T/MECH IDs remain unchanged; AUD IDs are cross-references only. Claude is the independent challenger; Hydrogen owns approved repairs and regression tests; ChatGPT reconciles and verifies acceptance. No production code or live gameplay was changed.
+
+- **2027-01-01:** Added pinned-main independent code audit and linked it from the master coordination record.
