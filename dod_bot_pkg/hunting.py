@@ -1398,7 +1398,7 @@ class HuntingManager:
             mname = str(r["name"])
             if hasattr(self.db, "is_mob_permanently_avoided") and self.db.is_mob_permanently_avoided(mname):
                 continue
-            if hasattr(self.db, "is_mob_zero_xp") and self.db.is_mob_zero_xp(mname, eff_lvl):
+            if self.is_mob_zero_xp(mname, eff_lvl):
                 continue
             eff_kl = (
                 self.bosses.compute_effective_mob_kill_level(mname, player_state={**st, "level": eff_lvl})
