@@ -180,6 +180,34 @@ class TestSurvivalPlanner(unittest.TestCase):
         self.assertIn("eat bread", sent)
         self.assertEqual(self.db.get_character_state()["total_copper"], 99)
 
+    def test_cartobot_shop_food_vocabulary_includes_unseeded_fruit(self) -> None:
+        self.db.update_character_vitals(total_copper=100)
+        room_key = self.db.upsert_room(1717, "Fruit Stall", "Knat", visited=True)
+        self.db.update_character_vitals(
+            room_key=room_key, room_vnum=1717, room_title="Fruit Stall", room_area="Knat"
+        )
+        self.db.conn.execute(
+            "UPDATE rooms SET mobs_seen_json = ? WHERE room_key = ?",
+            (json.dumps(["A fruit seller is standing here."]), room_key),
+        )
+        self.db.conn.commit()
+
+        async def transport(cmd: str) -> list[str]:
+            if cmd == "list":
+                return ["[Lv  Price] Item", "[ 1     1 copper] a banana"]
+            return []
+
+        gate = CommandGate(self.db, transport, clock=self.clock)
+        planner = SurvivalPlanner(self.db, gate, clock=self.clock)
+        catalogue = CatalogueManager(self.db, gate, planner, clock=self.clock)
+        discovered = asyncio.run(catalogue.probe_current_room_shop())
+        self.assertTrue(discovered["found"])
+
+        offers = planner._local_affordable_food_offers(room_key)
+        self.assertEqual(len(offers), 1)
+        self.assertEqual(offers[0]["item_name"], "a banana")
+        self.assertEqual(offers[0]["keyword"], "banana")
+
     def test_water_planner_never_repeats_failed_option(self) -> None:
         self.db.update_character_vitals(level=5)
         self.db.upsert_skill("Cleric", "Spell", 5, "create spring", 90)
