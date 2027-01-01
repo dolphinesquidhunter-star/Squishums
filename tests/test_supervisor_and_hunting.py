@@ -976,8 +976,6 @@ def BootstrapManager_for_test(db, gate, mapper, eq, skills, surv, clock, tmp_dir
     )
 
 
-if __name__ == "__main__":
-    unittest.main()
 
     def test_cartobot_consider_kill_level_blocks_marginal_target_until_level_up(self) -> None:
         room_key = self.db.upsert_room(
@@ -1031,3 +1029,7 @@ if __name__ == "__main__":
         self.assertTrue(any(command.startswith("consider ") for command in sent))
         mob = self.db.get_mob("forest brute")
         self.assertEqual(mob["considered_player_level"], 6)
+
+
+if __name__ == "__main__":
+    unittest.main()
