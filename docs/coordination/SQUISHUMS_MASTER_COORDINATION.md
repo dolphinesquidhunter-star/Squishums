@@ -178,7 +178,6 @@ The proposed read-only assignment covers all available help topics/captured help
 - The live evidence currently available in these reports does not establish a verified kill, XP gain, or level-up beyond the Level 2 baseline.
 - The earlier 6-failure/29-error cross-file test result should not be labelled a product defect until reproduced in a clean, isolated, single-process run; the reported cleanup race is plausible but not proven.
 - PR #67 and diagnostic branches must be checked for current state and overlapping fixes before assigning code changes.- The first real gameplay proof remains the first autonomous kill, XP verification, and level-up—not a larger report or another simulation.## 6. Current focus — work in this order
-
 ### FOCUS-1: Establish a trustworthy shared baseline
 - Receive Claude COORD-002 and reconcile it with Hydrogen COORD-001/INT findings.
 - Pin current main SHA, active branch/PR heads, workspace changes, and which fixes are actually integrated.
@@ -358,7 +357,6 @@ The companion charter now contains the binding system-by-system responsibility m
 
 ## 16. ChatGPT independent pinned-main code audit
 ChatGPT completed a static code and test-coverage review at Squishums `main@4385d0ddcbd5dd34f79ee9a22b623421216fe49a`. The full report, including file blob SHAs, line references, test gaps, cross-references and proposed acceptance tests, is maintained at:
-
 - [ChatGPT Independent Code Audit — AUD-001](CHATGPT_INDEPENDENT_CODE_AUDIT_2027-01-01.md)
 
 The audit identifies 12 findings, including mandatory healing-reserve fall-through, missing-room fail-open target acquisition, inconsistent room safety across hunt paths, crowd classification, stale room mob observations, variety-cycle combat bypass/false kill attribution, weak consider identity matching, area-wide candidate suppression, unknown practice-point scheduling, unknown-HP combat policy conflict, and missing ordinary pre-combat buff preparation.
@@ -538,7 +536,6 @@ The latest source inspection in this audit continuation is pinned to **Squishums
 | P6 | Architecture simplification | Map module/caller/dependency graph; identify redundant logic and expensive loops; propose only behavior-preserving consolidation with regression/performance evidence. | Deferred until P0–P5 paths are understood || P7 | Full class progression | Verify all 13 classes' level/unlock/MinPos/cost/target rules and class-specific combat/equipment progression through Level 100/remort. | Ongoing; exact mechanics must be source-backed |
 
 This order controls audit attention, not implementation authorization. P0 safety must not be bypassed by progressing to later workstreams. Continue read-only research until the director explicitly authorizes a repair batch.
-
 ### 23.8 Immediate next audit assignment
 
 **Work package AUDIT-CB-ITEMS-001 — ChatGPT, read-only audit.**
@@ -708,3 +705,8 @@ A deeper fresh source trace at main `d852e1904bafbf303f6c3e5153c56badac11f49c` f
 Detailed source trace and acceptance criteria are in [RECOVERY-001 report](RECOVERY-001_DEATH_FAVOR_CORPSE_AND_LIVE_TEST_GATES_2027-01-01.md). No code edits, DB changes, live commands or merges were made.
 
 - **2027-01-01:** Added verified corpse-recovery completion gap and queued RECOVERY-002 after P0.
+
+## 29. RECOVERY-001 death-to-restart trace — 2027-01-01
+Fresh main still `d852e1904bafbf303f6c3e5153c56badac11f49c`. Confirmed static flow: combat prompt HP<=0 starts 900-second UTC corpse timer and saves death room; brain death handler emits death then engages kill switch; integration clears hunt target/buffs and records recovering; planner returns corpse_recovery first while timer active and not backed off; orchestrator dispatches SurvivalPlanner.recover_corpse; explicit operator start clears kill switch and resets supervisor. This means a deliberate operator restart should lead to corpse recovery first, but no end-to-end test currently proves that sequence. Do not auto-restart after death.
+**Outstanding confirmed defect:** corpse timer is cleared based on supplicate/get command GateResult `ok`, not proof of corpse-empty state or complete inventory retrieval. Existing test only exercises a one-cloak corpse. See RECOVERY-001 report section 10 and issue #89 comment.
+**Next acceptance test:** fake runtime death → halt → assert no wire writes → explicit operator restart → assert first planned task is corpse_recovery and no unrelated action → simulate partial loot / full inventory → assert timer remains active until verified complete. Keep recovery code blocked on P0 LIVE-025 acceptance.
