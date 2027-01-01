@@ -789,7 +789,7 @@ class TaskPlanner:
                 return False
             flags = str(meta.get("cartobot_flags") or "").lower()
             tokens = {
-                token for token in re.split(r"[,;/|\\s]+", flags.replace("_", "-"))
+                token for token in re.split(r"[,;/|\s]+", flags.replace("_", "-"))
                 if token
             }
             if tokens & unsafe_flag_tokens:
