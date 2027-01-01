@@ -79,10 +79,10 @@ class TestCartobotSourceBundleImporter(unittest.TestCase):
 
     def test_00_standalone_cartobot_python_source_is_parsed_without_execution(self) -> None:
         source = (
-            "COIN_VALUE = {'cp': 1, 'sp': 10, 'ep': 50, 'gp': 100, 'pp': 500}\\n"
-            "class Bot:\\n"
-            "    def move(self, direction):\\n"
-            "        return direction\\n"
+            "COIN_VALUE = {'cp': 1, 'sp': 10, 'ep': 50, 'gp': 100, 'pp': 500}\n"
+            "class Bot:\n"
+            "    def move(self, direction):\n"
+            "        return direction\n"
         )
         sections = parse_cartobot_python_source(source)
         self.assertIn("cartobot/dodbot.py", sections)
@@ -94,10 +94,10 @@ class TestCartobotSourceBundleImporter(unittest.TestCase):
 
     def test_standalone_source3_import_sets_cartobot3_provenance(self) -> None:
         source = (
-            "COIN_VALUE = {'cp': 1, 'sp': 10, 'ep': 50, 'gp': 100, 'pp': 500}\\n"
-            "class Bot:\\n"
-            "    def move(self, direction):\\n"
-            "        return direction\\n"
+            "COIN_VALUE = {'cp': 1, 'sp': 10, 'ep': 50, 'gp': 100, 'pp': 500}\n"
+            "class Bot:\n"
+            "    def move(self, direction):\n"
+            "        return direction\n"
         )
         source_path = Path(self.tmp.name) / "cartobot-dodbot-source3.py"
         source_path.write_text(source, encoding="utf-8")
