@@ -210,12 +210,15 @@ class TestWorldMapper(unittest.TestCase):
         mapper.current_room_key = start
         mapper.find_escape_path = lambda _start: [("east", middle), ("east", safe)]
 
+        escape_flags: list[bool] = []
+
         async def fake_step_move(
             direction: str,
             expected_to_key: str | None = None,
             *,
             allow_one_way_escape: bool = False,
         ):
+            escape_flags.append(allow_one_way_escape)
             mapper.current_room_key = expected_to_key
             room = self.db.get_room(expected_to_key)
             self.db.update_character_vitals(
@@ -231,6 +234,7 @@ class TestWorldMapper(unittest.TestCase):
         self.assertFalse(result["escaped"])
         self.assertEqual(result["reason"], "escape_path_incomplete_or_destination_not_safe")
         self.assertEqual(result["room_key"], middle)
+        self.assertEqual(escape_flags, [True])
 
     def test_transport_dock_cue_does_not_substitute_for_requested_destination(self) -> None:
         async def noop_transport(cmd: str) -> list[str]:
