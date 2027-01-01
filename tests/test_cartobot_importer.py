@@ -23,6 +23,7 @@ from dod_bot_pkg.cartobot_importer import (
     import_cartobot_bundle,
     query_imported_cartobot_knowledge,
     resolve_cartobot_bundle_path,
+    parse_cartobot_zip_bytes,
     split_bundle_sections,
 )
 from dod_bot_pkg.catalogue import CatalogueManager, parse_shop_list_output
@@ -78,8 +79,11 @@ class TestCartobotSourceBundleImporter(unittest.TestCase):
 
     def test_01_bundle_section_splitting_and_ast_extraction(self) -> None:
         self.assertTrue(self.bundle_path.exists(), f"Bundle missing at {self.bundle_path}")
-        raw = self.bundle_path.read_text(encoding="utf-8", errors="replace")
-        sections = split_bundle_sections(raw)
+        if self.bundle_path.suffix.lower() == ".zip":
+            sections = parse_cartobot_zip_bytes(self.bundle_path.read_bytes())
+        else:
+            raw = self.bundle_path.read_text(encoding="utf-8", errors="replace")
+            sections = split_bundle_sections(raw)
         self.assertIn("cartobot/dodbot.py", sections)
         self.assertIn("cartobot/README.md", sections)
         self.assertIn("cartobot/render_map.py", sections)
@@ -159,9 +163,7 @@ class TestCartobotSourceBundleImporter(unittest.TestCase):
         self.assertEqual(count_before, count_after)
 
         # Strict provenance isolation across all Cartobot claims
-        bundle_hash = hashlib.sha256(
-            self.bundle_path.read_text(encoding="utf-8", errors="replace").encode("utf-8", errors="replace")
-        ).hexdigest()
+        bundle_hash = hashlib.sha256(self.bundle_path.read_bytes()).hexdigest()
         all_cb = query_imported_cartobot_knowledge(self.db, limit=500)
         self.assertGreaterEqual(len(all_cb), 55)
         for c in all_cb:

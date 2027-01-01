@@ -1,51 +1,21 @@
-# Cartobot Reference Implementation — Integration Notes
+# Cartobot Integration Notes
 
-## Purpose
-Cartobot is a working reference implementation and must be treated as executable behavioral evidence, not just another text corpus. Recover its useful algorithms, command priorities, prerequisites, recovery paths, state handling, and safeguards; compare actual behavior with Squishums and explain every divergence.
+## Authoritative source
 
-## Known reference behavior reported from prior project review
-These are leads to verify against the current authoritative Cartobot source bundle, not substitutes for inspecting it:
-- Hunger handling prioritizes carried food, then Hilorex/Avatar food for one copper, then shops, with class food spells considered according to availability and context.
-- Survival needs are intended to take priority over combat, training, exploration, and grinding when urgent.
-- Healing, fleeing, corpse recovery, and loot handling have existing logic worth comparing.
-- Cartobot data was previously reported imported as 37 areas, 2,291 rooms, 5,858 exits, approximately 997 mobs, and 601 items. These are historical snapshots, not guaranteed current counts.
-- User reports a newer Cartobot source bundle and egg/help corpus were supplied. Verify which source version is authoritative and whether the newest bundle is present in the repository.
+- **Current source:** `cartobot-src (3).zip` at the Squishums repository root.
+- **Upstream branch:** `dolphinesquidhunter-star-Knowledge`.
+- **Source commit:** `a4fbc227ed88bfe68f9054c18f55e07f0b36a260`.
+- **Git blob:** `9026a82204a4a85fb9b59ad85bef33e1512c68e0`.
+- **SHA-256:** `23fa681d32e48bf683243a11c573c7abf35ce71676510c53c0703381f0c93fee`.
+- **Archive size:** 228,548 bytes.
+- **Archive members:** `cartobot/dodbot.py`, `cartobot/README.md`, `cartobot/render_map.py`, `cartobot/html_pages.py`, `cartobot/quotes.py`, `cartobot/html.sh`.
 
-## Required comparison
-For every useful behavior, record Cartobot source path and exact function/line range; preconditions, state inputs, decision priority, commands, expected response, recovery path, safeguards; corresponding Squishums implementation and classification (complete, partial, missing, incorrect, incompatible, intentionally excluded); exact evidence for adaptation/exclusion; and an evidence-derived scenario exercising the real Squishums brain.
+This archive is the sole current Cartobot source reference for Squishums. Cartobot (1), older ZIPs, extracted old `cartobot/` files, and `cartobot_source_bundle_1__4dd07eea.txt` are retired and must not be used as current sources. Historical reports may cite them only when explicitly labelled historical.
 
-Do not equate matching function names or copied comments with equivalent behavior. Do not wholesale copy incompatible code. Adapt proven behavior into the existing architecture without duplicating managers or frameworks.
+## Squishums integration boundary
 
-## High-value comparison leads
-- Compare Cartobot hunger/food policy with Squishums `survival.py`; prior review found Squishums attempted class food creation before checking the Avatar at Hilorex.
-- Compare Cartobot command/response handling with Squishums parser, orchestrator, and CommandGate.
-- Compare Cartobot shop/economy logic with merchant acceptance, per-item limits, merchant cash, and reset observations.
-- Compare Cartobot healing/flee/corpse/loot logic with the corresponding Squishums runtime path.
-- Verify imported data has actual runtime consumers; imported map/catalogue data alone is not behavioral integration.
-
-A complete current-source Cartobot-to-Squishums reconciliation has not yet been established. Populate the comparison ledger with exact source locations and test evidence.
-
-## Current Verified Provenance & Assimilation Update (Non-Git Workspace Snapshot)
-- **Dual Cartobot Sources Reconciled**:
-  - Embedded bundle in `dod_bot_pkg/cartobot_bundle.py`: `dodbot.py` (`6,429` lines) + `README.md` (`1,239` lines), world JSON (`37` areas, `2,291` rooms, `5,858` exits, `997` mobs, `601` items).
-  - Newer on-disk sources: `/cartobot/dodbot.py` (`8,544` lines via `wc -l`) and `/cartobot/README.md` (`1,667` lines).
-  - `dod_bot_pkg/cartobot_importer.py` (`cartobot_bundle_importer_v2.2`) now supplements default bundle imports via `supplement_sections_from_disk_cartobot()` and extracts the `8,544`-line deltas into `knowledge_claims`.
-- **Verified Behavioral Integrations into Active Squishums Runtime**:
-  - **Hunger & Fig/Avatar Handling** (`dod_bot_pkg/survival.py`): `"fig"` is in `FOOD_KEYWORDS`; `SLEEP_HAZARD_RE` detects poison ticks (`you feel very sick`, `you shiver and suffer`) so sleeping characters wake immediately instead of idling under poison DoT.
-  - **Killtrack Formula & SMAUG Ring Parity** (`dod_bot_pkg/hunting.py`): `compute_killtrack_size(level)` implements `max(2, min(25, (level + 3) * 25 // 100))` and tracks distinct mob kinds with per-kind counts up to `50` in FIFO order matching SMAUG `pcdata->killed`.
-  - **Warmup Cooldown & Expiry + Poison Debuff Tracking** (`dod_bot_pkg/combat.py`, `dod_bot_pkg/skills.py`): `use_frenzy_warcry` integrates `"warmup"` (`4h` cooldown on `"rigorous warm-up"`, `60s` on `"cramps"`), and `"muscles have cooled down"` clears both the active buff and `skills:warmup` cooldowns.
-  - **Negative Weapon Filtering & Quest Level Gating** (`dod_bot_pkg/equipment.py`, `dod_bot_pkg/planner.py`): `equip_if_upgrade` and `build_gear_wishlist` block weapons with `(hitroll + damroll) < 0` when already wielding, and catalog quest reward goals require `suggested_level <= char_level`, `puzzle_solvable`, and `not needs_review`.
-  - **Class-Isolated `slist` Parsing & Startup 13-Class Preload** (`dod_bot_pkg/parser.py`, `dod_bot_pkg/crawler.py`, `dod_bot_pkg/brain.py`, `dod_bot_pkg/skills.py`): Wrapped multi-class `slist` output and `Class: <name>` isolation keep class skill tables uncontaminated; `BotBrain.assimilate_repository_knowledge()` idempotently preloads all 13 DoD classes from `2026-12-20#23-05-18.txt` gated by SHA-256 ledger (`slist_capture_import_ledger`).
-- **Sprint 1–5 Source Precedence & Cartobot Behavioral Integrations (`2026-12-26`)**:
-  - **`Cartobot (3)` Blocker Explicitly Recorded**: `resolve_cartobot_bundle_path()` and `cartobot_3_source_status()` (`dod_bot_pkg/cartobot_importer.py`) now check `cartobot-src (3).zip` / `cartobot/cartobot-src (3).zip` FIRST, ahead of embedded/disk fallbacks. On the current workspace disk, `cartobot-src (3).zip` is **absent** (`cartobot_3_present=False`, `cartobot_3_status="absent_on_disk_using_fallback"`), so `/cartobot/dodbot.py` (`8,544`L), `/cartobot/README.md` (`1,667`L), and `cartobot_source_bundle_1__4dd07eea.txt` remain active fallbacks tracked via `effective_source_hash`.
-  - **Permanent Light Protection** (`dod_bot_pkg/survival.py`, `dod_bot_pkg/equipment.py`): `is_burnable_light_name()` and `is_permanent_light_name()` protect lasting lights (`Eye of Hilorex`, `everburning`, `sunstone`, etc.) from displacement by burnable `torch`/`candle`/`lantern` in both `ensure_light_equipped()` (`action="permanent_light_protected"`) and `equip_if_upgrade()` (`reason="permanent_light_protected"`).
-  - **Deity Favor Hysteresis & Easy-Prey Kill+Sac Routing** (`dod_bot_pkg/survival.py`, `dod_bot_pkg/bosses.py`, `dod_bot_pkg/hunting.py`, `dod_bot_pkg/planner.py`): `evaluate_favor_hysteresis()` maps numeric favor onto `FAVOR_RANKS` (`tolerated -> liked`), suppresses favor farming during active `race_trouble`, gates risky boss fights in `BossEngine.check_readiness()`, and routes `TaskPlanner.plan_next_task()` ahead of high-XP hunting to `find_mob_room_destination(..., prefer_easy=True)` for fast kill+sac recovery.
-  - **One-Round Burst Margin `HIT_MARGIN = 2.5`** (`dod_bot_pkg/bosses.py`): `compute_mob_danger()` and `check_readiness()` enforce `hp_scale >= 2.5 * max_burst` (`hit_margin_exceeded` / `hp_max_below_hit_margin`).
-  - **Alignment Soft/Max Drift Guard (`150/220`) & Post-Flee Step-Away** (`dod_bot_pkg/survival.py`, `dod_bot_pkg/combat.py`, `dod_bot_pkg/hunting.py`): `check_alignment_drift_safety()` blocks risky alignment-pushing and unknown-alignment mobs above `align_soft=150` under tight caps/race-trouble; `step_away_after_flee()` moves one safe non-returning exit away before reciting recall scrolls and aborts if caught in or still in combat.
-- **Dec 26 Cartobot L62 → L80 Snapshot Assimilation (`9,139`L `dodbot.py`, `1,769`L `README.md`, `cartobot-src (1).zip` SHA `f882d7c0...`)**:
-  - **Importer Upgrade (`cartobot_bundle_importer_v2.3`)**: `dod_bot_pkg/cartobot_importer.py` preserves `Cartobot (3)`-first precedence (`cartobot_3_present=False`, `absent_on_disk_using_fallback`) and records 5 L62–L80 `knowledge_claims` (`cb_ast_stomach_potion_cap`, `cb_ast_gear_wear_and_numbered_repair`, `cb_ast_warmup_cramps_disambiguation`, `cb_ast_move_refusal_and_kill_answer`, `cb_world_daikomu_and_fillers_l80`) plus the Ninja Leader `#27509` & 24-kind filler survey provenance.
-  - **Stomach Thirst/Fullness Cap (`48`) & Combat Potion Refusal -> Flee** (`dod_bot_pkg/survival.py`, `dod_bot_pkg/supplies.py`, `dod_bot_pkg/combat.py`, `dod_bot_pkg/bosses.py`): Shared `stomach_state` KV tracks `THIRST_CAP = 48`, `THIRST_DECAY_SEC = 210.0`, `POTION_ROOM = 4`, `FOOD_BLOCK_SEC = 280.0`, and `STOMACH_REFUSED_BACKOFF_SEC = 60.0` (triggered on fountain `"long thirst quenching drink"`, `"You are full."`, `"Your stomach cannot contain any more."`, `"stomach is nearing its capacity"`). Pre-gates healing potions while allowing scroll heals (which bypass stomach limits); when `"Your stomach cannot contain any more."` occurs in combat, consumables are NOT decremented or permanently rejected, and `CombatEngine.run_combat_step()` falls through to `should_flee()` -> `"flee"`. `DRINK_SUCCESS_HINTS` also recognizes `"long thirst quenching drink"`.
-  - **Scroll/Potion Food False-Positive Guard** (`dod_bot_pkg/survival.py`): `NON_FOOD_SCROLL_POTION_RE` (`\b(?:scroll|potion)\b`) prevents carried scrolls/potions (e.g., `"a scroll..."` matching substring `"roll"`) from being ingested or matched as food in `match_foods_in_lines()`, `learn_food_if_eaten()`, and `satisfy_hunger()`.
-  - **DoD Gear Wear Conditions & Numbered Dual-Copy Blacksmith Repair** (`dod_bot_pkg/equipment.py`, `dod_bot_pkg/ladder.py`, `dod_bot_pkg/bosses.py`): Parses `(in need of repair)`, `(in great need of repair)`, `(in dire need of repair)`, `(badly worn)`, `(worthless)`, `(almost broken)`, `(in scraps)`, stripping `(Magical)` prefixes; tracks `damaged_worn_items`, `worn_item_copies`, and `repair_severe`. `BossEngine.check_readiness()` blocks risky boss fights on `repair_severe`. `EquipmentManager.repair_damaged_gear()` executes `remove <kw>` (including second copies for dual slots) -> `repair <kw>` / `repair 2.<kw>` -> `wear`/`wield`/`dual` in `try/finally`, wired into `AreaLadderManager.visit_knat_service("blacksmith")` with `"repair all"` fallback only when mocks/legacy transports do not remove worn gear.
-  - **Warmup `cramps` Disambiguation & Round XP Taper** (`dod_bot_pkg/skills.py`, `dod_bot_pkg/combat.py`, `dod_bot_pkg/hunting.py`): Persists `skills:warmup_active`, `skills:warmup_off`, and `skills:warmup_max_hp`; `"cramps"` uses `3600.0s` backoff when already active vs `60.0s` when inactive or after `"muscles have cooled down"`. `HuntingManager.compute_round_xp_taper()` models SMAUG `fight.c xp_compute` (`max(0, min(13, mob_level - player_level + 10)) / 13.0`).
-  - **Movement Level Refusal vs Ambient Fighting Text** (`dod_bot_pkg/db.py`, `dod_bot_pkg/command_gate.py`, `dod_bot_pkg/survival.py`): Classifies `"not ready to go"` as non-permanent `conditional_restriction` (`level_restriction`), while ambient `"Better leave the room before the fighting starts."` no longer blocks valid exits.
+- `dod_bot_pkg/cartobot_importer.py` parses the source ZIP in memory and imports extracted claims with Cartobot provenance. Imported claims must remain non-empirical and unverified locally until Squishums independently observes them.
+- The archive is reference material. Do not execute Cartobot's bot, telnet loop, owner commands, or parallel command infrastructure. Squishums must retain CommandGate as the sole live command execution path.
+- Cartobot source and Cartobot world/site captures are separate. Preserve `knowledge/cartobot/site-capture/2026-12-28/` as captured world data, not as an alternative code source.
+- Tests must load the authoritative ZIP with `parse_cartobot_zip_bytes`; they must not silently read stale extracted sources or text bundles.
+- On a future Cartobot update, replace this single archive only after recording its upstream commit, Git blob SHA, byte size and SHA-256; update this note and rerun importer/parser tests.

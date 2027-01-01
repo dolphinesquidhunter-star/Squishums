@@ -1,6 +1,6 @@
 """Complete Cartobot Source Bundle Parser & Idempotent Knowledge Importer (Python 3.10+ stdlib only).
 
-Parses the authoritative Cartobot source bundle (``cartobot_source_bundle_1__4dd07eea.txt``),
+Parses the authoritative Cartobot (3) source archive (``cartobot-src (3).zip``),
 extracts Dawn of Demise mechanics, thresholds, regexes, formulas, world locations, shops,
 prices, mob behaviors, area hazards, skills, progression rules, and historical exceptions
 into ``BotDatabase`` (``knowledge_claims`` + ``knowledge_claim_evidence`` + import ledger)
@@ -34,13 +34,7 @@ CARTOBOT_IMPORTER_VERSION = "cartobot_bundle_importer_v2.3"
 
 DEFAULT_CARTOBOT_ZIP_URL = "https://gangien8000.ngrok.app/cartobot-src.zip"
 
-DEFAULT_CARTOBOT_BUNDLE_PATH = (
-    Path(__file__).resolve().parent.parent
-    / "public"
-    / "assets"
-    / "aistudio"
-    / "cartobot_source_bundle_1__4dd07eea.txt"
-)
+DEFAULT_CARTOBOT_BUNDLE_PATH = Path(__file__).resolve().parent.parent / "cartobot-src (3).zip"
 
 _FILE_SECTION_RE = re.compile(
     r"(?:^#{20,}\s*\nFILE:\s*(?P<hash_path>.+?)\s*\n(?:ORIGINAL_SIZE_BYTES:\s*\d+\s*\n)?#{20,}\s*$"
@@ -79,56 +73,36 @@ EXCLUDED_SCAFFOLDING_FILES: tuple[dict[str, str], ...] = (
 
 
 def resolve_cartobot_bundle_path(bundle_path: Optional[str | Path] = None) -> Path:
+    """Resolve only the authoritative Cartobot (3) archive; never fall back to older source."""
     if bundle_path is not None:
         return Path(bundle_path)
     root_dir = Path(__file__).resolve().parent.parent
-    # Prefer newest comprehensive Cartobot (3) archive whenever present on disk
-    for zip3_cand in (
+    for candidate in (
         root_dir / "cartobot-src (3).zip",
         Path("cartobot-src (3).zip"),
         root_dir / "cartobot" / "cartobot-src (3).zip",
         Path("cartobot/cartobot-src (3).zip"),
     ):
-        if zip3_cand.exists():
-            return zip3_cand
-    if DEFAULT_CARTOBOT_BUNDLE_PATH.exists():
-        return DEFAULT_CARTOBOT_BUNDLE_PATH
-    alt = Path("public/assets/aistudio/cartobot_source_bundle_1__4dd07eea.txt")
-    if alt.exists():
-        return alt
-    for zip_cand in (
-        root_dir / "cartobot" / "cartobot-src (1).zip",
-        Path("cartobot/cartobot-src (1).zip"),
-        root_dir / "cartobot-src.zip",
-        Path("cartobot-src.zip"),
-    ):
-        if zip_cand.exists():
-            return zip_cand
-    return DEFAULT_CARTOBOT_BUNDLE_PATH
+        if candidate.is_file():
+            return candidate
+    raise FileNotFoundError(
+        "Authoritative Cartobot (3) archive missing. Expected cartobot-src (3).zip at repository root."
+    )
 
 
 def cartobot_3_source_status() -> dict[str, Any]:
-    """Report whether Cartobot (3) exists on disk and which fallback sources are active."""
+    """Report the authoritative Cartobot (3) archive and reject legacy fallbacks."""
     root_dir = Path(__file__).resolve().parent.parent
-    c3_candidates = (
+    candidates = (
         root_dir / "cartobot-src (3).zip",
         root_dir / "cartobot" / "cartobot-src (3).zip",
     )
-    c3_found = next((p for p in c3_candidates if p.exists()), None)
-    fallbacks: list[str] = []
-    for cand in (
-        DEFAULT_CARTOBOT_BUNDLE_PATH,
-        root_dir / "cartobot" / "dodbot.py",
-        root_dir / "cartobot" / "README.md",
-        root_dir / "cartobot" / "cartobot-src (1).zip",
-    ):
-        if cand.exists():
-            fallbacks.append(str(cand))
+    found = next((p for p in candidates if p.is_file()), None)
     return {
-        "cartobot_3_present": c3_found is not None,
-        "cartobot_3_path": str(c3_found) if c3_found is not None else None,
-        "cartobot_3_status": "present" if c3_found is not None else "absent_on_disk_using_fallback",
-        "fallback_sources": fallbacks,
+        "cartobot_3_present": found is not None,
+        "cartobot_3_path": str(found) if found is not None else None,
+        "cartobot_3_status": "present" if found is not None else "missing",
+        "fallback_sources": [],
     }
 
 
