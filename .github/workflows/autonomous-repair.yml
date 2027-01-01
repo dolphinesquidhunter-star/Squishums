@@ -67,8 +67,21 @@ jobs:
           safety-strategy: drop-sudo
           timeout: "2400"
 
+      - name: Require a substantive source, test, or knowledge change
+        id: substantive
+        if: steps.credential.outputs.available == 'true' && steps.codex.outcome == 'success'
+        shell: bash
+        run: |
+          if [ -n "$(git status --porcelain -- dod_bot_pkg tests project_knowledge)" ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            rm -f AUTONOMOUS_REPAIR_REPORT.md
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "No substantive source, test, or knowledge changes; suppressing report-only PR."
+          fi
+
       - name: Publish validated changes as a draft pull request
-        if: steps.credential.outputs.available == 'true'
+        if: steps.credential.outputs.available == 'true' && steps.codex.outcome == 'success' && steps.substantive.outputs.changed == 'true'
         uses: peter-evans/create-pull-request@v7
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
