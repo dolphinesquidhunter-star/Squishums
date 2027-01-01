@@ -531,3 +531,39 @@ No production or live action is requested by this charter. The recommended immed
 
 ## Change log
 - **2027-01-01:** Initial role charter and ChatGPT next-step recommendation drafted from the outputs and project state available in the coordination conversation. Strength claims are deliberately limited to demonstrated reports, repository actions, and reported work. Claude COORD-002 and Hydrogen's mechanics audit remain pending/unconfirmed; no production code or live gameplay was changed by this document.
+
+
+## 11. Agreed operating recommendations and immediate sequence
+
+The following recommendations were explicitly raised in the project coordination discussion and are incorporated as the working approach, subject to the project director's continuing authority:
+
+1. **Claude should challenge, not merely confirm.** Claude's independence is valuable because it can disagree with Hydrogen and ChatGPT, identify counterexamples, and expose unsupported assumptions. Its review should be evidence-led, not a rubber stamp.
+2. **Hydrogen should concentrate on implementation.** Hydrogen should spend its engineering effort turning reviewed, approved defects into working changes and regression tests, rather than reconciling multiple competing project plans.
+3. **ChatGPT should own the connective work.** ChatGPT maintains the master issue register, identifies dependencies and overlapping work, reconciles reports, defines acceptance criteria, and keeps the team aligned with the actual gameplay objective.
+4. **The user remains project director.** The user sets direction and approves consequential changes; the user should not have to manually reconcile every technical detail or serve as the team's project-management system.
+
+### Recommended next sequence
+
+- Wait for Claude's COORD-002 independent audit; do not start overlapping repairs before its findings are reconciled.
+- Confirm whether Hydrogen has received and begun the mechanics/knowledge-integrity audit. Treat it as pending until the actual report is supplied.
+- ChatGPT reconciles both reports into one evidence-backed priority queue, preserving all T- and INT-IDs and explicitly recording disagreements.
+- Subject to independent confirmation and user approval, begin with the two highest-risk candidates: INT-06/T-02 (healing/rest safety fall-through) and INT-08/T-10/T-11 (false-success accounting).
+- Then address INT-07/T-03 (premature training), INT-10 (starter-area safe candidate selection), INT-09/T-09 (incomplete/conflicting exits), and INT-11 (authoritative score refresh).
+- Re-run Stage 0 in a scratch environment. Do not run live progression until all preflight checks pass and the user explicitly authorizes the session.
+- Keep the first live experiment narrow: one safe autonomous kill, verified mob death/absence, verified XP, and a fresh score/level check. Expand only after independent review accepts the evidence.
+
+**Important:** this is a prioritized recommendation, not a claim that these repairs are confirmed, approved, implemented, or complete. The first two issues are reported candidates awaiting independent confirmation.
+
+### Status update contract
+
+Every coordinator update should answer, in this order:
+1. What is the current single objective?
+2. What changed since the previous update, and what evidence proves it?
+3. What remains blocked, with stable issue IDs?
+4. Who owns the next action, and what exactly is the deliverable?
+5. Is there any overlap, risk, or director approval needed?
+6. What is the latest authoritative gameplay proof (kills, XP, level, recovery), or explicitly state that no new live proof exists?
+
+This is the default concise reporting format. Technical appendices can be added when the user requests detail.
+
+- **2027-01-01:** Added the explicit three-agent operating recommendations and next-step sequence requested by the project director. No production code or live gameplay was changed.
