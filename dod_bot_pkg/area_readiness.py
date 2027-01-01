@@ -959,9 +959,12 @@ class AreaReadinessManager:
 
         spell_casts, _ = self._available_heal_spell_casts(st)
         potion_uses = self._identified_heal_potion_uses()
-        if (spell_casts + potion_uses) < 1 and hp_cur is not None and hp_max and hp_cur < hp_max:
+        # Preserve a two-pull healing reserve even when currently at full HP.
+        # Current HP does not replace the ability to recover after the next encounter.
+        available_heals = spell_casts + potion_uses
+        if available_heals < 2:
             low_heals = True
-            reasons.append("no_heal_reserve")
+            reasons.append(f"no_heal_reserve:{available_heals}<2")
 
         can_continue = not (low_hp or low_bp or low_res or low_mv or low_heals)
         if can_continue:
@@ -972,7 +975,7 @@ class AreaReadinessManager:
             action = "refill_bp"
         elif low_hp and spell_casts > 0 and not uses_bp and not low_res:
             action = "cast_heal"
-        elif low_heals and potion_uses == 0 and spell_casts == 0:
+        elif low_heals:
             action = "restock_heals"
         else:
             action = "rest"
