@@ -446,3 +446,38 @@ if __name__ == "__main__":
         self.assertEqual(
             self.db.conn.execute("SELECT COUNT(*) FROM shops").fetchone()[0], 0
         )
+
+    def test_known_shop_remains_refreshable_when_temporarily_out_of_stock(self) -> None:
+        room_key = self.db.upsert_room(
+            2100, "Marsh Bank", "Sunken Fen", visited=True
+        )
+        self.db.update_character_vitals(room_key=room_key, room_vnum=2100)
+        self.db.conn.execute(
+            "UPDATE rooms SET mobs_seen_json = ? WHERE room_key = ?",
+            ('["Theodore Dobbins is standing here."]', room_key),
+        )
+        self.db.upsert_shop(
+            shopkeeper="Theodore Dobbins",
+            room_key=room_key,
+            room_vnum=2100,
+            area="Sunken Fen",
+            raw_list_text="[Lv Price] Item",
+        )
+        self.db.conn.commit()
+        sent: list[str] = []
+
+        async def transport(command: str) -> list[str]:
+            sent.append(command)
+            return ["You do not see anything for sale."] if command == "list" else []
+
+        gate = CommandGate(self.db, transport, clock=self.clock)
+        cat = CatalogueManager(
+            self.db, gate, SurvivalPlanner(self.db, gate, clock=self.clock), clock=self.clock
+        )
+        first = asyncio.run(cat.catalogue_current_room_shop(self.db.get_character_state()))
+        second = asyncio.run(cat.catalogue_current_room_shop(self.db.get_character_state()))
+
+        self.assertEqual(first["count"], 0)
+        self.assertFalse(second["attempted"])
+        self.assertTrue(self.db.get_kv("catalogue_shop_scan_state")[room_key]["is_shop"])
+        self.assertEqual(sent, ["list"])
