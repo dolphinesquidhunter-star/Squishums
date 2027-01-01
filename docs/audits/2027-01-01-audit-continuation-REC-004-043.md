@@ -1,4 +1,4 @@
-# Squishums / Dawn of Demise — Audit Continuation Ledger (REC-004–REC-043)
+# Squishums / Dawn of Demise — Audit Continuation Ledger (REC-004–REC-047)
 
 **Prepared:** 2027-01-01  
 **Repository:** `dolphinesquidhunter-star/Squishums`  
@@ -263,3 +263,19 @@ Do not describe the ledger as complete until these backfills and the older maste
 - **Verification:** source-inspected only; no tests run.
 - **Cartobot (3):** no equivalent identify-queue policy.
 - **Dependencies / links:** REC-040, REC-044, REC-045, and global command-burst safety REC-022.
+
+## REC-047 — Previously `not_held` identify entries are not reactivated when the item is later acquired
+
+- **Severity / class:** MEDIUM-HIGH; delayed acquisition lifecycle and catalogue completeness.
+- **Status:** PRESENT by SQL/source inspection.
+- **Source snapshot:** `work/cartobot-fast-track-2027-01-01`; `db.py` SHA `514f0b9e89ec5066079beefc85b4627c4f10242e`; `equipment.py` SHA `c0be904216a4d7f8f35939b68f6eb2ecb39361f9`; `catalogue.py` SHA `5307fd2b0864ce154a7bb380da9cd1ee725632f7`.
+- **Exact anchors:** `equipment.py::identify_item()` lines 1230–1241 marks an identify-queue row with status `not_held` when the raw identify/inspect output contains one of the recognized not-held phrases. `db.py::enqueue_identify_item()` lines 11775–11794 uses `INSERT ... ON CONFLICT(item_key) DO UPDATE SET item_name, keyword, source`; it does not reset `status`, `attempts`, or `identified_at`. `catalogue.py::log_item_encounter()` lines 427–430 calls `enqueue_identify_item()` for an item that is not already identified.
+- **Observed behavior:** An item can enter the queue, be attempted while not held, and be marked `not_held`. If the same canonical `item_key` is encountered again later after acquisition, the enqueue upsert updates descriptive fields but leaves status `not_held`. `get_pending_identify_queue()` selects only `status='pending'`, so the row is not selected again.
+- **Root cause:** queue re-enqueue semantics do not distinguish a terminal “not held at that time” result from a permanently terminal identification result. The upsert preserves the old status for every conflict.
+- **Failure chain:** item catalogue observation → pending identify row → no ownership preflight (REC-045) → `not_held` result → status set to `not_held` → item later acquired and encountered/logged again → enqueue conflict updates metadata but not status → queue query excludes it → item remains unidentified unless another independent direct identification path happens to process it.
+- **Required repair:** treat `not_held` as a deferred ownership state, not a permanent terminal state. When fresh acquisition evidence is recorded, transition the same item candidate/queue entry to `pending` (or a dedicated `ready` state), clear stale retry metadata, and retain historical attempt information. Do not blindly reset `done` entries; only reactivation should occur on a meaningful acquisition event or explicit re-identification request. Prefer an explicit state-transition method over broad SQL upsert side effects.
+- **Acceptance criteria:** a not-held item remains dormant while absent; a verified later pickup/purchase/grant reactivates exactly one identify task; repeated catalogue sightings while still absent do not churn the queue; already identified `done` items are not needlessly requeued; character ownership is respected.
+- **Regression tests:** (1) enqueue then mark `not_held`; (2) re-enqueue same key without acquisition remains deferred; (3) verified acquisition reactivates it; (4) repeated acquisition event is idempotent; (5) `done` row stays done absent explicit re-identification; (6) two characters do not reactivate each other's item rows; (7) restart preserves state.
+- **Verification:** source/SQL inspection only; no tests run.
+- **Cartobot (3):** no equivalent identify queue.
+- **Dependencies / links:** REC-040, REC-044, REC-045, REC-046; coordinate with the ownership evidence model rather than fixing queue status in isolation.
