@@ -110,6 +110,14 @@ Confidence: High / Medium / Low. Confidence describes the evidence for the mecha
 | PROG-002 | Progression and XP are target-/round-dependent; Cartobot source contains SMAUG XP taper formula, but server equivalence requires evidence. | Cartobot source / OFFLINE-VERIFIED helper; live DoD verification pending. | Medium/Low | Use observed XP per target and server score; do not project Level 100 time from generic XP assumptions. |
 | PROG-003 | Ultimate objective: Level 1→100, remort, second class to 100; remort requirements and transitions not yet live-verified. | Project requirement; exact game rules UNKNOWN. | High for objective, unknown for mechanics | Keep remort and second-class gates blocked pending authoritative source and live evidence. |
 
+### EQ-006 implementation and audit notes
+- Combat damage/wear messages are event updates, not merely transient narration: parse the affected item and copy/slot when available, record the new wear tag/condition, timestamp/source and confidence, and update the working per-character equipment ledger.
+- Keep separate fields for last reported condition, last authoritative equipment inspection, accumulated repair burden, and repair status. Periodic checks should be rate-limited and triggered by uncertainty, meaningful accumulated damage, before high-risk content, or before a planned blacksmith visit—not repeated every combat round without cause.
+- Repair scheduling should compare expected repair cost and travel/opportunity cost against a configurable condition/severity threshold and the risk/value of the affected equipment. Batch multiple damaged items into one visit when safe. Do not delay repairs past a safety threshold for critical defensive/offensive gear.
+- The reported Level 50s blacksmith exploit is not a permission to assume a discount or use an exploit automatically. First establish its exact DoD behavior, requirements, consequences and permitted use from the source corpus and director policy. Until then, model it as an unresolved future economic modifier, not a hardcoded unlock.
+- Regression coverage must include multiple damage reports across fights, duplicate item names/copies, item replaced/removed, stale or contradictory condition checks, restart persistence, partial/failed repair, price/currency verification, batching, early-level expensive repairs, and post-unlock economics. No repair is complete until the server response and refreshed item condition confirm it.
+
+
 ## 9. Shop and interaction semantics
 | ID | Mechanic | Evidence | Confidence | Code/audit implications |
 |---|---|---|---|---|
@@ -256,11 +264,3 @@ Before asking the user any of these, search all available source artifacts, code
 - **Unknown:** source availability/license, internal implementation, binary architecture, persistence schema, exact GMCP payload inventory, map data schema, route algorithm, and runtime behavior.
 - **Not verified:** any direct DE connection, client execution, protocol capture, map export, source inspection or performance benchmark.
 
-
-
-### EQ-006 implementation and audit notes
-- Combat damage/wear messages are event updates, not merely transient narration: parse the affected item and copy/slot when available, record the new wear tag/condition, timestamp/source and confidence, and update the working per-character equipment ledger.
-- Keep separate fields for last reported condition, last authoritative equipment inspection, accumulated repair burden, and repair status. Periodic checks should be rate-limited and triggered by uncertainty, meaningful accumulated damage, before high-risk content, or before a planned blacksmith visit—not repeated every combat round without cause.
-- Repair scheduling should compare expected repair cost and travel/opportunity cost against a configurable condition/severity threshold and the risk/value of the affected equipment. Batch multiple damaged items into one visit when safe. Do not delay repairs past a safety threshold for critical defensive/offensive gear.
-- The reported Level 50s blacksmith exploit is not a permission to assume a discount or use an exploit automatically. First establish its exact DoD behavior, requirements, consequences and permitted use from the source corpus and director policy. Until then, model it as an unresolved future economic modifier, not a hardcoded unlock.
-- Regression coverage must include multiple damage reports across fights, duplicate item names/copies, item replaced/removed, stale or contradictory condition checks, restart persistence, partial/failed repair, price/currency verification, batching, early-level expensive repairs, and post-unlock economics. No repair is complete until the server response and refreshed item condition confirm it.
