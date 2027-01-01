@@ -85,6 +85,20 @@ class TestSupervisorAndHunting(unittest.TestCase):
         hunting.record_kill_in_ring("wolf", level=10, xp_gained=0)
         self.assertFalse(hunting.is_mob_zero_xp("wolf", 10))
 
+    def test_zero_xp_marks_are_scoped_to_character_snapshot(self) -> None:
+        from dod_bot_pkg.hunting import HuntingManager
+
+        self.db.update_character_vitals(char_name="FirstChar", class_name="Warrior", level=10)
+        gate = CommandGate(self.db, lambda _cmd: [], clock=self.clock)
+        hunting = HuntingManager(self.db, gate, wall_clock=self.clock)
+        hunting.record_mob_zero_xp("rat", 10)
+
+        self.db.switch_active_character_snapshot("SecondChar")
+        self.assertFalse(hunting.is_mob_zero_xp("rat", 10))
+
+        self.db.switch_active_character_snapshot("FirstChar")
+        self.assertTrue(hunting.is_mob_zero_xp("rat", 10))
+
     def test_cartobot_rotation_waits_until_recent_earners_are_worn(self) -> None:
         from dod_bot_pkg.hunting import HuntingManager
 
