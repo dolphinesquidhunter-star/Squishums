@@ -46,7 +46,8 @@ Squishums has broader modular coverage and stronger infrastructure (CommandGate,
 - dod_bot_pkg/supplies.py + dod_bot_pkg/equipment.py: non-food shop purchases preserve Cartobot's 100-copper reserve, with the 10-copper initial flying-scroll exception; food purchases retain the separate 12-copper stop cap.
 - .github/workflows/cartobot-behavior-bridge-tests.yml: targeted regression workflow added for the affected test modules; no run has been observed yet.
 - dod_bot_pkg/combat.py: unknown HP/resource percentages return 0 rather than 100%; unknown HP during combat triggers an emergency-flee decision.
-- Regression tests updated/added in tests/test_cartobot_importer.py, tests/test_mapper.py, tests/test_cartobot_assimilation.py, tests/test_combat.py, tests/test_catalogue.py, tests/test_survival.py, and tests/test_gear_bank_survival_upgrades.py.
+- dod_bot_pkg/parser.py: repaired an existing stubbed parse_mental_state_line() that returned None for every phrase; now parses the verified Supreme Entity (+100), completely messed up (-100), normal state (0), and explicit numeric forms.
+- Regression tests updated/added in tests/test_cartobot_importer.py, tests/test_mapper.py, tests/test_cartobot_assimilation.py, tests/test_combat.py, tests/test_catalogue.py, tests/test_survival.py, and tests/test_gear_bank_survival_upgrades.py. The first CI run exposed the pre-existing mental-state parser stub; that has now been repaired, and the workflow now runs all suites to completion even if an individual suite fails.
 ## Remaining bridge work (not yet complete)
 1. Import the exact standalone Cartobot (3) file into an isolated database and verify nonzero extracted records, exact SHA-256, Cartobot-3 ledger provenance, idempotence and no empirical promotion.
 2. Build a behavior parity suite for Cartobot's Bot.step priority order against Squishums' TaskPlanner/Orchestrator.
