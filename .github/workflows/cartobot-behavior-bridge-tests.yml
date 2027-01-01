@@ -14,6 +14,7 @@ on:
       - "tests/test_survival.py"
       - "tests/test_gear_bank_survival_upgrades.py"
       - "tests/test_orchestrator.py"
+      - "tests/test_bosses.py"
       - ".github/workflows/cartobot-behavior-bridge-tests.yml"
 
 jobs:
@@ -38,7 +39,8 @@ jobs:
             test_catalogue.py \
             test_survival.py \
             test_gear_bank_survival_upgrades.py \
-            test_orchestrator.py; do
+            test_orchestrator.py \
+            test_bosses.py; do
             echo "=== $test_file ==="
             if ! python -m unittest discover -s tests -p "$test_file" -v; then
               status=1
