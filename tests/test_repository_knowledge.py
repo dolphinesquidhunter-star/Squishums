@@ -3,10 +3,12 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import shutil
 import sqlite3
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from dod_bot_pkg.brain import BotBrain
@@ -190,65 +192,74 @@ class RepositoryKnowledgeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             tmp_dir = Path(td)
             built_path = tmp_dir / "master.db"
-            build_res = build_master_database(
-                output_path=built_path,
-                root_dir=ROOT_DIR,
-                backup_existing=False,
+            source3_path = tmp_dir / "cartobot-dodbot-source3_2.py"
+            source3_path.write_text(
+                "class Bot:\n"
+                "    def step(self):\n"
+                "        return True\n",
+                encoding="utf-8",
             )
-            self.assertTrue(build_res["ok"])
-            sha_before = sha256_file(built_path)
+            # The repository archive supplies map/room assets; the configured
+            # standalone source3 file supplies canonical current Bot code provenance.
+            with patch.dict(os.environ, {"SQUISHUMS_CARTOBOT3_SOURCE": str(source3_path)}):
+                build_res = build_master_database(
+                    output_path=built_path,
+                    root_dir=ROOT_DIR,
+                    backup_existing=False,
+                )
+                self.assertTrue(build_res["ok"])
+                sha_before = sha256_file(built_path)
 
-            ro_verify = verify_staged_database_readonly(built_path)
-            self.assertTrue(ro_verify["ok"])
-            self.assertEqual(ro_verify["quick_check"], "ok")
-            self.assertEqual(ro_verify["integrity_check"], "ok")
-            self.assertEqual(sha256_file(built_path), sha_before)
+                ro_verify = verify_staged_database_readonly(built_path)
+                self.assertTrue(ro_verify["ok"])
+                self.assertEqual(ro_verify["quick_check"], "ok")
+                self.assertEqual(ro_verify["integrity_check"], "ok")
+                self.assertEqual(sha256_file(built_path), sha_before)
 
-            # Test BotBrain readiness on an isolated copy so built_path stays byte-clean
-            brain_copy = tmp_dir / "brain_copy.db"
-            shutil.copy2(built_path, brain_copy)
-            brain = BotBrain(BotConfig(db_path=str(brain_copy)), require_populated_knowledge=True)
-            try:
-                kr = brain.inspect_persistent_knowledge()
-                self.assertEqual(kr["status"], "ready")
-                self.assertTrue(kr["ready"])
-                self.assertEqual(kr["missing"], [])
-                self.assertGreaterEqual(kr["counts"]["skills"], 1394)
-                self.assertEqual(kr["counts"]["skills_classes"], 13)
-                self.assertGreaterEqual(kr["counts"]["quest_catalog"], 70)
-                self.assertGreaterEqual(kr["counts"]["areas"], 155)
-                self.assertGreaterEqual(kr["counts"]["cartobot_rooms"], 2587)
-                self.assertGreaterEqual(kr["counts"]["squishums_search_documents"], 11600)
+                # Test BotBrain readiness on an isolated copy so built_path stays byte-clean.
+                brain_copy = tmp_dir / "brain_copy.db"
+                shutil.copy2(built_path, brain_copy)
+                brain = BotBrain(BotConfig(db_path=str(brain_copy)), require_populated_knowledge=True)
+                try:
+                    kr = brain.inspect_persistent_knowledge()
+                    self.assertEqual(kr["status"], "ready")
+                    self.assertTrue(kr["ready"])
+                    self.assertEqual(kr["missing"], [])
+                    self.assertGreaterEqual(kr["counts"]["skills"], 1394)
+                    self.assertEqual(kr["counts"]["skills_classes"], 13)
+                    self.assertGreaterEqual(kr["counts"]["quest_catalog"], 70)
+                    self.assertGreaterEqual(kr["counts"]["areas"], 155)
+                    self.assertGreaterEqual(kr["counts"]["cartobot_rooms"], 2587)
+                    self.assertGreaterEqual(kr["counts"]["squishums_search_documents"], 11600)
 
-                # Verify FTS5 & template queries from runtime KnowledgeRepository
-                cls_hits = brain.knowledge_repo.search("magic missile", domain="class_skills", class_name="Mage", level=1)
-                self.assertTrue(cls_hits)
-                quest_hits = brain.knowledge_repo.search("Hobgoblin", domain="quests")
-                self.assertTrue(quest_hits)
-            finally:
-                brain.db.close()
+                    # Verify FTS5 & template queries from runtime KnowledgeRepository.
+                    cls_hits = brain.knowledge_repo.search("magic missile", domain="class_skills", class_name="Mage", level=1)
+                    self.assertTrue(cls_hits)
+                    quest_hits = brain.knowledge_repo.search("Hobgoblin", domain="quests")
+                    self.assertTrue(quest_hits)
+                finally:
+                    brain.db.close()
 
-            # Verify unpopulated DB reports non-ready and blocks start_autonomous_if_ready when require_populated_knowledge=True
-            empty_db_path = tmp_dir / "empty_brain.db"
-            empty_brain = BotBrain(
-                BotConfig(db_path=str(empty_db_path)),
-                require_populated_knowledge=True,
-                simulation_isolated=True,
-                sim_transport_send=lambda _cmd: True,
-            )
-            try:
-                empty_kr = empty_brain.inspect_persistent_knowledge()
-                self.assertIn(empty_kr["status"], {"empty", "partial"})
-                self.assertFalse(empty_kr["ready"])
-                self.assertGreater(len(empty_kr["missing"]), 0)
-                empty_brain.kill_switch_active = False
-                empty_brain.start_autonomous_if_ready()
-                self.assertIsNone(empty_brain._startup_task)
-                self.assertTrue(empty_brain.kill_switch_active)
-                self.assertIn("incomplete", empty_brain.panel_alert.lower())
-            finally:
-                empty_brain.db.close()
-
+                # Verify unpopulated DB reports non-ready and blocks autonomous start.
+                empty_db_path = tmp_dir / "empty_brain.db"
+                empty_brain = BotBrain(
+                    BotConfig(db_path=str(empty_db_path)),
+                    require_populated_knowledge=True,
+                    simulation_isolated=True,
+                    sim_transport_send=lambda _cmd: True,
+                )
+                try:
+                    empty_kr = empty_brain.inspect_persistent_knowledge()
+                    self.assertIn(empty_kr["status"], {"empty", "partial"})
+                    self.assertFalse(empty_kr["ready"])
+                    self.assertGreater(len(empty_kr["missing"]), 0)
+                    empty_brain.kill_switch_active = False
+                    empty_brain.start_autonomous_if_ready()
+                    self.assertIsNone(empty_brain._startup_task)
+                    self.assertTrue(empty_brain.kill_switch_active)
+                    self.assertIn("incomplete", empty_brain.panel_alert.lower())
+                finally:
+                    empty_brain.db.close()
 
 if __name__ == "__main__":
     unittest.main()
