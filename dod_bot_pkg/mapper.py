@@ -4027,8 +4027,8 @@ class WorldMapper:
                 if pres.get("traversed"):
                     portal_state = self.db.get_character_state()
                     if requested_destination_reached(
-                        pres.get("room_key") or portal_state.get("room_key"),
-                        pres.get("dest_area") or portal_state.get("room_area"),
+                        portal_state.get("room_key") or pres.get("room_key"),
+                        portal_state.get("room_area"),
                     ):
                         return {"arrived": True, "method": "portal", "destination_verified": True, **pres}
             elif m == "transport" and (
@@ -4036,9 +4036,9 @@ class WorldMapper:
                 or (goal_room_key and p.get("dest_room_key") == goal_room_key)
             ):
                 tres = await self.board_transport(str(p["command"]))
-                actual_room_key = str(tres.get("room_key") or "")
                 actual_state = self.db.get_character_state()
-                actual_area = str(actual_state.get("room_area") or tres.get("dest_area") or "").strip().lower()
+                actual_room_key = str(actual_state.get("room_key") or tres.get("room_key") or "")
+                actual_area = str(actual_state.get("room_area") or "").strip().lower()
                 reached_requested = requested_destination_reached(actual_room_key, actual_area)
                 if tres.get("boarded") and reached_requested:
                     return {
@@ -4098,7 +4098,7 @@ class WorldMapper:
                         ):
                             return {"arrived": True, "method": "recall_then_walk", "destination_verified": True, **spell_nav}
                     elif requested_destination_reached(
-                        spell_state.get("room_key"), spell_state.get("room_area") or sres.get("dest_area")
+                        spell_state.get("room_key"), spell_state.get("room_area")
                     ):
                         return {"arrived": True, "method": "word of recall", "destination_verified": True, **sres}
             ok_r, _, _, _ = await self._run_via_gate("recall", cooldown_key="mapper:recall_dest")
