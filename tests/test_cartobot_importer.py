@@ -17,6 +17,7 @@ from dod_bot_pkg.area_readiness import AreaReadinessManager
 from dod_bot_pkg.bosses import BossEngine
 from dod_bot_pkg.cartobot_importer import (
     CARTOBOT_IMPORTER_VERSION,
+    cartobot_3_source_status,
     EXCLUDED_SCAFFOLDING_FILES,
     extract_dodbot_ast_facts,
     get_cartobot_avoid_advisory_for_vnum,
