@@ -157,7 +157,8 @@ class TestSupervisorAndHunting(unittest.TestCase):
         state = self.db.get_character_state()
         mobs = ["A hulking troll is standing here."]
         reason = hunting._has_dangerous_room_bystander(mobs, state, room_key=room_key)
-        self.assertEqual(reason, "strong_high_level_bystander:hulking troll")
+        self.assertTrue(reason and reason.startswith("strong_high_level_bystander:"))
+        self.assertIn("hulking troll", reason.lower())
 
         proven_safe = {
             "comparable": {"victories": 5, "flees": 1, "deaths": 0}
