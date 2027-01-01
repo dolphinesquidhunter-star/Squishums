@@ -915,18 +915,15 @@ class TaskPlanner:
                                 reason="AreaReadiness: restocking heals/consumables",
                                 metadata=restock_plan,
                             )
-                    has_vital_deficit = any(
-                        str(r).startswith(("hp_below_", "low_hp", "low_bp", "low_mv", "low_m", "low_mana", "low_psi"))
-                        for r in (res_chk.get("reasons") or [])
+                    # A missing/unavailable/backed-off supply plan is not permission
+                    # to fall through into training, hunting, quests or remort work.
+                    return PlannedTask(
+                        task_type="rest",
+                        category="survival",
+                        reason=f"Mandatory healing reserve unavailable; optional progression paused ({', '.join(res_chk.get('reasons') or [])})",
+                        target=str(hunt_t) if hunt_t else None,
+                        metadata={**res_chk, "healing_reserve_blocked": True, "restock_plan_unavailable": True},
                     )
-                    if has_vital_deficit:
-                        return PlannedTask(
-                            task_type="rest",
-                            category="survival",
-                            reason=f"AreaReadiness rest for >=2 pulls ({', '.join(res_chk.get('reasons') or [])})",
-                            target=str(hunt_t) if hunt_t else None,
-                            metadata=res_chk,
-                        )
                 else:
                     return PlannedTask(
                         task_type="rest",
