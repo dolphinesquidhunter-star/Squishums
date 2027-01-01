@@ -1327,10 +1327,29 @@ class BotOrchestrator:
                 and not self.gate.is_on_cooldown("orchestrator:escape_pocket")
             ):
                 try:
-                    await self.mapper.escape_pocket()
+                    escape_result = await self.mapper.escape_pocket()
                     player_state = self.db.get_character_state()
-                except Exception:
-                    pass
+                except Exception as exc:
+                    escape_result = {
+                        "escaped": False,
+                        "reason": "escape_recovery_exception",
+                        "error": str(exc),
+                    }
+                if not isinstance(escape_result, dict) or not escape_result.get("escaped"):
+                    reason = (
+                        escape_result.get("reason", "escape_not_verified")
+                        if isinstance(escape_result, dict)
+                        else "escape_result_unverified"
+                    )
+                    self.current_task = "escape_pocket_recovery"
+                    self.current_reason = f"Cannot resume normal tasks until escape is verified: {reason}"
+                    await self.push_status_if_changed()
+                    return {
+                        "executed": False,
+                        "task": "escape_pocket_recovery",
+                        "reason": reason,
+                        "recovery": escape_result,
+                    }
 
             if (
                 (self.db.get_kv("light_needed") or self.db.get_kv("light_out_pending"))
