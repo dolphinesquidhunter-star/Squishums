@@ -1533,15 +1533,16 @@ class BotOrchestrator:
                 self.supervisor.reset_recovery()
 
         # Cartobot parity: opportunistically catalogue occupied rooms so shops outside
-        # the special Knat survey become operational shop/shop_items rows too. Survival,
-        # corpse, retreat and active-combat decisions always take priority.
+        # the special Knat survey become operational shop/shop_items rows too. Hunger/
+        # thirst may trigger this probe because local stock discovery is part of resupply;
+        # urgent recovery, corpse, retreat and active-combat decisions still take priority.
         if (
             self.catalogue is not None
             and hasattr(self.catalogue, "probe_current_room_shop")
             and not player_state.get("in_combat")
             and plan.task_type not in (
                 "rest", "corpse_recovery", "roaming_retreat", "bp_refill",
-                "hunger", "thirst", "cast_heal", "alert_prompt_max_hp",
+                "cast_heal", "alert_prompt_max_hp",
             )
         ):
             try:
