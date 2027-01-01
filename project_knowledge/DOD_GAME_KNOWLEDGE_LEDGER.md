@@ -170,3 +170,88 @@ Before asking the user any of these, search all available source artifacts, code
 - [ ] Update this ledger with new facts, source locations, code implications and status.
 - [ ] Update `KNOWLEDGE_INTEGRATION_LEDGER.md` for evidence-to-code-to-execution changes.
 - [ ] Report what was refreshed, what was not, and any remaining blockers.
+
+
+## 15. External client research — Dragon's Exodus (DE)
+
+**Research ID:** EXT-DE-CLIENT-001  
+**Review date:** 2027-01-01  
+**Status:** DOCUMENTATION AUDIT COMPLETE; BINARY/SOURCE AUDIT NOT YET COMPLETE  
+**Target:** Official Dragon's Exodus web/desktop client; game endpoint advertised as `dragons-exodus.net:1234` (TLS 1236).  
+**Primary sources:**  
+- Official client guide: https://www.dragons-exodus.com/client-guide.html  
+- Official downloads/release page: https://www.dragons-exodus.com/downloads.html  
+- Official Play page: https://www.dragons-exodus.com/playde.html  
+- Official changelog: https://dragons-exodus.net/changelog.html  
+
+### 15.1 Source availability and licensing
+
+- The official site distributes a standalone desktop client for macOS, Windows and Linux and a browser client. The downloads page advertises platform installers and SHA-256 checksums.
+- The official documentation reviewed does **not** identify a public source repository or state an open-source license. A GitHub web search for the exact client/project name did not locate an attributable source repository. This is **not proof that source is unavailable**; source publication may be elsewhere or unindexed.
+- Binary acquisition was attempted for the advertised Linux AppImage, but the download host was inaccessible from the current research environment. No binary was obtained, executed, unpacked or reverse-engineered. Do not call this a source-code audit.
+- Current official search-index result advertised client version 2.5.2 dated 2026-10-30; a separately opened cached downloads page showed 2.4.0 dated 2026-10-17. Treat exact latest version as requiring a fresh direct confirmation; do not pin the cached 2.4.0 page as current.
+- **Licensing gate:** do not copy code, assets, scripts or implementation details from a binary absent a verified license and authorization. Public documentation may inform independent designs; implement clean-room equivalents against DoD's own protocol and safety rules.
+
+### 15.2 Documented client architecture and capabilities
+
+| DE feature | Evidence from official documentation | Potential Squishums value | Status / caution |
+|---|---|---|---|
+| Shared web/desktop widget system | Client guide says all screen elements are widgets; widgets dock, float, resize, collapse; overlay/solid modes | Modular operator dashboard: vitals, target, affects, room, route, command queue, safety state | UI concept; not autonomous decision logic |
+| Per-character session profiles | Layout/settings remembered per character | Character-specific layouts and preferences | UI-only feature |
+| Full desktop session history | Desktop stores full logs on disk; searchable with Ctrl+F; web keeps only recent session data | Durable transcript archive, searchable event timeline and replay/debug evidence | Squishums already has raw logs; improve indexing/search/retention, not duplicate storage blindly |
+| Sandboxed Lua scripting | Built-in Lua triggers, aliases, timers, GMCP callbacks, line gagging, custom widgets; scripts have no network access | Event-driven extension surface for safe, local UI/telemetry integrations | Do not add an unrestricted scripting surface to the autonomous brain; preserve CommandGate and capability limits |
+| GMCP event access | Scripts subscribe to named GMCP packages; reference tab shows package list and live data | Prefer structured telemetry to fragile prose parsing when DoD exposes equivalent GMCP | DoD is SMAUG; DE's GMCP schema is game-specific and cannot be assumed available on DoD |
+| Structured vitals and target events | Example subscribes to Char.Vitals and Char.Target; exposes hp/maxhp/mana/maxmana and target id/hp/name | Structured HP/mana/max values and target identity; event-driven state refresh; avoid defaulting unknown values to full health | Verify DoD server's actual negotiated protocol and fields first |
+| Local item database API | `de.items.find()` searches client-loaded item data; returns nil while loading, empty list for no matches | Fast item catalogue lookup and clear loading/unknown/no-match states | Squishums has its own item catalogue; assess source completeness and data provenance |
+| Local area atlas API | `de.atlas.area(name)`; returns area, room count, explored/total; async `de.on_atlas` callback | Area map retrieval, exploration coverage, and event-based map-ready handling | DE atlas is its own game's data; only architecture is transferable |
+| Full world map | Downloads page 2.5 release notes describe one world map, room selection/details, area-map sidebar, floors, area/room search, hover room notes | Map overview + area detail pane, floor-aware graph, search and persistent annotations | DoD mapping needs its own vnum/room identity and verified exits |
+| Character exploration persistence | Changelog says web client began using character's map data rather than storing its own | Keep authoritative exploration in shared bot DB/server data, with multiple views as projections | Strong architecture candidate; confirm DoD map ownership semantics |
+| Room travel shortcut | 2.5 release notes say compact room cards provide Travel and Area Map shortcut | Click-to-plan route / travel preview from room cards | Must not execute direct map travel; any movement still goes through planner and CommandGate |
+| Map notes | 2.5 release notes say personal room notes visible on hover | Room annotations: trainer/shop/quest giver, hazards, route caveats, known spawn, evidence date | Add provenance and TTL; never treat a note as current occupancy |
+| Command queue and cooldown widgets | Changelog says dedicated panel for queued commands and cooldowns | Visible command queue, cooldowns, in-flight action, blocked reason | Must mirror CommandGate state; UI must never bypass it |
+| Effects/debuff widget | Client guide describes text/icon effects display; changelog includes buffs/debuffs and maintenance | Persistent buff/debuff ledger, expiry estimates, maintenance priorities | Use DoD affects output and SLIST rules; DE spell semantics are not transferable |
+| Custom buttons | Lua-created buttons can send commands; sample includes heal/flee/camp | Optional human operator controls and diagnostics | Any button capable of sending DoD commands must route through CommandGate; never expose raw send |
+| Searchable history | Full session transcript search | Faster defect investigation and audit correlation | Ensure raw output preserved and timestamps/character/session attached |
+
+### 15.3 Mapping comparison: DE vs Squishums
+
+**DE documented approach**
+- Client exposes a first-class atlas API and loads area atlas data for scripts.
+- Area objects expose mapped room count and explored/total counts.
+- Version 2.5 release notes describe a world map with room selection, details sidebar, area maps, floor navigation, search and personal room notes.
+- Changelog says character map data is used by the web client rather than the client keeping its own independent map.
+- Room cards expose Travel and Area Map shortcuts.
+
+**Squishums current inspected implementation**
+- `dod_bot_pkg/mapper.py`: vnum/room identity; room and exit observations; verified/unblocked-exit Dijkstra; resumable DFS/flood-fill; safe exploration; door/key handling; confirmed hidden-content probes; desync stop/look/replan.
+- `dod_bot_pkg/mudlet_map.py`: display-only Mudlet map projection; game vnum as room ID; resolves areas from DB; does not overwrite/delete pre-existing user rooms; tags bot-created rooms; flags title conflicts; colours dangerous/secret rooms; marks unexplored exits; batches map operations.
+- `mudlet/dod_bot_bridge.lua`: Mudlet transport/UI bridge; includes room coordinate state and map integration.
+- **Key difference:** Squishums has an autonomous graph exploration and pathfinding layer plus a separate display projection. DE's public docs describe a polished client atlas and user-facing map but do not establish that the client itself performs autonomous graph exploration or safe route planning. Do not compare DE's map UI as if it were a bot mapper.
+
+**High-value clean-room candidates for Squishums**
+1. Map overview + area detail pane + room detail sidebar; room/area search and floor navigation where DoD map data supports it.
+2. Persistent room notes with evidence provenance, author, observed-at timestamp and expiry; notes never substitute for live room look/occupancy.
+3. Explicit explored/total coverage per area, with separate counters for known rooms, visited rooms, verified exits and unresolved exits.
+4. Event-driven map refresh and map-ready notification; avoid polling when a structured event is available.
+5. A unified, searchable session history linked to room vnum, character, command, response, state fingerprint and planner decision.
+6. Command queue/cooldown/status widgets fed read-only from CommandGate, including current safety block and kill-switch state.
+7. Structured telemetry adapters, if DoD actually negotiates a supported protocol; retain text parser as a separately tested fallback.
+8. Character/session profiles for UI preferences only; keep game state and knowledge in the authoritative DB rather than per-widget local state.
+
+### 15.4 Required follow-up audit before implementation
+
+- Obtain the official Linux AppImage/Windows portable package and published SHA-256 from a reachable official download path, or ask the user to provide the installer. Verify checksum before static inspection.
+- Identify package/runtime framework, embedded assets, protocol negotiation, GMCP package declarations, map data format, persistence boundaries, scripting API, and any local database/cache.
+- Determine whether the client has an official public source repository and explicit license. Ask the publisher/admin if not publicly stated.
+- If binary analysis is permitted, inspect statically in an isolated environment first; do not log into the DE server, execute scripts, send game commands or use credentials without explicit approval.
+- Compare actual DE room/atlas records against the official map documentation; establish whether the atlas is static world data, character exploration state, or a merged projection.
+- Compare Squishums room identity, exit verification, freshness, route planning, exploration coverage, annotation model, map UI and persistence using the same feature matrix.
+- No DE code or feature has been copied or integrated. This is a documented capability review and design shortlist only.
+
+### 15.5 Evidence confidence
+
+- **High:** documented client features explicitly described in the official client guide/download page/changelog.
+- **Medium:** candidate architecture implications inferred from documented APIs and examples.
+- **Unknown:** source availability/license, internal implementation, binary architecture, persistence schema, exact GMCP payload inventory, map data schema, route algorithm, and runtime behavior.
+- **Not verified:** any direct DE connection, client execution, protocol capture, map export, source inspection or performance benchmark.
+
