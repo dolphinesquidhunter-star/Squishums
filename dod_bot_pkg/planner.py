@@ -741,6 +741,119 @@ class TaskPlanner:
         ).fetchone()
         return bool(row and str(row["consider_text"] or "").strip())
 
+    def _find_local_starter_cartobot_frontier(
+        self,
+        player_state: dict[str, Any],
+        *,
+        max_path_steps: int = 6,
+    ) -> Optional[dict[str, Any]]:
+        """Pick the nearest safe, unvisited Keep room using room-level Cartobot flags.
+
+        Do not reject every Keep room because the area's average mob level is
+        high. The area metadata spans several sub-zones; evaluate each candidate
+        room and every destination along its proposed path independently.
+        """
+        try:
+            level = int(player_state.get("level") or 0)
+        except (TypeError, ValueError):
+            return None
+        area = str(player_state.get("room_area") or "").strip().lower()
+        current_key = str(player_state.get("room_key") or "").strip()
+        if not (1 <= level <= 5) or area != "hobgoblin keep" or not current_key:
+            return None
+
+        try:
+            _adjacency, room_meta = self.db.get_unified_adjacency(
+                include_cartobot=True,
+                include_unverified=True,
+            )
+        except Exception:
+            return None
+        if not room_meta:
+            return None
+
+        unsafe_flag_tokens = {
+            "danger", "aggro", "boss", "death", "trap",
+            "no-fight", "nofight", "healer", "hub", "no-combat",
+        }
+
+        def room_is_safe(meta: dict[str, Any]) -> bool:
+            if (
+                int(meta.get("dangerous") or 0)
+                or int(meta.get("aggro_on_entry") or 0)
+                or int(meta.get("is_trap_pocket") or 0)
+                or bool(meta.get("is_healer"))
+                or bool(meta.get("is_no_fight"))
+                or bool(meta.get("is_hub_room"))
+            ):
+                return False
+            flags = str(meta.get("cartobot_flags") or "").lower()
+            tokens = {
+                token for token in re.split(r"[,;/|\\s]+", flags.replace("_", "-"))
+                if token
+            }
+            if tokens & unsafe_flag_tokens:
+                return False
+            rec_min = meta.get("rec_min_level")
+            if rec_min is not None and int(rec_min) > level + 2:
+                return False
+            return True
+
+        from dod_bot_pkg.mapper import find_shortest_path
+
+        now_utc = time.time()
+        candidates: list[dict[str, Any]] = []
+        for room_key, meta in room_meta.items():
+            if str(meta.get("area") or "").strip().lower() != "hobgoblin keep":
+                continue
+            try:
+                vnum = int(meta.get("vnum") or 0)
+            except (TypeError, ValueError):
+                continue
+            if not vnum or str(room_key) == current_key or int(meta.get("visited") or 0) == 1:
+                continue
+            if not room_is_safe(meta):
+                continue
+
+            path = find_shortest_path(
+                self.db,
+                current_key,
+                str(room_key),
+                avoid_dangerous=True,
+                char_level=level,
+                now_utc=now_utc,
+                allow_cartobot=True,
+                include_unverified=True,
+                repository_death_room_penalty=100,
+            )
+            if not path or len(path) > max(1, int(max_path_steps)):
+                continue
+            if any(
+                not room_is_safe(room_meta.get(str(step_key)) or {})
+                for _direction, step_key in path
+            ):
+                continue
+            candidates.append({
+                "room_key": str(room_key),
+                "vnum": vnum,
+                "title": str(meta.get("title") or f"Room {vnum}"),
+                "path": [(str(direction), str(step_key)) for direction, step_key in path],
+                "path_length": len(path),
+                "cartobot_visits": int(meta.get("cartobot_visits") or 0),
+                "area": str(meta.get("area") or ""),
+            })
+
+        if not candidates:
+            return None
+        candidates.sort(
+            key=lambda item: (
+                int(item["path_length"]),
+                -int(item["cartobot_visits"]),
+                int(item["vnum"]),
+            )
+        )
+        return candidates[0]
+
     def _has_reachable_safe_unexplored_exit(self, player_state: dict[str, Any]) -> bool:
         if not hasattr(self.db, "find_rooms_with_unexplored_exits"):
             return False
@@ -1652,17 +1765,36 @@ class TaskPlanner:
                 for mob_name in local_mobs
             )
             known_mob_destination = self.hunting.find_mob_room_destination(player_state)
-            if (
-                not safe_local_mob
-                and known_mob_destination is None
-                and self._has_reachable_safe_unexplored_exit(player_state)
-            ):
-                return PlannedTask(
-                    task_type="travel",
-                    category="hunting",
-                    reason="Discover the nearby low-level Hobgoblin Keep hunting corridor before changing zones",
-                    metadata={"action": "explore", "local_starter_corridor": True},
-                )
+            if not safe_local_mob and known_mob_destination is None:
+                # Prefer short, room-level safe Cartobot frontiers. The whole
+                # Keep's avg mob level may be high even when adjacent courtyard
+                # rooms are appropriate for low-level exploration.
+                local_frontier = self._find_local_starter_cartobot_frontier(player_state)
+                if local_frontier is not None:
+                    return PlannedTask(
+                        task_type="travel",
+                        category="hunting",
+                        reason=(
+                            "Explore next room-level safe Hobgoblin Keep frontier: "
+                            f"{local_frontier['title']} (#{local_frontier['vnum']})"
+                        ),
+                        target="Hobgoblin Keep",
+                        metadata={
+                            "action": "relocate_zone",
+                            "from_area": player_state.get("room_area"),
+                            "to_area": "Hobgoblin Keep",
+                            "path": list(local_frontier["path"]),
+                            "starter_keep_frontier": local_frontier,
+                            "uses_cartobot": True,
+                        },
+                    )
+                if self._has_reachable_safe_unexplored_exit(player_state):
+                    return PlannedTask(
+                        task_type="travel",
+                        category="hunting",
+                        reason="Discover the nearby low-level Hobgoblin Keep hunting corridor before changing zones",
+                        metadata={"action": "explore", "local_starter_corridor": True},
+                    )
 
         if bottleneck_active and self.learning is not None:
             if hasattr(self.learning, "estimate_time_to_level_by_zone"):

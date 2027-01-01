@@ -8,6 +8,7 @@ import logging
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 from dod_bot_pkg.bootstrap import BootstrapManager
@@ -303,6 +304,116 @@ class DynamicNeedsAssessmentTests(unittest.TestCase):
         finally:
             orch_lg.removeHandler(cap)
             orch_lg.setLevel(prev_lvl)
+
+    def test_level2_keep_uses_safe_cartobot_frontier_when_area_readiness_is_unsafe(self) -> None:
+        current_key = self.db.upsert_room(
+            1605,
+            "Southeast Outer Courtyard",
+            "Hobgoblin Keep",
+            description="The southeast courtyard opens onto the keep.",
+            exits_raw="Exits: north east west",
+            visited=True,
+        )
+        self.db.upsert_area(
+            "Hobgoblin Keep",
+            raw_line="(avg mob level 11, recommended 1-5)",
+            level_range="1-5",
+            avg_mob_level=11,
+            rec_min_level=1,
+            rec_max_level=5,
+        )
+        for vnum, name, flags, visits, exits in (
+            (1604, "Southern Outer Courtyard", "", 7160, "north east south west"),
+            (1606, "Northeast Outer Courtyard", "danger", 2772, "south west"),
+            (1603, "Southern Outer Courtyard", "", 9165, "north east south west"),
+        ):
+            self.db.upsert_cartobot_room(
+                vnum=vnum,
+                name=name,
+                area="Hobgoblin Keep",
+                flags=flags,
+                visits=visits,
+                raw_exits=exits,
+            )
+        for from_vnum, direction, to_vnum in (
+            (1605, "west", 1604),
+            (1605, "north", 1606),
+            (1604, "west", 1603),
+        ):
+            self.db.upsert_cartobot_exit(
+                from_vnum=from_vnum,
+                direction=direction,
+                to_vnum=to_vnum,
+            )
+
+        self.db.update_character_vitals(
+            char_name="Testi",
+            class_name="Warrior",
+            level=2,
+            hp_cur=50,
+            hp_max=50,
+            resource_type="mana",
+            resource_cur=50,
+            resource_max=50,
+            mv_cur=100,
+            mv_max=100,
+            room_key=current_key,
+            room_vnum=1605,
+            room_title="Southeast Outer Courtyard",
+            room_area="Hobgoblin Keep",
+            inventory_count=0,
+            carrying_max=50,
+            practice_points=0,
+            train_points=0,
+        )
+        self.db.set_kv("bootstrap_done", True)
+        self.db.set_kv("starter_chest_processed", True)
+        self.db.upsert_equipped_gear(
+            slot="wield", item_key="mace", item_name="a gleaming mace", keyword="mace", score=20.0
+        )
+        self.db.upsert_equipped_gear(
+            slot="body", item_key="armor", item_name="an iron breastplate", keyword="breastplate", score=10.0
+        )
+        self.db.upsert_equipped_gear(
+            slot="legs", item_key="leggings", item_name="leather leggings", keyword="leggings", score=5.0
+        )
+
+        gate = CommandGate(self.db, lambda _command: asyncio.sleep(0, result=[]), clock=self.clock)
+        survival = SurvivalPlanner(self.db, gate, clock=self.clock)
+        skills = SkillsManager(self.db, gate, survival)
+        catalogue = CatalogueManager(self.db, gate, survival)
+        equipment = EquipmentManager(self.db, gate, survival, catalogue=catalogue)
+        mapper = WorldMapper(self.db, gate, clock=self.clock, catalogue=catalogue)
+        combat = CombatEngine(self.db, gate, survival, catalogue, clock=self.clock)
+        hunting = HuntingManager(self.db, gate, combat=combat, skills=skills)
+
+        class UnsafeAreaReadiness:
+            def evaluate_area_for_mapping(self, _area: str) -> Any:
+                return SimpleNamespace(safe=False, reasons=["avg_mob_level_too_high"])
+
+        planner = TaskPlanner(
+            self.db,
+            survival,
+            combat,
+            skills,
+            equipment,
+            mapper=mapper,
+            catalogue=catalogue,
+            hunting=hunting,
+            area_readiness=UnsafeAreaReadiness(),
+        )
+        state = self.db.get_character_state()
+        chosen = planner._find_local_starter_cartobot_frontier(state)
+        self.assertIsNotNone(chosen)
+        self.assertEqual(chosen["vnum"], 1604)
+        self.assertEqual(chosen["path"][0][0], "west")
+        self.assertNotEqual(chosen["vnum"], 1606)
+
+        plan = planner.plan_next_task(state)
+        self.assertEqual(plan.task_type, "travel", plan)
+        self.assertEqual((plan.metadata or {}).get("action"), "relocate_zone", plan)
+        self.assertEqual((plan.metadata or {}).get("starter_keep_frontier", {}).get("vnum"), 1604)
+        self.assertEqual((plan.metadata or {}).get("path")[0][0], "west")
 
     def test_naked_lv5_outside_hilorex_does_not_stall_hunts_weak_mobs_and_equips_drops(self) -> None:
         # FAKE_MUD_FIXTURE: Lv5 naked Warrior in Hobgoblin Keep (no Hilorex route, no reachable shop)
