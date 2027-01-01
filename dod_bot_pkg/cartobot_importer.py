@@ -85,8 +85,11 @@ def resolve_cartobot_bundle_path(bundle_path: Optional[str | Path] = None) -> Pa
     configured_source3 = os.environ.get("SQUISHUMS_CARTOBOT3_SOURCE")
     if configured_source3:
         configured_path = Path(configured_source3).expanduser()
-        if configured_path.is_file():
-            return configured_path
+        if not configured_path.is_file():
+            raise FileNotFoundError(
+                f"SQUISHUMS_CARTOBOT3_SOURCE does not exist: {configured_path}"
+            )
+        return configured_path
     root_dir = Path(__file__).resolve().parent.parent
     # Prefer the authoritative Cartobot (3) export in either standalone Python
     # or archive form; never silently select an older fallback when source3 is present.
@@ -122,15 +125,15 @@ def cartobot_3_source_status() -> dict[str, Any]:
     """Report whether Cartobot (3) exists on disk and which fallback sources are active."""
     root_dir = Path(__file__).resolve().parent.parent
     configured_source3 = os.environ.get("SQUISHUMS_CARTOBOT3_SOURCE")
-    c3_candidates = tuple(
-        ([Path(configured_source3).expanduser()] if configured_source3 else [])
-        + [
-        root_dir / "cartobot-dodbot-source3_2.py",
-        root_dir / "cartobot" / "cartobot-dodbot-source3_2.py",
-        root_dir / "cartobot-src (3).zip",
-        root_dir / "cartobot" / "cartobot-src (3).zip",
-        ]
-    )
+    if configured_source3:
+        c3_candidates = (Path(configured_source3).expanduser(),)
+    else:
+        c3_candidates = (
+            root_dir / "cartobot-dodbot-source3_2.py",
+            root_dir / "cartobot" / "cartobot-dodbot-source3_2.py",
+            root_dir / "cartobot-src (3).zip",
+            root_dir / "cartobot" / "cartobot-src (3).zip",
+        )
     c3_found = next((p for p in c3_candidates if p.is_file()), None)
     fallbacks: list[str] = []
     for cand in (
