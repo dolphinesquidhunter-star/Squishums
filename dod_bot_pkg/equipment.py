@@ -32,6 +32,7 @@ from dod_bot_pkg.mapper import find_shortest_path
 from dod_bot_pkg.parser import parse_container_contents, parse_corpse_contents, strip_ansi
 from dod_bot_pkg.supplies import (
     SHOP_BUY_CONFIRM_RE,
+    SHOP_PURCHASE_RESERVE_COPPER,
     SHOP_BUY_REFUSE_RE,
     execute_buy_exact,
     normalize_currency_to_copper,
@@ -2506,6 +2507,25 @@ class EquipmentManager:
                 "item_name": item_name,
             }
 
+        if expected_price is not None and int(expected_price) > 0:
+            st_funds = self.db.get_character_state()
+            eff_copper = max(
+                int(st_funds.get("total_copper") or 0),
+                int(st_funds.get("gold") or 0) * 100,
+            )
+            required_copper = (
+                normalize_currency_to_copper(int(expected_price), currency)
+                + SHOP_PURCHASE_RESERVE_COPPER
+            )
+            if eff_copper < required_copper:
+                return {
+                    "bought": False,
+                    "reason": "purchase_reserve_protected",
+                    "required_copper": required_copper,
+                    "available_copper": eff_copper,
+                    "item_name": item_name,
+                }
+
         cd_key = cooldown_key or f"equipment:buy:{item_keyword}"
         try:
             bres, cmd_used, shop_closed = await execute_buy_exact(
@@ -4899,7 +4919,7 @@ class EquipmentManager:
                     continue
             else:
                 mult = 500 if "plat" in currency else (100 if "gold" in currency else (10 if "silv" in currency else 1))
-                if price > 0 and eff_copper < price * mult:
+                if price > 0 and eff_copper < price * mult + SHOP_PURCHASE_RESERVE_COPPER:
                     continue
 
             matches = self.db.find_items_by_name_or_keyword(row["item_name"])
