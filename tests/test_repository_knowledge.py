@@ -222,7 +222,10 @@ class RepositoryKnowledgeTests(unittest.TestCase):
                 brain = BotBrain(BotConfig(db_path=str(brain_copy)), require_populated_knowledge=True)
                 try:
                     kr = brain.inspect_persistent_knowledge()
-                    self.assertEqual(kr["status"], "ready")
+                    self.assertEqual(
+                        kr["status"], "ready",
+                        f"missing={kr['missing']} counts={kr['counts']} ledger={brain.db.get_kv('cartobot_bundle_import_ledger')}",
+                    )
                     self.assertTrue(kr["ready"])
                     self.assertEqual(kr["missing"], [])
                     self.assertGreaterEqual(kr["counts"]["skills"], 1394)
