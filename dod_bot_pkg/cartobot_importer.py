@@ -13,6 +13,7 @@ from __future__ import annotations
 import ast
 import hashlib
 import io
+import os
 import json
 import re
 import time
@@ -81,6 +82,11 @@ EXCLUDED_SCAFFOLDING_FILES: tuple[dict[str, str], ...] = (
 def resolve_cartobot_bundle_path(bundle_path: Optional[str | Path] = None) -> Path:
     if bundle_path is not None:
         return Path(bundle_path)
+    configured_source3 = os.environ.get("SQUISHUMS_CARTOBOT3_SOURCE")
+    if configured_source3:
+        configured_path = Path(configured_source3).expanduser()
+        if configured_path.is_file():
+            return configured_path
     root_dir = Path(__file__).resolve().parent.parent
     # Prefer the authoritative Cartobot (3) export in either standalone Python
     # or archive form; never silently select an older fallback when source3 is present.
@@ -115,13 +121,17 @@ def resolve_cartobot_bundle_path(bundle_path: Optional[str | Path] = None) -> Pa
 def cartobot_3_source_status() -> dict[str, Any]:
     """Report whether Cartobot (3) exists on disk and which fallback sources are active."""
     root_dir = Path(__file__).resolve().parent.parent
-    c3_candidates = (
+    configured_source3 = os.environ.get("SQUISHUMS_CARTOBOT3_SOURCE")
+    c3_candidates = tuple(
+        ([Path(configured_source3).expanduser()] if configured_source3 else [])
+        + [
         root_dir / "cartobot-dodbot-source3_2.py",
         root_dir / "cartobot" / "cartobot-dodbot-source3_2.py",
         root_dir / "cartobot-src (3).zip",
         root_dir / "cartobot" / "cartobot-src (3).zip",
+        ]
     )
-    c3_found = next((p for p in c3_candidates if p.exists()), None)
+    c3_found = next((p for p in c3_candidates if p.is_file()), None)
     fallbacks: list[str] = []
     for cand in (
         DEFAULT_CARTOBOT_BUNDLE_PATH,
@@ -1714,7 +1724,13 @@ def import_cartobot_bundle(
         zip_bytes is None
         and zip_path is None
         and bpath.suffix.lower() == ".py"
-        and re.search(r"(?:source\s*3|source3|\(3\))", bpath.name, re.IGNORECASE)
+        and (
+            re.search(r"(?:source\s*3|source3|\(3\))", bpath.name, re.IGNORECASE)
+            or (
+                os.environ.get("SQUISHUMS_CARTOBOT3_SOURCE")
+                and Path(os.environ["SQUISHUMS_CARTOBOT3_SOURCE"]).expanduser().resolve() == bpath.resolve()
+            )
+        )
     )
     if zip_bytes is None and (bpath.name == "cartobot-src (3).zip" or explicit_cartobot3_python):
         c3_status = {
