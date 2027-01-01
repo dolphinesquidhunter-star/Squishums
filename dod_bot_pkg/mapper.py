@@ -1170,10 +1170,17 @@ class WorldMapper:
         is_one_way = bool(ex and ex.get("one_way"))
         if not is_one_way and dir_low != "down":
             return True, "not_one_way_drop"
+        verified_return_up = False
         if not is_one_way and dir_low == "down" and ex and ex.get("to_room_key"):
             rev_ex = self.db.get_room_exit(ex["to_room_key"], "up")
-            if rev_ex and rev_ex.get("verified") and not rev_ex.get("is_permanent"):
+            verified_return_up = bool(
+                rev_ex and rev_ex.get("verified") and not rev_ex.get("is_permanent")
+            )
+            if verified_return_up:
                 return True, "verified_return_up"
+        # A downward exit without a verified reciprocal up edge is a
+        # potential one-way drop even before the mapper has classified it.
+        requires_escape = is_one_way or dir_low == "down"
 
         st = self.db.get_character_state()
         cls = st.get("class_name")
@@ -1207,14 +1214,14 @@ class WorldMapper:
         area_row = self.db.get_area(str(cur_area)) if cur_area else None
         area_norecall = bool(area_row and str(area_row.get("recall_policy") or "").lower() == "restricted")
 
-        if is_one_way and area_norecall:
+        if requires_escape and area_norecall:
             return False, "one_way_in_norecall_area"
-        if is_one_way and not (has_wor or has_recall_book):
+        if requires_escape and not (has_wor or has_recall_book):
             return False, "one_way_without_verified_escape"
 
         hp_cur = st.get("hp_cur")
         hp_max = st.get("hp_max")
-        if is_one_way:
+        if requires_escape:
             if hp_cur is None or hp_max is None or int(hp_max) <= 0:
                 return False, "unknown_hp_before_one_way_drop"
             if int(hp_cur) < 0 or int(hp_cur) / int(hp_max) < 0.70:
