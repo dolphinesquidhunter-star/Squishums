@@ -1,4 +1,5 @@
 import asyncio
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -193,6 +194,41 @@ class TestCatalogue(unittest.TestCase):
         self.assertIn("bp_buffer_guard", res["reason"])
         self.assertFalse(any(c.startswith("cast 'identify'") for c in sent))
         self.assertIn("examine dagger", sent)
+
+    def test_cartobot_bridge_discovers_shop_in_any_occupied_room(self) -> None:
+        sent: list[str] = []
+
+        async def transport(cmd: str) -> list[str]:
+            sent.append(cmd)
+            if cmd == "list":
+                return [
+                    "[Lv  Price] Item",
+                    "[ 1    50 gold] ( 10) a slice of wayfarer's bread",
+                ]
+            return []
+
+        room_key = self.db.upsert_room(2100, "Marsh Bank", "Sunken Fen", visited=True)
+        self.db.update_character_vitals(room_key=room_key, room_vnum=2100, room_area="Sunken Fen")
+        self.db.conn.execute(
+            "UPDATE rooms SET mobs_seen_json = ? WHERE room_key = ?",
+            (json.dumps(["Marcus the Armorer is standing here."]), room_key),
+        )
+        self.db.conn.commit()
+        gate = CommandGate(self.db, transport, clock=self.clock)
+        surv = SurvivalPlanner(self.db, gate, clock=self.clock)
+        cat = CatalogueManager(self.db, gate, surv, clock=self.clock)
+
+        result = asyncio.run(cat.probe_current_room_shop())
+        self.assertTrue(result["attempted"])
+        self.assertTrue(result["found"])
+        self.assertEqual(result["shopkeeper"], "Marcus the Armorer")
+        self.assertEqual(result["count"], 1)
+        self.assertEqual(self.db.conn.execute("SELECT COUNT(*) FROM shop_items").fetchone()[0], 1)
+
+        second = asyncio.run(cat.probe_current_room_shop())
+        self.assertFalse(second["attempted"])
+        self.assertEqual(second["reason"], "probe_cooldown")
+        self.assertEqual(sent.count("list"), 1)
 
     def test_shop_listing_stored(self) -> None:
         async def transport(cmd: str) -> list[str]:
