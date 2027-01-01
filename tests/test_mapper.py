@@ -175,6 +175,32 @@ class TestWorldMapper(unittest.TestCase):
         )
         self.assertFalse(result_exact_room["arrived"])
 
+    def test_area_match_does_not_satisfy_exact_walk_room_target(self) -> None:
+        async def noop_transport(cmd: str) -> list[str]:
+            return []
+
+        gate = CommandGate(self.db, noop_transport)
+        mapper = WorldMapper(self.db, gate, mirror_to_mudlet=False)
+        current = self.db.upsert_room(711, "Current Port Room", "Other Port", visited=True)
+        self.db.upsert_room(712, "Requested Room", "Other Port", visited=True)
+        self.db.update_character_vitals(room_key=current, room_vnum=711, room_area="Other Port")
+        mapper.current_room_key = current
+        mapper.plan_travel_methods = lambda **_kwargs: [
+            {"feasible": True, "method": "walk_path", "goal_room_key": "712::Requested Room::Other Port"}
+        ]
+
+        async def fake_navigate_to(_goal: str, max_steps: int = 35):
+            return {"arrived": False, "room_key": current, "reason": "blocked"}
+
+        mapper.navigate_to = fake_navigate_to
+        result = asyncio.run(
+            mapper.travel_to_destination(
+                destination_area="Other Port",
+                goal_room_key="712::Requested Room::Other Port",
+            )
+        )
+        self.assertFalse(result["arrived"])
+
     def test_secret_exit_discovery_and_desync_recovery(self) -> None:
         self.db.upsert_help_topic("SEARCH", 0, ["SEARCH"], "SEARCH", body_plain="Syntax: search")
         self.db.upsert_help_topic("EXAMINE", 0, ["EXAMINE"], "EXAMINE", body_plain="Syntax: examine <obj>")
