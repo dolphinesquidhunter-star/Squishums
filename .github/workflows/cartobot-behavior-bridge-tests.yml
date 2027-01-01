@@ -15,6 +15,7 @@ on:
       - "tests/test_gear_bank_survival_upgrades.py"
       - "tests/test_orchestrator.py"
       - "tests/test_bosses.py"
+      - "tests/test_supervisor_and_hunting.py"
       - "tests/test_brain.py"
       - "tests/test_repository_knowledge.py"
       - ".github/workflows/cartobot-behavior-bridge-tests.yml"
