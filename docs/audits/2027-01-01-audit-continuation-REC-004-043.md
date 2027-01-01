@@ -1,1 +1,229 @@
-The requested file reference is not currently visible. Use files.search or files.list to rediscover the file, then retry with a returned ref_id or file_id.
+# Squishums / Dawn of Demise — Audit Continuation Ledger (REC-004–REC-043)
+
+**Prepared:** 2027-01-01  
+**Repository:** `dolphinesquidhunter-star/Squishums`  
+**Audit branch:** `work/cartobot-fast-track-2027-01-01`  
+**Authority:** Use only the user's latest Cartobot source instance, Cartobot (3), as the comparative source.  
+**Purpose:** Preserve the continuation findings from the Jan 1 target-by-target audit. This is an addendum to the existing Library master `Squishums_FULL_Engineering_Audit_Report.txt`, not a replacement for its historical findings. The older master has its own numbered ledger; REC IDs below are the separate continuation namespace used in the Jan 1 conversation. Do not merge or renumber without an explicit crosswalk.
+
+## Evidence and verification rules
+
+- Findings below are source-inspection results against feature branch `work/cartobot-fast-track-2027-01-01`, unless explicitly labelled otherwise.
+- Source presence does not prove live MUD behavior. Live progression is not verified; credentials and the local Mudlet runtime are unavailable in this audit environment.
+- No tests were executed for the findings in this continuation. Test cases listed are requirements, not claimed results.
+- No code changes are authorized by this audit log. The only repository changes in the current work are the audit documentation and the previously recorded mapper parser correction.
+- Preserve CommandGate as the sole command execution path. Keep production DB, logs, credentials, and `main` untouched.
+
+## REC-004–REC-039 — Prior continuation findings retained
+
+| ID | Status | Finding / required investigation |
+|---|---|---|
+| REC-004 | PRESENT | Corpse recovery lacks timestamped occupant evidence, per-mob aggression, and wandering-mob evidence. |
+| REC-005 | PRESENT | Supplication can clear the corpse timer without verified loot; path/command outcome is treated as loot success without inventory confirmation. |
+| REC-006 | PRESENT | Equipment parser can retain stale slots; inventory snapshots lack freshness guarantees. |
+| REC-007 | PRESENT | Persisted regear plan is not consumed as an executable recovery job. |
+| REC-008 | PRESENT | Retry cooldown is transient; attempts, phases, and resumable progress are not durably tracked. |
+| REC-009 | PRESENT | Recovery route assumes selected recall origin without verifying actual current position. |
+| REC-010 | PRESENT | Corpse state is singleton and death handlers are inconsistent. |
+| REC-011 | PARTIALLY ADDRESSED | Reconnect sync exists, but orchestrator does not reliably resume automatically; failed room sync is not consistently a startup blocker. |
+| REC-012 | PRESENT | Recovery deadline checked only at start; estimated route cost is not used to determine deadline viability. |
+| REC-013 | PRESENT | Persisted hazard flags are ignored by recalculated recovery hazard checks. |
+| REC-014 | PRESENT | Recovery is prioritized before ordinary combat but lacks a fresh safety preflight. |
+| REC-015 | PRESENT | Mapper can report an expected destination as current without independent confirmation; recovery may count it as a completed route step. |
+| REC-016 | PRESENT | No fresh threat check at corpse room after movement. |
+| REC-017 | PRESENT | Dangerous route fallback may be selected when no safe route exists. |
+| REC-018 | PRESENT | Recall command result is ignored; destination room is not verified before routing onward. |
+| REC-019 | PRESENT | Danger flags can persist and mix historical, current, and permanent hazard evidence. |
+| REC-020 | PRESENT | Corpse-run estimate uses fixed three seconds per step and is incomplete; user-supplied starting estimate is approximately one second per room. |
+| REC-021 | PRESENT | Recall-point selector may choose synthetic distance-zero candidate without validating route. |
+| REC-022 | PRESENT | No global aggregate command-burst limiter; identical-command throttling can be evaded by alternating commands. |
+| REC-023 | PRESENT | No-mapper recovery accepts command `ok` without destination verification. |
+| REC-024 | PRESENT | Recovery can proceed with missing/inactive/malformed corpse timer; help discovery may occur before timer validation. |
+| REC-025 | PRESENT | Orchestrator substitutes current room for missing death-room target. |
+| REC-026 | PRESENT | Death events do not call `start_corpse_timer()`, so active recovery state may never be created. |
+| REC-027 | PRESENT | Recovery backoff suppresses the highest-priority recovery task and planner resumes ordinary activity. |
+| REC-028 | PRESENT | Transient failed recovery can trigger a lost-corpse regear plan; no actual plan consumer was found. |
+| REC-029 | PRESENT | Corpse timer can be persisted without valid death-room identity. |
+| REC-030 | REFINED | Earlier broad claim was overstated: `loot_corpse_multipass()` exists. Actual gap is incomplete capacity recovery. |
+| REC-031 | PRESENT | Corpse sacrifice protection receives incomplete safety context; orchestrator omits `has_unlooted_items` and `body_part_pending`. |
+| REC-032 | PRESENT | Quest-item and cooking-source protection heuristics have coverage gaps. |
+| REC-033 | PRESENT | Item protection matches name/keyword; stored `item_key` is ignored by resolver. |
+| REC-034 | PRESENT | General quest/unique-item protection is not populated as durable policy. |
+| REC-035 | PRESENT | Full-loot bookkeeping collapses duplicate item names. |
+| REC-036 | HIGH | Multipass corpse retrieval does not stow/free capacity and resume; Cartobot (3) iterative loop does. |
+| REC-037 | HIGH | Orchestrator invokes multipass only when `can_carry_more()` is false; method's own threshold is >=3, so one or two free slots bypass it. |
+| REC-038 | HIGH | Cleanup decrements local inventory count based on command outcomes without authoritative final inventory reconciliation. |
+| REC-039 | MEDIUM | Cleanup bookkeeping by item name confuses individual copies. |
+
+### REC-004–REC-039 supporting source areas
+
+- `dod_bot_pkg/equipment.py`: `loot_corpse_all()`, `loot_corpse_multipass()`, `manage_carry_and_weight()`, `verify_and_sacrifice_corpse()`, `_is_protected_item()`.
+- `dod_bot_pkg/orchestrator.py`: corpse recovery invocation, sacrifice invocation, and recovery task scheduling.
+- `dod_bot_pkg/db.py`: corpse/recovery persistence, keep-item storage, item identity and inventory records.
+- `dod_bot_pkg/parser.py`: parsed item events and inventory-related evidence.
+- The earlier detailed conversation ledger contains the specific failure chains and test designs. Revalidate line numbers against the current target commit before implementation.
+
+## Quest subsystem findings
+
+### REC-040 — Announced reward items are treated as encountered items, not acquired items
+
+**Severity:** HIGH — inventory integrity.  
+**Status:** PRESENT by source inspection.  
+**Evidence:** `dod_bot_pkg/quests.py::_log_quest_reward_items()` extracts item names from reward text and calls `catalogue.log_item_encounter(..., source="quest_reward", enqueue_identify=True)`. If no catalogue is present, it creates/queues item identification through the fallback path. No fresh inventory check, successful-get evidence, or verified grant is required in this path.  
+**Impact:** A possible reward can enter item discovery/identification flows despite not being owned. Downstream equipment, sale, stow, or resource decisions must not interpret this record as inventory ownership.  
+**Fix:** Store reward candidates separately with states `reward_announced`, `reward_acquisition_pending`, `reward_acquired`, and `reward_rejected`; retain quest/completion identity and provenance. Promote to owned inventory only after a fresh inventory snapshot or trustworthy server grant event.  
+**Tests required:** announced-but-not-granted item; delayed grant; inventory confirmation; failed/partial grant; reconnect before confirmation; duplicate reward announcements; ensure candidate never appears in owned inventory or equipment scoring.
+
+### REC-041 — Reward-text splitting can invent item names
+
+**Severity:** HIGH — catalogue contamination.  
+**Status:** PRESENT by source inspection.  
+**Evidence:** `dod_bot_pkg/quests.py::_extract_item_reward_names()` splits reward text on commas and `and`, then accepts most remaining fragments of at least three characters outside a small exclusion set.  
+**Impact:** Descriptive prose, currency clauses, compound item names, and unknown reward wording can be misclassified as item names, polluting catalogue and identify queues.  
+**Fix:** Parse known numeric reward formats and item-reward clauses separately. Preserve unknown fragments as raw evidence. Require explicit item-shaped evidence and a confidence threshold before creating an item candidate.  
+**Tests required:** compound names containing “and”; prose-only reward; mixed XP/gold/item text; commas inside item names; unknown currency wording; empty and malformed reward text.
+
+### REC-042 — Location arrival can trigger quest completion without server confirmation
+
+**Severity:** HIGH — completion-state integrity.  
+**Status:** PRESENT by source inspection; live game semantics remain unverified.  
+**Evidence:** `dod_bot_pkg/quests.py` `visit_location` handling calls `_complete_quest()` when the destination is considered reached and there is no pending turn-in step. It can pass stored `quest.rewards_text` without a current completion/reward response.  
+**Impact:** Objective arrival may be mistaken for quest completion; expected rewards may be logged as realized rewards. This may be legitimate for a server-defined auto-completing location quest, but that rule must be supported by captured server output or verified game mechanics before being generalized.  
+**Fix:** Separate objective completion from quest completion. Require authoritative completion evidence. If location-only quests auto-complete, add a narrowly scoped rule backed by real captured output. Never infer actual reward amounts from assignment descriptions.  
+**Tests required:** destination reached without completion message; location-only auto-completion with verified fixture; pending turn-in; unrelated room look; stale destination identity; delayed completion announcement.
+
+### REC-043 — Expected rewards can be recorded as actual rewards
+
+**Severity:** HIGH — progression metrics integrity.  
+**Status:** PRESENT by source inspection.  
+**Evidence:** Several completion paths use `_extract_reward_from_text()` with stored quest reward text as fallback. `_complete_quest()` extracts XP/glory/quest points/gold from the resulting text. `LearningEngine.parse_reward_values()` parses XP, QP, and gold from text; `get_quest_metrics()` sums completion-log values into total rewards and XP/hour.  
+**Impact:** Assignment expectations can inflate realized reward metrics when completion output does not confirm the amount. This affects quest-vs-hunting comparisons and progression planning.  
+**Fix:** Keep `expected_rewards` and `observed_rewards` separate. Only authoritative completion evidence populates realized metrics. Unknown stays unknown, not expected value or fabricated zero. Preserve raw response and reconcile delayed reward evidence against the completion identity.  
+**Tests required:** stored expected reward with no completion reward; partial observed reward; delayed reward update; conflicting expected/observed values; missing amount; ensure XP/hour excludes unverified reward values.
+
+## Additional quest reward accounting observations from the same target
+
+1. `_record_quest_completion()` routes through `LearningEngine.record_quest_completion()` when available; the learning method calls `db.record_quest_completion_reward()`. The fallback path calls the DB method directly. This creates multiple write boundaries that should be unified under an idempotent completion operation.
+2. `LearningEngine.get_quest_metrics()` sums completion-log rows. Duplicate rows therefore inflate totals and completion count unless uniqueness is enforced at the DB layer.
+3. The inspected completion log schema/API does not retain glory in the same way as XP/QP/gold; historical glory reporting is incomplete.
+4. The already-completed branch previously inspected can backfill XP/QP/gold but omits glory reconciliation. Do not re-credit glory blindly; reconcile observed reward history and current character state separately.
+5. The reward-item path logs an encounter/queues identify work; it does not establish possession.
+6. Multiple completion entry points exist, including questmaster completion, turn-in, scripted interactions, riddles, visit-location, phrase, and item delivery. They need a shared completion evidence contract to avoid different trust levels.
+7. A separate transaction/idempotency audit identified risk from quest status and reward-history operations being committed independently. Use one durable completion identity and resumable processing; do not rely on sequential status checks alone.
+
+## Batch summary and priority
+
+| Priority | Workstream | Findings |
+|---|---|---|
+| P0 | Recovery and execution safety | REC-004–REC-029, REC-038 |
+| P1 | Corpse loot, capacity and item identity | REC-030–REC-037, REC-039 |
+| P1 | Quest reward and completion integrity | REC-040–REC-043 |
+
+**Recommended repair order:** first restore authoritative state and fail-closed behavior (death/corpse identity, actual room, fresh threats, timer validity, command throttles); next make corpse loot capacity-aware and item-instance-safe; then repair quest completion evidence, expected-vs-observed rewards, idempotent accounting, and acquired-item reconciliation. Do not implement reward automation on top of untrusted completion or inventory state.
+
+## Audit branch change record
+
+- Feature branch: `work/cartobot-fast-track-2027-01-01`.
+- Previously recorded mapper correction: `dod_bot_pkg/mapper.py::parse_look_block()` discards departure-room content before the final falling transition and parses only the landing-room block; regression test added in `tests/test_mapper.py`. Source inspection confirmed the newline join correction. No test execution was performed.
+- Current audit documentation addendum is intended to be committed to this feature branch. No changes to `main`, production DB, logs, credentials, or live MUD state are part of this work.
+
+## Ongoing logging protocol
+
+For every future target, append a finding before moving to the next target. Each entry must include: stable ID; severity; status (`PRESENT`, `PARTIAL`, `FIXED`, `NOT REPRODUCIBLE`, `BLOCKED`, or `HYPOTHESIS`); repository commit/ref; exact path/function and line anchors; source evidence; root cause; failure chain; impact; carefully scoped fix; cross-component interactions; regression tests; test execution status; live verification status; Cartobot (3) comparison or explicit “no equivalent”; and duplicate/cross-reference links. Do not claim the Library or GitHub is updated until the write response confirms success, and do not claim tests passed unless actually executed.
+
+---
+
+# Expanded engineering specifications — REC-040–REC-044
+
+The sections below supersede the condensed descriptions above where they provide more detail. Keep the original summary rows for quick scanning; these specifications are the implementation handoff. Source anchors are line numbers in the recorded feature-branch snapshot and must be revalidated against the exact implementation commit before coding.
+
+## REC-040 — Reward announcements are promoted into the item catalogue/identify queue without acquisition proof
+
+- **Severity / class:** HIGH; inventory truth, resource waste, catalogue contamination.
+- **Status:** PRESENT in source path; downstream ownership side effects require full caller audit.
+- **Source snapshot:** `work/cartobot-fast-track-2027-01-01`; `quests.py` SHA `21dad104e2b74157998e108463c84e5aeb747ae1`; `catalogue.py` SHA `5307fd2b0864ce154a7bb380da9cd1ee725632f7`.
+- **Exact anchors:** `dod_bot_pkg/quests.py::_complete_quest()` lines 3307–3317 calls `_log_quest_reward_items(rewards_text)`; `_log_quest_reward_items()` and `_extract_item_reward_names()` are earlier in the same file (revalidate their line numbers in the current ref). `dod_bot_pkg/catalogue.py::log_item_encounter()` lines 354–432 upserts the global item record and enqueues identify at lines 427–430 when the item is not considered identified.
+- **Observed behavior:** Completion text is split into candidate item names. Each candidate is passed to the catalogue with source `quest_reward` and identification enqueue enabled. The catalogue's `log_item_encounter()` writes an item knowledge record with source/provenance, may create keep-item protection for names containing “key”, and enqueues identify work for items not already classified as identified. This function is an item-knowledge catalogue, not an owned-inventory insertion; however, its records are later consumed by equipment/identify systems. The current reward path does not establish that the reward was actually granted or that it appears in a fresh character inventory.
+- **Root cause:** A single `log_item_encounter()` API is used for distinct semantic events: observed in world/corpse/shop and merely named in reward text. There is no separate reward-candidate entity/state and no acquisition evidence contract.
+- **Failure chain:** expected/announced reward text → item-name extraction → global catalogue upsert → identify queue/loadout re-evaluation flag → identify worker or later item workflow attempts to process an item whose possession has not been established. Depending on downstream callers, this can waste resources, pollute item-source evidence, and tempt future code to treat catalogue existence as inventory ownership.
+- **Cross-component interactions:** `quests.py`; `catalogue.py::log_item_encounter()`; `db.py` item catalogue and identify queue; `equipment.py` identify/equip logic; inventory parser and `db.py::set_inventory_snapshot()`; orchestrator identify/loadout scheduling. Do not conflate catalogue knowledge, item sightings, owned inventory, and equipped gear.
+- **Required repair:** introduce a durable `quest_reward_candidates` (or equivalent typed reward-evidence table) with character identity, quest completion identity, item candidate, raw reward text, parse confidence, provenance, first/last observation, and acquisition state (`announced`, `pending`, `acquired`, `not_granted`, `ambiguous`). Keep the candidate out of owned inventory and ordinary equip/sell/stow decisions. Only promote after a fresh inventory snapshot or a verified server grant event tied to the local character. If the game announces a reward before it appears in inventory, keep it pending and reconcile later. Do not infer acquisition from an announcement alone. Preserve existing catalogue facts as knowledge, but tag their evidence as reward-announcement-only.
+- **Acceptance criteria:** a reward announcement can create a candidate but cannot increase owned inventory count, satisfy a fetch quest, become equip-eligible, or be sold/stowed; a verified grant transitions the candidate exactly once; a missing/failed grant remains pending or rejected; reconnect safely resumes reconciliation; one character's reward never leaks into another character's inventory.
+- **Regression tests:** (1) announcement with no inventory change; (2) announcement followed by delayed grant; (3) grant before announcement; (4) partial reward list; (5) repeated identical announcement; (6) same item already owned before quest; (7) two copies and duplicate item names; (8) reconnect with pending candidate; (9) multi-character isolation; (10) ensure catalogue presence alone does not satisfy fetch objective or equip precondition.
+- **Verification:** source-inspected only; no tests run; no live grant behavior verified.
+- **Cartobot (3):** no equivalent quest-reward subsystem; no direct port. Cartobot corpse loot verifies item retrieval through its iterative loot workflow, but that is not evidence for quest reward announcements.
+- **Dependencies / links:** REC-041 (candidate parsing), REC-043 (trustworthiness of completion/reward evidence), REC-044 (identify queue ownership preflight), REC-006/REC-035/REC-038/REC-039 (inventory freshness and item identity).
+
+## REC-041 — Heuristic reward-text splitting manufactures item candidates
+
+- **Severity / class:** HIGH; false entity extraction and catalogue pollution.
+- **Status:** PRESENT in source logic; exact false positives depend on live reward strings.
+- **Source snapshot:** `work/cartobot-fast-track-2027-01-01`; `quests.py` SHA `21dad104e2b74157998e108463c84e5aeb747ae1`.
+- **Exact anchor:** `dod_bot_pkg/quests.py::_extract_item_reward_names()`; called by `_log_quest_reward_items()` and ultimately by `_complete_quest()` around lines 3307–3317. Re-fetch the function to capture its exact current line span before implementation.
+- **Observed behavior:** The parser splits reward text on commas and the word `and`, then accepts most remaining fragments of length at least three after a small exclusion filter. It is not a grammar for the game's reward syntax and does not require a recognized item-introduction phrase or item-specific evidence.
+- **Root cause:** Generic punctuation/conjunction splitting is being used as semantic entity extraction. The parser lacks typed reward components and does not preserve ambiguous fragments as unresolved evidence.
+- **Failure chain:** reward prose → fragments → false item names → `log_item_encounter()` → catalogue rows/identify jobs/possible keep-item or loadout reevaluation side effects.
+- **Required repair:** parse into a typed result: `xp`, `glory`, `quest_points`, `gold`, `item_candidates`, `unparsed_fragments`. Recognize item clauses only through validated server wording or explicit structured patterns. Preserve the full original string and token offsets. Never split compound names on a bare conjunction unless the surrounding grammar proves it separates reward clauses. Unknown fragments remain unresolved and do not create catalogue entries.
+- **Acceptance criteria:** no item candidate is emitted from prose-only text; a compound item name remains intact; mixed reward text yields correct numeric fields and only explicitly introduced item candidates; malformed text remains available for review without side effects.
+- **Regression tests:** compound names with “and”; commas inside names; descriptive prose; currency and numeric clauses; singular/plural item wording; articles and flags; empty strings; malformed/unknown reward formats; multiple item rewards; unrelated sentence containing an `and`.
+- **Verification:** source-inspected only; no tests run; actual broadcast grammar not confirmed against live transcripts.
+- **Cartobot (3):** no quest reward text parser equivalent.
+- **Dependencies / links:** REC-040, REC-043.
+
+## REC-042 — Location arrival can mark a quest completed without authoritative completion evidence
+
+- **Severity / class:** HIGH; quest lifecycle correctness.
+- **Status:** PRESENT in source; whether particular location-only quests auto-complete is UNVERIFIED game behavior.
+- **Source snapshot:** `work/cartobot-fast-track-2027-01-01`; `quests.py` SHA `21dad104e2b74157998e108463c84e5aeb747ae1`.
+- **Exact anchor:** `dod_bot_pkg/quests.py` visit-location handler around lines 4555–4580. When `arrived` is true and there is no pending turn-in, it sets `rew = quest.get("rewards_text") or "location_visited"`, calls `_complete_quest(quest, rewards_text=rew)`, and returns `completed=True`.
+- **Observed behavior:** Destination match alone is sufficient in this branch. Stored quest assignment reward text can be passed to completion as though it were completion reward evidence.
+- **Root cause:** Objective-step completion and overall quest completion are conflated for location-only quests; the branch has no explicit authoritative completion predicate.
+- **Failure chain:** mapper/room identity matches destination → visit objective marked successful → `_complete_quest()` writes completed status and history → expected rewards may be extracted and reported as realized (REC-043) → future planner no longer works the quest and learning metrics count a potentially unconfirmed completion.
+- **Required repair:** represent objective completion independently (`objective_done`) from quest completion (`quest_completed`). Require one of: (a) verified server completion announcement/response; (b) validated, narrowly scoped auto-completion rule backed by captured real server output; or (c) explicit questmaster/turn-in confirmation. Store destination-arrival evidence separately. A generic `location_visited` string must not be treated as reward evidence. If live semantics are unknown, hold the quest in `awaiting_completion_verification` rather than guessing.
+- **Acceptance criteria:** arriving at a destination marks only the objective done unless an authoritative completion rule applies; the quest remains active/awaiting verification; no reward values are credited from assignment text; confirmed auto-completing quests still complete through a fixture-backed rule.
+- **Regression tests:** destination reached without completion response; destination reached with verified auto-completion transcript; pending turn-in; stale room identity; destination alias collision; delayed completion announcement; room sync uncertainty; no reward text; assignment reward text present but no completion event.
+- **Verification:** static source evidence; no live quest behavior verified; no tests run.
+- **Cartobot (3):** no quest lifecycle equivalent.
+- **Dependencies / links:** REC-043, prior turn-in lifecycle audit, announcement matching audit, REC-015 mapper destination confirmation.
+
+## REC-043 — Expected reward values can be persisted as realized completion rewards
+
+- **Severity / class:** HIGH; progression metrics and reward-history integrity.
+- **Status:** PRESENT in source.
+- **Source snapshot:** `work/cartobot-fast-track-2027-01-01`; `quests.py` SHA `21dad104e2b74157998e108463c84e5aeb747ae1`; `db.py` SHA `514f0b9e89ec5066079beefc85b4627c4f10242e`.
+- **Exact anchors:** `quests.py::_record_quest_completion()` lines 1311–1344 routes reward text to `LearningEngine.record_quest_completion()` or parses it through `LearningEngine.parse_reward_values()` and `db.record_quest_completion_reward()`. `_complete_quest()` lines 3221–3239 extracts numeric values from `rewards_text`; lines 3307–3317 record those values. The location branch around 4570 can supply stored assignment reward text. The exact `LearningEngine.get_quest_metrics()` and DB table lines must be revalidated before implementation.
+- **Observed behavior:** `_complete_quest()` derives XP/glory/QP/gold from the supplied text when explicit numeric arguments are absent. Some completion paths pass `_extract_reward_from_text(response, quest.get("rewards_text"))`, and the visit-location branch passes `quest.rewards_text` directly. `_record_quest_completion()` then stores parsed numeric reward values. The learning metrics aggregate completion-log values, so expected amounts can become observed totals.
+- **Root cause:** one `rewards_text` field is overloaded for assignment expectations, completion response text, and actual reward evidence. No field-level provenance or confidence gate separates those meanings.
+- **Failure chain:** assignment stores expected rewards → completion path lacks explicit reward output → fallback uses assignment text → numeric parser extracts expected values → completion log records them → quest metrics aggregate them → planner may compare quest/hunt efficiency using fabricated realized rewards.
+- **Required repair:** split `expected_rewards_text/expected_reward_values` from `observed_rewards_text/observed_reward_values`; include source/provenance and confidence. Only authoritative completion output, verified character-state delta, or explicitly validated server reward event may populate realized metrics. Missing values stay `NULL`/unknown, not zero and not expected values. Delayed messages should update the same completion record by durable completion identity. Do not locally credit XP or gold from announcements; server character state is authoritative. Glory needs separate idempotent reconciliation and historical logging.
+- **Acceptance criteria:** expected rewards remain visible for planning but never affect realized metrics; partial observed rewards update only observed fields; delayed reward evidence reconciles without duplicate completion; unknown values are excluded from arithmetic or reported as unknown; metrics show provenance and sample completeness.
+- **Regression tests:** expected values only; observed values only; expected plus conflicting observed values; partial reward response; delayed response; duplicate announcement; no numeric reward; `NULL` values in averages; location completion with stored reward text; already-completed record receiving richer later evidence; no duplicate glory credit.
+- **Verification:** source-inspected only; no tests run; no live reward messages or character-state deltas verified.
+- **Cartobot (3):** no quest accounting equivalent.
+- **Dependencies / links:** REC-040–REC-042; prior reward-accounting audit concerning non-atomic writes, missing glory history/backfill, and duplicate completion logs; announcement matching audit.
+
+## REC-044 — Identify/equipment workflows need an explicit owned-item precondition, not catalogue existence
+
+- **Severity / class:** MEDIUM-HIGH; inventory correctness and avoidable command/resource use.
+- **Status:** PARTIAL / NEEDS CALLER-COMPLETE VERIFICATION. The current reward path can enqueue identify for an unconfirmed reward candidate (REC-040); the generic identify/equip APIs do not themselves establish ownership. Existing important callers sometimes provide their own pickup/purchase gate, so do not claim every caller is unsafe.
+- **Source snapshot:** `work/cartobot-fast-track-2027-01-01`; `catalogue.py` SHA `5307fd2b0864ce154a7bb380da9cd1ee725632f7`; `equipment.py` SHA `c0be904216a4d7f8f35939b68f6eb2ecb39361f9`; `db.py` SHA `514f0b9e89ec5066079beefc85b4627c4f10242e`.
+- **Exact anchors:** `catalogue.py::log_item_encounter()` lines 354–432 enqueues identify work at 427–430 for any not-yet-identified catalogue item. `db.py::set_inventory_snapshot()` / `get_inventory_snapshot()` lines 6178–6201 stores a separate name/keyword snapshot without item keys, counts, freshness timestamp, or source metadata. `equipment.py::equip_if_upgrade()` begins at line 1593 and evaluates the supplied item through `score_item()`; the method itself has no explicit fresh-inventory membership preflight before scoring/issuing equip operations. Known orchestrator callers at lines 993–1000 and 1913–1920 include `picked_up`/`bought` gates; corpse-loot caller in `equipment.py` around 3986–3991 follows a successful get/identify flow. Those caller gates are useful but do not protect future/new callers or identify queue entries created by REC-040.
+- **Observed behavior:** catalogue records and inventory snapshots are separate concepts. The inventory snapshot retains only name and keyword. The generic equip method accepts an item key or dict and checks identification/usability/slot, not whether the exact item is currently owned. Current selected callers gate equip after pickup/purchase, but the identify queue can still be populated by a reward announcement without possession proof.
+- **Root cause:** item knowledge, item ownership, and item-instance state are not represented as distinct typed records. Ownership preconditions are distributed across callers rather than enforced at the action boundary. Inventory snapshots lack timestamp, character binding at item level, item key, and reliable multiplicity.
+- **Failure chain:** non-owned reward candidate → identify queue → identify worker targets candidate; if item absent, commands can fail or waste resources. A future caller that passes a catalogue item directly to `equip_if_upgrade()` could attempt to equip something not owned. Name-only inventory snapshots also make duplicate copies and stale ownership difficult to reconcile.
+- **Required repair:** define one `OwnedItemEvidence` resolver backed by a fresh, character-scoped inventory snapshot and/or authoritative acquisition event. Make identify/equip actions require an ownership proof token or explicit source-specific evidence (successful pickup, purchase, or server grant). At the action boundary, revalidate ownership and freshness immediately before issuing commands. Queue entries should carry reason and ownership state; reward-announced candidates must not enter the actionable identify queue until acquired. Preserve duplicate counts and item identity where available. If the MUD only exposes names, model count + normalized name + keyword + snapshot timestamp, and mark instance identity as unavailable rather than inventing one.
+- **Acceptance criteria:** unowned catalogue item cannot be identified/equipped by autonomous workflow; owned item can be processed after fresh inventory sync; stale inventory causes a safe refresh/block rather than assuming ownership; duplicate copies preserve counts; character switching cannot leak ownership; current caller-level pickup/purchase gates continue to work.
+- **Regression tests:** catalogue-only item; quest-announced item absent from inventory; stale snapshot; fresh snapshot with one copy; two identical copies; item removed after snapshot; purchase confirmation followed by inventory lag; pickup confirmation followed by failed get; reconnect with old snapshot; direct `equip_if_upgrade()` invocation with non-owned key; character isolation.
+- **Verification:** static source inspection only; no tests run. Current caller audit was partial, not exhaustive; mark this finding PARTIAL until all call sites and identify-queue consumers are enumerated.
+- **Cartobot (3):** its corpse retrieval loop is evidence of pickup-oriented processing but no direct quest reward lifecycle equivalent.
+- **Dependencies / links:** REC-006, REC-033, REC-035, REC-038, REC-039, REC-040, REC-041. Must be coordinated with inventory freshness and duplicate-item fixes.
+
+## REC-004–REC-039 — Detail backfill status
+
+The compact table above is an index, not a complete Hydrogen implementation specification. Detailed notes retained in the prior conversation summary include affected modules/functions, root causes, and test scenarios for many of these IDs. The following must still be completed before the ledger can be called a fully self-contained implementation handoff:
+
+- **REC-004–REC-029:** backfill individual exact source anchors, commit hashes, current status, recovery-state transition diagrams, and cross-links; revalidate against the current feature branch because some changes may have occurred after the original observations.
+- **REC-030–REC-039:** backfill exact source anchors and separate the confirmed defect from the Cartobot comparison. Specifically test the current multipass threshold and orchestrator call condition together, and preserve the correction that `loot_corpse_multipass()` exists.
+- For every ID, add Hydrogen disposition, implementation commit, test command/output, and live-verification blocker as work progresses. These fields remain OPEN until actually supplied.
+
+Do not describe the ledger as complete until these backfills and the older master crosswalk are done.
