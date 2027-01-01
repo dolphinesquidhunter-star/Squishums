@@ -17,6 +17,10 @@ on:
       - "tests/test_bosses.py"
       - ".github/workflows/cartobot-behavior-bridge-tests.yml"
 
+concurrency:
+  group: cartobot-behavior-bridge-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   targeted-regressions:
     runs-on: ubuntu-latest
