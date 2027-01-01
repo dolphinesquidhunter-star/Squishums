@@ -1104,6 +1104,8 @@ class HuntingManager:
                     int(by_mob[mob].get("best_xp") or 0),
                     int(item.get("best_xp") or item.get("xp") or 0),
                 )
+                if item.get("best_paid_ts") is not None:
+                    by_mob[mob]["best_paid_ts"] = item.get("best_paid_ts")
                 if item.get("ts") is not None:
                     by_mob[mob]["ts"] = item.get("ts")
             else:
@@ -1112,6 +1114,7 @@ class HuntingManager:
                     "count": min(50, cnt),
                     "xp": item.get("xp"),
                     "best_xp": max(0, int(item.get("best_xp") or item.get("xp") or 0)),
+                    "best_paid_ts": item.get("best_paid_ts"),
                     "ts": item.get("ts"),
                 }
                 by_mob[mob] = entry
@@ -1171,6 +1174,8 @@ class HuntingManager:
                     int(entry.get("best_xp") or 0),
                     int(xp_gained or 0),
                 )
+                if xp_gained is not None and int(xp_gained) >= 3000:
+                    entry["best_paid_ts"] = now_u
                 entry["ts"] = now_u
                 matched = entry
                 break
@@ -1181,6 +1186,7 @@ class HuntingManager:
                 "count": 1,
                 "xp": xp_gained,
                 "best_xp": max(0, int(xp_gained or 0)),
+                "best_paid_ts": now_u if xp_gained is not None and int(xp_gained) >= 3000 else None,
                 "ts": now_u,
             }
             ring.append(matched)
@@ -1208,7 +1214,7 @@ class HuntingManager:
                 0,
                 int(entry.get("best_xp") or entry.get("xp") or 0),
             )
-            ts = float(entry.get("ts") or 0.0)
+            ts = float(entry.get("best_paid_ts") or entry.get("ts") or 0.0)
             count = max(0, int(entry.get("count") or 0))
             if best_xp < 3000 or count < 9 or ts <= 0 or now - ts > 86400:
                 continue
