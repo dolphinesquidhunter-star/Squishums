@@ -91,7 +91,9 @@ class TestWorldMapper(unittest.TestCase):
         self.assertEqual(reason, "one_way_without_verified_escape")
 
         # A known recall skill does not excuse missing health telemetry.
-        self.db.update_character_vitals(class_name="Cleric", hp_cur=100, hp_max=None)
+        self.db.update_character_vitals(class_name="Cleric", hp_cur=100)
+        self.db.conn.execute("UPDATE character_state SET hp_max = NULL WHERE id = 1")
+        self.db.conn.commit()
         self.db.upsert_skill("Cleric", "Spell", 1, "word of recall", 100)
         self.db.upsert_character_skill(
             char_name="Test", class_name="Cleric", skill_type="Spell",
