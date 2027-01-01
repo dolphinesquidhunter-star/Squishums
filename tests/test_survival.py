@@ -188,7 +188,7 @@ class TestSurvivalPlanner(unittest.TestCase):
         )
         self.db.conn.execute(
             "UPDATE rooms SET mobs_seen_json = ? WHERE room_key = ?",
-            (json.dumps(["A fruit seller is standing here."]), room_key),
+            (json.dumps(["A customer is standing here.", "A fruit seller is standing here."]), room_key),
         )
         self.db.conn.commit()
 
@@ -202,6 +202,7 @@ class TestSurvivalPlanner(unittest.TestCase):
         catalogue = CatalogueManager(self.db, gate, planner, clock=self.clock)
         discovered = asyncio.run(catalogue.probe_current_room_shop())
         self.assertTrue(discovered["found"])
+        self.assertEqual(discovered["shopkeeper"].lower(), "fruit seller")
 
         offers = planner._local_affordable_food_offers(room_key)
         self.assertEqual(len(offers), 1)
