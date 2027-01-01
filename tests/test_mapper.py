@@ -185,7 +185,12 @@ class TestWorldMapper(unittest.TestCase):
         mapper.current_room_key = start
         mapper.find_escape_path = lambda _start: [("east", middle), ("east", safe)]
 
-        async def fake_step_move(direction: str, expected_to_key: str | None = None):
+        async def fake_step_move(
+            direction: str,
+            expected_to_key: str | None = None,
+            *,
+            allow_one_way_escape: bool = False,
+        ):
             mapper.current_room_key = expected_to_key
             room = self.db.get_room(expected_to_key)
             self.db.update_character_vitals(
