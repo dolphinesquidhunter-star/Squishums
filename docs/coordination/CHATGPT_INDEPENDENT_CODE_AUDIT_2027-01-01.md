@@ -114,3 +114,23 @@ Do not start overlapping edits until Claude COORD-002 is reconciled and the proj
 
 ## 6. Disposition
 This report is a static, pinned-main code audit. It identifies confirmed code paths and test gaps, not a claim that any defect has been reproduced live. No production changes or live commands were made. Claude should independently challenge the findings; Hydrogen should implement only the approved subset after reconciliation.
+
+## AUD-009 — correction after complete authoritative help-corpus review
+### Game-side source of truth
+The complete 822-topic help sweep was read from Library file `egg (1).txt` (17,082 lines; explicit completion marker `ALL 822 HELP FILES COMPLETED` at line 17081). The `HELP PRACTICE` entry at request 580/822 says bare `PRACTICE` reports current skill/spell proficiency and **can be checked anywhere**. `PRACTICE <skill>` is the spending operation and requires a guild master. `PRACTICE SHOW` supports category-specific listings. `HELP SKILLS` directs players to `practice` for current learned abilities and `SLIST` for class unlocks. A captured runtime log shows explicit `You have 3 practice sessions left.` and `You have 0 practice sessions left.` lines.
+Therefore, there is no game-mechanics justification for treating the practice-session balance as inherently unknown. `None` is a bot synchronization/freshness failure, not a game state.
+### Refined code defect
+- `skills.py` blob `1addbdfc030bc077ce6e703172e6f11411ec5a4d`: bare-practice parsing exists, but `sync_practice_status()` accepts parsed skill rows without requiring a parsed session count. `train_unlocked_skills()` catches a failed bare-practice query and continues; `None` does not stop its practice-spending loop.
+- `planner.py` blob `1cc546156ef8862fe89ad826c144d306cd4804d1`: explicitly allows training when `practice_points is None`.
+- `brain.py` blob `2c2c9b78b07a153dca026ebb3b55f10333a71f9a`: startup/reconnect call sync, but startup ignores the result; no hard gate ensures the count was actually refreshed.
+- `skills.py` level-up handling deliberately writes practice points to NULL when the old value is zero/falsey, then calls training, instead of first requiring an authoritative post-level-up bare-practice result.
+- `tests/test_skills.py` blob `7970a1b8ad4b63cbc27fff35aaece081a24d36ce` covers successful count refresh and a happy-path level-up; it lacks negative tests proving incomplete/failed sync prevents every spend command.
+### Required acceptance behavior
+1. Bare `practice` must be queried at startup, reconnect, immediately after level-up and before each practice batch; it is not trainer-gated.
+2. Sync is valid only when the exact current character/class response includes an explicit parsed practice-session count. Parsed skill rows alone are not sufficient.
+3. Query failure, timeout, partial output or missing count must block training and trigger a safe refresh/retry. It must not schedule travel to a trainer merely to inspect points.
+4. Planner may schedule spending only for a fresh, authoritative balance greater than zero. Zero means stop spending; NULL/stale means synchronize, never permission to spend.
+5. Refresh the authoritative count after each spending command/batch before sending another spend command.
+6. Level-up must not set the balance to NULL and proceed. Query and persist the server-reported count first.
+7. Add regressions for positive/zero counts, anywhere query, missing count with skill rows, truncation, transport failure, reconnect failure, level-up, and `None` -> zero spend commands.
+**Status:** AUD-009 remains High; description corrected from generic unknown-balance permission to a precise sync-completeness/fail-open defect. No implementation or tests were performed in this audit update.
