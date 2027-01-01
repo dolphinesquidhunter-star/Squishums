@@ -409,22 +409,24 @@ class TestCombatEngine(unittest.TestCase):
         engine = CombatEngine(self.db, gate, surv, clock=self.clock)
         engine._ensure_fight("a bog rat", "rat")
 
-        # Explicitly set hp_max to None/0 while hp_cur=15 (would be <35% if 100 were assumed)
+        # Unknown maximum HP is not healthy: fail closed and request an emergency flee.
         self.db.conn.execute(
             "UPDATE character_state SET hp_cur = 15, hp_max = NULL WHERE id = 1"
         )
         self.db.conn.commit()
         flee_none, reason_none = engine.should_flee()
-        self.assertFalse(flee_none)
-        self.assertIsNone(reason_none)
+        self.assertTrue(flee_none)
+        self.assertEqual(reason_none, "hp_telemetry_unknown")
 
         self.db.conn.execute(
             "UPDATE character_state SET hp_cur = 15, hp_max = 0 WHERE id = 1"
         )
         self.db.conn.commit()
         flee_zero, reason_zero = engine.should_flee()
-        self.assertFalse(flee_zero)
-        self.assertIsNone(reason_zero)
+        self.assertTrue(flee_zero)
+        self.assertEqual(reason_zero, "hp_telemetry_unknown")
+        self.assertEqual(engine.current_hp_pct(), 0.0)
+        self.assertEqual(engine.current_resource_pct(), 0.0)
 
         # With verified hp_max=100, low HP (15/100 < 35%) MUST flee as before
         self.db.conn.execute(
