@@ -1,0 +1,309 @@
+# Squishums Master Coordination Record
+**Project:** Dawn of Demise autonomous player bot  
+**Repository:** `dolphinesquidhunter-star/Squishums`  
+**Created:** 2027-01-01  
+**Status:** Active coordination baseline — not a production acceptance or release approval  
+**Owner / decision authority:** Project director (user)  
+**Coordinator:** ChatGPT  
+**Primary implementation engineer:** Hydrogen  
+**Independent auditor:** Claude
+
+> This document is the shared source of truth for objectives, ownership, current focus, findings, evidence quality, decisions, and acceptance. It is deliberately conservative: a report is not proof, an offline test is not live gameplay, and a proposed repair is not a completed repair.
+
+## 1. North-star objective
+
+Build the existing Squishums bot into a genuinely autonomous Dawn of Demise player that can:
+1. Start from a legitimate Level 1 character and independently orient, explore, map, survive, identify safe targets, and fight.
+2. Use class-legal spells and skills according to the actual game help and that character's SLIST, including unlocks, costs, targets, proficiency, MinPos, and combat restrictions.
+3. Navigate, recover, loot, heal, rest, eat, drink, buy, sell, repair, train, equip, bank, complete quests, and recover safely from death or disconnection.
+4. Progress reliably from Level 1 to Level 100.
+5. Complete remort under the server's actual rules, then progress the second class to Level 100 while retaining/restoring legal skills and equipment.
+6. Prove each milestone with authoritative server evidence and reproducible artifacts.
+
+**Ultimate acceptance:** independently verified Level 1 → Level 100 → successful remort → Class 2 Level 100. Imported knowledge, database row counts, simulations, replay tests, command dispatch, CI green status, and written reports are supporting evidence only; none independently proves this objective.
+
+**Immediate engineering milestone:** one autonomous kill confirmed by the game server, followed by independently verified XP gain and a verified level-up. Do not skip this to pursue late-game optimizations or documentation polish.
+
+## 2. Operating model and decision rights
+
+| Role | Responsibility | Limits |
+|---|---|---|
+| Project director (user) | Sets priorities, resolves trade-offs, authorizes production changes, merges, live sessions, and release decisions | Final project authority |
+| Claude | Independent, evidence-led read-only audit; challenges implementation and reports | No production edits unless explicitly authorized |
+| Hydrogen | Primary implementation engineer; approved repairs, integrations, tests, isolated branches/DBs | No self-certification; no unapproved production/live changes |
+| ChatGPT | Architecture, coordination, reconciliation, cross-review, acceptance evaluation, defect register, suitable independent verification | Does not claim evidence it has not inspected; no unapproved production changes |
+
+**One owner per task.** Do not have agents edit the same files or DB concurrently. Read-only review can proceed in parallel when scopes are explicit. Before implementation, reconcile overlapping findings and nominate one implementer.
+
+**No self-acceptance.** The author may submit evidence and respond to challenges, but a different reviewer must assess it. ChatGPT maintains the integrated view; the user makes approval decisions.
+
+## 3. Shared report and review protocol
+
+1. **Pin the subject:** every report states repository, branch, exact commit SHA, date, scope, files/data inspected, and exclusions.
+2. **Submit a separate report:** each AI writes its own report file or PR; do not overwrite another agent's findings. Keep submitted reports immutable except through dated amendments.
+3. **Cite evidence:** exact path and line/function, DB table/key/record, source document/topic, test command/result, log excerpt, or live artifact. Label evidence as `CODE-INSPECTED`, `SOURCE-DOCUMENTED`, `OFFLINE-TESTED`, `REPLAYED`, `LIVE-OBSERVED`, `USER-CONFIRMED`, or `INFERRED/UNVERIFIED`.
+4. **Cross-review:** another agent checks factual accuracy, completeness, reproduction, assumptions, severity, and proposed fix. Record agreement, disagreement, and unresolved questions explicitly.
+5. **Reconcile:** ChatGPT updates stable issue IDs and the master status, preserving history. Do not silently reset counts or rename existing INT/T identifiers.
+6. **Approve:** the user authorizes implementation or live testing where required.
+7. **Implement:** one designated owner works on an isolated feature branch and scratch DB, adds regression tests, and reports exact commit SHA.
+8. **Verify independently:** another agent reviews the diff and tests. Live claims require server evidence.
+9. **Accept or reject:** only after the evidence meets the stated acceptance criterion. Record rejected, partial, blocked, and not-yet-tested states honestly.
+
+### Evidence standard
+
+- **Proposed** = idea only.
+- **Reported** = an agent says it is so; not independently confirmed.
+- **Code-inspected** = relevant implementation was read at a pinned commit.
+- **Offline-tested** = test passed in an offline environment.
+- **Live-observed** = authoritative game response captured with timestamp and character/session context.
+- **Accepted** = independent review confirms the criterion and evidence.
+
+For an action, record intent, command, pre-state, raw server response, post-state, and verifier. Unknown outcome is not success. Generic `ok`, command dispatch, or a planner transition is not proof of a game action.
+
+## 4. Current project snapshot (as of 2027-01-01)
+
+The following is the latest consolidated information available in the coordination conversation. Unless explicitly marked otherwise, it is **reported and awaiting independent repository/runtime verification**.
+
+### Repository and integration state (COORD-001 report)
+- Earlier baseline cited: main `74d96ed1e635bf4b39f2e374db676f9161e543fb` (2026-12-27).
+- Main HEAD reported on 2026-12-31: `4fc37f0c5fec` (short SHA; 439 blobs, 33 commits ahead of the earlier baseline).
+- A non-Git workspace snapshot reportedly contained 16 local modifications and 3 runtime artifacts; it was not a Git checkout. Six modified production modules were reported: `brain.py`, `ladder.py`, `parser.py`, `quests.py`, `supplies.py`, `survival.py`; three test files and seven docs/knowledge files were also modified.
+- Claude PR #67 (`claude/audit-repairs`) was reported open against `dawn-of-demise-world-knowledge`, not integrated into main. It reportedly includes startup/bootstrap, redundancy-family, login takeover, and serialized live-workflow repairs. Verify current PR/branch state before relying on this snapshot.
+- Several diagnostics branches and LIVE-001–LIVE-024 findings were reported as unmerged. No merge is authorized by this record.
+- This coordination record is being prepared on a dedicated coordination branch; it does not authorize production changes or merging.
+
+### Database and runtime state (COORD-001 report)
+- `dod_master.db` reportedly passed SQLite quick_check and had no foreign-key violations; approximately 32.8 MB.
+- Knowledge data reportedly populated: help topics/manifests (~816), help archive (~815), skills (~1,394 across 13 classes), items (~641 core / ~737 Cartobot snapshot), areas (~155 core / 46 Cartobot snapshot), rooms (~2,587 Cartobot), exits (~6,524), mobs (~888), quests (~70), and multiple knowledge/claim/search tables.
+- Runtime tables reportedly empty: `rooms`, `raw_logs`, `command_log`, `quests`, `quest_announcements`, `room_spawns`, `shop_offers`, `deaths`, and `killtrack`.
+- One `character_state` row for Loriska reportedly existed without actual class/level/HP/room/XP state. This is initialization, not proof of a live character session.
+- No authenticated local Mudlet bridge listener at `127.0.0.1:4765` and no `dod_local_credentials.json` were reported in the inspected workspace. The server was reportedly TCP reachable and a passive banner was captured, but no commands were sent in that passive capture.
+- Historical logs and transcript replays are not live gameplay. A cited replay set of 7/7 reportedly had `commands_issued=0`.
+
+### Test state (COORD-001 and Hydrogen Interim Engineering Report)
+- Python compileall reportedly passed.
+- Isolated Python test batches reportedly passed 580/580 across 89 test files. Hydrogen separately reported clean reruns of 301 tests (first 40 plus knowledge fixes), 314 tests (first 44), and 280 tests (remaining 45), with no reproduction of the earlier cross-file failure.
+- An earlier cross-file run reportedly showed 6 failures and 29 errors. Hydrogen attributes this to a shared temporary sandbox being deleted after a gRPC timeout while another test process was using it. Plausible, but the exact causal explanation remains **not independently proven**.
+- Replay simulator reportedly passed 12/12 scenarios and 50 checks; this is synthetic/replay validation, not live gameplay.
+- TypeScript tests reportedly passed 13/13; TypeScript compile and Vite build reportedly passed.
+- Stage 0 preflight reportedly failed 4 of 6 checks: no pre-Stage1 DB backup, incomplete `character_state` fields, zero raw logs, and missing/unknown kill-switch state/command log. This remains a blocker for safe live progression until rerun and passed in an isolated scratch environment.
+
+## 5. Initial reports and current findings
+
+### 5.1 Hydrogen — COORD-001 Project State Reconciliation
+**Status:** Report delivered; ChatGPT reviewed its contents, independent Claude verification pending.  
+**Scope:** repo/workspace/branch/PR inventory, test results, DB state, bridge/runtime availability, T-01–T-32 roadmap.  
+**Main conclusions reported:**
+- The repository has materially advanced since the earlier baseline, but local workspace changes, branches, and PRs are not all integrated.
+- Knowledge tables are substantially populated, while runtime evidence tables are empty.
+- Offline test coverage is broad, but Stage 0 preflight and authenticated live progression remain blocked.
+- T-22 was reported fixed; T-11, T-15, T-19, and T-30 partial; 25 other roadmap items open; T-31 and T-32 blocked. These are Hydrogen's classifications, not yet independently accepted.
+
+**Key open technical items reported (preserve original T IDs):**
+- T-01: incomplete KV key scoping/persistence.
+- T-02: fail-open/unsafe unknown-vitals and area readiness behavior; mapper level bypass.
+- T-03: Create Spring legality/resource checks and no-heal-reserve handling.
+- T-04: potion-round helper has no callers.
+- T-05–08: traps, hallucination/desync, docking vs arrival, room identity/verification edges.
+- T-09: unified adjacency includes incomplete/conflicting exits.
+- T-10: unconditional success expression and hunt/hunting key mismatch.
+- T-11: shop/gear guards and false-positive gear-run handling remain partial.
+- T-12–14: blind move/travel dicts, recall verification, potion stomach gate, generic `ok` treated as success.
+- T-15: repair state/readback partial.
+- T-16: XP taper helper has no callers.
+- T-17–18: remort eligibility and equipment restoration/confirmation.
+- T-19: class penalty/snapshot handling partial.
+- T-20–21: Cartobot importer and hardcoded/missing web-map passages/spawn data.
+- T-22: world-intelligence canonical write path reported fixed.
+- T-23–27: advisories/mob intelligence not reliably affecting route/hunt/planner; missing defaults and dropped priorities.
+- T-28–29: map rendering escaping and hardcoded path/simulation limitations.
+- T-30: documentation/report traceability partial.
+- T-31: Stage 0 preflight blocked.
+- T-32: live progression and unresolved mechanics blocked.
+
+**Important caveat:** T-01–T-32 classifications must be checked against the current main commit and Claude's independent findings before repairs are assigned. Do not treat the roadmap summary as current truth without pinning the inspected SHA.
+
+### 5.2 Hydrogen — Interim Engineering Report (INT-01–INT-12)
+**Status:** Report delivered; ChatGPT reviewed; Claude cross-review pending.  
+**CI/live workflow findings reported:**
+- Baseline workflow run 53083281003 reportedly authenticated Testi at Level 2, obtained a gleaming mace at Gurg's Smithy, and moved to #1605 (SE Outer Courtyard), but recorded zero verified kills, XP, or level-ups. The reported mace acquisition lacks complete purchase proof (coin debit + inventory confirmation), so do not count it as an accepted purchase.
+- Runs 53084326457, 53084013007, and 53084884141 failed at their progression steps; runner logs/artifacts could not be inspected because API access returned 403/401.
+- Offline run 53085048045 passed web-workbench but failed Python full-suite step; offline only.
+- Hydrogen's current evidence review found no verified server kill, XP gain, or level-up beyond the Level 2 baseline.
+
+**Concrete findings reported:**
+- **INT-06 / T-02 — HIGH/CRITICAL safety:** damaged Level 1 character with no known healing reserve can receive `continue=False` / `restock_heals`, but planner fall-through can still move into training/hunting when restock is impossible. The `no_heal_reserve` condition is not treated as a vital deficit.
+- **INT-07 / T-03 — HIGH:** unknown practice points or no mapped trainer can schedule training, then fail with `trainer_not_found` and incur a long backoff.
+- **INT-08 / T-10/T-11 — CRITICAL correctness:** orchestrator expression `bool(after_prog.get("progressed")) or True` marks a step successful unless a separate failure flag is set, even when no progress occurred.
+- **INT-09 / T-09 — HIGH:** unified adjacency reportedly does not filter incomplete/conflicting exits.
+- **INT-10 — HIGH progression:** area-wide average/minimum readiness can reject an entire area even when safe low-level mobs exist in specific rooms; per-room safe-candidate selection may be needed.
+- **INT-11 — MEDIUM:** level-up score refresh appears startup-only; regex level updates may not force a fresh authoritative score.
+- **INT-04 — LOW/MEDIUM hygiene:** a test mutates `PYTHONPATH` directly; no actual failure demonstrated.
+- **INT-05:** startup/login issues overlap Claude PR #67; defer overlapping implementation until Claude review.
+- **INT-03:** clean isolated test reruns passed; sandbox-deletion explanation is not yet independently proven.
+- Additional potential overhead: post-travel mob inspection of the first mob before planning; assess with evidence, do not assume it is harmful.
+
+**ChatGPT triage:** prioritize INT-06 and INT-08 first because of safety and false-success risk; then INT-07, INT-10, INT-09, INT-11, and INT-04. This is a proposed order, not implementation authorization. Avoid parallel changes that overlap Claude PR #67 or the T-register items until COORD-002 reconciliation.
+
+### 5.3 Hydrogen — COORD-003 Gameplay Acceptance & Proof Plan
+**Status:** Plan delivered; ChatGPT reviewed as a useful working specification; not proof of gameplay and not a live test.  
+**Scope:** 18 lifecycle stages, checkpoints at Levels 10/25/50/75/80/90/100, remort, Class 2 Level 100, action evidence rules, safety preflight, initial live protocol, metrics, instrumentation gaps.
+**Accepted principles:**
+- Verify every action using authoritative game response and before/after state.
+- Keep unknown outcomes from being counted as success.
+- Use isolated Testi/scratch DB, backups, kill switch, paced commands, immutable raw logs, and explicit stop conditions for any authorized live test.
+- Distinguish offline, replay, synthetic, and live evidence.
+**Corrections already made to the plan:**
+- A universal requirement of six worn slots at Level 10 was withdrawn; equipment legality/utility matters, not a simplistic slot count.
+- Late-game layered equipment/enchantment is not an immediate milestone.
+- Safety and progression thresholds are proposed policy until empirically validated.
+- Stage 0 failure must be resolved before a live progression run.
+- No live test was actually performed as part of COORD-003.
+
+### 5.4 Claude — COORD-002 independent verification
+**Status: PENDING — no Claude report has been received in the information available when this document was created.**  
+Claude was assigned read-only verification of COORD-001, including repo/branches/PRs, workspace changes, PR #67 integration status, T-01–T-32, deep dives into T-02/T-03/T-09/T-10/T-14/T-17/T-18/T-19/T-27, test-order pollution, Cartobot (3) behavioral comparison, live progression evidence, branch overlap/integration risks, and prioritized remediation. Required A–I deliverables were requested.
+**Rule:** do not invent Claude findings or mark its audit complete. When delivered, append the report's actual conclusions, evidence, disagreements, and disposition here or link the separately committed report. Preserve Claude's exact issue IDs and commit SHA.
+
+### 5.5 Hydrogen — mechanics and knowledge-integrity audit
+**Status: ASSIGNMENT PREPARED; delivery not confirmed.**  
+The proposed read-only assignment covers all available help topics/captured help/hlist, all 13 class SLISTs, logs, and knowledge DB records; source-to-DB completeness; mechanics provenance; knowledge-to-code-to-command traceability; Cartobot (3) comparison; and Level 1–20 blockers first, with midgame/later-game findings separated. It must not build a new subsystem or duplicate Claude's code audit.
+**Do not treat this as a delivered report until Hydrogen's actual output is received.**
+
+### 5.6 ChatGPT — initial integration review
+**Status:** Initial synthesis completed from the reports and context available; independent source-code inspection of all cited lines is still outstanding.
+- The highest-risk immediate defects are the healing-gate fall-through (INT-06/T-02) and false-success accounting (INT-08/T-10/T-11).
+- Premature training (INT-07), starter-zone selection (INT-10), and unsafe graph adjacency (INT-09) plausibly prevent reliable early progression.
+- The reported knowledge DB population does not establish that the runtime can retrieve and apply the information; the knowledge-to-action chain remains a major audit target.
+- The live evidence currently available in these reports does not establish a verified kill, XP gain, or level-up beyond the Level 2 baseline.
+- The earlier 6-failure/29-error cross-file test result should not be labelled a product defect until reproduced in a clean, isolated, single-process run; the reported cleanup race is plausible but not proven.
+- PR #67 and diagnostic branches must be checked for current state and overlapping fixes before assigning code changes.
+- The first real gameplay proof remains the first autonomous kill, XP verification, and level-up—not a larger report or another simulation.
+
+## 6. Current focus — work in this order
+
+### FOCUS-1: Establish a trustworthy shared baseline
+- Receive Claude COORD-002 and reconcile it with Hydrogen COORD-001/INT findings.
+- Pin current main SHA, active branch/PR heads, workspace changes, and which fixes are actually integrated.
+- Resolve whether PR #67 and diagnostic branches overlap or conflict; do not merge without user authorization.
+- Keep a single stable master register; preserve T-01–T-32 and INT-01–INT-12.
+
+### FOCUS-2: Complete the mechanics/knowledge integrity audit
+- Confirm whether Hydrogen received and is executing the mechanics audit assignment.
+- Inventory source help topics, captured help, hlist, and all 13 class SLISTs; identify missing or truncated topics and class coverage.
+- Trace critical early-game mechanics from source → DB → code consumer → command → server response.
+- Reconcile Cartobot (3) behavior with Squishums for concrete tasks, especially shopkeeper discovery, shop listing, food acquisition, and verified purchase.
+- Separate confirmed game rules, user-confirmed rules, observed behavior, and unresolved questions.
+
+### FOCUS-3: Remove early-game blockers safely
+After cross-review and user approval, first address:
+1. INT-06/T-02 healing/rest safety fall-through.
+2. INT-08/T-10/T-11 false-success accounting.
+3. INT-07/T-03 premature/unsupported training.
+4. INT-10 safe per-room starter hunting selection.
+5. INT-09/T-09 graph filtering for incomplete/conflicting exits.
+6. INT-11 authoritative score refresh after level-up.
+7. INT-04 test environment hygiene if confirmed useful.
+Do not let multiple agents modify the same modules concurrently. Keep one implementation owner per repair group and require focused regression tests.
+
+### FOCUS-4: Pass Stage 0 before live progression
+- Use a scratch DB and isolated Testi profile; do not use Loriska's production DB or overwrite user data/logs/help.
+- Create and verify a pre-Stage1 DB backup.
+- Verify required character-state fields, raw log capture, command log, kill switch, and stop path.
+- Confirm local bridge/runtime/credentials are genuinely available to the authorized test environment.
+- Run offline tests and focused regressions on the exact pinned commit.
+- Require explicit user authorization before any live command session. Do not infer authorization from this document.
+
+### FOCUS-5: First bounded live proof
+Only after Stage 0 passes and the user authorizes:
+1. Authenticate and synchronize actual character state.
+2. Verify room identity/VNUM and current HP/resources/inventory/score.
+3. Select a demonstrably safe target using actual consider evidence and room context.
+4. Execute through CommandGate only.
+5. Capture raw server response and prove the mob is dead and absent.
+6. Verify server XP gain and fresh score/level state.
+7. Stop safely, preserve artifacts, and independently review.
+No repeated blind attempts. Apply explicit stop conditions for deaths, repeated failed/no-op commands, prolonged idle/no progress, unexpected prompt/GM/player interaction, parser failure, or kill-switch event.
+
+## 7. What remains before moving forward
+
+“Moving forward” means authorizing the next stage of autonomous progression, not merely starting another code task.
+
+| Gate | Required evidence | Current status |
+|---|---|---|
+| G0 — source/repo baseline | Current SHA, branch/PR state, workspace diff, report provenance reconciled | PARTIAL / refresh required |
+| G1 — independent audit | Claude COORD-002 delivered and reconciled | BLOCKED — pending |
+| G2 — mechanics/knowledge integrity | Complete help/SLIST/source-to-DB-to-code audit, including all 13 classes and early-game mechanics | BLOCKED — delivery unconfirmed |
+| G3 — critical early-game safety | INT-06 and related fail-closed behavior repaired, focused tests pass, independent review accepts | OPEN |
+| G4 — truthful outcome accounting | INT-08 false success removed; non-progress and unknown outcomes remain failures/unknown; tests pass | OPEN |
+| G5 — early-game decision reliability | INT-07/INT-10/INT-09/INT-11 addressed or explicitly dispositioned with evidence | OPEN |
+| G6 — Stage 0 runtime readiness | Scratch DB backup, complete runtime state/logging, kill switch and bridge verified; all checks pass | BLOCKED — prior report 2/6 |
+| G7 — first live kill | Server-confirmed kill, raw log, mob disappearance, no false success | NOT ACHIEVED in evidence reviewed |
+| G8 — first XP and level-up | Server XP line and fresh score/level confirmation | NOT ACHIEVED in evidence reviewed |
+| G9 — sustained early progression | Repeated autonomous safe cycles, Level 1–20 progression, supplies/training/navigation/recovery proof | NOT ACHIEVED |
+| G10 — mid/late game and remort | Level 100, server-accepted remort, Class 2 Level 100, retained/restored skills and gear | NOT ACHIEVED |
+
+No stage may be marked complete solely because an agent reports that code was changed or tests passed. Update each gate only with the specified evidence and independent review.
+
+## 8. Stable finding register — initial snapshot
+
+| ID | Finding / subject | Initial severity | State |
+|---|---|---:|---|
+| INT-06 / T-02 | No-heal-reserve safety fall-through | Critical | Reported; reproduce/review |
+| INT-08 / T-10/T-11 | Orchestrator success expression can be unconditionally true | Critical | Reported; inspect/test |
+| INT-07 / T-03 | Unknown practice points/no trainer can trigger training | High | Reported; inspect/test |
+| INT-10 | Area-wide readiness may reject safe starter rooms | High | Reported; reproduce |
+| INT-09 / T-09 | Incomplete/conflicting exits in unified adjacency | High | Reported; inspect/test |
+| INT-11 | No authoritative score refresh after level-up | Medium | Reported; inspect |
+| INT-04 | Test mutates PYTHONPATH directly | Low/Medium | Hygiene concern; no failure proven |
+| INT-03 | Cross-file test failure and alleged sandbox cleanup race | Medium | Clean reruns pass; exact cause unproven |
+| T-31 | Stage 0 preflight | Blocker | Reported failed 4/6 |
+| T-32 | Authenticated live progression and unresolved mechanics | Blocker | Not verified |
+| COORD-002 | Claude independent audit | — | Pending |
+| Mechanics audit | Hydrogen knowledge-integrity report | — | Assignment delivery unconfirmed |
+
+This is a starting register, not a complete or independently verified inventory. Keep historical IDs stable; add new IDs only when no existing issue covers the finding. When duplicates are discovered, cross-reference rather than erase history.
+
+## 9. Scope boundaries and known mechanics
+
+- Preserve and improve the existing Squishums project; do not create a parallel bot or unnecessary subsystem.
+- CommandGate remains the sole authorized live command execution path.
+- No production code, default-branch merge, master DB mutation, credentials change, or live test without the appropriate explicit authorization.
+- Use feature branches, isolated test workspaces, and scratch DBs. Never overwrite logs/help/DB or user data.
+- Cartobot comparison must use the current Cartobot (3) source as the primary comparator; do not silently substitute older snapshots.
+- The actual game help and class SLIST are authoritative for spell/skill unlocks, costs, target rules, MinPos, and fighting restrictions. Generic MUD assumptions are not acceptable.
+- User-confirmed corrections to preserve: Word of Recall works at resting threshold; asleep characters cannot cast; Create Spring's fighting legality depends on SLIST MinPos; `identify` is for items and `consider` for mobs; Bark Skin is a damage-reducing buff; shopkeeper “hands you” text can mean a successful purchase or quest transfer and must be interpreted in command context.
+- Advanced equipment has extensive layering, with class/race/alignment/item-flag restrictions and possible high-level Mage/Druid enchantment dependencies. All classes have the same overall equipment capacity; do not assume one item per conventional slot. This is later-game knowledge (roughly midgame or later), not an immediate implementation task. Preserve source evidence and defer optimization until progression justifies it.
+- Do not use simplistic universal equipment-slot counts as level-up acceptance criteria.
+
+## 10. Required format for all future reports
+
+Each report must include:
+1. Report ID, author, date, branch, exact commit SHA.
+2. Scope and explicit exclusions.
+3. Executive findings with severity and evidence class.
+4. Exact paths/lines/functions and DB/source record identifiers.
+5. Reproduction steps and exact test commands/results.
+6. Root cause, impact on autonomous gameplay, and affected lifecycle stage.
+7. Recommended repair and regression acceptance criteria.
+8. Existing INT/T IDs affected; new IDs only if necessary.
+9. Overlap/conflict with other agents' work.
+10. Unresolved questions, limitations, and what was not verified.
+
+Cross-review must state **AGREE**, **DISAGREE**, or **PARTIAL** for each material finding and explain why. Record author response separately; do not silently replace the original finding.
+
+## 11. Immediate next actions
+
+1. Obtain Claude's actual COORD-002 report; do not fill in its findings in advance.
+2. Confirm whether Hydrogen has received and begun the mechanics/knowledge audit assignment; request the report only if it is already assigned.
+3. Refresh current main/PR/branch state and pin exact SHAs before any repair decisions.
+4. Reconcile INT-06, INT-08, INT-07, INT-10, INT-09, and INT-11 against Claude's code inspection.
+5. Select one owner per approved repair, add regression tests, and obtain independent review.
+6. Re-run Stage 0 in an isolated scratch environment; no live progression until every preflight requirement passes and the user authorizes it.
+7. Keep the first live objective narrow: one safe autonomous kill, then XP, then level-up.
+
+---
+
+## Change log
+
+- **2027-01-01:** Initial coordination baseline created from COORD-001, Hydrogen's Interim Engineering Report, COORD-003, and ChatGPT's synthesis available in the coordination conversation. Claude COORD-002 and Hydrogen's mechanics audit are explicitly marked pending/unconfirmed. No production code, DB, or default-branch changes are included in this document.
