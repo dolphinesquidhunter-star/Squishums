@@ -1776,6 +1776,8 @@ class CombatEngine:
             self.last_victory_info = {
                 "mob_name": fight.mob_name,
                 "room_key": fight.room_key,
+                "xp_gained": xp_val,
+                "xp_observed": bool(fight.xp_observed),
                 "loot_items": combined_loot,
             }
             if fight.mob_name and fight.room_key and hasattr(self.db, "record_mob_absent_or_killed"):
