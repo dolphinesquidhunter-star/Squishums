@@ -1,0 +1,34 @@
+name: Drive DB import regression checks
+
+on:
+  push:
+    branches:
+      - "chatgpt/drive-import-final-verify-rollback"
+  pull_request:
+    paths:
+      - "server.ts"
+      - "serverOps.ts"
+      - "tests/serverOps.test.ts"
+      - ".github/workflows/drive-db-import-tests.yml"
+      - "package.json"
+      - "bun.lock"
+
+permissions:
+  contents: read
+
+jobs:
+  drive-db-import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: oven-sh/setup-bun@v2
+      - name: Install JavaScript dependencies
+        run: bun install --frozen-lockfile
+      - name: Test Drive database import routes
+        run: bun test tests/serverOps.test.ts
+      - name: Type-check server and application
+        run: bun run lint

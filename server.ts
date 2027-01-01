@@ -842,7 +842,59 @@ export function createWorkbenchApp(options: WorkbenchAppOptions = {}): Express {
         ['-B', '-m', 'dod_bot_pkg.db_import_verify', '--verify-staged', targetDbPath],
         { timeoutMs: 45_000 }
       );
-      const finalVerification = tryParseJsonObject(finalVerify.stdout) ?? parsedVerification;
+      const finalVerification = tryParseJsonObject(finalVerify.stdout);
+      if (finalVerify.timedOut || finalVerify.code !== 0 || !finalVerification?.ok) {
+        const verifyError = String(
+          finalVerification?.error ??
+            (finalVerify.timedOut
+              ? 'Final database verification timed out.'
+              : `Final database verification exited with code ${finalVerify.code}.`)
+        );
+        let rollbackDescription = 'new database removed';
+        let rollbackError: string | null = null;
+        try {
+          if (backupPath && fs.existsSync(backupPath)) {
+            const restoreTmpPath = `${targetDbPath}.tmp_restore_${process.pid}`;
+            fs.copyFileSync(backupPath, restoreTmpPath);
+            if (fs.existsSync(targetDbPath)) {
+              fs.unlinkSync(targetDbPath);
+            }
+            fs.renameSync(restoreTmpPath, targetDbPath);
+            for (const suffix of ['-wal', '-shm']) {
+              const backupSidecarPath = `${backupPath}${suffix}`;
+              const targetSidecarPath = `${targetDbPath}${suffix}`;
+              if (fs.existsSync(backupSidecarPath)) {
+                const restoreSidecarTmp = `${targetSidecarPath}.tmp_restore_${process.pid}`;
+                fs.copyFileSync(backupSidecarPath, restoreSidecarTmp);
+                if (fs.existsSync(targetSidecarPath)) {
+                  fs.unlinkSync(targetSidecarPath);
+                }
+                fs.renameSync(restoreSidecarTmp, targetSidecarPath);
+              } else if (fs.existsSync(targetSidecarPath)) {
+                fs.unlinkSync(targetSidecarPath);
+              }
+            }
+            rollbackDescription = 'previous database and available SQLite sidecars restored';
+          } else {
+            for (const candidate of [targetDbPath, `${targetDbPath}-wal`, `${targetDbPath}-shm`]) {
+              if (fs.existsSync(candidate)) {
+                fs.unlinkSync(candidate);
+              }
+            }
+          }
+        } catch (rollbackErr) {
+          rollbackError = rollbackErr instanceof Error ? rollbackErr.message : String(rollbackErr);
+        }
+        res.status(rollbackError ? 500 : 422).json({
+          ok: false,
+          error: rollbackError
+            ? `Final database verification failed: ${verifyError}. Automatic rollback failed: ${rollbackError}. Preserve backup at ${backupPath ?? 'unavailable'} and do not start BotBrain.`
+            : `Final database verification failed: ${verifyError}. ${rollbackDescription}.`,
+          backupPath,
+          verification: finalVerification ?? undefined,
+        });
+        return;
+      }
 
       res.json({
         ok: true,
