@@ -171,3 +171,12 @@ P0 safety implementation and P1 independent verification supersede the earlier f
 3. ChatGPT RECOVERY-001 completes source-path audit and identifies defects/test gaps.
 4. Reconcile mechanics against runtime behavior; create one bounded corpse-recovery implementation task only after P0 acceptance and no overlap with active repairs.
 5. Offline tests and CI first; live corpse-recovery validation only after the live-test gates below are satisfied.
+
+
+### B-06 — Hydrogen: RECOVERY-002, complete corpse recovery verification
+- GitHub issue: [#90](https://github.com/dolphinesquidhunter-star/Squishums/issues/90).
+- **Status:** BLOCKED ON P0 LIVE-025 ACCEPTANCE. This is a queued bounded implementation task, not authorization to start it.
+- **Fresh main baseline inspected:** `d852e1904bafbf303f6c3e5153c56badac11f49c`.
+- **Evidence:** own-corpse supplication and route recovery currently issue one `get all corpse` and one `wear all`; supplication clears the timer based on the supplicate command result without checking loot/wear results; route recovery clears based on the first loot command outcome. Existing test only uses one cloak. Multipass loot exists in EquipmentManager and is used for ordinary post-kill mob corpses, not in the inspected own-corpse recovery path.
+- **Acceptance:** multipass retrieval and coin/container handling; deadly 10-tick rule; favor/no-deity/no-supplicate handling; multiple corpses; only clear recovery after corpse-empty/inventory verification; tests that fail on current main.
+- **Restriction:** Hydrogen must not begin until P0 LIVE-025 is independently accepted and the director authorizes the task. No live test before the separate supervised-test gates.
