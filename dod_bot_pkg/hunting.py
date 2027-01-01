@@ -1074,6 +1074,10 @@ class HuntingManager:
                 by_mob[mob]["count"] = min(50, int(by_mob[mob]["count"]) + cnt)
                 if item.get("xp") is not None:
                     by_mob[mob]["xp"] = item.get("xp")
+                by_mob[mob]["best_xp"] = max(
+                    int(by_mob[mob].get("best_xp") or 0),
+                    int(item.get("best_xp") or item.get("xp") or 0),
+                )
                 if item.get("ts") is not None:
                     by_mob[mob]["ts"] = item.get("ts")
             else:
@@ -1081,6 +1085,7 @@ class HuntingManager:
                     "mob": mob,
                     "count": min(50, cnt),
                     "xp": item.get("xp"),
+                    "best_xp": max(0, int(item.get("best_xp") or item.get("xp") or 0)),
                     "ts": item.get("ts"),
                 }
                 by_mob[mob] = entry
@@ -1119,6 +1124,74 @@ class HuntingManager:
         self.db.set_kv("killtrack_fifo_ring", ring)
         cnt = int(matched["count"])
         return {"mob": bare, "count": cnt, "cap": cap, "exhausted": cnt >= 16}
+
+    def _cartobot_rotation_needed(self, *, now_utc: Optional[float] = None) -> bool:
+        """Mirror Cartobot's worn-earner trigger using the live SMAUG kill FIFO.
+
+        Only recently paid earners (>=3,000 XP within 24h) count. Rotation starts
+        when their XP-weighted remaining payout falls below 60% of fresh value.
+        """
+        now = float(now_utc if now_utc is not None else self._now_utc())
+        ring = self._normalize_killtrack_ring(self.db.get_kv("killtrack_fifo_ring"))
+        earners: list[tuple[int, int]] = []
+        for entry in ring:
+            best_xp = max(
+                0,
+                int(entry.get("best_xp") or entry.get("xp") or 0),
+            )
+            ts = float(entry.get("ts") or 0.0)
+            count = max(0, int(entry.get("count") or 0))
+            if best_xp < 3000 or count < 9 or ts <= 0 or now - ts > 86400:
+                continue
+            earners.append((best_xp, count))
+        fresh_value = sum(xp for xp, _ in earners)
+        if fresh_value <= 0:
+            return False
+        remaining_value = sum(
+            xp * self.compute_killtrack_xp_multiplier(count)
+            for xp, count in earners
+        )
+        return remaining_value < 0.60 * fresh_value
+
+    def _is_cartobot_rotation_filler(
+        self,
+        mob_name: str,
+        player_state: dict[str, Any],
+    ) -> bool:
+        """Allow only proven-safe, off-ring zero-XP prey to rotate worn earners."""
+        lvl = int(player_state.get("level") or 1)
+        if not self._cartobot_rotation_needed():
+            return False
+        if not self.db.is_mob_zero_xp(mob_name, lvl):
+            return False
+
+        bare = re.sub(r"^(?:a|an|the)\\s+", "", mob_name, flags=re.IGNORECASE).strip().lower()
+        ring = self._normalize_killtrack_ring(self.db.get_kv("killtrack_fifo_ring"))
+        if any(str(entry.get("mob") or "").lower() == bare for entry in ring):
+            return False
+
+        row = self.db.conn.execute(
+            "SELECT mob_level, consider_text FROM mobs WHERE LOWER(name) IN (LOWER(?), LOWER(?)) LIMIT 1",
+            (mob_name, bare),
+        ).fetchone()
+        if not row or row["mob_level"] is None or int(row["mob_level"]) > lvl:
+            return False
+        if self.bosses is None or not hasattr(self.bosses, "evaluate_consider"):
+            return False
+        tier, _, far_stronger, _ = self.bosses.evaluate_consider(row["consider_text"])
+        if far_stronger or tier not in ("easy", "trivial", "even"):
+            return False
+
+        profile = self.db.get_mob_combat_profile(
+            mob_name,
+            player_level=lvl,
+            gear_score=self.db.get_gear_metrics().get("gear_score"),
+            now_utc=self._wall_clock(),
+        )
+        comp = profile.get("comparable") or {}
+        wins = int(comp.get("victories") or 0)
+        losses = int(comp.get("flees") or 0) + int(comp.get("deaths") or 0)
+        return wins >= 5 and losses * 20 <= wins
 
     def get_repeat_kill_count(self, mob_name: str) -> int:
         clean = clean_mob_name_from_presence(mob_name) or str(mob_name or "").strip()
