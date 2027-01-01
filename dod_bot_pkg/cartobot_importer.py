@@ -30,7 +30,7 @@ from dod_bot_pkg.knowledge import (
     sha256_text,
 )
 
-CARTOBOT_IMPORTER_VERSION = "cartobot_bundle_importer_v2.3"
+CARTOBOT_IMPORTER_VERSION = "cartobot_bundle_importer_v2.4"
 
 DEFAULT_CARTOBOT_ZIP_URL = "https://gangien8000.ngrok.app/cartobot-src.zip"
 
@@ -182,6 +182,37 @@ def split_bundle_sections(raw_text: str) -> dict[str, dict[str, Any]]:
             "sha256": hashlib.sha256(content.encode("utf-8", errors="replace")).hexdigest(),
         }
     return sections
+
+
+def parse_cartobot_python_source(
+    source_text: str,
+    *,
+    relpath: str = "cartobot/dodbot.py",
+) -> dict[str, dict[str, Any]]:
+    """Wrap a standalone Cartobot Python source file as the canonical dodbot.py section.
+
+    The source is parsed, never imported or executed. This supports the authoritative
+    single-file Cartobot (3) export as well as the older multi-file ZIP/text bundles.
+    """
+    if not isinstance(source_text, str) or not source_text.strip():
+        raise ValueError("Cartobot Python source is empty")
+    # Validate syntax before recording it as executable-source provenance.
+    ast.parse(source_text)
+    line_count = source_text.count("\\n") + (1 if source_text and not source_text.endswith("\\n") else 0)
+    clean_path = str(relpath or "cartobot/dodbot.py").replace("\\\\", "/").lstrip("/")
+    if clean_path.startswith("../") or "/../" in clean_path:
+        raise ValueError("Cartobot source path must not escape its logical root")
+    return {
+        clean_path: {
+            "relpath": clean_path,
+            "content": source_text,
+            "start_line": 1,
+            "end_line": max(1, line_count),
+            "line_count": line_count,
+            "sha256": hashlib.sha256(source_text.encode("utf-8", errors="replace")).hexdigest(),
+            "source_format": "standalone_python",
+        }
+    }
 
 
 def parse_cartobot_zip_bytes(zip_bytes: bytes) -> dict[str, dict[str, Any]]:
@@ -1651,7 +1682,10 @@ def import_cartobot_bundle(
         else:
             bundle_text = bpath.read_text(encoding="utf-8", errors="replace")
             bundle_hash = hashlib.sha256(bundle_text.encode("utf-8", errors="replace")).hexdigest()
-            sections = split_bundle_sections(bundle_text)
+            if bpath.suffix.lower() == ".py":
+                sections = parse_cartobot_python_source(bundle_text)
+            else:
+                sections = split_bundle_sections(bundle_text)
 
     disk_supplements: list[str] = []
     if zip_bytes is None and zip_path is None:
@@ -1666,7 +1700,13 @@ def import_cartobot_bundle(
             effective_parts.append(f"{rel}:{hashlib.sha256(df.read_bytes()).hexdigest()}")
     effective_source_hash = hashlib.sha256("|".join(effective_parts).encode("utf-8")).hexdigest()
     c3_status = cartobot_3_source_status()
-    if zip_bytes is None and bpath.name == "cartobot-src (3).zip":
+    explicit_cartobot3_python = bool(
+        zip_bytes is None
+        and zip_path is None
+        and bpath.suffix.lower() == ".py"
+        and re.search(r"(?:source\\s*3|source3|\\(3\\))", bpath.name, re.IGNORECASE)
+    )
+    if zip_bytes is None and (bpath.name == "cartobot-src (3).zip" or explicit_cartobot3_python):
         c3_status = {
             "cartobot_3_present": True,
             "cartobot_3_path": str(bpath),
