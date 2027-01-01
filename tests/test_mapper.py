@@ -144,8 +144,14 @@ class TestWorldMapper(unittest.TestCase):
         wrong = self.db.upsert_room(702, "Wrong Port", "Other Port", visited=True)
         self.db.update_character_vitals(room_key=home, room_vnum=701, room_area="Home")
         mapper.current_room_key = home
-        mapper.plan_travel_methods = lambda **_kwargs: [
-            {"feasible": True, "method": "transport", "command": "board ferry", "dest_area": "Target Port"}
+        mapper.plan_travel_methods = lambda **kwargs: [
+            {
+                "feasible": True,
+                "method": "transport",
+                "command": "board ferry",
+                "dest_area": kwargs.get("destination_area"),
+                "dest_room_key": kwargs.get("goal_room_key"),
+            }
         ]
 
         async def fake_board_transport(_command: str):
@@ -159,6 +165,15 @@ class TestWorldMapper(unittest.TestCase):
         mapper.board_transport = fake_board_transport
         result = asyncio.run(mapper.travel_to_destination(destination_area="Target Port"))
         self.assertFalse(result["arrived"])
+
+        # Matching the requested area is not enough when an exact room was requested too.
+        result_exact_room = asyncio.run(
+            mapper.travel_to_destination(
+                destination_area="Other Port",
+                goal_room_key="703::Requested Room::Other Port",
+            )
+        )
+        self.assertFalse(result_exact_room["arrived"])
 
     def test_secret_exit_discovery_and_desync_recovery(self) -> None:
         self.db.upsert_help_topic("SEARCH", 0, ["SEARCH"], "SEARCH", body_plain="Syntax: search")
