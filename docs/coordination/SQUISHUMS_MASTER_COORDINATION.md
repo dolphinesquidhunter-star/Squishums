@@ -422,3 +422,17 @@ The existing `KNOWLEDGE_INTEGRATION_LEDGER.md` also now contains the practice-qu
 
 ### 2027-01-01 ChatGPT execution checkpoint — AUD-009
 Draft remediation PR #69 is open against `main` from `chatgpt/aud009-practice-balance-fail-closed-20270101`. It gates skill practice on a fresh authoritative bare-`practice` count, rejects skill-only partial sync, refreshes after each spend, invalidates stale balance on failed sync, and removes level-up's stale-zero-to-NULL behavior. One planner eligibility bypass (`None` still schedules skill training) remains outstanding and is explicitly not marked fixed. No exact-head CI run/status was available and no tests were executed locally; PR is draft/unaccepted. No production/live changes.
+
+## 22. Mandatory cross-repository AI access and file index
+
+All AI agents must use the shared repository access protocol and file index before starting or continuing project work:
+
+- [AI Shared Repository Access and File Index](AI_SHARED_REPOSITORY_ACCESS_AND_FILE_INDEX.md)
+
+This index identifies the three required repositories (Squishums, Carto, and Squishums-private-data), their distinct roles, expected source locations, private-data safeguards, mandatory session-start procedure, agent-by-agent access verification matrix, and report/handoff requirements. It also records the LIVE-025 safety handoff and current known coordination blockers.
+
+**Critical limitation:** adding this document does not grant GitHub access or automatically synchronize files into Claude, Hydrogen, or other agent environments. Each agent must verify authenticated read access to each repository and required Git LFS objects, enumerate the relevant file tree, and report exact refs/commit SHAs and files actually inspected. The access matrix must remain marked unconfirmed until that evidence is supplied. Do not claim all agents have all files merely because this index is available.
+
+The director must grant the appropriate read-only repository/team permissions or provide an approved secure access method. Do not make the private-data repository public or copy its full database/credentials into the public repository. Keep the coordination index in Squishums and sensitive operational data in Squishums-private-data.
+
+- **2027-01-01:** Added mandatory cross-repository access/index protocol and linked it from the master coordination record. No production code, operational database, credentials, workflows, or live game state were changed.
