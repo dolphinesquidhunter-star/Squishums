@@ -177,8 +177,7 @@ The proposed read-only assignment covers all available help topics/captured help
 - The reported knowledge DB population does not establish that the runtime can retrieve and apply the information; the knowledge-to-action chain remains a major audit target.
 - The live evidence currently available in these reports does not establish a verified kill, XP gain, or level-up beyond the Level 2 baseline.
 - The earlier 6-failure/29-error cross-file test result should not be labelled a product defect until reproduced in a clean, isolated, single-process run; the reported cleanup race is plausible but not proven.
-- PR #67 and diagnostic branches must be checked for current state and overlapping fixes before assigning code changes.
-- The first real gameplay proof remains the first autonomous kill, XP verification, and level-up—not a larger report or another simulation.
+- PR #67 and diagnostic branches must be checked for current state and overlapping fixes before assigning code changes.- The first real gameplay proof remains the first autonomous kill, XP verification, and level-up—not a larger report or another simulation.
 
 ## 6. Current focus — work in this order
 
@@ -357,7 +356,6 @@ The companion charter now contains the binding system-by-system responsibility m
 **Accountability:** Hydrogen owns parsing, mechanics implementation, code correctness, integration and regression tests for assigned systems. Claude independently audits the source interpretation, code paths, tests and fixes. ChatGPT owns cross-system architecture, issue/evidence reconciliation and independent acceptance assessment. The project director owns priorities and authorization. No implementation author self-certifies.
 
 **Important shared dependency:** the director has stated that a separate MUD connection/runtime repository exists and Hydrogen has not been consistently aware of it. Its exact GitHub identity is not yet verified. ChatGPT owns discovery and documentation; all agents must not guess its identity or duplicate/modify it until verified. The Squishums-side `mudlet/dod_bot_bridge.lua` is a known related component, not a substitute for identifying the separate repository.
-
 - **2027-01-01:** Expanded role charter and master record with detailed system ownership, test/verification boundaries, task handoff contract and separate MUD connection repository discovery requirement.
 
 
@@ -537,8 +535,7 @@ The latest source inspection in this audit continuation is pinned to **Squishums
 
 | Order | Priority | Workstream and deliverable | Current disposition |
 |---|---|---|---|
-| P0 | Critical safety | Reconcile stop-ship safety issues, especially #86 and AUD-001 mandatory healing reserve, AUD-002 room identity, AUD-006 variety-cycle safety/kill attribution. Verify current main/PR fixes and exact-head tests before any live progression. | Open audit; no new fix accepted in this continuation |
-| P1 | Highest knowledge integration | Complete Cartobot room/VNUM/area/exit reconciliation: static identity, duplicate/collision handling, one-way/blocked exits, route eligibility, frontier use, current-room comparison and evidence-preserving mismatch handling. | RM-01–RM-08 source-inspected; DB/runtime tests not run |
+| P0 | Critical safety | Reconcile stop-ship safety issues, especially #86 and AUD-001 mandatory healing reserve, AUD-002 room identity, AUD-006 variety-cycle safety/kill attribution. Verify current main/PR fixes and exact-head tests before any live progression. | Open audit; no new fix accepted in this continuation || P1 | Highest knowledge integration | Complete Cartobot room/VNUM/area/exit reconciliation: static identity, duplicate/collision handling, one-way/blocked exits, route eligibility, frontier use, current-room comparison and evidence-preserving mismatch handling. | RM-01–RM-08 source-inspected; DB/runtime tests not run |
 | P2 | Mob catalogue and hunting | Join verified mob catalogue facts to captured area/room relationships; resolve duplicate keywords; make historical statistics available to hunting decisions with correct semantics; verify planner-to-task handoff. | CB-01/CB-04/#088 open |
 | P3 | Items, drops, shops and equipment | Preserve all item stats and multiple locations; trace seller/source, price, mob drop and item VNUM to acquisition and class/stat-aware equipment choices. | CB-02/CB-03/CB-06 open |
 | P4 | Other world services and progression | Trace captured quests, quest givers, trainers, healers, shops, banks, transports and passages into runtime selection and verified actions. | Not yet fully audited |
@@ -612,3 +609,49 @@ These are assignments recorded in the shared repository. **Receipt or execution 
 The existing P0–P7 order remains controlling. In particular, P0 safety work precedes P1/P2 integration and the existing P3 `AUDIT-CB-ITEMS-001`; that P3 task remains in the queue and includes EQ-006 equipment damage/repair requirements.
 
 - **2027-01-01:** Added the shared AI task queue and linked it here. Documentation-only update; no production code, operational DB, credentials, or live game state changed.
+
+## 26. COORD-003 — Independent LIVE-025 safety audit and workflow status (2027-01-01)
+
+**Independent source report:** [COORD-003 LIVE-025 Safety Audit and Workflow Status](COORD-003_LIVE-025_SAFETY_AUDIT_AND_WORKFLOW_STATUS_2027-01-01.md). The report is based on Claude's user-uploaded `COORD-003 Independent LIVE-025 Safety Audit.md` and subsequent read-only GitHub workflow inspection.
+
+### 26.1 Safety decision
+
+**LIVE PROGRESSION IS NOT AUTHORIZED.** COORD-003 identifies F1–F8 as confirmed critical/high defects on audited main `fa24677f70c934ede110be7f32b473618bdb5490`, with F9–F10 and F11–F15 additional defects or integration gaps. The main branch has since advanced to `d852e1904bafbf303f6c3e5153c56badac11f49c`; its only additional commit is the scheduled CI workflow cadence update. No LIVE-025 safety repair was found in that main-branch delta. Hydrogen's reported completion is not equivalent to an integrated, independently accepted repair.
+
+The safety register now explicitly includes:
+- F1 global spam-warning stop is missing; the audited behavior is a timed lockout, not a persistent stop.
+- F2–F4 failed/ambiguous escape and low/zero HP can allow unsafe continuation or false escape success.
+- F5–F6 global command budgets and send-lock recheck are missing.
+- F7–F8 low-HP override and unknown/stale max-HP fail-open behavior.
+- F9–F10 emergency help lookup delay and fragmented warning detection.
+- F11 reconnect can clear engine stop; F12 orchestrator stop can leave sender open.
+- F13–F15 local cooldown misclassified as flee failure, stop during pre-send delay treated as success, and pager path bypasses the unified gate.
+
+The exact incident command that caused the spam warning and the exact command sequence before zero HP remain unknown; do not infer them from the fake-transport reproductions.
+
+### 26.2 Repair and release gates
+
+R1–R7 and T1–T21 in the linked COORD-003 report are the controlling LIVE-025 repair specification and regression matrix. Before another live test, require: F1–F8/F11/F12 fixed with baseline-failing tests; all T1–T21 pass; static proof of one wire writer; incident replay halts with no attack after the threshold; 10,000-step randomized fake-server test respects budgets and never writes after halt; live workflows are manual-only with one shared concurrency group; independent review reproduces the evidence; and explicit project-director authorization for a short supervised live test.
+
+### 26.3 Reprioritized work
+
+- **P0 stop-ship:** latched wire-level stop; enforced survival state machine; confirmed escape; no attack fall-through; single writer and caller-independent budgets; stop persistence through reconnect/restart/orchestrator; pager/pre-send integration; live workflow containment.
+- **P1 safety proof:** F/T regression coverage, incident replay, randomized 10,000-step test, single-writer static check, independent review.
+- **P2 early progression defects:** healing reserve, verified room identity, truthful XP/quest attribution, practice/training guards, route/exit safety and recovery. Preserve existing finding IDs and PR ancestry.
+- **P3+ deferred:** broader Cartobot parity, equipment/economy expansion, advanced class progression, remort and Level 100 until P0/P1 are accepted.
+
+### 26.4 GitHub workflow status checked
+
+- Current main is `d852e19`. Its workflow directory contains `ci-nightly.yml` and `capture-cartobot-map-screenshots.yml`; no live progression or live MUD workflow is present on main.
+- CI workflow ID `476486255` is active. Scheduled main run `53175263509` completed successfully; Python regression and TypeScript/test/typecheck/build jobs both passed. This is offline CI evidence, not live safety evidence.
+- Map screenshot workflow ID `472503418` is active and limited to two named archive branches or manual dispatch; it is not a gameplay workflow.
+- Autonomous repair PR #85 is open and not merged. Three inspected workflow runs completed as jobs but skipped the Codex autonomous-repair step and downstream substantive-change/PR steps. The agent did not perform a repair in those runs.
+- PR #67 remains open against `dawn-of-demise-world-knowledge`, not main. Its live progression and live smoke workflows include push triggers and use different concurrency groups (`squishums-single-live-game-session` and `dod-live-mud-test-character`). Do not merge it into that base in its current state. Inspected live runs `53084326457` and `53084884141` failed; they are not progression evidence.
+
+### 26.5 Claude's next assignment
+
+Claude is assigned **COORD-004 — Independent LIVE-025 repair-candidate and workflow safety verification**, recorded as A-04 in the shared task queue. Claude must locate and pin Hydrogen's exact candidate branch/PR/commit; compare F1–F8 and F11–F15 against current main and candidate; map T1–T21 to real tests and assess assertions; verify one-wire-writer and stop persistence across every transport/reconnect/restart path; inspect live workflow triggers/concurrency; and reconcile reported test claims against exact artifacts. If no candidate can be located, the correct result is BLOCKED. This is read-only: no code/PR/workflow/DB changes, no merges, and no live commands. Claude must not treat review of its own COORD-003 report as independent review.
+
+**Status:** COORD-003 received and recorded; LIVE-025 not accepted; COORD-004 assigned but receipt/execution not confirmed; live progression prohibited pending acceptance and director authorization.
+
+- **2027-01-01:** Added COORD-003 safety findings, workflow evidence, revised priorities, and Claude's COORD-004 assignment. Documentation-only coordination update; no production code, operational DB, credentials, live game or main-branch changes.
