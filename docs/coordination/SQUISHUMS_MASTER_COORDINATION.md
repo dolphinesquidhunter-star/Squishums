@@ -346,3 +346,16 @@ New findings are tracked as MECH-01..MECH-21; existing INT-01..INT-12 and T-01..
 The report also identifies MECH-18/19 (layered equipment and enchanting) as later-game requirements. Preserve the knowledge, but defer implementation until the Level 1–20 loop is reliable.
 
 - **2027-01-01:** Added the interim mechanics audit to the coordination record. No production implementation or live gameplay was authorized by receipt of the report.
+
+
+## 15. Binding AI ownership and system responsibilities
+
+The companion charter now contains the binding system-by-system responsibility matrix, engineering method, handoff rules and scope boundaries:
+
+- [AI Responsibilities and ChatGPT Next Steps](AI_RESPONSIBILITIES_AND_CHATGPT_NEXT_STEPS.md), Sections 13.1–13.6.
+
+**Accountability:** Hydrogen owns parsing, mechanics implementation, code correctness, integration and regression tests for assigned systems. Claude independently audits the source interpretation, code paths, tests and fixes. ChatGPT owns cross-system architecture, issue/evidence reconciliation and independent acceptance assessment. The project director owns priorities and authorization. No implementation author self-certifies.
+
+**Important shared dependency:** the director has stated that a separate MUD connection/runtime repository exists and Hydrogen has not been consistently aware of it. Its exact GitHub identity is not yet verified. ChatGPT owns discovery and documentation; all agents must not guess its identity or duplicate/modify it until verified. The Squishums-side `mudlet/dod_bot_bridge.lua` is a known related component, not a substitute for identifying the separate repository.
+
+- **2027-01-01:** Expanded role charter and master record with detailed system ownership, test/verification boundaries, task handoff contract and separate MUD connection repository discovery requirement.

@@ -586,3 +586,83 @@ On 2027-01-01, Hydrogen supplied an interim read-only mechanics and knowledge-in
 **Updated ChatGPT responsibility:** incorporate MECH-01..MECH-21 into the master issue map without resetting existing IDs; separate early-game blockers from midgame/later-game work; challenge the Cartobot source limitation; reconcile mechanics findings with Claude's code audit; and present only verified, non-overlapping repair batches for director approval.
 
 - **2027-01-01:** Updated role evidence based on receipt of Hydrogen's interim mechanics and knowledge-integrity audit.
+
+
+## 13. Binding work ownership and system-by-system responsibility matrix
+
+This section is the operational boundary for all agents. “Responsible” means the named owner performs the work and produces evidence; it does not mean that owner may approve their own work. The same work item must have one implementation owner and a different verifier.
+
+### 13.1 Direct accountability
+
+**Hydrogen is accountable for engineering correctness and game-mechanics implementation.** For every assigned system, Hydrogen must read the actual source and callers, understand the relevant DoD help/SLIST/log evidence, trace input → parse → normalized state → database → consumer → decision → CommandGate → server response → persisted outcome, identify defects, propose the smallest fix, implement approved fixes, and add regression tests. Hydrogen must not claim that a mechanic is understood from a filename, imported row, generic MUD convention, or an isolated parser test. It must show the source and runtime consumer.
+
+**Claude is accountable for independent challenge and defect detection.** Claude reads the same pinned source independently, tries to falsify Hydrogen's understanding and tests, checks parsing and edge cases, reviews changed code and searches for regressions. Claude does not own the implementation queue and must not edit the same files while Hydrogen is implementing them.
+
+**ChatGPT is accountable for system integration, cross-system correctness and acceptance.** ChatGPT maintains the architecture map, stable issue IDs, evidence ledger, dependencies, task boundaries and acceptance criteria. It independently traces critical code paths and reviews the test/evidence package; compares DoD mechanics and current Cartobot (3); detects when data exists but is disconnected from runtime; reconciles Claude/Hydrogen disagreements; and reports accepted, partial, rejected and unknown states. ChatGPT is not a substitute implementer for Hydrogen's core production work.
+
+**The project director alone authorizes** production/default-branch changes, merges, destructive cleanup, credentials changes, real-character changes, and live gameplay. A task assignment is not blanket authorization for unrelated mutations.
+
+### 13.2 System ownership matrix
+
+| System / responsibility | Hydrogen — implementer and technical owner | Claude — independent verifier | ChatGPT — integration / acceptance |
+|---|---|---|---|
+| Game rules, HELP, SLIST, logs | Build source inventory; extract exact rules; resolve source conflicts with provenance; map each rule to data and code; implement corrected mechanics | Independently compare claims with source text and captured live evidence; challenge unsupported interpretations and missing cases | Maintain canonical mechanics ledger and provenance classes; reconcile user corrections and contradictions; ensure rules are reflected in acceptance tests |
+| Parsing / normalization | Own parsers, regexes, format variants, encoding, line wrapping, multi-line records, ambiguity handling, confidence and raw-source retention; add corpus tests | Fuzz/test malformed, truncated, duplicate, reordered and ambiguous inputs; check false positives/negatives and data loss | Trace parsed fields to actual decision consumers; define semantic acceptance and identify parser-to-runtime gaps |
+| Database / knowledge ingestion | Own schema, migrations, importers, deduplication, provenance, indexes and query APIs; prove imported records can be retrieved | Audit migrations, constraints, idempotency, duplicate handling, missing rows, conflicting claims and rollback | Map knowledge → DB → query → consumer; identify empty/disconnected tables and data lineage failures |
+| Runtime state / session / bridge | Own state synchronization, prompts, VNUM, vitals, inventory, score, reconnect and bridge integration | Challenge stale/missing state, race conditions, reconnect/takeover and failure paths | Verify state invariants across parser, bridge, planner and DB; check safe stop/recovery criteria |
+| Planner / priorities / progression | Own task selection, pre-emption, progression gates, quest and training orchestration | Probe deadlocks, loops, wrong priorities, no-op success, unsafe fall-through and edge cases | Check cross-system priority consistency; ensure no task can bypass safety or produce false progression evidence |
+| Mapper / world graph / routing | Own map import, graph schema, edge confidence, pathfinding, movement verification and recovery | Test one-way/incomplete/conflicting edges, unreachable rooms, false destinations and map pollution | Compare with Cartobot (3); ensure imported map is actually consumed by route/hunt code; verify route acceptance |
+| Hunting / target selection | Own spawn discovery, candidate filtering, mob identity, consider freshness, target rotation and room-level safety | Test crowd/bystander/guard safety, wrong identity, stale consider, unsafe areas and target-selection counterexamples | Verify area→room→mob decision chain and safety invariants; keep issue register and acceptance gates |
+| Combat / skills / spells | Own rotation, target legality, MinPos/style, proficiency, resources, cooldowns, buffs, flee/stop and combat outcome handling | Check all 13 class SLISTs, legality, combat restrictions, style transitions, resource edge cases and counterexamples | Verify actual game rules and command/response evidence; ensure combat decisions use parsed metadata and outcomes |
+| Survival / healing / food / rest | Own HP/resource thresholds, healing reserves, rest/sleep, hunger/thirst, status effects and fail-closed behavior | Attack unknown telemetry, insufficient supplies, inability to rest, poison/bleeding and low-resource paths | Ensure survival pre-empts all optional tasks and is consistent across planner, combat and CommandGate |
+| Shops / equipment / economy | Own shop detection, buy/sell/repair/equip/bank logic, transactions, restrictions and inventory reconciliation | Test false purchase confirmation, price changes, item transfer, slot/layer/class/race/alignment restrictions | Verify transaction evidence and preserve advanced layering/enchantment knowledge until the appropriate progression stage |
+| Quests / trainers / progression | Own quest parsing, quest state, turn-in, practice/training and XP/level-up synchronization | Verify giver/quest identity, prerequisites, rewards, duplicate catalog records and trainer availability | Ensure quest/training data is actionable and does not pre-empt safer/known progression; verify XP and level with authoritative score |
+| Combat outcome / learning / history | Own kill confirmation, XP attribution, killtrack, flee/death history, mob intelligence and learning updates | Challenge false kills, XP-only confirmation, stale history, cap/taper errors and learning pollution | Define proof contract; reconcile outcomes with raw logs and before/after state; reject command dispatch as success |
+| Test harness / CI / release | Own focused tests, integration suites, deterministic fixtures, isolated temp/DB/env, CI fixes and release candidates | Audit test validity, isolation, coverage, flakiness, hidden skips and assertion strength | Decide what each test proves; correlate test SHA to branch; recommend acceptance/rejection; never equate CI with live gameplay |
+| Live gameplay / acceptance | Operate only when explicitly authorized; capture immutable raw logs, state and action traces | Independently inspect artifacts and challenge causal claims; no unsanctioned actions | Own preflight/gate review and evidence reconciliation; report go/no-go recommendation to director |
+| Documentation / coordination | Supply implementation notes and source references for owned work | Supply independent audit reports, never edit another agent's report | Own master record, issue register, task allocation, report index and decision log |
+
+### 13.3 Required engineering method for every system
+
+For each assigned subsystem Hydrogen must produce, and Claude must independently challenge:
+
+1. **Source-of-truth inventory:** exact DoD help/SLIST/log/source records, version/date, and provenance; distinguish documented, live-observed, user-confirmed, inferred, conflicting and unknown.
+2. **Code inventory:** exact files, classes/functions, entry points, callers/callees, data contracts and execution boundaries at a pinned commit.
+3. **Data-flow trace:** raw input → parser → normalized representation → DB write → DB read/query → planner/consumer → command gate → command → server response → state update → persisted evidence.
+4. **Behavioral baseline:** existing tests plus a minimal reproduction of the defect; record what currently happens, not what the code comments claim.
+5. **Fix proposal:** root cause, smallest safe repair, compatibility risks, affected systems, rollback and explicit exclusions.
+6. **Implementation:** only after task approval; isolated branch and scratch DB; one owner; no unrelated refactor.
+7. **Regression evidence:** test fails before the fix and passes after; include normal, boundary, malformed, missing/unknown, stale, duplicate, timeout, failure and recovery cases where relevant.
+8. **Independent review:** Claude checks source interpretation, diff, tests and counterexamples; ChatGPT checks integration, acceptance and evidence completeness.
+9. **Runtime validation:** use offline tests first; then approved isolated runtime; then bounded live test only after preflight and director authorization.
+10. **Closure:** stable issue ID, commit SHA, changed files, exact test commands/results, reviewer disposition, remaining limitations and acceptance evidence.
+
+A parser is not accepted because it parses one sample. It must preserve the complete supplied corpus and handle known format variants. A mechanic is not accepted because it appears in the DB. The runtime must retrieve and apply it correctly. A command is not accepted because it was sent. The server must confirm the outcome.
+
+### 13.4 Task boundaries and handoff contract
+
+Every task assignment must name: task ID; single owner; reviewer; pinned repository/branch/SHA; included files/systems; explicit exclusions; expected artifacts; tests; acceptance criteria; dependencies; and authorization level (read-only, branch implementation, merge, or live).
+
+- **Claude → Hydrogen:** Claude submits findings and reproduction evidence; Hydrogen acknowledges, disputes with evidence, or proposes a repair. Claude does not silently patch the implementation.
+- **Hydrogen → Claude:** Hydrogen submits immutable commit SHA, diff, before/after tests, and limitations. Claude reviews that exact SHA, not a moving branch.
+- **Claude + Hydrogen → ChatGPT:** both submit independent evidence; ChatGPT reconciles IDs, overlap, priority and acceptance without erasing disagreement.
+- **ChatGPT → director:** one concise decision brief: verified facts, disputes, risks, recommended next action, owner and the exact approval required.
+- **Director → team:** authorization is scoped. Any scope expansion, overlapping edit, production mutation or live action returns for approval.
+
+No agent may assign work to another agent, change another agent's scope, merge another agent's work, or mark another agent's task accepted without explicit director approval and the agreed review process.
+
+### 13.5 MUD connection repository — shared discovery requirement
+
+The director has stated that a **separate repository contains the MUD connection/runtime integration** and that Hydrogen has not been consistently aware of it. This is a critical shared-context gap. The exact repository owner/name, URL, default branch, current SHA and ownership have **not yet been independently identified in this coordination record**. Do not guess the repository name or treat the in-repository bridge as a substitute.
+
+Known related integration inside Squishums: `mudlet/dod_bot_bridge.lua`, which has been described as the Mudlet-side bridge to BotBrain at `127.0.0.1:4765`. This is a related component, not proof that it is the separate repository the director means.
+
+**Discovery owner: ChatGPT.** ChatGPT must identify the exact repository from verified GitHub/project references, then add its URL, branch/SHA, purpose, entry points, dependencies, data/command contract and relationship to Squishums here and in the master record. Until then, Hydrogen must treat the separate connection repository as an unresolved dependency and must not duplicate, replace or modify it based on assumptions. Claude should independently review the discovered integration boundary after it is identified.
+
+### 13.6 Current accountability statement
+
+If the bot parses a room, mob, item, spell, skill, quest, shop, score or combat message incorrectly, **Hydrogen owns the parser/data-path repair**; Claude independently checks whether the fix is correct against the game source and edge cases; ChatGPT verifies that the corrected information reaches the intended runtime decision and acceptance evidence.
+
+If the bot makes the wrong decision despite correct parsed data, **Hydrogen owns the relevant planner/combat/survival/routing implementation**; Claude challenges the logic and tests; ChatGPT checks cross-system interactions and acceptance.
+
+If a fix passes tests but fails in actual gameplay, the implementation remains unaccepted. Hydrogen diagnoses and repairs; Claude independently audits the failure; ChatGPT coordinates the incident and updates the evidence ledger; the director decides whether another live attempt is authorized.
