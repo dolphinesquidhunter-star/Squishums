@@ -141,6 +141,37 @@ class TestWorldMapper(unittest.TestCase):
         self.assertFalse(allowed_unknown_hp)
         self.assertEqual(reason_unknown_hp, "unknown_hp_before_one_way_drop")
 
+    def test_step_move_cannot_bypass_one_way_provision_gate(self) -> None:
+        sent: list[str] = []
+
+        async def transport(cmd: str) -> list[str]:
+            sent.append(cmd)
+            return []
+
+        gate = CommandGate(self.db, transport)
+        mapper = WorldMapper(self.db, gate, mirror_to_mudlet=False)
+        src = self.db.upsert_room(511, "Upper Ledge", "Test Depth", visited=True)
+        dst = self.db.upsert_room(512, "Lower Pit", "Test Depth", visited=True)
+        self.db.upsert_room_exit(src, "down", dst, verified=True)
+        self.db.mark_exit_one_way(src, "down")
+        self.db.update_character_vitals(
+            char_name="Test",
+            class_name="Warrior",
+            level=10,
+            hp_cur=100,
+            hp_max=100,
+            room_key=src,
+            room_vnum=511,
+            room_area="Test Depth",
+        )
+        mapper.current_room_key = src
+
+        ok, room_key = asyncio.run(mapper.step_move("down"))
+        self.assertFalse(ok)
+        self.assertEqual(room_key, src)
+        self.assertEqual(sent, [])
+        self.assertEqual(mapper.last_stop_reason, "pre_move_provision:one_way_without_verified_escape")
+
     def test_escape_pocket_does_not_claim_success_on_partial_path(self) -> None:
         async def noop_transport(cmd: str) -> list[str]:
             return []
