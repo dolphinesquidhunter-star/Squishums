@@ -977,8 +977,12 @@ class CatalogueManager:
             last_attempt = float(previous.get("last_attempt") or 0.0)
         except (TypeError, ValueError):
             last_attempt = 0.0
+        retryable_failure = bool(previous.get("retryable"))
         if previous and not was_shop:
-            return {"attempted": False, "reason": "room_already_checked_not_shop"}
+            if not retryable_failure:
+                return {"attempted": False, "reason": "room_already_checked_not_shop"}
+            if now - last_attempt < 60.0:
+                return {"attempted": False, "reason": "shop_scan_retry_backoff"}
         if was_shop and now - last_attempt < 600.0:
             return {"attempted": False, "reason": "known_shop_recently_checked"}
 
@@ -990,14 +994,38 @@ class CatalogueManager:
             ),
             None,
         ) or str(room.get("title") or f"merchant in room {room.get('vnum') or room_key}")
-        scan_state[room_key] = {"last_attempt": now, "is_shop": was_shop}
-        self.db.set_kv("catalogue_shop_scan_state", scan_state)
 
-        result = await self.catalogue_shop(shopkeeper, room_key=room_key)
+        try:
+            result = await self.catalogue_shop(shopkeeper, room_key=room_key)
+        except FailedActionError:
+            # A gate refusal/cooldown is not evidence that this room is not a shop.
+            scan_state[room_key] = {
+                "last_attempt": now, "is_shop": was_shop, "retryable": True
+            }
+            self.db.set_kv("catalogue_shop_scan_state", scan_state)
+            return {"attempted": False, "reason": "shop_list_action_blocked", "shopkeeper": shopkeeper}
+
+        if result.get("outcome") not in (None, "ok"):
+            scan_state[room_key] = {
+                "last_attempt": now, "is_shop": was_shop, "retryable": True
+            }
+            self.db.set_kv("catalogue_shop_scan_state", scan_state)
+            return {
+                "attempted": False,
+                "reason": f"shop_list_{result.get('outcome')}",
+                "shopkeeper": shopkeeper,
+                **result,
+            }
+
         # Once a room is known to be a shop, an empty/temporarily sold-out
-        # list must not demote it to an ordinary room.
-        is_shop = was_shop or int(result.get("count") or 0) > 0
-        scan_state[room_key] = {"last_attempt": now, "is_shop": is_shop}
+        # list must not demote it to an ordinary room. Unknown list lines also
+        # remain retryable rather than being mistaken for proof of no shop.
+        count = int(result.get("count") or 0)
+        is_shop = was_shop or count > 0
+        retryable = bool(not is_shop and int(result.get("unknown_count") or 0) > 0)
+        scan_state[room_key] = {
+            "last_attempt": now, "is_shop": is_shop, "retryable": retryable
+        }
         self.db.set_kv("catalogue_shop_scan_state", scan_state)
         return {"attempted": True, "shopkeeper": shopkeeper, **result}
 
@@ -1011,7 +1039,7 @@ class CatalogueManager:
 
         res = await self.gate.send("list", cooldown_key=f"catalogue:shop:{r_key}:{shopkeeper}")
         if res.outcome != "ok":
-            return {"shop_key": None, "count": 0}
+            return {"shop_key": None, "count": 0, "outcome": res.outcome}
 
         raw_text = "\n".join(strip_ansi(l) for l in res.lines)
         parsed_items, unknown = parse_shop_list_output(res.lines)
@@ -1020,7 +1048,7 @@ class CatalogueManager:
         # Like Cartobot, a room is a shop only when list returns actual stock.
         # Do not persist every ordinary NPC room as an empty merchant.
         if not parsed_items:
-            return {"shop_key": None, "count": 0, "unknown_count": len(unknown)}
+            return {"shop_key": None, "count": 0, "unknown_count": len(unknown), "outcome": "ok"}
 
         shop_key = self.db.upsert_shop(
             shopkeeper=shopkeeper,
@@ -1079,6 +1107,7 @@ class CatalogueManager:
         return {
             "shop_key": shop_key,
             "count": len(parsed_items),
+            "outcome": "ok",
             "unknown_count": len(unknown),
             "charisma_seen": charisma_now,
             "items": parsed_items,
