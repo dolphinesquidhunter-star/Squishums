@@ -351,6 +351,38 @@ class TestBootstrapAndDataGates(unittest.TestCase):
         self.assertIn("mapped_route_exit_not_live_verified", result["reason"])
         self.assertEqual(sent, ["look"])
 
+    def test_bootstrap_live_look_does_not_reuse_persisted_exits_when_current_look_is_blind(self) -> None:
+        room_key = self.db.upsert_room(
+            1729, "Training Room", "Hobgoblin Keep",
+            description="Practice your arsenal here.", visited=True,
+        )
+        destination = self.db.upsert_room(
+            1716, "Underground Hideout", "Hobgoblin Keep",
+            description="A quiet hideout.", visited=True,
+        )
+        self.db.upsert_room_exit(
+            from_room_key=room_key, direction="east",
+            to_room_key=destination, verified=True,
+        )
+        self.db.update_character_vitals(
+            char_name="Testi", class_name="Angel", level=2,
+            hp_cur=38, hp_max=38, room_key=room_key, room_vnum=1729,
+            room_title="Training Room", room_area="Hobgoblin Keep",
+        )
+
+        async def fake_transport(command: str) -> list[str]:
+            if command == "look":
+                return ["You can't see a thing!"]
+            return ["Unexpected command"]
+
+        gate = CommandGate(self.db, fake_transport, clock=self._clock)
+        mapper = WorldMapper(self.db, gate, clock=self._clock)
+        boot = BootstrapManager(self.db, gate, mapper, None, None, None, clock=self._clock)
+        lines = asyncio.run(boot._look_room_lines())
+
+        self.assertEqual(lines, ["You can't see a thing!"])
+        self.assertEqual(boot._live_exits_from_lines(lines), set())
+
     def test_look_area_hint_uses_cartobot_area_instead_of_hardcoded_hilorex(self) -> None:
         self.db.upsert_cartobot_room(
             vnum=1729,
