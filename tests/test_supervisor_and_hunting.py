@@ -47,6 +47,28 @@ class TestSupervisorAndHunting(unittest.TestCase):
         self.db.close()
         self._tmp.cleanup()
 
+    def test_cartobot_repeat_kill_xp_taper_matches_smaug_formula(self) -> None:
+        from dod_bot_pkg.hunting import HuntingManager
+
+        expected = {
+            0: 1.0,
+            9: 0.55,
+            10: 0.5,
+            11: 0.225,
+            15: 0.125,
+            16: 0.066667,
+            19: 0.016667,
+            20: 0.0,
+            25: 0.0,
+        }
+        for kills, multiplier in expected.items():
+            with self.subTest(kills=kills):
+                self.assertAlmostEqual(
+                    HuntingManager.compute_killtrack_xp_multiplier(kills),
+                    multiplier,
+                    places=5,
+                )
+
     def test_hunting_pick_target_exclusions_xp_ranking_and_keep_wings(self) -> None:
         r_start = self.db.upsert_room(1600, "Keep Entry Hall", "Hobgoblin Keep", visited=True)
         r_west = self.db.upsert_room(
