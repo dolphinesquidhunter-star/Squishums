@@ -1792,6 +1792,8 @@ class SkillsManager:
         # cached or unknown balance as permission to spend; require a fresh server count.
         practice_sync = await self.sync_practice_status(force=True)
         if not practice_sync.get("synced") or practice_sync.get("practice_points") is None:
+            # Invalidate any cached count: an old number is not current authority.
+            self.db.update_character_vitals(practice_points=None)
             return {
                 "trained": [],
                 "practice_points": self.db.get_character_state().get("practice_points"),
@@ -2191,6 +2193,7 @@ class SkillsManager:
                     cooldown_key=f"skills:practice_balance:{sk_low}:{safety_iters}",
                 )
                 if not balance_sync.get("synced") or balance_sync.get("practice_points") is None:
+                    self.db.update_character_vitals(practice_points=None)
                     pts = None
                     balance_sync_failed = True
                 else:
