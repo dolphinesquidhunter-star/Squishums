@@ -12,6 +12,7 @@ Part B:
 
 from __future__ import annotations
 
+import json
 import re
 import time
 from dataclasses import dataclass, field
@@ -942,6 +943,57 @@ class CatalogueManager:
             logged.append({**entry, "item_key": item_key})
         return logged
 
+    async def catalogue_current_room_shop(
+        self, player_state: Optional[dict[str, Any]] = None
+    ) -> dict[str, Any]:
+        """Cartobot-style opportunistic shop discovery when a room contains people or mobs."""
+        st = player_state or self.db.get_character_state()
+        room_key = str(st.get("room_key") or "")
+        if not room_key:
+            return {"attempted": False, "reason": "no_current_room"}
+
+        room = self.db.get_room(room_key)
+        if not room:
+            return {"attempted": False, "reason": "room_not_catalogued"}
+        try:
+            presence = json.loads(room.get("mobs_seen_json") or "[]")
+        except (TypeError, json.JSONDecodeError):
+            presence = []
+        if not isinstance(presence, list) or not presence:
+            return {"attempted": False, "reason": "room_has_no_presence"}
+
+        scan_state = self.db.get_kv("catalogue_shop_scan_state")
+        if not isinstance(scan_state, dict):
+            scan_state = {}
+        previous = scan_state.get(room_key) or {}
+        now = time.time()
+        was_shop = bool(previous.get("is_shop"))
+        try:
+            last_attempt = float(previous.get("last_attempt") or 0.0)
+        except (TypeError, ValueError):
+            last_attempt = 0.0
+        if previous and not was_shop:
+            return {"attempted": False, "reason": "room_already_checked_not_shop"}
+        if was_shop and now - last_attempt < 600.0:
+            return {"attempted": False, "reason": "known_shop_recently_checked"}
+
+        shopkeeper = next(
+            (
+                clean_mob_presence_name(str(line))
+                for line in presence
+                if clean_mob_presence_name(str(line))
+            ),
+            None,
+        ) or str(room.get("title") or f"merchant in room {room.get('vnum') or room_key}")
+        scan_state[room_key] = {"last_attempt": now, "is_shop": was_shop}
+        self.db.set_kv("catalogue_shop_scan_state", scan_state)
+
+        result = await self.catalogue_shop(shopkeeper, room_key=room_key)
+        is_shop = int(result.get("count") or 0) > 0
+        scan_state[room_key] = {"last_attempt": now, "is_shop": is_shop}
+        self.db.set_kv("catalogue_shop_scan_state", scan_state)
+        return {"attempted": True, "shopkeeper": shopkeeper, **result}
+
     async def catalogue_shop(
         self, shopkeeper: str, room_key: Optional[str] = None
     ) -> dict[str, Any]:
@@ -958,6 +1010,10 @@ class CatalogueManager:
         parsed_items, unknown = parse_shop_list_output(res.lines)
         for u in unknown:
             self.db.log_unknown_line(u, u, "catalogue_shop_list", room_vnum=r_vnum)
+        # Like Cartobot, a room is a shop only when list returns actual stock.
+        # Do not persist every ordinary NPC room as an empty merchant.
+        if not parsed_items:
+            return {"shop_key": None, "count": 0, "unknown_count": len(unknown)}
 
         shop_key = self.db.upsert_shop(
             shopkeeper=shopkeeper,
