@@ -359,7 +359,7 @@ class HuntingManager:
         if hasattr(self.db, "is_mob_flee_avoided") and self.db.is_mob_flee_avoided(clean, lvl):
             return True, "fled_previously_wait_level_up"
         rotation_filler = self._is_cartobot_rotation_filler(clean, player_state)
-        if hasattr(self.db, "is_mob_zero_xp") and self.db.is_mob_zero_xp(clean, lvl) and not rotation_filler:
+        if self.is_mob_zero_xp(clean, lvl) and not rotation_filler:
             return True, "zero_xp_mob"
         if self.is_mob_killtrack_exhausted(clean) and not rotation_filler:
             return True, "killtrack_repeat_exhausted"
@@ -1118,6 +1118,32 @@ class HuntingManager:
                 merged.append(entry)
         return merged
 
+    def record_mob_zero_xp(self, mob_name: str, level: int) -> None:
+        clean = clean_mob_name_from_presence(mob_name) or str(mob_name or "").strip()
+        bare = re.sub(r"^(?:a|an|the)\\s+", "", clean, flags=re.IGNORECASE).strip().lower()
+        if not bare:
+            return
+        marks = self.db.get_kv("mob_zero_xp_levels")
+        if not isinstance(marks, dict):
+            marks = {}
+        prior = marks.get(bare)
+        marks[bare] = min(int(prior), int(level)) if prior is not None else int(level)
+        self.db.set_kv("mob_zero_xp_levels", marks)
+
+    def is_mob_zero_xp(self, mob_name: str, level: int) -> bool:
+        clean = clean_mob_name_from_presence(mob_name) or str(mob_name or "").strip()
+        bare = re.sub(r"^(?:a|an|the)\\s+", "", clean, flags=re.IGNORECASE).strip().lower()
+        if not bare:
+            return False
+        marks = self.db.get_kv("mob_zero_xp_levels")
+        if not isinstance(marks, dict):
+            return False
+        marked_level = marks.get(bare)
+        try:
+            return marked_level is not None and int(level) >= int(marked_level)
+        except (TypeError, ValueError):
+            return False
+
     def record_kill_in_ring(
         self,
         mob_name: str,
@@ -1135,9 +1161,11 @@ class HuntingManager:
         ring = self._normalize_killtrack_ring(self.db.get_kv("killtrack_fifo_ring"))
         now_u = self._now_utc()
         matched: Optional[dict[str, Any]] = None
+        prior_count = 0
         for entry in ring:
             if entry["mob"] == bare:
-                entry["count"] = min(50, int(entry.get("count") or 1) + 1)
+                prior_count = int(entry.get("count") or 1)
+                entry["count"] = min(50, prior_count + 1)
                 entry["xp"] = xp_gained
                 entry["best_xp"] = max(
                     int(entry.get("best_xp") or 0),
@@ -1147,6 +1175,7 @@ class HuntingManager:
                 matched = entry
                 break
         if matched is None:
+            prior_count = 0
             matched = {
                 "mob": bare,
                 "count": 1,
@@ -1158,6 +1187,10 @@ class HuntingManager:
         if len(ring) > cap:
             ring = ring[-cap:]
         self.db.set_kv("killtrack_fifo_ring", ring)
+        # Only a zero-XP first kill is evidence of a genuinely non-paying mob.
+        # Later zeroes may be the SMAUG repeat-kind killtrack penalty (>=16).
+        if xp_gained is not None and int(xp_gained) <= 0 and prior_count == 0:
+            self.record_mob_zero_xp(bare, eff_lvl)
         cnt = int(matched["count"])
         return {"mob": bare, "count": cnt, "cap": cap, "exhausted": cnt >= 16}
 
@@ -1198,7 +1231,7 @@ class HuntingManager:
         lvl = int(player_state.get("level") or 1)
         if not self._cartobot_rotation_needed():
             return False
-        if not self.db.is_mob_zero_xp(mob_name, lvl):
+        if not self.is_mob_zero_xp(mob_name, lvl):
             return False
 
         bare = re.sub(r"^(?:a|an|the)\s+", "", mob_name, flags=re.IGNORECASE).strip().lower()
