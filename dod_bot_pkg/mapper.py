@@ -2252,6 +2252,8 @@ class WorldMapper:
         self,
         direction: str,
         expected_to_key: Optional[str] = None,
+        *,
+        allow_one_way_escape: bool = False,
     ) -> tuple[bool, Optional[str]]:
         """Execute one directional move strictly through CommandGate."""
         move_start = self._clock()
@@ -2260,6 +2262,13 @@ class WorldMapper:
         prev_key = self.current_room_key
         prev_room = self.db.get_room(prev_key) if prev_key else None
         prev_vnum = prev_room["vnum"] if prev_room else None
+
+        if prev_key and not allow_one_way_escape:
+            canon_dir = CANON_DIR.get(direction.strip().lower(), direction.strip().lower())
+            provision_ok, provision_reason = self.check_provision_below(prev_key, canon_dir)
+            if not provision_ok:
+                self.last_stop_reason = f"pre_move_provision:{provision_reason}"
+                return False, prev_key
 
         # Stand up proactively if character is known to be resting/sleeping/sitting
         st_pre = self.db.get_character_state()
@@ -3076,7 +3085,9 @@ class WorldMapper:
             for d, dest in esc_path[:max_steps]:
                 if self.is_stopped():
                     break
-                ok_m, new_k = await self.step_move(d, expected_to_key=dest)
+                ok_m, new_k = await self.step_move(
+                    d, expected_to_key=dest, allow_one_way_escape=True
+                )
                 if ok_m:
                     steps += 1
                 else:
@@ -3113,7 +3124,9 @@ class WorldMapper:
                 break
             if ex.get("is_permanent") or ex.get("is_locked"):
                 continue
-            ok_m, new_k = await self.step_move(str(ex["direction"]))
+            ok_m, new_k = await self.step_move(
+                str(ex["direction"]), allow_one_way_escape=True
+            )
             if ok_m and new_k and new_k != cur_key:
                 dest_probe = self.db.get_room(new_k)
                 probe_destination_safe = bool(
