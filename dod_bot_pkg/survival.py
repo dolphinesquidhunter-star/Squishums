@@ -1609,8 +1609,15 @@ class SurvivalPlanner:
             return []
 
         known_foods = {f["name"].lower(): f["eat_keyword"] for f in self.db.get_food_items()}
+        # Match Cartobot's empirically maintained shop-food vocabulary, plus
+        # Squishums' additional known foods. Without this, unseeded shop foods
+        # (banana, muffin, haggis, etc.) are invisible to local resupply.
         food_pat = re.compile(
-            r"\b(?:bread|loaf|ration|steak|meat|apple|pear|herring|mushroom|berry|pie|cheese|pastry|cake|jerky|carrot|food)\b",
+            r"\b(?:apples?|pears?|peach|banana|grapes|melon|watermelon|apricot|sona|"
+            r"bread|loaf|muffin|cake|donut|pie|cheese|egg|chicken|turkey|rabbit|"
+            r"fish steak|sausage|potatoes?|carrot|eggplant|pineapple|walnuts|"
+            r"ration|biscuit|meat|stew|haggis|herring|steak|berries?|honeycomb|fig|"
+            r"mushroom|pastry|jerky|food)\b",
             re.IGNORECASE,
         )
 
