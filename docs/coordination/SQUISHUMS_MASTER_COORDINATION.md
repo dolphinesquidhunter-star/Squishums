@@ -710,3 +710,11 @@ Detailed source trace and acceptance criteria are in [RECOVERY-001 report](RECOV
 Fresh main still `d852e1904bafbf303f6c3e5153c56badac11f49c`. Confirmed static flow: combat prompt HP<=0 starts 900-second UTC corpse timer and saves death room; brain death handler emits death then engages kill switch; integration clears hunt target/buffs and records recovering; planner returns corpse_recovery first while timer active and not backed off; orchestrator dispatches SurvivalPlanner.recover_corpse; explicit operator start clears kill switch and resets supervisor. This means a deliberate operator restart should lead to corpse recovery first, but no end-to-end test currently proves that sequence. Do not auto-restart after death.
 **Outstanding confirmed defect:** corpse timer is cleared based on supplicate/get command GateResult `ok`, not proof of corpse-empty state or complete inventory retrieval. Existing test only exercises a one-cloak corpse. See RECOVERY-001 report section 10 and issue #89 comment.
 **Next acceptance test:** fake runtime death → halt → assert no wire writes → explicit operator restart → assert first planned task is corpse_recovery and no unrelated action → simulate partial loot / full inventory → assert timer remains active until verified complete. Keep recovery code blocked on P0 LIVE-025 acceptance.
+
+
+## 30. Latest coordination CI and agent receipt status — 2027-01-01
+- PR #87 remains open on coordination branch; latest head `f14726fc218f29754dbfba57470d706848c67ec5`, base main. No merge.
+- Latest PR CI run [53183946072](https://github.com/dolphinesquidhunter-star/Squishums/actions/runs/53183946072) was queued at poll; Python unit/regression job had started and TypeScript/typecheck/build remained queued. Not yet green.
+- Earlier PR runs after rapid successive documentation commits were cancelled by newer runs; do not count them as success.
+- Main scheduled CI run `53175263509` passed at main `d852e19`; it is not proof for latest coordination head or a LIVE-025 candidate.
+- Claude COORD-005 issue #88 has no response/comment; agent execution not confirmed. ChatGPT RECOVERY-001 #89 has a progress comment; source audit continues. Hydrogen RECOVERY-002 #90 is blocked on P0.
