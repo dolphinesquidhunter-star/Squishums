@@ -842,19 +842,35 @@ class HuntingManager:
                 "SELECT aggro, mob_level, consider_text FROM mobs WHERE LOWER(name) IN (LOWER(?), LOWER(?)) LIMIT 1",
                 (clean, bare),
             ).fetchone()
-            is_aggro = bool(mob_row and mob_row["aggro"]) or (
-                self.db.match_roaming_aggro(clean) is not None
-            )
-            if not is_aggro:
+            # Cartobot exempts only mobs it has already beaten reliably; a
+            # non-aggressive mob can still join a fight as an assistant/guard.
+            if "traveling merchant" in clean.lower():
                 continue
-            if mob_row and mob_row["mob_level"] is not None and int(mob_row["mob_level"]) >= lvl + 4:
-                return f"aggressive_high_level_bystander:{clean}"
+            profile = self.db.get_mob_combat_profile(
+                bare or clean,
+                player_level=lvl,
+                gear_score=self.db.get_gear_metrics().get("gear_score"),
+                now_utc=self._wall_clock(),
+            )
+            comp = profile.get("comparable") or {}
+            wins = int(comp.get("victories") or 0)
+            flees = int(comp.get("flees") or 0)
+            deaths = int(comp.get("deaths") or 0)
+            if wins >= 5 and deaths == 0 and flees * 5 <= wins:
+                continue
+
+            if mob_row and mob_row["mob_level"] is not None and int(mob_row["mob_level"]) >= lvl + 3:
+                return f"strong_high_level_bystander:{clean}"
+            if mob_row and mob_row["consider_text"] and self._consider_marks_far_stronger(
+                str(mob_row["consider_text"]), lvl
+            ):
+                return f"strong_consider_bystander:{clean}"
             if self.bosses is not None:
                 danger = self.bosses.compute_mob_danger(
                     bare or clean, area=player_state.get("room_area"), room_key=room_key
                 )
                 if danger.far_stronger or danger.is_boss_or_hard:
-                    return f"aggressive_dangerous_bystander:{clean}"
+                    return f"dangerous_bystander:{clean}"
         return None
 
     async def pick_target(
