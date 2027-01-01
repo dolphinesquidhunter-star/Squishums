@@ -2742,11 +2742,18 @@ class WorldMapper:
                         now_utc=self._now_utc(),
                     )
                     if path:
+                        route_failed = False
                         for d, dest in path:
                             if self.is_stopped():
+                                route_failed = True
                                 break
-                            await self.step_move(d, expected_to_key=dest)
+                            ok_route, _ = await self.step_move(d, expected_to_key=dest)
                             steps_taken += 1
+                            if not ok_route:
+                                route_failed = True
+                                break
+                        # Re-read the actual current room and replan after any failed step.
+                        # Never issue later directions from a path whose prefix did not complete.
                         continue
                 break
 
@@ -2759,7 +2766,12 @@ class WorldMapper:
                     )
                     if path:
                         for d, dest in path:
-                            await self.step_move(d, expected_to_key=dest)
+                            if self.is_stopped():
+                                break
+                            ok_route, _ = await self.step_move(d, expected_to_key=dest)
+                            if not ok_route:
+                                break
+                        # The next loop iteration replans from the observed room.
                         continue
                 break
 
