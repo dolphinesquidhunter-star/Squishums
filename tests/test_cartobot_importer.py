@@ -92,6 +92,22 @@ class TestCartobotSourceBundleImporter(unittest.TestCase):
         self.assertEqual(facts["constants"]["COIN_VALUE"]["value"]["pp"], 500)
         self.assertIn("Bot.move", facts["functions"])
 
+    def test_standalone_source3_import_sets_cartobot3_provenance(self) -> None:
+        source = (
+            "COIN_VALUE = {'cp': 1, 'sp': 10, 'ep': 50, 'gp': 100, 'pp': 500}\\n"
+            "class Bot:\\n"
+            "    def move(self, direction):\\n"
+            "        return direction\\n"
+        )
+        source_path = Path(self.tmp.name) / "cartobot-dodbot-source3.py"
+        source_path.write_text(source, encoding="utf-8")
+        result = import_cartobot_bundle(self.db, bundle_path=source_path)
+        self.assertTrue(result["cartobot_3_present"])
+        self.assertEqual(result["cartobot_3_status"], "present")
+        ledger = self.db.get_kv("cartobot_bundle_import_ledger")
+        self.assertIn("cartobot/dodbot.py", ledger["embedded_files"])
+        self.assertEqual(ledger["bundle_hash"], hashlib.sha256(source.encode("utf-8")).hexdigest())
+
     def test_01_bundle_section_splitting_and_ast_extraction(self) -> None:
         self.assertTrue(self.bundle_path.exists(), f"Bundle missing at {self.bundle_path}")
         raw = self.bundle_path.read_text(encoding="utf-8", errors="replace")
