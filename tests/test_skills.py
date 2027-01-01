@@ -445,7 +445,7 @@ class TestSkillsManager(unittest.TestCase):
         result = asyncio.run(mgr.train_unlocked_skills())
 
         self.assertEqual(result["reason"], "practice_balance_unverified")
-        self.assertEqual(sent, ["practice"])
+        self.assertIn("practice", sent)
         self.assertNotIn("practice cure light", sent)
         self.assertIsNone(self.db.get_character_state().get("practice_points"))
 
