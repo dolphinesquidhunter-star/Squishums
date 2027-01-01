@@ -177,16 +177,9 @@ class TestSupervisorAndHunting(unittest.TestCase):
         )
 
         # Register exclusions and room mobs
-        mobs_in_entry = [
-            "Bob the shopkeeper is standing here.",
-            "A Knat guard stands here.",
-            "The quest clerk waits here.",
-            "A swarm of lemmings hops around here.",
-            "Gorstal, captain of the guard, is ready to attack.",
-            "An ancient dragon hovers here.",
-            "A goblin scout is sneaking around here.",
-            "A hobgoblin sentry is standing here.",
-        ]
+        # Keep this target room below Cartobot's five-mob crowd cutoff.
+        # The other exclusion classes are checked independently below.
+        mobs_in_entry = ["A hobgoblin sentry is standing here."]
         self.db.conn.execute(
             "UPDATE rooms SET mobs_seen_json = ? WHERE room_key = ?",
             (json.dumps(mobs_in_entry), r_start),
@@ -241,12 +234,28 @@ class TestSupervisorAndHunting(unittest.TestCase):
         self.assertIn("hobgoblin sentry", str(self.db.get_kv("active_hunt_target") or "").lower())
         self.assertIn("consider sentry", sent)
 
-        excl_reasons = {e["mob_name"]: e["reason"] for e in pick["excluded"]}
-        self.assertIn("shopkeeper", excl_reasons["Bob the shopkeeper"])
-        self.assertEqual(excl_reasons["A Knat guard"], "guard_hunting_disabled")
-        self.assertEqual(excl_reasons["The quest clerk"], "quest_giver")
-        self.assertEqual(excl_reasons["A swarm of lemmings"], "roaming_aggro")
-        self.assertIn("far_stronger", excl_reasons["An ancient dragon"])
+        self.assertIn("shopkeeper", hunting.is_excluded_mob("Bob the shopkeeper", st)[1])
+        self.assertEqual(hunting.is_excluded_mob("A Knat guard", st)[1], "guard_hunting_disabled")
+        self.assertEqual(hunting.is_excluded_mob("The quest clerk", st)[1], "quest_giver")
+        self.assertEqual(hunting.is_excluded_mob("A swarm of lemmings", st)[1], "roaming_aggro")
+        self.assertIn("far_stronger", hunting.is_excluded_mob("An ancient dragon", st)[1])
+
+        # Cartobot's >=5-mob room guard must block hunting regardless of an easy target.
+        crowd = [
+            "A rat is standing here.",
+            "A goblin is standing here.",
+            "A wolf is standing here.",
+            "A snake is standing here.",
+            "A beetle is standing here.",
+        ]
+        self.db.conn.execute(
+            "UPDATE rooms SET mobs_seen_json = ? WHERE room_key = ?",
+            (json.dumps(crowd), r_start),
+        )
+        self.db.conn.commit()
+        pick_crowd = asyncio.run(hunting.pick_target(st))
+        self.assertFalse(pick_crowd["found"])
+        self.assertEqual(pick_crowd["reason"], "overcrowded_room:5_mobs")
 
         # Empty room routes to Hobgoblin Keep western wing and avoids Ankheg / eastern wing
         self.db.conn.execute("UPDATE rooms SET mobs_seen_json = '[]' WHERE room_key = ?", (r_start,))
