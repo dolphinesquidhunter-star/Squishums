@@ -116,9 +116,6 @@ class TestWorldMapper(unittest.TestCase):
         self.assertEqual(recovered, "999::Dusty Study::Old Tower")
 
 
-if __name__ == "__main__":
-    unittest.main()
-
     def test_verified_route_stops_after_first_failed_move(self) -> None:
         gate = CommandGate(self.db, lambda cmd: asyncio.sleep(0, result=[]))
         mapper = WorldMapper(self.db, gate, mirror_to_mudlet=False)
@@ -143,3 +140,7 @@ if __name__ == "__main__":
             sent,
             [("west", "2::Intermediate Room::Test Area")],
         )
+
+
+if __name__ == "__main__":
+    unittest.main()
