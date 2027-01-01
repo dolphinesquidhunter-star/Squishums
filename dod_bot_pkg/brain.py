@@ -1699,6 +1699,7 @@ class BotBrain:
         try:
             from dod_bot_pkg.cartobot_importer import (
                 CARTOBOT_IMPORTER_VERSION,
+                compute_cartobot_effective_source_hash,
                 resolve_cartobot_bundle_path,
             )
 
@@ -1706,11 +1707,13 @@ class BotBrain:
             ledger = self.db.get_kv("cartobot_bundle_import_ledger", {}) or {}
             if isinstance(ledger, dict) and source_path.is_file():
                 source_hash = _hashlib.sha256(source_path.read_bytes()).hexdigest()
+                effective_hash = compute_cartobot_effective_source_hash(source_path, source_hash)
                 ledger_path = Path(str(ledger.get("bundle_path") or "")).expanduser()
                 cartobot3_ready = bool(
                     ledger.get("cartobot_3_present") is True
                     and ledger.get("importer_version") == CARTOBOT_IMPORTER_VERSION
                     and ledger.get("bundle_hash") == source_hash
+                    and ledger.get("effective_source_hash") == effective_hash
                     and ledger_path.exists()
                     and ledger_path.resolve() == source_path.resolve()
                 )
