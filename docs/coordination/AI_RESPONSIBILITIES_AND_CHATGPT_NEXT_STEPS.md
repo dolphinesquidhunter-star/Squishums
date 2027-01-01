@@ -567,3 +567,22 @@ Every coordinator update should answer, in this order:
 This is the default concise reporting format. Technical appendices can be added when the user requests detail.
 
 - **2027-01-01:** Added the explicit three-agent operating recommendations and next-step sequence requested by the project director. No production code or live gameplay was changed.
+
+
+## 12. Updated Hydrogen capability evidence — mechanics and knowledge audit received
+
+On 2027-01-01, Hydrogen supplied an interim read-only mechanics and knowledge-integrity audit (recorded in `HYDROGEN_MECHANICS_AND_KNOWLEDGE_INTEGRITY_AUDIT.md`). This is new demonstrated work and should update the role assessment:
+
+**Newly demonstrated strength:** Hydrogen can perform a broad source-corpus/SLIST/database/code-consumer trace, identify specific parser/schema/runtime integration gaps, preserve provenance categories, and propose measurable regression tests and staged remediation. The report identifies concrete candidate defects across help ingestion, all 13 class SLISTs, runtime world tables, area ranking, combat safety, training, quest cataloguing, mental-state parsing, and later-game equipment knowledge.
+
+**Limits still applying:**
+- This is an interim report, not a completed independently accepted audit. Hydrogen reports 29 files inspected and some failed reads/listings; do not call the source inventory exhaustive without qualification.
+- The report's Cartobot comparison used older on-disk `cartobot/dodbot.py` and README because Hydrogen says the exact `cartobot-src (3).zip` was absent from its inspected workspace. The project director designated Cartobot (3) as authoritative. Therefore the older-source comparison is provisional and must be repeated against Cartobot (3).
+- The report is read-only and does not prove fixes, tests, or live gameplay. Proposed regression tests are not tests already written or passed.
+- All MECH-01..MECH-21 findings remain report-derived pending pinned-SHA/source/DB verification. Existing INT-01..INT-12 and T-01..T-32 identifiers remain unchanged.
+
+**Updated Hydrogen responsibility:** continue source/mechanics and data-provenance investigation, resolve audit completeness and source conflicts, and provide exact source-to-database-to-code-to-test traces. Hydrogen remains the implementation owner for approved repairs, but must not self-certify them. Keep the later-game layering/enchanting findings documented only until Level 1–20 progression is reliable.
+
+**Updated ChatGPT responsibility:** incorporate MECH-01..MECH-21 into the master issue map without resetting existing IDs; separate early-game blockers from midgame/later-game work; challenge the Cartobot source limitation; reconcile mechanics findings with Claude's code audit; and present only verified, non-overlapping repair batches for director approval.
+
+- **2027-01-01:** Updated role evidence based on receipt of Hydrogen's interim mechanics and knowledge-integrity audit.
