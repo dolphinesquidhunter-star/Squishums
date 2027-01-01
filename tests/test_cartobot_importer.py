@@ -8,6 +8,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
@@ -107,6 +108,22 @@ class TestCartobotSourceBundleImporter(unittest.TestCase):
         ledger = self.db.get_kv("cartobot_bundle_import_ledger")
         self.assertIn("cartobot/dodbot.py", ledger["embedded_files"])
         self.assertEqual(ledger["bundle_hash"], hashlib.sha256(source.encode("utf-8")).hexdigest())
+
+    def test_default_resolver_prefers_standalone_cartobot3_source(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "dod_bot_pkg").mkdir()
+            fake_module = root / "dod_bot_pkg" / "cartobot_importer.py"
+            fake_module.write_text("# test module path", encoding="utf-8")
+            source3 = root / "cartobot" / "cartobot-dodbot-source3_2.py"
+            source3.parent.mkdir()
+            source3.write_text("class Bot:\n    def move(self):\n        return True\n", encoding="utf-8")
+            (root / "cartobot-src (1).zip").write_bytes(b"legacy fallback")
+            with patch("dod_bot_pkg.cartobot_importer.__file__", str(fake_module)):
+                self.assertEqual(resolve_cartobot_bundle_path(), source3)
+                status = cartobot_3_source_status()
+                self.assertTrue(status["cartobot_3_present"])
+                self.assertEqual(Path(status["cartobot_3_path"]), source3)
 
     def test_01_bundle_section_splitting_and_ast_extraction(self) -> None:
         self.assertTrue(self.bundle_path.exists(), f"Bundle missing at {self.bundle_path}")
