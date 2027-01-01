@@ -1022,7 +1022,7 @@ class CatalogueManager:
             or any(name in occ.lower() or occ.lower() in name for name in known_sellers)
         ]
         if len(seller_candidates) == 1:
-            seller = re.sub(r"^(?:a|an|the)\\s+", "", seller_candidates[0], flags=re.IGNORECASE)
+            seller = re.sub(r"^(?:a|an|the)\s+", "", seller_candidates[0], flags=re.IGNORECASE)
         elif len(occupants) == 1:
             seller = re.sub(r"^(?:a|an|the)\\s+", "", occupants[0], flags=re.IGNORECASE)
         else:
