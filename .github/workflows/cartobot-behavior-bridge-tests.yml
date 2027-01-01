@@ -10,7 +10,7 @@ on:
       - "tests/test_mapper.py"
       - "tests/test_cartobot_assimilation.py"
       - "tests/test_combat.py"
-      - "tests/test_catalogue.py"
+            test_catalogue.py \
       - "tests/test_survival.py"
       - ".github/workflows/cartobot-behavior-bridge-tests.yml"
 
