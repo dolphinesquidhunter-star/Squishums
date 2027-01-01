@@ -1335,9 +1335,21 @@ class BotOrchestrator:
                         "reason": "escape_recovery_exception",
                         "error": str(exc),
                     }
-                if not isinstance(escape_result, dict) or not escape_result.get("escaped"):
+                escape_room = self.db.get_room(player_state.get("room_key")) if player_state.get("room_key") else None
+                escape_destination_verified = bool(
+                    isinstance(escape_result, dict)
+                    and escape_result.get("escaped")
+                    and escape_room
+                    and int(player_state.get("room_vnum") or 0) != 2
+                    and not escape_room.get("is_trap_pocket")
+                    and not self.db.is_room_quarantined(
+                        str(player_state.get("room_key")),
+                        now_utc=self.db._now_utc(),
+                    )
+                )
+                if not escape_destination_verified:
                     reason = (
-                        escape_result.get("reason", "escape_not_verified")
+                        escape_result.get("reason", "escape_destination_not_verified")
                         if isinstance(escape_result, dict)
                         else "escape_result_unverified"
                     )
