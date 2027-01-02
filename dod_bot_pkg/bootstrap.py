@@ -110,6 +110,17 @@ def detect_weapon_type(weapon_name: str, extra_text: str = "") -> Optional[str]:
     return None
 
 
+# Verified starter-corridor fallback steps from Cartobot's Hobgoblin Keep map.
+# Direction hints never authorize movement: the current LOOK must advertise the
+# exit, and the resulting room must match the expected vnum, title, and area.
+ACADEMY_APPROACH_STEPS: dict[int, tuple[str, str, int, str]] = {
+    1713: ("hidden tunnel", "down", 1716, "underground hideout"),
+    1715: ("newbie message board room", "north", 1716, "underground hideout"),
+    1716: ("underground hideout", "northeast", 1731, "plain underground room"),
+    1717: ("the reading room", "up", 1716, "underground hideout"),
+    1729: ("training room", "east", 1716, "underground hideout"),
+}
+
 class BootstrapManager:
     """Resumable SQLite-checkpointed starter bootstrap pipeline."""
 
@@ -236,6 +247,29 @@ class BootstrapManager:
             if best is None or len(path) < len(best):
                 best = list(path)
         return best
+
+    def _verified_fallback_step(
+        self, title: str, live_exits: set[str]
+    ) -> Optional[tuple[str, int, str]]:
+        """Use a narrow Cartobot fallback only in a uniquely identified Keep corridor room."""
+        state = self.db.get_character_state()
+        if str(state.get("room_area") or "").strip().lower() != "hobgoblin keep":
+            return None
+        vnum = state.get("room_vnum")
+        if vnum is None:
+            return None
+        title_low = str(title or "").strip().lower()
+        if int(vnum) == 1732 and self.is_smithy_room_match(title, title, set()):
+            candidate = ("southwest", 1731, "plain underground room")
+        else:
+            known = ACADEMY_APPROACH_STEPS.get(int(vnum))
+            if not known or known[0] not in title_low:
+                return None
+            candidate = (known[1], known[2], known[3])
+        direction = STANDARD_DIRS.get(candidate[0].strip().lower(), candidate[0].strip().lower())
+        if direction not in self._normalize_exits(live_exits):
+            return None
+        return direction, candidate[1], candidate[2]
 
     def is_in_or_near_hilorex(self, player_state: Optional[dict[str, Any]] = None) -> bool:
         """Return True for Hilorex by semantic room identity or a short mapped path to its starter chest.
@@ -417,6 +451,24 @@ class BootstrapManager:
 
         return len(reasons) == 0, reasons
 
+    def _reopen_route_if_moved(self, has_chest_or_gear: bool) -> None:
+        """Retry a failed chest route only after the character leaves its failure room."""
+        if has_chest_or_gear:
+            return
+        row = self.db.get_bootstrap_step("route_to_chest")
+        if not row or str(row.get("status") or "").lower() != "failed":
+            return
+        room_key = self.db.get_character_state().get("room_key")
+        failed_room = self.db.get_kv("bootstrap_route_failed_room")
+        if not room_key or not failed_room or room_key == failed_room:
+            return
+        self.db.conn.execute(
+            "DELETE FROM bootstrap_steps WHERE step_name IN "
+            "('route_to_chest', 'starter_chest', 'move_to_smithy', 'starter_smithy', 'finalize')"
+        )
+        self.db.conn.commit()
+        self.db.set_kv("bootstrap_done", False)
+
     def next_pending_step(self) -> Optional[str]:
         self.heal_false_bootstrap_steps()
         fin_row = self.db.get_bootstrap_step("finalize")
@@ -429,6 +481,7 @@ class BootstrapManager:
 
         has_wield = any(str(g.get("slot") or "").lower() == "wield" for g in self.db.get_equipped_gear())
         has_chest_or_gear = self._has_baseline_gear() or bool(self.db.get_kv("starter_chest_empty_verified"))
+        self._reopen_route_if_moved(has_chest_or_gear)
 
         for name in self.ORDERED_STEPS:
             row = self.db.get_bootstrap_step(name)
@@ -456,7 +509,8 @@ class BootstrapManager:
                     continue
                 if name in ("move_to_smithy", "starter_smithy") and has_wield:
                     continue
-                return name
+                # A skipped step is terminal until its explicit recovery condition is met.
+                continue
             if st_val == "failed":
                 # Allow finalize to record blocked status rather than returning None on unmet failures
                 continue
@@ -660,8 +714,11 @@ class BootstrapManager:
             return []
 
     def _effective_step_timeout(self, step: str) -> float:
+        if step == "starter_chest" and self.step_timeout_sec >= 10.0:
+            # Taking and wearing the full starter set can exceed the default 45s.
+            return max(self.step_timeout_sec, 180.0)
         if step == "starter_smithy" and self.step_timeout_sec >= 10.0:
-            # Gurg allows up to 2 retries >= 30s apart (>60s elapsed); avoid false 45s timeout
+            # Gurg allows up to 2 retries >= 30s apart (>60s elapsed).
             return max(self.step_timeout_sec, 100.0)
         return self.step_timeout_sec
 
@@ -680,6 +737,10 @@ class BootstrapManager:
         try:
             coro = self._dispatch_step(step)
             result = await asyncio.wait_for(coro, timeout=eff_timeout)
+            if step == "route_to_chest" and result.get("status") == "failed":
+                self.db.set_kv(
+                    "bootstrap_route_failed_room", self.db.get_character_state().get("room_key")
+                )
             return result
         except asyncio.TimeoutError:
             reason = f"step_timeout:{eff_timeout}s"
@@ -810,15 +871,22 @@ class BootstrapManager:
                 return {"step": "route_to_chest", "status": "failed", "reason": reason}
 
             path = self._path_to_starter_chest(r_key, max_hops=6)
-            if not path:
-                reason = f"no_safe_mapped_path_to_starter_chest_from:'{title}'"
-                self.db.upsert_bootstrap_step(
-                    "route_to_chest", "failed", reason=reason, reply_text="\n".join(collected_replies)[:1000]
-                )
-                return {"step": "route_to_chest", "status": "failed", "reason": reason}
-            direction, expected_room_key = path[0]
-            direction = STANDARD_DIRS.get(str(direction).strip().lower(), str(direction).strip().lower())
             live_exits = self._live_exits_from_lines(lines)
+            fallback_identity: Optional[tuple[int, str]] = None
+            if path:
+                direction, expected_room_key = path[0]
+                direction = STANDARD_DIRS.get(str(direction).strip().lower(), str(direction).strip().lower())
+            else:
+                fallback = self._verified_fallback_step(title, live_exits)
+                if fallback is None:
+                    reason = f"no_safe_mapped_or_live_verified_fallback_to_starter_chest_from:'{title}'"
+                    self.db.upsert_bootstrap_step(
+                        "route_to_chest", "failed", reason=reason, reply_text="\n".join(collected_replies)[:1000]
+                    )
+                    return {"step": "route_to_chest", "status": "failed", "reason": reason}
+                direction, fallback_vnum, fallback_title = fallback
+                expected_room_key = None
+                fallback_identity = (fallback_vnum, fallback_title)
             if direction not in live_exits:
                 reason = (
                     f"mapped_route_exit_not_live_verified:from='{title}' direction='{direction}' "
@@ -842,24 +910,43 @@ class BootstrapManager:
                 return {"step": "route_to_chest", "status": "failed", "reason": reason}
 
             expected_vnum: Optional[int] = None
-            try:
-                expected_vnum = int(str(expected_room_key).split("::", 1)[0])
-            except (TypeError, ValueError):
-                pass
+            expected_title: Optional[str] = None
+            if expected_room_key:
+                try:
+                    expected_vnum = int(str(expected_room_key).split("::", 1)[0])
+                except (TypeError, ValueError):
+                    pass
+            elif fallback_identity:
+                expected_vnum, expected_title = fallback_identity
             actual_state = self.db.get_character_state()
             actual_vnum = actual_state.get("room_vnum")
             actual_room_key = str(actual_state.get("room_key") or "")
-            expected_room = self.db.get_room(expected_room_key)
             actual_room = self.db.get_room(actual_room_key) if actual_room_key else None
-            identity_ok = bool(
-                actual_room_key
-                and actual_room_key == expected_room_key
-                and expected_room
-                and actual_room
-                and str(actual_room.get("title") or "") == str(expected_room.get("title") or "")
-                and str(actual_room.get("area") or "").strip().lower()
-                    == str(expected_room.get("area") or "").strip().lower()
-            )
+            if expected_room_key:
+                expected_room = self.db.get_room(expected_room_key)
+                identity_ok = bool(
+                    actual_room_key
+                    and actual_room_key == expected_room_key
+                    and expected_room
+                    and actual_room
+                    and str(actual_room.get("title") or "") == str(expected_room.get("title") or "")
+                    and str(actual_room.get("area") or "").strip().lower()
+                        == str(expected_room.get("area") or "").strip().lower()
+                )
+            else:
+                actual_title = str((actual_room or {}).get("title") or actual_state.get("room_title") or "").lower()
+                actual_area = str((actual_room or {}).get("area") or actual_state.get("room_area") or "").strip().lower()
+                identity_ok = bool(
+                    fallback_identity
+                    and actual_room_key
+                    and actual_room
+                    and expected_vnum is not None
+                    and actual_vnum is not None
+                    and int(actual_vnum) == expected_vnum
+                    and expected_title
+                    and expected_title in actual_title
+                    and actual_area == "hobgoblin keep"
+                )
             if (
                 not identity_ok
                 or (expected_vnum is not None and (actual_vnum is None or int(actual_vnum) != expected_vnum))
@@ -867,7 +954,10 @@ class BootstrapManager:
                 reason = (
                     f"mapped_route_room_identity_unverified:direction='{direction}' "
                     f"expected_room_key='{expected_room_key}' actual_room_key='{actual_room_key}' "
-                    f"expected_vnum={expected_vnum} actual_vnum={actual_vnum}"
+                    f"expected_vnum={expected_vnum} actual_vnum={actual_vnum} "
+                    f"expected_title='{expected_title or ''}' "
+                    f"actual_title='{(actual_room or {}).get('title') or actual_state.get('room_title') or ''}' "
+                    f"actual_area='{(actual_room or {}).get('area') or actual_state.get('room_area') or ''}'"
                 )
                 self.db.upsert_bootstrap_step(
                     "route_to_chest", "failed", reason=reason, reply_text="\n".join(collected_replies)[:1000]

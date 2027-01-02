@@ -60,11 +60,11 @@ INFO_QUERY_POLICIES: dict[str, dict[str, Any]] = {
     "inventory": {"family": "inventory", "ttl_sec": 25.0, "room_change_ttl_sec": 25.0, "max_unchanged": 2},
     "inv": {"family": "inventory", "ttl_sec": 25.0, "room_change_ttl_sec": 25.0, "max_unchanged": 2},
     "i": {"family": "inventory", "ttl_sec": 25.0, "room_change_ttl_sec": 25.0, "max_unchanged": 2},
-    "equipment": {"family": "inventory", "ttl_sec": 25.0, "room_change_ttl_sec": 25.0, "max_unchanged": 2},
-    "eq": {"family": "inventory", "ttl_sec": 25.0, "room_change_ttl_sec": 25.0, "max_unchanged": 2},
+    "equipment": {"family": "equipment", "ttl_sec": 25.0, "room_change_ttl_sec": 25.0, "max_unchanged": 2},
+    "eq": {"family": "equipment", "ttl_sec": 25.0, "room_change_ttl_sec": 25.0, "max_unchanged": 2},
     "who": {"family": "who", "ttl_sec": 45.0, "room_change_ttl_sec": 45.0, "max_unchanged": 1},
-    "time": {"family": "world_meta", "ttl_sec": 45.0, "room_change_ttl_sec": 45.0, "max_unchanged": 1},
-    "weather": {"family": "world_meta", "ttl_sec": 45.0, "room_change_ttl_sec": 45.0, "max_unchanged": 1},
+    "time": {"family": "time", "ttl_sec": 45.0, "room_change_ttl_sec": 45.0, "max_unchanged": 1},
+    "weather": {"family": "weather", "ttl_sec": 45.0, "room_change_ttl_sec": 45.0, "max_unchanged": 1},
     "consider": {"family": "consider", "ttl_sec": 60.0, "room_change_ttl_sec": 0.0, "max_unchanged": 1},
 }
 
@@ -516,7 +516,7 @@ class LiveIntelligenceEngine:
                 self.affect_epoch,
                 state.get("level"),
             )
-        if family == "inventory":
+        if family in ("inventory", "equipment"):
             return (
                 int(state.get("inventory_count") or 0),
                 state.get("total_copper"),
