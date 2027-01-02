@@ -12,7 +12,7 @@ on:
 # requests: PR validation must never compete with the single live MUD session.
 concurrency:
   group: squishums-live-game-session
-  # Preserve an authenticated Testi session across source pushes.
+  # Manual dispatches share one non-canceling lock; active character sessions are never replaced.
   cancel-in-progress: false
 
 permissions:
