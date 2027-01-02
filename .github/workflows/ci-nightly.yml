@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - ops/ci-nightly-20270101
+      - 'work/**'
   schedule:
     # Every three hours, eight runs daily. UTC cadence is fixed; Eastern wall-clock
     # times shift by one hour when daylight saving time changes.
