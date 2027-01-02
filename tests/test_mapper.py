@@ -116,6 +116,29 @@ class TestWorldMapper(unittest.TestCase):
         self.assertEqual(recovered, "999::Dusty Study::Old Tower")
 
 
+    def test_expected_destination_area_requires_live_where_when_vnum_title_collide(self) -> None:
+        from types import SimpleNamespace
+
+        expected_key = self.db.upsert_room(1777, "Twin Hall", "Hobgoblin Keep", visited=True)
+        self.db.upsert_room(1777, "Twin Hall", "Unrelated Area", visited=True)
+        self.db.upsert_command_registry(command_name="where", help_verified=True)
+
+        async def transport(command: str) -> list[str]:
+            if command == "where":
+                return ["You are currently in Unrelated Area."]
+            return []
+
+        mapper = WorldMapper(
+            self.db,
+            CommandGate(self.db, transport),
+            mirror_to_mudlet=False,
+        )
+        expected = self.db.get_room(expected_key)
+        parsed = SimpleNamespace(area_banner=None, area_hint=None, title="Twin Hall")
+        self.assertFalse(
+            asyncio.run(mapper._expected_room_area_confirmed(expected, parsed, 1777))
+        )
+
     def test_verified_route_stops_after_first_failed_move(self) -> None:
         gate = CommandGate(self.db, lambda cmd: asyncio.sleep(0, result=[]))
         mapper = WorldMapper(self.db, gate, mirror_to_mudlet=False)

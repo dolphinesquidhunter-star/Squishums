@@ -1269,6 +1269,31 @@ class WorldMapper:
         self._where_area_cache[cache_key] = (float(self._clock()), found)
         return found or fallback_area
 
+    async def _expected_room_area_confirmed(
+        self, expected_room: dict[str, Any], parsed: ParsedRoomLook, vnum: int
+    ) -> bool:
+        """Confirm destination area independently when vnum/title are not unique."""
+        expected_area = str(expected_room.get("area") or "").strip()
+        if not expected_area:
+            return False
+        if parsed.area_banner is not None:
+            return str(parsed.area_hint or "").strip().lower() == expected_area.lower()
+
+        same_identity = [
+            row for row in self.db.get_rooms_by_vnum(int(vnum))
+            if str(row.get("title") or "").strip() == str(parsed.title or "").strip()
+        ]
+        known_areas = {
+            str(row.get("area") or "").strip().lower()
+            for row in same_identity if str(row.get("area") or "").strip()
+        }
+        if len(known_areas) == 1 and expected_area.lower() in known_areas:
+            return True
+
+        # A colliding vnum/title must not inherit the planned area; require verified live where evidence.
+        live_area = await self._resolve_area_via_where("Unknown Area")
+        return live_area.strip().lower() == expected_area.lower()
+
     @staticmethod
     def _is_usable_look_parse(parsed: ParsedRoomLook, joined_look_low: str) -> bool:
         title = str(parsed.title or "").strip()
@@ -2412,6 +2437,9 @@ class WorldMapper:
                 if (
                     exp_room
                     and exp_room["title"] == parsed.title
+                    and await self._expected_room_area_confirmed(
+                        exp_room, parsed, int(exp_room["vnum"])
+                    )
                     and (
                         not (exp_room.get("exits_raw") or "")
                         or (exp_room.get("exits_raw") or "") == (parsed.exits_raw or "")
@@ -2447,7 +2475,12 @@ class WorldMapper:
             eff_vnum = int(new_vnum)
             if expected_to_key:
                 exp_room = self.db.get_room(expected_to_key)
-                if exp_room and int(exp_room["vnum"]) == eff_vnum and exp_room["title"] == parsed.title:
+                if (
+                    exp_room
+                    and int(exp_room["vnum"]) == eff_vnum
+                    and exp_room["title"] == parsed.title
+                    and await self._expected_room_area_confirmed(exp_room, parsed, eff_vnum)
+                ):
                     resolved_area = exp_room["area"]
                     matched_known_room = True
             elif parsed.area_banner is None:
