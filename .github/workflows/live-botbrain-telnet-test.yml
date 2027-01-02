@@ -8,11 +8,6 @@ on:
         required: true
         type: boolean
         default: true
-  push:
-    branches:
-      - diagnostics/live-telnet-probe-20261230
-      - diagnostics/chest-timeout-repair-20261231
-      - diagnostics/level5-validation-20261231
     paths:
       - "dod_bot_pkg/**"
       - "scripts/run_live_brain_test.py"
@@ -20,7 +15,7 @@ on:
 # This workflow owns a real character session. Do not start it for pull
 # requests: PR validation must never compete with the single live MUD session.
 concurrency:
-  group: squishums-single-live-game-session
+  group: squishums-live-game-session
   # Preserve an authenticated Testi session across source pushes.
   cancel-in-progress: false
 
