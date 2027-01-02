@@ -421,6 +421,34 @@ class TestSkillsManager(unittest.TestCase):
         blood = BloodManager(self.db, gate, surv, clock=self.clock)
         self.assertEqual(blood.get_available_blood_skills(), {"initiate": None, "combat": None})
 
+    def test_practice_balance_missing_fails_closed_before_travel_or_spend(self) -> None:
+        self.db.upsert_help_topic("PRACTICE", 0, ["PRACTICE"], "PRACTICE", body_plain="PRACTICE")
+        self.db.upsert_skill("Cleric", "Spell", 1, "cure light", 95)
+        self.db.upsert_character_skill(
+            char_name="Loriska", class_name="Cleric", skill_type="Spell",
+            skill_name="cure light", unlocked_level=1, current_pct=0, adept_pct=95, category="survival",
+        )
+        self.db.update_character_vitals(
+            char_name="Loriska", class_name="Cleric", level=1,
+            room_vnum=1716, practice_points=None,
+        )
+        sent: list[str] = []
+
+        async def transport(cmd: str) -> list[str]:
+            sent.append(cmd)
+            # A skill list without the authoritative session count is incomplete.
+            return ["cure light 0%"]
+
+        gate = CommandGate(self.db, transport, clock=self.clock)
+        surv = SurvivalPlanner(self.db, gate, clock=self.clock)
+        mgr = SkillsManager(self.db, gate, surv)
+        result = asyncio.run(mgr.train_unlocked_skills())
+
+        self.assertEqual(result["reason"], "practice_balance_unverified")
+        self.assertIn("practice", sent)
+        self.assertNotIn("practice cure light", sent)
+        self.assertIsNone(self.db.get_character_state().get("practice_points"))
+
     def test_practice_zero_pct_verifies_real_pct_and_handles_no_points_and_missing_master(self) -> None:
         r_start = self.db.upsert_room(1716, "Temple Square", "Midgaard", visited=True)
         r_guild = self.db.upsert_room(
