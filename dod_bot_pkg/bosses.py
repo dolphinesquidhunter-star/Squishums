@@ -621,14 +621,21 @@ class BossEngine:
         st = player_state if player_state is not None else self.db.get_character_state()
         mob_clean = mob_name.strip()
         mob_bare = re.sub(r"^(?:a|an|the)\s+", "", mob_clean, flags=re.IGNORECASE).strip()
+        mob_candidates = (
+            mob_clean,
+            mob_bare,
+            f"a {mob_bare}",
+            f"an {mob_bare}",
+            f"the {mob_bare}",
+        )
         mob_row = self.db.conn.execute(
             """
             SELECT * FROM mobs
-            WHERE LOWER(name) IN (LOWER(?), LOWER(?))
+            WHERE LOWER(name) IN (LOWER(?), LOWER(?), LOWER(?), LOWER(?), LOWER(?))
             ORDER BY CASE WHEN LOWER(name) = LOWER(?) THEN 0 ELSE 1 END
             LIMIT 1
             """,
-            (mob_clean, mob_bare, mob_clean),
+            (*mob_candidates, mob_clean),
         ).fetchone()
         mob_dict = dict(mob_row) if mob_row else {}
         player_level = max(1, int(st.get("level") or 1))
