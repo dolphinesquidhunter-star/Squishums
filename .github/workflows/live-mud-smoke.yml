@@ -2,19 +2,12 @@ name: Live Dawn of Demise smoke test
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - dawn-of-demise-world-knowledge
-    paths:
-      - ".github/workflows/live-mud-smoke.yml"
-      - "dod_bot_pkg/**"
-      - "tests/**"
 
 permissions:
   contents: read
 
 concurrency:
-  group: dod-live-mud-test-character
+  group: squishums-live-game-session
   cancel-in-progress: false
 
 jobs:
