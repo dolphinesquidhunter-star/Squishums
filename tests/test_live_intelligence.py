@@ -198,6 +198,32 @@ class TestSinglePassCaptureAndDecisionTrace(unittest.TestCase):
             brain.db.close()
 
 
+    def test_time_and_weather_queries_are_not_cross_suppressed(self) -> None:
+        sent: list[str] = []
+
+        async def _fake_transport(cmd: str) -> list[str]:
+            sent.append(cmd)
+            if cmd == "time":
+                return ["It is noon on the Day of Freedom."]
+            if cmd == "weather":
+                return ["The sky is clear."]
+            return []
+
+        brain = BotBrain(_make_cfg(self.tmp_dir, "world_meta_queries.db"), clock=self.clock, wall_clock=self.clock)
+        try:
+            brain.gate._transport_send = _fake_transport
+            brain.kill_switch_active = False
+
+            time_result = asyncio.run(brain.gate.send("time", cooldown_key="test:time"))
+            weather_result = asyncio.run(brain.gate.send("weather", cooldown_key="test:weather"))
+
+            self.assertEqual(time_result.outcome, "ok")
+            self.assertEqual(weather_result.outcome, "ok")
+            self.assertEqual(sent, ["time", "weather"])
+        finally:
+            brain.db.close()
+
+
 class TestAutonomousDiagnosisAndSafeRemediation(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()

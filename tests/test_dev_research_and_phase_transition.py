@@ -3,7 +3,7 @@
   negotiation, credentialed login with secret/IP scrubbing, fragmented ANSI input,
   prompt handling, pager advance, unexpected disconnect + auto-reconnect, MasterCrawler
   HLIST archival & resume, controlled experiment persistence, synthetic provenance
-  rejection, CommandGate enforcement, `#botstop`, and blocking autonomous gameplay loop).
+  rejection, CommandGate enforcement, `#botstop`, and blocking autonomous gameplay by default, with a separately tested explicit CI-only opt-in).
 - Phase 2: Explicit transition to Mudlet-only autonomous gameplay (closes Telnet,
   persists lock across restart, blocks direct Telnet commands/reconnects, prevents
   simultaneous transports, preserves exclusive Mudlet routing, and retains all Phase 1
@@ -20,7 +20,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 from dod_bot_pkg.brain import BotBrain
 from dod_bot_pkg.command_gate import FailedActionError
@@ -284,6 +284,31 @@ class DevResearchAndPhaseTransitionTests(unittest.TestCase):
                 self.assertTrue(any("Temple Altar" in l for l in look_res["plain_lines"]))
                 self.assertEqual(look_res["provenance"], "live_observation")
 
+                # Explicit safe inspections bypass only the redundant-query heuristic;
+                # normal cooldowns and repeat limits remain active.
+                gate_calls: list[tuple[str, dict[str, Any]]] = []
+
+                class _GateResult:
+                    outcome = "ok"
+                    lines = ["It is raining in the valley."]
+
+                original_gate_send = brain.gate.send
+
+                async def _capture_gate_send(command: str, **kwargs: Any) -> _GateResult:
+                    gate_calls.append((command, kwargs))
+                    return _GateResult()
+
+                brain.gate.send = _capture_gate_send
+                try:
+                    weather_res = await session.send_research_command(
+                        "weather",
+                        record_world_response=False,
+                    )
+                finally:
+                    brain.gate.send = original_gate_send
+                self.assertEqual(weather_res["outcome"], "ok")
+                self.assertEqual(gate_calls[0][1].get("log_as"), "weather")
+
                 # Verify password and 'Last connected from:' IP are scrubbed from DB logs
                 raw_rows = brain.db.conn.execute("SELECT raw_ansi, plain_text FROM raw_logs").fetchall()
                 joined_raw = "\n".join(f"{r['raw_ansi']} {r['plain_text']}" for r in raw_rows)
@@ -294,16 +319,27 @@ class DevResearchAndPhaseTransitionTests(unittest.TestCase):
                 self.assertNotIn(self.password, cmd_text)
                 self.assertIn("look", cmd_text)
 
-                # HLIST crawl with raw ANSI preservation and pager handling
+                # Full HLIST refresh must archive the old repository copy and
+                # replace it with a fresh live server capture (including raw ANSI).
+                brain.db.upsert_help_topic(
+                    primary_keyword="RECALL",
+                    min_level=0,
+                    aliases=["RECALL"],
+                    keywords_raw="RECALL",
+                    body_raw_ansi="STALE REPOSITORY COPY",
+                    body_plain="STALE REPOSITORY COPY",
+                )
                 hrep = await session.run_hlist_crawl(refresh_hlist=True)
                 self.assertTrue(hrep["is_complete"])
                 self.assertEqual(hrep["expected_total"], 2)
                 self.assertEqual(hrep["acquired_count"], 2)
+                self.assertIn("help recall", [cmd.lower() for cmd in server.commands_received])
                 arch_recall = brain.db.get_help_archive_entries("RECALL")
-                self.assertEqual(len(arch_recall), 1)
-                self.assertIn("\x1b[1;36mSyntax: recall\x1b[0m", arch_recall[0]["body_raw_ansi"])
+                self.assertGreaterEqual(len(arch_recall), 2)
+                self.assertTrue(any("STALE REPOSITORY COPY" in e["body_plain"] for e in arch_recall))
+                self.assertTrue(any("\x1b[1;36mSyntax: recall\x1b[0m" in e["body_raw_ansi"] for e in arch_recall))
                 arch_myrlith = brain.db.get_help_archive_entries("MYRLITH")
-                self.assertIn("Recall brings travelers directly here.", arch_myrlith[0]["body_plain"])
+                self.assertTrue(any("Recall brings travelers directly here." in e["body_plain"] for e in arch_myrlith))
 
                 # Controlled live experiment persistence & synthetic provenance rejection
                 with self.assertRaises(ValueError):
@@ -330,7 +366,9 @@ class DevResearchAndPhaseTransitionTests(unittest.TestCase):
                 self.assertEqual(exp["status"], "completed")
                 self.assertEqual(exp["provenance"], "verified_mechanic")
 
-                # Unexpected disconnect triggers auto-reconnect & re-authentication
+                # Same research session must reconnect even while the autonomous
+                # orchestrator is active; unrelated/new transports remain forbidden.
+                brain.orchestrator.start("test_reconnect_in_progress")
                 prev_conns = server.connections
                 server.force_drop_all()
                 await asyncio.sleep(0.05)
@@ -338,6 +376,8 @@ class DevResearchAndPhaseTransitionTests(unittest.TestCase):
                 self.assertTrue(reconnected)
                 self.assertGreater(server.connections, prev_conns)
                 self.assertGreaterEqual(session.reconnect_count, 1)
+                self.assertEqual(brain.active_transport_mode(), "dev_telnet_research")
+                brain.orchestrator.stop("test_reconnect_complete", kill_switch=False)
 
                 # `#botstop` blocks research commands via CommandGate enforcement
                 brain.engage_botstop("test_safety_stop")
@@ -397,6 +437,44 @@ class DevResearchAndPhaseTransitionTests(unittest.TestCase):
                 self.assertEqual(eff["effective_provenance"], "verified_mechanic")
             finally:
                 reopened.db.conn.close()
+
+        asyncio.run(scenario())
+
+
+    def test_explicit_ci_telnet_autonomous_opt_in_starts_orchestrator(self) -> None:
+        async def scenario() -> None:
+            class ConnectedTestTransport:
+                def is_connected(self) -> bool:
+                    return True
+
+            brain = BotBrain(
+                BotConfig(
+                    db_path=str(self.db_path),
+                    profiles_path=str(self.profiles_path),
+                    credentials_path=str(self.creds_path),
+                    mud_host="127.0.0.1",
+                    mud_port=4000,
+                ),
+                allow_dev_telnet_autonomous_test=True,
+            )
+            try:
+                brain.db.update_character_vitals(char_name="TestDev", level=2, class_name="Angel")
+                brain.login.state = type(brain.login.state).LOGGED_IN
+                brain.kill_switch_active = False
+                brain.attach_dev_research_telnet(ConnectedTestTransport())
+
+                async def start_only() -> None:
+                    brain.orchestrator.start("explicit_ci_test")
+
+                brain._startup_sequence = start_only  # type: ignore[method-assign]
+                brain.start_autonomous_if_ready()
+                self.assertIsNotNone(brain._startup_task)
+                await brain._startup_task
+                self.assertTrue(brain.orchestrator.running)
+                self.assertEqual(brain.current_operating_mode(), "dev_telnet_autonomous_test")
+                brain.orchestrator.stop("test_complete", kill_switch=True)
+            finally:
+                brain.db.close()
 
         asyncio.run(scenario())
 

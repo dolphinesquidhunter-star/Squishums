@@ -1226,6 +1226,81 @@ class BotOrchestrator:
             deduped.append(c)
         return deduped
 
+    async def _run_starter_room_equipment_action(
+        self,
+        player_state: dict[str, Any],
+    ) -> Optional[dict[str, Any]]:
+        """Execute the mapped starter chest/smithy routine at its verified room VNUM."""
+        if self.equipment is None or self.is_stopped() or player_state.get("in_combat"):
+            return None
+        if self.supervisor is not None and self.supervisor.mode in ("BLOCKED", "RECOVERING"):
+            return None
+        try:
+            level = int(player_state.get("level") or 0)
+            room_vnum = int(player_state.get("room_vnum") or 0)
+        except (TypeError, ValueError):
+            return None
+        if not (1 <= level <= 5):
+            return None
+
+        task = ""
+        outcome: dict[str, Any] = {}
+        # The starter chest is renewable; it must not become empty before progression.
+        starter_chest_processed = bool(self.db.get_kv("starter_chest_processed"))
+        starter_chest_empty_verified = bool(self.db.get_kv("starter_chest_empty_verified"))
+        starter_gear_ready_to_advance = starter_chest_processed or starter_chest_empty_verified
+        if room_vnum == 1731 and not starter_gear_ready_to_advance:
+            runner = getattr(self.equipment, "run_starter_chest_step", None)
+            if runner is None:
+                return None
+            result = await runner()
+            if not isinstance(result, dict) or not result.get("ok"):
+                return None
+            task = "starter_chest"
+            outcome = result
+            reason = (
+                f"Starter chest inspection: took {len(result.get('items_taken') or [])} item(s)"
+                if result.get("items_taken")
+                else "Starter chest inspected; contents recorded"
+            )
+        elif room_vnum == 1732 and starter_gear_ready_to_advance:
+            runner = getattr(self.equipment, "run_starter_smithy_step", None)
+            if runner is None:
+                return None
+            result = await runner()
+            if not isinstance(result, dict) or not (result.get("sent") or result.get("wielded")):
+                return None
+            task = "starter_smithy"
+            outcome = result
+            reason = (
+                "Gurg smithy granted/equipped starter weapon"
+                if result.get("wielded")
+                else "Requested starter weapon from Gurg; awaiting/validating response"
+            )
+        else:
+            return None
+
+        self.current_task = "starter_gear"
+        self.current_reason = reason
+        self.blocked_reason = ""
+        self._emit_goal_log("starter_gear", reason, target=str(room_vnum))
+        self.record_decision("starter_gear", reason)
+        if self.supervisor is not None:
+            self.supervisor.record_decision(
+                mode="ACTIVE",
+                activity="equipment",
+                reason=reason,
+            )
+        self._last_keepalive_ts = self._clock()
+        self._last_step_end_ts = self._clock()
+        await self.push_status_if_changed()
+        return {
+            "executed": True,
+            "task": task,
+            "reason": reason,
+            "outcome": outcome,
+        }
+
     async def step_once(self) -> dict[str, Any]:
         """Run one orchestrator cycle: read state -> plan_next_task -> dispatch module."""
         try:
@@ -1434,7 +1509,25 @@ class BotOrchestrator:
             return {"executed": True, "task": self.current_task, "reason": self.current_reason, "outcome": lad_res}
 
         plan = self.planner.plan_next_task(player_state)
+        survival_priority_tasks = {
+            "corpse_recovery", "roaming_retreat", "bp_refill", "hunger",
+            "thirst", "rest", "cast_heal", "alert_prompt_max_hp",
+            "supplies_restock",
+        }
         if plan is None or plan.task_type == "idle":
+            idle_recovery_needed = False
+            if self.supervisor is not None:
+                try:
+                    idle_recovery_needed = bool(
+                        self.supervisor.mode in ("BLOCKED", "RECOVERING")
+                        or self.supervisor.evaluate_recovery_needed(player_state).get("needs_recovery")
+                    )
+                except Exception:
+                    idle_recovery_needed = True
+            if not idle_recovery_needed:
+                starter_action = await self._run_starter_room_equipment_action(player_state)
+                if starter_action is not None:
+                    return starter_action
             if self.supervisor is not None and self.supervisor.mode == "BLOCKED":
                 cur_area = str(player_state.get("room_area") or "").strip().lower()
                 blk_area = str(getattr(self.supervisor, "_blocked_area", "") or "").strip().lower()
@@ -1604,6 +1697,11 @@ class BotOrchestrator:
                 m_mode, m_act = self.supervisor.map_task_to_activity(plan.task_type, plan.metadata)
                 self.supervisor.mode = m_mode
                 self.supervisor.activity = m_act
+
+        if plan.task_type not in survival_priority_tasks:
+            starter_action = await self._run_starter_room_equipment_action(player_state)
+            if starter_action is not None:
+                return starter_action
 
         self.current_task = plan.task_type
         self.current_reason = plan.reason
@@ -2343,6 +2441,11 @@ class BotOrchestrator:
                 )
                 if move_failed and dest_rk and self.hunting is not None and hasattr(self.hunting, "mark_room_unreachable"):
                     self.hunting.mark_room_unreachable(dest_rk)
+            elif action == "starter_gear":
+                steps, move_failed = await _walk_path_with_recovery(
+                    list(dest.get("path") or meta_tr.get("path") or []),
+                    dest_rk or None,
+                )
             elif action == "discover_mob":
                 path_d = list(dest.get("path") or meta_tr.get("path") or [])
                 steps, move_failed = await _walk_path_with_recovery(

@@ -1,0 +1,79 @@
+name: Live Telnet Connectivity Probe
+
+on:
+  push:
+    branches:
+      - diagnostics/live-telnet-probe-20261230
+    paths:
+      - .github/workflows/live-telnet-probe.yml
+
+permissions:
+  contents: read
+
+jobs:
+  telnet-connectivity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Probe Dawn of Demise Telnet endpoint without logging in
+        env:
+          PYTHONUNBUFFERED: "1"
+        run: |
+          python - <<'PY'
+          import asyncio, json, os, socket, time
+          from pathlib import Path
+          from dod_bot_pkg.telnet_client import TelnetLineClient
+
+          async def main():
+              lines = []
+              raw_bytes = 0
+              def on_line(raw, plain, prompt):
+                  nonlocal raw_bytes
+                  lines.append({"text": plain[:1000], "prompt_hint": bool(prompt)})
+              def on_raw(data):
+                  nonlocal raw_bytes
+                  raw_bytes += len(data)
+
+              report = {
+                  "target": "tdod.org:4000",
+                  "started_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                  "transport": "repository TelnetLineClient",
+                  "login_attempted": False,
+                  "game_commands_sent": 0,
+                  "command_interval_policy_seconds": 2,
+              }
+              client = TelnetLineClient(
+                  "tdod.org", 4000, on_line=on_line, on_raw_bytes=on_raw,
+                  connect_timeout_sec=10.0
+              )
+              try:
+                  await client.connect()
+                  report["tcp_connected"] = True
+                  await asyncio.sleep(8.0)
+                  report["bytes_received"] = raw_bytes
+                  report["lines_received"] = len(lines)
+                  report["received_lines"] = lines[:80]
+                  report["client_connected_after_read"] = client.is_connected()
+              except Exception as exc:
+                  report["tcp_connected"] = False
+                  report["error_type"] = type(exc).__name__
+                  report["error"] = str(exc)[:500]
+              finally:
+                  report["ended_utc"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+                  await client.close("connectivity_probe_complete")
+                  Path("telnet-connectivity-report.json").write_text(
+                      json.dumps(report, indent=2) + "\n", encoding="utf-8"
+                  )
+                  print(json.dumps(report, indent=2))
+          asyncio.run(main())
+          PY
+      - name: Upload connectivity evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: live-telnet-connectivity-report
+          path: telnet-connectivity-report.json
+          if-no-files-found: warn
+          retention-days: 14

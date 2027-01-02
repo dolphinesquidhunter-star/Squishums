@@ -343,5 +343,39 @@ class TestEquipmentManager(unittest.TestCase):
         self.assertIn("a mysterious orb", self.db.get_kv("unidentified_items_flagged", []))
 
 
+    def test_seeded_historical_item_requires_live_examine_before_pre_id_equip(self) -> None:
+        sent: list[str] = []
+
+        async def transport(cmd: str) -> list[str]:
+            sent.append(cmd)
+            if cmd.lower() == "look leather":
+                return ["A leather shirt.", "It can be worn on the body."]
+            if cmd.lower() == "wear leather":
+                return ["You wear a leather shirt."]
+            return ["Huh?"]
+
+        gate = CommandGate(self.db, transport, clock=self.clock)
+        surv = SurvivalPlanner(self.db, gate, clock=self.clock)
+        eq = EquipmentManager(self.db, gate, surv)
+        item_key = self.db.upsert_item(
+            name="a leather shirt",
+            keywords="leather shirt",
+            item_type="cartobot_unverified",
+            raw_identify_text="Historical Cartobot item/source observation.",
+            source="cartobot_repository_archive",
+            origin_mob="Gurg",
+            needs_review=True,
+            review_reason="Historical item requires current verification.",
+        )
+
+        result = asyncio.run(eq.try_equip_seeded_loot("leather", item_key))
+
+        self.assertTrue(result["equipped"], result)
+        self.assertEqual(sent, ["look leather", "wear leather"])
+        equipped = self.db.get_equipped_gear("body")
+        self.assertEqual(len(equipped), 1)
+        self.assertEqual(equipped[0]["item_key"], item_key)
+
+
 if __name__ == "__main__":
     unittest.main()

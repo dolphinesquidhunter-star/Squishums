@@ -531,6 +531,7 @@ MOB_BENIGN_PRESENCE_RE = re.compile(
 )
 CONTAINER_HEADER_RE = re.compile(r"^(.+?)\s+contains:\s*$", re.IGNORECASE)
 CONTAINER_ITEM_RE = re.compile(r"^\(\s*(\d+)\s*\)\s+(.+)$")
+CONTAINER_ITEM_SUFFIX_RE = re.compile(r"^(.+?)\s+\(\s*(\d+)\s*\)$")
 CONDITION_RE = re.compile(
     r"^(.+?) ("
     r"is in perfect health|"
@@ -1655,6 +1656,13 @@ def parse_container_contents(lines: list[str]) -> dict[str, Any]:
         m_item = CONTAINER_ITEM_RE.match(s)
         if m_item:
             items.append({"count": int(m_item.group(1)), "name": m_item.group(2).strip()})
+            continue
+        # Dawn of Demise lists container stacks in suffix form:
+        # "leather leggings (5)". Keep the quantity separate from the
+        # canonical item name so keyword derivation never emits "get 5 chest".
+        m_item_suffix = CONTAINER_ITEM_SUFFIX_RE.match(s)
+        if m_item_suffix:
+            items.append({"count": int(m_item_suffix.group(2)), "name": m_item_suffix.group(1).strip()})
             continue
         if s.lower().rstrip(".") == "nothing":
             continue

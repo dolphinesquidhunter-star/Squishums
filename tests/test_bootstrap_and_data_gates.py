@@ -423,7 +423,9 @@ class TestBootstrapAndDataGates(unittest.TestCase):
                 self.assertIn("starter_chest: [done]", report_txt)
                 self.assertIn("starter_smithy: [done]", report_txt)
                 self.assertIn(gained_weapon, report_txt)
-                self.assertIn("skipped: no item data", report_txt)
+                self.assertIn("Identify Status:", report_txt)
+                self.assertIn("item_stats_rows=", report_txt)
+                self.assertIn("practice_skills: [skipped] reason=no_practice_points", report_txt)
             finally:
                 db.close()
 

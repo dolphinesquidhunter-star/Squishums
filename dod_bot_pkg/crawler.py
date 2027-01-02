@@ -217,6 +217,7 @@ class MasterCrawler:
         keywords_raw: Optional[str] = None,
         char_name: Optional[str] = None,
         force_retry: bool = False,
+        force_refresh: bool = False,
         index_immediately: bool = True,
     ) -> str:
         """Fetch one help entry through CommandGate with immutable verbatim archival,
@@ -233,7 +234,7 @@ class MasterCrawler:
             (kw,),
         ).fetchone()
         existing_plain = existing_row["body_plain"] if existing_row else None
-        if existing_plain is not None and _classify_help_response(existing_plain) == "captured":
+        if existing_plain is not None and _classify_help_response(existing_plain) == "captured" and not force_refresh:
             raw_existing = (
                 existing_row["body_raw_ansi"]
                 if existing_row and existing_row["body_raw_ansi"] is not None
@@ -249,9 +250,9 @@ class MasterCrawler:
         manifest_row = self.db.get_hlist_manifest_entry(kw)
         if manifest_row:
             m_status = str(manifest_row.get("status") or "")
-            if m_status in {"captured", "immortal_only", "refused", "failed"} and not force_retry:
+            if m_status in {"captured", "immortal_only", "refused", "failed"} and not force_retry and not force_refresh:
                 return "skipped"
-            if m_status == "retry_scheduled" and not force_retry:
+            if m_status == "retry_scheduled" and not force_retry and not force_refresh:
                 next_retry_at = manifest_row.get("next_retry_at")
                 if next_retry_at is not None and float(next_retry_at) > float(self._wall_clock()):
                     return "skipped"
@@ -1031,6 +1032,7 @@ class MasterCrawler:
         char_name: Optional[str] = None,
         now_ts: Optional[float] = None,
         index_immediately: bool = True,
+        force_refresh: bool = False,
     ) -> dict[str, int]:
         stats = {
             "captured": 0,
@@ -1042,7 +1044,15 @@ class MasterCrawler:
             "interrupted": 0,
         }
         batch_cap = int(limit) if limit is not None else 5000
-        queue = self.db.get_hlist_manifest_queue(now_ts=now_ts, limit=batch_cap, include_retries=True)
+        if force_refresh:
+            queue = [
+                dict(row)
+                for row in self.db.conn.execute(
+                    "SELECT * FROM hlist_manifest ORDER BY min_level, primary_keyword"
+                ).fetchall()
+            ][:batch_cap]
+        else:
+            queue = self.db.get_hlist_manifest_queue(now_ts=now_ts, limit=batch_cap, include_retries=True)
         seen_q = {str(q["primary_keyword"]).upper() for q in queue}
         for item in self.db.get_help_topics_missing_body():
             ikw = str(item["primary_keyword"]).upper()
@@ -1063,7 +1073,8 @@ class MasterCrawler:
                 aliases=_json_loads_safe(str(item.get("aliases_json") or "[]"), [kw]),
                 keywords_raw=str(item.get("keywords_raw") or kw),
                 char_name=char_name,
-                force_retry=(item.get("status") == "retry_scheduled"),
+                force_retry=(force_refresh or item.get("status") == "retry_scheduled"),
+                force_refresh=force_refresh,
                 index_immediately=index_immediately,
             )
             stats[outcome] = stats.get(outcome, 0) + 1
@@ -1119,11 +1130,41 @@ class MasterCrawler:
                 char_level=eff_level,
             )
 
+        if refresh_hlist:
+            # Preserve previous repository/egg bodies in the immutable archive,
+            # then force a live refetch without deleting the current fallback.
+            existing_bodies = self.db.conn.execute(
+                """
+                SELECT h.primary_keyword, h.body_raw_ansi, h.body_plain
+                FROM help_topics h
+                JOIN hlist_manifest m ON m.primary_keyword = h.primary_keyword
+                WHERE h.body_plain IS NOT NULL AND TRIM(h.body_plain) <> ''
+                """
+            ).fetchall()
+            for row in existing_bodies:
+                kw = str(row["primary_keyword"] or "").strip().upper()
+                raw = str(row["body_raw_ansi"] or row["body_plain"] or "")
+                plain = str(row["body_plain"] or strip_ansi(raw))
+                if kw and _classify_help_response(plain) == "captured":
+                    self.world_intel.archive_verbatim_help_entry(
+                        kw,
+                        raw,
+                        plain,
+                        captured_by_char=eff_char,
+                        source_command=_format_help_cmd(kw),
+                    )
+            self.db.conn.execute(
+                "UPDATE hlist_manifest SET attempts = 0, last_error = NULL, "
+                "next_retry_at = NULL, last_attempt_at = NULL"
+            )
+            self.db.conn.commit()
+
         fetch_stats = await self._crawl_missing_help_bodies(
             limit=max_fetches,
             char_name=eff_char,
             now_ts=now_ts,
             index_immediately=not index_after,
+            force_refresh=refresh_hlist,
         )
         if index_after and not self.is_stopped():
             self.world_intel.index_all_help_topics(incremental=True)

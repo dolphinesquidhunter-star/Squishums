@@ -1360,7 +1360,11 @@ class WorldMapper:
         return {"phantom_rooms_removed": removed, "exits_reassigned": reassigned_exits}
 
     async def sync_current_room(
-        self, current_area: str = "Unknown Area", *, skip_if_known: bool = False
+        self,
+        current_area: str = "Unknown Area",
+        *,
+        skip_if_known: bool = False,
+        observed_lines: Optional[list[str]] = None,
     ) -> Optional[str]:
         if skip_if_known:
             st = self.db.get_character_state()
@@ -1391,9 +1395,18 @@ class WorldMapper:
                     )
                     return matches[0]["room_key"]
 
-        ok, _, lines, vnum = await self._run_via_gate("look", cooldown_key="mapper:look")
-        if self.is_stopped() or not ok:
-            return None
+        if observed_lines is None:
+            ok, _, lines, vnum = await self._run_via_gate("look", cooldown_key="mapper:look")
+            if self.is_stopped() or not ok:
+                return None
+        else:
+            # Reuse the exact already-captured live look response. This avoids
+            # a redundant second command (which may be blocked by CommandGate
+            # redundancy/cooldown rules) and ties mapping to its prompt VNUM.
+            lines = list(observed_lines)
+            if self.is_stopped() or not any(str(line).strip() for line in lines):
+                return None
+            vnum = self.db.get_character_state().get("room_vnum")
 
         joined_look_low = "\n".join(strip_ansi(l).strip().lower() for l in (lines or []))
         debuffs = [str(d).strip().lower() for d in (self.db.get_kv("active_debuffs", []) or [])]
@@ -1499,7 +1512,7 @@ class WorldMapper:
             if parsed.area_banner is None:
                 if known_areas and (not area or area == "Unknown Area"):
                     area = known_areas[0]
-                elif not known_areas:
+                elif not known_areas and observed_lines is None:
                     area = normalize_area_name(await self._resolve_area_via_where(area)) or area
             eff_vnum = int(vnum)
 

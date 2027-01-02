@@ -52,11 +52,22 @@ DEFAULT_SAFE_INSPECT_COMMANDS: tuple[str, ...] = (
     "look",
     "where",
     "score",
-    "affected",
+    "quests",
     "exits",
+    "affected",
     "commands",
     "areas",
-    "quests",
+    "inventory",
+    "equipment",
+    "worth",
+    "time",
+    "weather",
+    "slist",
+    "statreport",
+    "who",
+    "balance",
+    "group",
+    "deities",
 )
 
 
@@ -688,11 +699,19 @@ class DevTelnetResearchSession:
                 f"Expected exclusive 'dev_telnet_research' transport, got {self.brain.active_transport_mode()!r}"
             )
         ck = cooldown_key or f"dev_research:{command.strip().lower()[:40]}"
+        command_base = command.strip().split(maxsplit=1)[0].lower() if command.strip() else ""
+        # Explicitly requested safe inspections may bypass WorldIntelligence's
+        # same-state redundancy heuristic: a read-only weather/time/status query
+        # can still provide new evidence even when the character state is unchanged.
+        # Cooldowns, repeat limits, transport exclusivity, and CommandGate pacing
+        # remain enforced; all other commands retain the normal redundancy gate.
+        research_log_as = command if command_base in DEFAULT_SAFE_INSPECT_COMMANDS else None
         res = await self.brain.gate.send(
             command,
             cooldown_key=ck,
             respect_cooldown=respect_cooldown,
             allow_empty=allow_empty,
+            log_as=research_log_as,
         )
         self.commands_sent += 1
         raw_lines = [self._scrub(l) for l in (res.lines or [])]

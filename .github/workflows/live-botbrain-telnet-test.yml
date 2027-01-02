@@ -1,0 +1,56 @@
+name: Live BotBrain Telnet Test
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_readonly_inspection:
+        description: "Authenticate once, inspect/map, run 15 minutes of BotBrain autonomous gameplay first, then crawl HLIST/HELP on the same socket"
+        required: true
+        type: boolean
+        default: true
+  push:
+    branches:
+      - diagnostics/live-telnet-probe-20261230
+# This workflow owns a real character session. Do not start it for pull
+# requests: PR validation must never compete with the single live MUD session.
+concurrency:
+  group: squishums-single-live-game-session
+  # The newest push replaces stale live sessions and receives the sole lock.
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  live-botbrain-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      PYTHONUNBUFFERED: "1"
+      DOD_MUD_HOST: tdod.org
+      DOD_MUD_PORT: "4000"
+      DOD_RESEARCH_CHAR_NAME: ${{ secrets.DOD_RESEARCH_CHAR_NAME || 'Testi' }}
+      DOD_RESEARCH_CHAR_PASSWORD: ${{ secrets.DOD_RESEARCH_CHAR_PASSWORD }}
+    steps:
+      - name: Check out Squishums
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Run BotBrain Telnet live diagnostic
+        run: |
+          python scripts/run_live_brain_test.py --db artifacts/dod_master.db --autonomous-seconds 900
+
+      - name: Upload live test report and SQLite evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: squishums-live-botbrain-test
+          path: |
+            artifacts/live-botbrain-test-report.json
+            artifacts/dod_master.db
+          if-no-files-found: warn
+          retention-days: 14

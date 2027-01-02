@@ -370,6 +370,44 @@ def normalize_wear_slot(wear_location: Optional[str], item_type: Optional[str] =
     return None
 
 
+# Verified identify-spell facts supplied for the renewable starter chest.
+STARTER_CHEST_IDENTIFY_FACTS = {
+    'leather leggings': ('armor', 'legs', 3, 2, {}),
+    'a leather belt': ('armor', 'waist', 2, 2, {'constitution': 1, 'special_properties': 'magic'}),
+    'a necklace of protection': ('armor', 'neck', 1, 2, {}),
+    'a medallion of defense': ('armor', 'neck', 1, 2, {}),
+    'a pair of leather gloves': ('armor', 'hands', 1, 2, {}),
+    'a plain basinet': ('armor', 'head', 2, 2, {'intelligence': 1, 'special_properties': 'magic'}),
+    'a fine fur cloak': ('armor', 'about', 2, 1, {}),
+    'a pair of soft leather boots': ('armor', 'feet', 1, 3, {'moves': 100, 'special_properties': 'magic'}),
+    'a bracelet of defense': ('armor', 'wrist', 2, 2, {}),
+    'an iron bracer': ('armor', 'wrist', 2, 2, {}),
+    'an iron breastplate': ('armor', 'body', 5, 2, {}),
+    'the visor of hilorex': ('armor', 'eyes', 1, 2, {'intelligence': 1, 'wisdom': 1, 'special_properties': 'magic'}),
+    'the eye of hilorex': ('light', 'light', 1, 0, {'save_vs_spell': -1, 'special_properties': 'glow magic'}),
+}
+
+def persist_starter_identify_facts(db: BotDatabase, item_key: str, item_name: str) -> bool:
+    facts = STARTER_CHEST_IDENTIFY_FACTS.get(item_name.strip().lower())
+    if facts is None:
+        return False
+    item_type, slot, weight, armor, extras = facts
+    db.conn.execute(
+        'UPDATE items SET item_type=?, wear_location=?, special_properties=?, weight=?, value=0, level=1, needs_review=0, review_reason=NULL WHERE item_key=?',
+        (item_type, slot, extras.get('special_properties'), weight, item_key),
+    )
+    # Identify output is authoritative for these seeded items. Replace prior
+    # observations rather than INSERT OR IGNORE: item_stats is unique on the
+    # full (item_key, label, value) triple, so IGNORE would preserve stale or
+    # contradictory values under the same label.
+    db.conn.execute('DELETE FROM item_stats WHERE item_key=?', (item_key,))
+    stats = [(key, str(value)) for key, value in extras.items() if key != 'special_properties'] + [('armor class', str(armor))]
+    for label, value in stats:
+        db.conn.execute('INSERT INTO item_stats (item_key, stat_label, stat_value) VALUES (?, ?, ?)', (item_key, label, value))
+    db.conn.commit()
+    return True
+
+
 class EquipmentManager:
     """Fact-based equipment scorer, restrictor, auto-equipper, and inventory planner."""
 
@@ -862,6 +900,10 @@ class EquipmentManager:
                 breakdown["charisma"] = breakdown.get("charisma", 0.0) + val * weights["charisma"]
             elif "luck" in label:
                 breakdown["luck"] = breakdown.get("luck", 0.0) + val * weights["luck"]
+            elif "save vs spell" in label or "spell save" in label:
+                # Defensive save bonuses are useful across classes; retain a
+                # modest fixed weight until class-specific calibration exists.
+                breakdown["save_vs_spell"] = breakdown.get("save_vs_spell", 0.0) + val * 2.0
 
         if slot in ("wield", "dual_wield") or str(item.get("item_type") or "").strip().lower() == "weapon":
             wsb = self.weapon_skill_bonus(
@@ -3423,6 +3465,8 @@ class EquipmentManager:
                 increment_seen=True,
             )
             recorded_keys.append(item_key)
+            # Persist supplied identify facts before equipment scoring.
+            persist_starter_identify_facts(self.db, item_key, item_name)
             if not self.is_identify_capable():
                 self.db.enqueue_identify_item(
                     item_key, item_name, cands[0], source="newbie chest"
@@ -3480,7 +3524,11 @@ class EquipmentManager:
                         success=False,
                     )
                     continue
-                if "you get " in joined_low or gres.outcome == "ok":
+                # CommandGate outcome "ok" means the MUD replied, not that the
+                # requested object was actually acquired. Require an explicit
+                # positive acquisition phrase; otherwise a refusal can be
+                # mistaken for success and trigger a futile wear attempt.
+                if re.search(r"\b(?:you get|you take|you pick up|you retrieve)\b", joined_low):
                     got_kw = kw
                     self.db.record_lesson_outcome(
                         context_key=ctx_key,
@@ -3547,16 +3595,51 @@ class EquipmentManager:
                 except FailedActionError:
                     pass
 
+        # This is a renewable starter cache: stock is replenished and must
+        # not be treated as a finite container that has to become empty.
+        # Record that the current stock was inspected/processed so the planner
+        # can move to the smithy instead of looping back to the chest forever.
+        stock_count = sum(max(1, int(entry.get("count") or 1)) for entry in items_listed)
+        chest_processed = bool(lres.outcome == "ok" and items_listed)
+        if chest_processed:
+            self.db.set_kv("starter_chest_processed", True)
+            self.db.set_kv("starter_chest_stock_snapshot", {
+                "container": parsed.get("container"),
+                "listed_types": len(items_listed),
+                "total_units_reported": stock_count,
+                "replenishes": True,
+            })
+        remaining_items = items_listed
+
         equipped_map: dict[str, str] = {}
         try:
             eqres = await self.gate.send("equipment", cooldown_key="equipment:chest:verify")
             if eqres.outcome == "ok" and eqres.lines:
                 equipped_map = self.parse_equipment_output(eqres.lines)
+                # Reconcile persistent equipment state from the authoritative MUD
+                # equipment listing. A successful "wear" transport response alone
+                # is not enough, and stale slot rows must not survive unequips.
+                observed_slots = set(equipped_map)
+                for prior in self.db.get_equipped_gear():
+                    if str(prior.get("slot") or "") not in observed_slots:
+                        self._delete_equipped_gear_slot(str(prior.get("slot") or ""))
                 for slot, eq_name in equipped_map.items():
-                    eq_low = eq_name.lower()
+                    matches = self.db.find_items_by_name_or_keyword(eq_name)
+                    match = next((item for item in matches if str(item.get("name") or "").lower() == eq_name.lower()), None)
+                    if match is None:
+                        match = next((item for item in matches if str(item.get("name") or "").lower() in eq_name.lower()), None)
+                    if match is not None:
+                        evaluation = self.score_item(match)
+                        self.db.upsert_equipped_gear(
+                            slot=slot,
+                            item_key=match.get("item_key"),
+                            item_name=eq_name,
+                            keyword=self.derive_keyword_candidates(eq_name, max_candidates=1)[0],
+                            score=float(evaluation.score) if evaluation.usable else 0.0,
+                        )
                     for entry in items_listed:
                         inm = str(entry["name"]).strip()
-                        if inm.lower() in eq_low or eq_low in inm.lower():
+                        if inm.lower() in eq_name.lower() or eq_name.lower() in inm.lower():
                             self.db.upsert_item(
                                 name=inm,
                                 keywords=",".join(self.derive_keyword_candidates(inm, max_candidates=3)),
@@ -3574,6 +3657,9 @@ class EquipmentManager:
             "items_taken": taken,
             "items_equipped": equipped_map,
             "restricted": restricted,
+            "remaining_items": remaining_items,
+            "stock_count": stock_count,
+            "chest_processed": chest_processed,
         }
 
     async def run_starter_smithy_step(
@@ -3738,6 +3824,7 @@ class EquipmentManager:
         item_key: Optional[str] = None
         if weapon_cand is not None:
             w_name = weapon_cand["name"]
+            wield_attempted = False
             for kw in self.derive_keyword_candidates(w_name, max_candidates=3):
                 try:
                     wres = await self.gate.send(
@@ -3746,10 +3833,50 @@ class EquipmentManager:
                         respect_cooldown=False,
                     )
                     if wres.outcome == "ok":
-                        wielded = True
+                        wield_attempted = True
                         break
                 except FailedActionError:
                     continue
+
+            # A successful transport reply is not proof that the MUD accepted
+            # the action. Verify the authoritative equipment listing before
+            # marking the starter weapon as equipped.
+            verified_wield_name: Optional[str] = None
+            # Always query authoritative equipment after a weapon attempt.
+            # CommandGate may classify a MUD refusal as a failed action and
+            # raise before wield_attempted is set; the equipment listing is
+            # still the source of truth and must be checked either way.
+            try:
+                eqres = await self.gate.send(
+                    "equipment",
+                    cooldown_key="equipment:smithy:verify_wield",
+                    respect_cooldown=False,
+                )
+                if eqres.outcome == "ok":
+                    equipped_now = self.parse_equipment_output(eqres.lines or [])
+                    verified_wield_name = equipped_now.get("wield")
+                    if not verified_wield_name:
+                        self.db.remove_equipped_gear("wield")
+            except FailedActionError:
+                pass
+
+            def _normalized_gear_name(value: str) -> str:
+                cleaned = re.sub(r"^(?:a|an|the)\s+", "", str(value or "").strip().lower())
+                return re.sub(r"\s+", " ", cleaned).strip(" .")
+
+            if verified_wield_name:
+                actual_norm = _normalized_gear_name(verified_wield_name)
+                wanted_norm = _normalized_gear_name(w_name)
+                wielded = bool(
+                    actual_norm
+                    and wanted_norm
+                    and (
+                        actual_norm == wanted_norm
+                        or actual_norm in wanted_norm
+                        or wanted_norm in actual_norm
+                    )
+                )
+
             item_key = self.db.upsert_item(
                 name=w_name,
                 keywords=",".join(self.derive_keyword_candidates(w_name, max_candidates=3)),
@@ -3832,13 +3959,16 @@ class EquipmentManager:
                 )
             return False, "unidentified_non_seeded_source"
 
-        inspected_text = "\n".join(
+        live_inspection = "\n".join(
             [strip_ansi(l) for l in (examine_lines or [])]
             + [strip_ansi(l) for l in (compare_lines or [])]
+        ).strip()
+        if not live_inspection:
+            return False, "live_examine_or_compare_required"
+        inspected_text = "\n".join(
+            [live_inspection]
             + ([str(item.get("raw_identify_text") or "")] if item.get("raw_identify_text") else [])
         ).strip()
-        if not inspected_text:
-            return False, "examine_or_compare_required"
 
         low = inspected_text.lower()
         if re.search(r"\b(cursed|curse|nodrop|no[-_ ]drop|noremove|no[-_ ]remove|locked)\b", low):
@@ -3853,6 +3983,11 @@ class EquipmentManager:
         # Check restrictions via examine/compare text
         temp_item = dict(item)
         temp_item["raw_identify_text"] = inspected_text
+        # Historical repository records are intentionally marked needs_review.
+        # Only this temporary decision copy may bypass that flag after a live
+        # examine/compare, seeded-source check, and all parsed restrictions pass.
+        temp_item["needs_review"] = 0
+        temp_item["review_reason"] = None
         ok_r, why_r = self.check_item_restrictions(temp_item)
         if not ok_r:
             return False, str(why_r)
@@ -4951,7 +5086,27 @@ class EquipmentManager:
         if not self._is_starter_or_seeded_item(item_full):
             return {"equipped": False, "reason": "not_seeded_source"}
 
-        ok_pre, why_pre = self.can_wear_before_identify(item_full, help_body=help_body)
+        examine_lines: list[str] = []
+        if not self.is_item_identified(item_full):
+            try:
+                examine = await self.gate.send(
+                    f"look {item_keyword}",
+                    cooldown_key=f"equipment:preid_examine:{item_keyword}",
+                    respect_cooldown=False,
+                )
+                if examine.outcome != "ok" or not examine.lines:
+                    return {
+                        "equipped": False,
+                        "reason": examine.failure_reason or "live_examine_failed",
+                    }
+                examine_lines = [strip_ansi(line) for line in examine.lines]
+            except FailedActionError as exc:
+                return {"equipped": False, "reason": str(exc)}
+        ok_pre, why_pre = self.can_wear_before_identify(
+            item_full,
+            examine_lines=examine_lines,
+            help_body=help_body,
+        )
         if not ok_pre and why_pre.startswith("weapon_skill_help_missing:"):
             w_type = why_pre.split(":", 1)[1]
             for topic in (w_type, f"{w_type}s", "weapons"):
@@ -4971,7 +5126,11 @@ class EquipmentManager:
                                 body_raw_ansi="\n".join(hres.lines),
                                 body_plain=plain,
                             )
-                            ok_pre, why_pre = self.can_wear_before_identify(item_full, help_body=plain)
+                            ok_pre, why_pre = self.can_wear_before_identify(
+                                item_full,
+                                examine_lines=examine_lines,
+                                help_body=plain,
+                            )
                             if ok_pre:
                                 break
                 except FailedActionError:

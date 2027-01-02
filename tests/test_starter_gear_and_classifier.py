@@ -9,7 +9,7 @@ from dod_bot_pkg.brain import BotBrain
 from dod_bot_pkg.command_gate import CommandGate
 from dod_bot_pkg.config import BotConfig
 from dod_bot_pkg.db import BotDatabase
-from dod_bot_pkg.equipment import EquipmentManager
+from dod_bot_pkg.equipment import EquipmentManager, persist_starter_identify_facts
 from dod_bot_pkg.orchestrator import BotOrchestrator
 from dod_bot_pkg.parser import StreamParser, parse_container_contents
 from dod_bot_pkg.survival import SurvivalPlanner
@@ -68,13 +68,80 @@ class TestStarterChestAndSmithy(unittest.TestCase):
         self.assertEqual(parsed["items"][0]["name"], "leather leggings")
         self.assertEqual(parsed["items"][-1]["name"], "The eye of Hilorex")
 
-    def test_starter_chest_takes_one_each_max_3_kw_handles_dual_slots_and_restrictions(self) -> None:
+    def test_starter_chest_transport_ok_refusal_is_not_recorded_as_acquired(self) -> None:
         sent: list[str] = []
-
         async def fake_transport(cmd: str) -> list[str]:
             sent.append(cmd)
-            if cmd == "look in ches" or cmd == "look in chest":
+            if cmd in {'look in ches', 'look in chest'}:
                 return list(CHEST_1731_OUTPUT)
+            if cmd.startswith('get '):
+                return ['You cannot take that.']
+            if cmd == 'equipment':
+                return ['You are using:', 'Nothing.']
+            return []
+        gate = CommandGate(self.db, fake_transport)
+        eq = EquipmentManager(self.db, gate, SurvivalPlanner(self.db, gate))
+        result = asyncio.run(eq.run_starter_chest_step(container_keyword='ches'))
+        self.assertTrue(result['chest_processed'])
+        self.assertEqual(result['items_taken'], [])
+        self.assertFalse(any(cmd.startswith('wear ') for cmd in sent))
+
+    def test_supplied_starter_identify_facts_are_persisted_on_canonical_item(self) -> None:
+        facts = {
+            'leather leggings': ('legs', 3, 2, {}),
+            'a leather belt': ('waist', 2, 2, {'constitution': 1}),
+            'a necklace of protection': ('neck', 1, 2, {}),
+            'a medallion of defense': ('neck', 1, 2, {}),
+            'a pair of leather gloves': ('hands', 1, 2, {}),
+            'a plain basinet': ('head', 2, 2, {'intelligence': 1}),
+            'a fine fur cloak': ('about', 2, 1, {}),
+            'a pair of soft leather boots': ('feet', 1, 3, {'moves': 100}),
+            'a bracelet of defense': ('wrist', 2, 2, {}),
+            'an iron bracer': ('wrist', 2, 2, {}),
+            'an iron breastplate': ('body', 5, 2, {}),
+            'the visor of hilorex': ('eyes', 1, 2, {'intelligence': 1, 'wisdom': 1}),
+            'the eye of hilorex': ('light', 1, 0, {'save_vs_spell': -1}),
+        }
+        for name, (slot, weight, armor, stats) in facts.items():
+            # Seed deliberately contradictory earlier observations for one
+            # canonical item; the supplied identify facts must replace them.
+            prior_stats = [('armor class', '99'), ('constitution', '-4')] if name == 'a leather belt' else None
+            key = self.db.upsert_item(name=name, keywords=name, source='newbie chest', stats=prior_stats)
+            self.assertTrue(persist_starter_identify_facts(self.db, key, name))
+            row = self.db.get_item_with_stats(key)
+            if name == 'a leather belt':
+                self.assertNotIn(('armor class', '99'), row['stats'])
+                self.assertNotIn(('constitution', '-4'), row['stats'])
+            self.assertEqual(row['wear_location'], slot)
+            self.assertEqual(row['weight'], weight)
+            self.assertEqual(row['level'], 1)
+            self.assertIn(('armor class', str(armor)), row['stats'])
+            for stat, value in stats.items():
+                self.assertIn((stat, str(value)), row['stats'])
+        count = self.db.conn.execute('SELECT COUNT(*) FROM items').fetchone()[0]
+        self.assertEqual(count, len(facts))
+        gate = CommandGate(self.db, lambda cmd: asyncio.sleep(0, result=[]))
+        manager = EquipmentManager(self.db, gate, SurvivalPlanner(self.db, gate))
+        belt = next(item for item in self.db.find_items_by_name_or_keyword('a leather belt') if item['name'] == 'a leather belt')
+        evaluation = manager.score_item(belt, class_name='Angel', level=2)
+        self.assertTrue(evaluation.identified)
+        self.assertTrue(evaluation.usable)
+        self.assertGreater(evaluation.score, 0.0)
+        self.assertIn('constitution', evaluation.breakdown)
+
+
+    def test_starter_chest_takes_one_each_max_3_kw_handles_dual_slots_and_restrictions(self) -> None:
+        sent: list[str] = []
+        chest_look_count = 0
+
+        async def fake_transport(cmd: str) -> list[str]:
+            nonlocal chest_look_count
+            sent.append(cmd)
+            if cmd == "look in ches" or cmd == "look in chest":
+                chest_look_count += 1
+                if chest_look_count == 1:
+                    return list(CHEST_1731_OUTPUT)
+                return list(CHEST_1731_OUTPUT)  # renewable chest restocks with four of each item
             if cmd.startswith("get "):
                 parts = cmd.split()
                 item_kw = parts[1] if len(parts) > 1 else ""
@@ -115,14 +182,25 @@ class TestStarterChestAndSmithy(unittest.TestCase):
 
         out = asyncio.run(run())
         r1 = out["r1"]
+        r2 = out["r2"]
         self.assertTrue(r1["ok"])
         self.assertEqual(r1["listed_count"], 13)
         self.assertEqual(len(r1["items_taken"]), 13)
+        self.assertTrue(r1["chest_processed"])
+        self.assertEqual(r1["stock_count"], 52)
+        self.assertEqual(len(r1["remaining_items"]), 13)
+        self.assertEqual(r2["listed_count"], 13)
+        self.assertTrue(self.db.get_kv("starter_chest_processed"))
         # Dual slots tracked separately
         self.assertIn("neck", r1["items_equipped"])
         self.assertIn("neck_2", r1["items_equipped"])
         self.assertIn("wrist", r1["items_equipped"])
         self.assertIn("wrist_2", r1["items_equipped"])
+        persisted_slots = {row['slot'] for row in self.db.get_equipped_gear()}
+        self.assertIn('neck', persisted_slots)
+        self.assertIn('neck_2', persisted_slots)
+        self.assertIn('legs', persisted_slots)
+        self.assertIn('feet', persisted_slots)
 
         # Restriction recorded for Psionicist and skipped on second run
         restrictions = self.db.get_item_restrictions("Psionicist")
@@ -139,7 +217,7 @@ class TestStarterChestAndSmithy(unittest.TestCase):
             "SELECT name, source, times_seen FROM items WHERE source = 'newbie chest'"
         ).fetchall()
         self.assertEqual(len(rows), 13)
-        self.assertEqual(rows[0]["times_seen"], 2)
+        self.assertEqual(rows[0]["times_seen"], 1)
 
         # Verify CommandGate was not asked to send more than 3 keyword attempts per item (Visor took 2: hilorex -> visor)
         self.assertLessEqual(len(r1_visor_gets) + len(r1_visor_wears), 3)
@@ -162,6 +240,8 @@ class TestStarterChestAndSmithy(unittest.TestCase):
                 ]
             if cmd == "wield dagger":
                 return ["You wield a finely tempered iron dagger."]
+            if cmd == "equipment":
+                return ["You are using:", "<wielded> a finely tempered iron dagger"]
             return []
 
         gate = CommandGate(self.db, fake_transport, clock=lambda: clock_now[0])
@@ -204,6 +284,34 @@ class TestStarterChestAndSmithy(unittest.TestCase):
         self.assertEqual(row["wear_location"], "wield")
         self.assertEqual(row["name"], "a finely tempered iron dagger")
 
+
+    def test_starter_smithy_does_not_record_transport_ok_refusal_as_equipped(self) -> None:
+        sent: list[str] = []
+
+        async def fake_transport(cmd: str) -> list[str]:
+            sent.append(cmd)
+            if cmd == "say I need a weapon":
+                return ["Gurg gives you a finely tempered iron dagger."]
+            if cmd == "inventory":
+                return ["You are carrying:", "  a finely tempered iron dagger"]
+            if cmd.startswith("wield "):
+                # CommandGate outcome is still "ok" because the MUD replied,
+                # but this is a gameplay refusal, not a successful equip.
+                return ["You cannot wield that."]
+            if cmd == "equipment":
+                return ["You are using:", "Nothing."]
+            return []
+
+        gate = CommandGate(self.db, fake_transport)
+        surv = SurvivalPlanner(self.db, gate)
+        eq = EquipmentManager(self.db, gate, surv)
+
+        result = asyncio.run(eq.run_starter_smithy_step())
+
+        self.assertTrue(result["sent"])
+        self.assertFalse(result["wielded"])
+        self.assertEqual(self.db.get_equipped_gear("wield"), [])
+        self.assertIn("equipment", sent)
 
 class TestLineClassificationAndUnknownDedup(unittest.TestCase):
     def setUp(self) -> None:
