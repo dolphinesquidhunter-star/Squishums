@@ -78,7 +78,10 @@ class AcademyRecoveryTests(unittest.TestCase):
         result = asyncio.run(self.boot._step_route_to_chest())
         self.assertEqual(result["status"], "done", result)
         self.assertEqual(self.vnum, 1731)
-        self.assertEqual([c for c in self.sent if c != "look"], ["east", "northeast"])
+        self.assertEqual(
+            [c for c in self.sent if c not in ("look", "where")],
+            ["east", "northeast"],
+        )
 
     def test_skipped_chest_step_is_not_returned_again(self) -> None:
         self.db.upsert_bootstrap_step("starter_guide", "done", reason="x")
