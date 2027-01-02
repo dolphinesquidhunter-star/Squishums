@@ -443,11 +443,22 @@ class HuntingManager:
             )
             if danger.far_stronger:
                 return True, "boss_engine_far_stronger"
-            if (
-                danger.historical_kill_level is not None
-                and int(danger.historical_kill_level) >= lvl + 4
-            ):
-                return True, f"historical_kill_level_{danger.historical_kill_level}_too_high_for_{lvl}"
+            if danger.historical_kill_level is not None:
+                hp_cur = player_state.get("hp_cur")
+                hp_max = player_state.get("hp_max")
+                hp_frac = (
+                    float(hp_cur) / float(hp_max)
+                    if hp_cur is not None and hp_max and int(hp_max) > 0
+                    else 1.0
+                )
+                # Cartobot only attacks below its estimated kill level when healthy;
+                # below 80% HP it raises the required level by one.
+                required_level = int(danger.historical_kill_level) + (1 if hp_frac < 0.80 else 0)
+                if required_level > lvl:
+                    return True, (
+                        f"historical_kill_level_{danger.historical_kill_level}"
+                        f"_requires_{required_level}_for_{lvl}"
+                    )
             if danger.is_boss_or_hard:
                 rd = self.bosses.check_readiness(bare or clean, target_room_key=rk)
                 if not rd.get("ready"):
@@ -969,11 +980,20 @@ class HuntingManager:
                         name=mob_name,
                         consider_text=consider_text or None,
                         mob_level=parsed_lvl,
+                        considered_player_level=lvl,
                     )
                     self.record_consider_timestamp(mob_name)
                     if self._consider_marks_far_stronger(consider_text, lvl):
                         far_stronger_detected = True
                         excluded.append({"mob_name": mob_name, "reason": "consider_far_stronger"})
+                        break
+                    # Re-run Cartobot-equivalent kill-level gating with the fresh
+                    # Consider result before selecting this target.
+                    fresh_excluded, fresh_reason = self.is_excluded_mob(
+                        mob_name, player_state, room_key=rk
+                    )
+                    if fresh_excluded:
+                        excluded.append({"mob_name": mob_name, "reason": fresh_reason})
                         break
                     chosen_kw = kw
                     break

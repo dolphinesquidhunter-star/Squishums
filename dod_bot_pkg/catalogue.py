@@ -12,6 +12,7 @@ Part B:
 
 from __future__ import annotations
 
+import json
 import re
 import time
 from dataclasses import dataclass, field
@@ -73,6 +74,12 @@ def _norm_shop_currency(tok: Optional[str], default: str = "gold") -> str:
 
 SHOP_BRACKET_RE = re.compile(
     rf"^\[\s*(\d+)\s+([\d,]+)(?:\s*({_SHOP_CURR_RE}))?\s*\]\s*(?:\(\s*([^)]+)\s*\)\s*)?(.+)$",
+    re.IGNORECASE,
+)
+# SMAUG variants also include a stock/quantity marker (often "---") as the
+# third bracket field, e.g. "[10 100 ---] a healing potion".
+SHOP_BRACKET_STOCK_RE = re.compile(
+    r"^\[\s*(\d+)\s+([\d,]+)\s+([^\]\s]+)\s*\]\s*(.+)$",
     re.IGNORECASE,
 )
 SHOP_NUM_RE = re.compile(
@@ -227,6 +234,20 @@ def parse_shop_list_output(lines: list[str]) -> tuple[list[dict[str, Any]], list
                     "currency": _norm_shop_currency(m.group(3), "gold"),
                     "qty_text": m.group(4).strip() if m.group(4) else None,
                     "item_name": m.group(5).strip(),
+                    "raw_line": s,
+                }
+            )
+            continue
+
+        m = SHOP_BRACKET_STOCK_RE.match(s)
+        if m:
+            items.append(
+                {
+                    "level": int(m.group(1)),
+                    "price": int(m.group(2).replace(",", "")),
+                    "currency": "gold",
+                    "qty_text": m.group(3).strip(),
+                    "item_name": m.group(4).strip(),
                     "raw_line": s,
                 }
             )
@@ -942,6 +963,92 @@ class CatalogueManager:
             logged.append({**entry, "item_key": item_key})
         return logged
 
+    async def catalogue_current_room_shop(
+        self, player_state: Optional[dict[str, Any]] = None
+    ) -> dict[str, Any]:
+        """Cartobot-style opportunistic shop discovery when a room contains people or mobs."""
+        st = player_state or self.db.get_character_state()
+        room_key = str(st.get("room_key") or "")
+        if not room_key:
+            return {"attempted": False, "reason": "no_current_room"}
+
+        room = self.db.get_room(room_key)
+        if not room:
+            return {"attempted": False, "reason": "room_not_catalogued"}
+        try:
+            presence = json.loads(room.get("mobs_seen_json") or "[]")
+        except (TypeError, json.JSONDecodeError):
+            presence = []
+        if not isinstance(presence, list) or not presence:
+            return {"attempted": False, "reason": "room_has_no_presence"}
+
+        scan_state = self.db.get_kv("catalogue_shop_scan_state")
+        if not isinstance(scan_state, dict):
+            scan_state = {}
+        previous = scan_state.get(room_key) or {}
+        now = time.time()
+        was_shop = bool(previous.get("is_shop"))
+        if not previous:
+            known_shop = self.db.conn.execute(
+                "SELECT 1 FROM shops WHERE room_key = ? LIMIT 1", (room_key,)
+            ).fetchone()
+            was_shop = bool(known_shop)
+        try:
+            last_attempt = float(previous.get("last_attempt") or 0.0)
+        except (TypeError, ValueError):
+            last_attempt = 0.0
+        retryable_failure = bool(previous.get("retryable"))
+        if previous and not was_shop:
+            if not retryable_failure:
+                return {"attempted": False, "reason": "room_already_checked_not_shop"}
+            if now - last_attempt < 60.0:
+                return {"attempted": False, "reason": "shop_scan_retry_backoff"}
+        if was_shop and now - last_attempt < 600.0:
+            return {"attempted": False, "reason": "known_shop_recently_checked"}
+
+        shopkeeper = next(
+            (
+                clean_mob_presence_name(str(line))
+                for line in presence
+                if clean_mob_presence_name(str(line))
+            ),
+            None,
+        ) or str(room.get("title") or f"merchant in room {room.get('vnum') or room_key}")
+
+        try:
+            result = await self.catalogue_shop(shopkeeper, room_key=room_key)
+        except FailedActionError:
+            # A gate refusal/cooldown is not evidence that this room is not a shop.
+            scan_state[room_key] = {
+                "last_attempt": now, "is_shop": was_shop, "retryable": True
+            }
+            self.db.set_kv("catalogue_shop_scan_state", scan_state)
+            return {"attempted": False, "reason": "shop_list_action_blocked", "shopkeeper": shopkeeper}
+
+        if result.get("outcome") not in (None, "ok"):
+            scan_state[room_key] = {
+                "last_attempt": now, "is_shop": was_shop, "retryable": True
+            }
+            self.db.set_kv("catalogue_shop_scan_state", scan_state)
+            return {
+                "attempted": False,
+                "reason": f"shop_list_{result.get('outcome')}",
+                "shopkeeper": shopkeeper,
+                **result,
+            }
+
+        # Once a room is known to be a shop, an empty/temporarily sold-out
+        # list must not demote it to an ordinary room. Unknown list lines also
+        # remain retryable rather than being mistaken for proof of no shop.
+        count = int(result.get("count") or 0)
+        is_shop = was_shop or count > 0
+        retryable = bool(not is_shop and int(result.get("unknown_count") or 0) > 0)
+        scan_state[room_key] = {
+            "last_attempt": now, "is_shop": is_shop, "retryable": retryable
+        }
+        self.db.set_kv("catalogue_shop_scan_state", scan_state)
+        return {"attempted": True, "shopkeeper": shopkeeper, **result}
+
     async def catalogue_shop(
         self, shopkeeper: str, room_key: Optional[str] = None
     ) -> dict[str, Any]:
@@ -952,12 +1059,16 @@ class CatalogueManager:
 
         res = await self.gate.send("list", cooldown_key=f"catalogue:shop:{r_key}:{shopkeeper}")
         if res.outcome != "ok":
-            return {"shop_key": None, "count": 0}
+            return {"shop_key": None, "count": 0, "outcome": res.outcome}
 
         raw_text = "\n".join(strip_ansi(l) for l in res.lines)
         parsed_items, unknown = parse_shop_list_output(res.lines)
         for u in unknown:
             self.db.log_unknown_line(u, u, "catalogue_shop_list", room_vnum=r_vnum)
+        # Like Cartobot, a room is a shop only when list returns actual stock.
+        # Do not persist every ordinary NPC room as an empty merchant.
+        if not parsed_items:
+            return {"shop_key": None, "count": 0, "unknown_count": len(unknown), "outcome": "ok"}
 
         shop_key = self.db.upsert_shop(
             shopkeeper=shopkeeper,
@@ -1016,6 +1127,7 @@ class CatalogueManager:
         return {
             "shop_key": shop_key,
             "count": len(parsed_items),
+            "outcome": "ok",
             "unknown_count": len(unknown),
             "charisma_seen": charisma_now,
             "items": parsed_items,

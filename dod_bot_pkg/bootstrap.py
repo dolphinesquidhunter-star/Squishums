@@ -1,13 +1,11 @@
 """New-character starter bootstrap for Dawn of Demise (Python 3.10+ stdlib only).
 
 Runs automatically before normal planning for level 1-2 characters with no gear
-(typically right after LoginManager answers "say no" to Hilorex):
+when the live room is on or near the starter corridor:
 1. Captures starter guide (`say no` response + `help start`) and extracts facts.
-2. Walks the verified Academy route (confirming each room by title, text, and
-   exits — NEVER by vnum alone, aborting the step on any mismatch):
-   Magical Room -> northeast -> Avatar of Hilorex (optional `bow`) -> northeast
-   -> Chest room (#1731 "Plain Underground Room, before the Smithy")
-   -> northeast -> Hilorex's Smithy (#1732 "Hilorex's Smithy").
+2. Uses Cartobot map priors to plan a path to the semantic starter-chest room,
+   but verifies every next direction against the live LOOK exits before moving.
+   Never treats a room vnum alone as proof of location or an exit as verified.
 3. Chest: `look in chest`, take 1 of each (max 3 keyword attempts), wear/wield,
    verify with `equipment`, queue for `identify`, record class restrictions.
 4. Smithy: ignore Gurg greeting, send `say I need a weapon` once, verify success
@@ -172,15 +170,84 @@ class BootstrapManager:
         armor_cnt = sum(1 for g in gear if str(g.get("slot") or "").lower() not in {"wield", "wielded", "main_hand", "weapon", "dual_wield", "light"})
         return has_w and armor_cnt >= 2
 
+    def _starter_chest_room_keys(self) -> list[str]:
+        """Return semantic starter-chest targets from live rooms and Cartobot priors."""
+        keys: list[str] = []
+        try:
+            rows = self.db.conn.execute(
+                """
+                SELECT room_key FROM rooms
+                WHERE LOWER(COALESCE(title, '')) LIKE '%plain underground room%'
+                   OR LOWER(COALESCE(title, '')) LIKE '%before the smithy%'
+                """
+            ).fetchall()
+            keys.extend(str(row["room_key"]) for row in rows if row["room_key"])
+        except Exception:
+            pass
+        try:
+            rows = self.db.conn.execute(
+                """
+                SELECT vnum, name, area FROM cartobot_rooms
+                WHERE LOWER(COALESCE(name, '')) LIKE '%plain underground room%'
+                   OR LOWER(COALESCE(name, '')) LIKE '%before the smithy%'
+                """
+            ).fetchall()
+            keys.extend(
+                f"{int(row['vnum'])}::{str(row['name']).strip()}::{str(row['area']).strip()}"
+                for row in rows
+                if row["vnum"] is not None and row["name"] and row["area"]
+            )
+        except Exception:
+            pass
+        return list(dict.fromkeys(keys))
+
+    def _path_to_starter_chest(
+        self,
+        start_room_key: Optional[str],
+        *,
+        max_hops: int = 6,
+    ) -> Optional[list[tuple[str, str]]]:
+        """Find a safe route to the starter chest, allowing Cartobot edges only as unverified priors.
+
+        Callers must verify each next direction against the current live LOOK exits
+        before moving. Cartobot data chooses a candidate corridor; it never grants
+        permission to walk an unobserved exit.
+        """
+        if not start_room_key:
+            return None
+        state = self.db.get_character_state()
+        level = int(state["level"]) if state.get("level") is not None else None
+        best: Optional[list[tuple[str, str]]] = None
+        for target_key in self._starter_chest_room_keys():
+            try:
+                path = find_shortest_path(
+                    self.db,
+                    str(start_room_key),
+                    target_key,
+                    avoid_dangerous=True,
+                    char_level=level,
+                    allow_cartobot=True,
+                    include_unverified=True,
+                )
+            except Exception:
+                continue
+            if path is None or len(path) > max(0, int(max_hops)):
+                continue
+            if best is None or len(path) < len(best):
+                best = list(path)
+        return best
+
     def is_in_or_near_hilorex(self, player_state: Optional[dict[str, Any]] = None) -> bool:
-        """Return True iff the character is in Academy of Hilorex (#1729-#1732) or has a verified path there."""
+        """Return True for Hilorex by semantic room identity or a short mapped path to its starter chest.
+
+        Room vnums alone are not identity. The Hobgoblin Keep starter corridor,
+        for example, starts at Training Room (#1729), continues east to the
+        Underground Hideout (#1716), then northeast to the chest (#1731).
+        """
         st = player_state or self.db.get_character_state()
         r_key, title, text, exits = self._current_room_info()
-        vnum = st.get("room_vnum")
         area_low = str(st.get("room_area") or "").strip().lower()
         if "hilorex" in area_low:
-            return True
-        if vnum is not None and int(vnum) in (1729, 1730, 1731, 1732):
             return True
         if (
             self.is_magical_room_match(title, text)
@@ -189,12 +256,14 @@ class BootstrapManager:
             or self.is_smithy_room_match(title, text, exits)
         ):
             return True
+        if r_key and self._path_to_starter_chest(r_key, max_hops=4) is not None:
+            return True
         if r_key:
             rows = self.db.conn.execute(
                 """
                 SELECT room_key FROM rooms
-                WHERE vnum IN (1729, 1730, 1731, 1732)
-                   OR LOWER(area) LIKE '%hilorex%'
+                WHERE LOWER(COALESCE(area, '')) LIKE '%hilorex%'
+                   OR LOWER(COALESCE(title, '')) LIKE '%hilorex%'
                 """
             ).fetchall()
             for r in rows:
@@ -375,7 +444,15 @@ class BootstrapManager:
             if st_val == "skipped":
                 if name in ("starter_guide", "set_recall", "practice_skills"):
                     continue
-                if name in ("route_to_chest", "starter_chest") and has_chest_or_gear:
+                if name == "starter_chest":
+                    route_row = self.db.get_bootstrap_step("route_to_chest")
+                    route_status = str((route_row or {}).get("status") or "").lower()
+                    if has_chest_or_gear or route_status in ("failed", "blocked"):
+                        # A chest skipped because its prerequisite route failed is terminal.
+                        # Retrying it from the same non-chest room creates a permanent
+                        # bootstrap loop that starves ordinary progression.
+                        continue
+                if name == "route_to_chest" and has_chest_or_gear:
                     continue
                 if name in ("move_to_smithy", "starter_smithy") and has_wield:
                     continue
@@ -435,6 +512,21 @@ class BootstrapManager:
         return r_key, title, combined, exits
 
     @staticmethod
+    def _live_exits_from_lines(lines: Optional[list[str]]) -> set[str]:
+        """Return only exits explicitly advertised by the current live room response."""
+        exits: set[str] = set()
+        for line in lines or []:
+            plain = strip_ansi(line).strip()
+            match = re.search(r"Exits:\s*([^\]]+)", plain, re.IGNORECASE)
+            if not match:
+                continue
+            for token in re.split(r"[\s,]+", match.group(1).strip()):
+                direction = token.strip(".").lower()
+                if direction and direction != "none":
+                    exits.add(STANDARD_DIRS.get(direction, direction))
+        return exits
+
+    @staticmethod
     def _normalize_exits(exits: set[str]) -> set[str]:
         return {STANDARD_DIRS.get(str(e).strip().lower(), str(e).strip().lower()) for e in exits if str(e).strip()}
 
@@ -484,10 +576,14 @@ class BootstrapManager:
         hay = f"{title}\n{text}".lower()
         return "magical room" in hay or ("magical" in hay and "mana" in hay)
 
-    async def _move_and_capture(self, direction: str) -> tuple[bool, list[str]]:
-        """Move 1 step via mapper/CommandGate and return (ok, plain_lines)."""
+    async def _move_and_capture(
+        self, direction: str, expected_to_key: Optional[str] = None
+    ) -> tuple[bool, list[str]]:
+        """Move one step and capture the room reached; mapped routes carry exact destination identity."""
         if self.mapper is not None and hasattr(self.mapper, "step_move"):
-            ok, room_key = await self.mapper.step_move(direction)
+            ok, room_key = await self.mapper.step_move(
+                direction, expected_to_key=expected_to_key
+            )
             room = self.db.get_room(room_key) if isinstance(room_key, str) and room_key else (room_key if isinstance(room_key, dict) else None)
             lines: list[str] = []
             if room:
@@ -512,14 +608,30 @@ class BootstrapManager:
     async def _look_room_lines(self) -> list[str]:
         st = self.db.get_character_state()
         if self.mapper is not None and hasattr(self.mapper, "sync_current_room"):
-            area_hint = st.get("room_area") or (
-                "Academy of Hilorex"
-                if st.get("room_vnum") in (1729, 1730, 1731, 1732)
-                else "Unknown Area"
-            )
+            area_hint = str(st.get("room_area") or "").strip()
+            if not area_hint or area_hint.lower() == "unknown area":
+                try:
+                    vnum = int(st.get("room_vnum")) if st.get("room_vnum") is not None else None
+                    area_row = self.db.conn.execute(
+                        "SELECT area FROM cartobot_rooms WHERE vnum = ? LIMIT 1",
+                        (vnum,),
+                    ).fetchone() if vnum is not None else None
+                    area_hint = str(area_row["area"] or "").strip() if area_row else ""
+                except Exception:
+                    area_hint = ""
+            area_hint = area_hint or "Unknown Area"
             try:
                 synced_key = await self.mapper.sync_current_room(current_area=str(area_hint))
                 if synced_key:
+                    # Trust only the response captured by this sync call. Never
+                    # reconstruct "live" exits from persisted room.exits_raw.
+                    captured_look = getattr(self.mapper, "last_look_lines", None)
+                    if captured_look is not None:
+                        return [
+                            strip_ansi(line).strip()
+                            for line in captured_look
+                            if strip_ansi(line).strip()
+                        ]
                     row = self.db.get_room(synced_key)
                     if row and row.get("raw_ansi_look"):
                         lines = [
@@ -655,61 +767,31 @@ class BootstrapManager:
             reason = "live_room_look_unavailable_before_route_to_chest"
             self.db.upsert_bootstrap_step("route_to_chest", "failed", reason=reason)
             return {"step": "route_to_chest", "status": "failed", "reason": reason}
-        r_key, title, text, exits = self._current_room_info(lines)
 
-        if self.is_chest_room_match(title, text, exits):
-            summary = f"Confirmed already in chest room '{title}'."
-            self.db.upsert_bootstrap_step(
-                "route_to_chest", "done", reason=summary, reply_text=text[:400], detail={"room_key": r_key}
-            )
-            return {"step": "route_to_chest", "status": "done", "summary": summary}
-
-        if self.is_magical_room_match(title, text) and r_key:
-            self.db.upsert_regen_room(
-                room_key=r_key,
-                area=self.db.get_character_state().get("room_area"),
-                room_title=title,
-                resource_type="mana",
-                regen_multiplier=2.0,
-                source="starter_bootstrap",
-                notes="Magical Room southwest of Hilorex",
-            )
-
-        collected_replies: list[str] = []
-        if lines:
-            collected_replies.append("\n".join(lines))
-
-        if self.is_smithy_room_match(title, text, exits):
-            if "southwest" not in exits:
-                reason = f"route_mismatch:no_verified_southwest_exit_from_smithy (exits={sorted(exits)})"
-                self.db.upsert_bootstrap_step(
-                    "route_to_chest", "failed", reason=reason, reply_text="\n".join(collected_replies)[:500]
-                )
-                return {"step": "route_to_chest", "status": "failed", "reason": reason}
-            ok_sw, sw_lines = await self._move_and_capture("southwest")
-            if sw_lines:
-                collected_replies.append("\n".join(sw_lines))
-            if not ok_sw:
-                reason = "move_southwest_failed_from_smithy"
-                self.db.upsert_bootstrap_step(
-                    "route_to_chest", "failed", reason=reason, reply_text="\n".join(collected_replies)[:500]
-                )
-                return {"step": "route_to_chest", "status": "failed", "reason": reason}
-            r_key, title, text, exits = self._current_room_info(sw_lines)
-            if not title and not sw_lines:
-                sw_lines = await self._look_room_lines()
-                r_key, title, text, exits = self._current_room_info(sw_lines)
-            if not self.is_chest_room_match(title, text, exits):
-                reason = f"route_mismatch_after_southwest_from_smithy:got='{title}'"
-                self.db.upsert_bootstrap_step(
-                    "route_to_chest", "failed", reason=reason, reply_text="\n".join(collected_replies)[:500]
-                )
-                return {"step": "route_to_chest", "status": "failed", "reason": reason}
-
-        # Expected starter path: Magical Room -> ne -> Avatar of Hilorex -> ne -> Chest (#1731)
-        for hop in range(2):
+        collected_replies: list[str] = ["\n".join(lines)]
+        for hop in range(6):
+            r_key, title, text, exits = self._current_room_info(lines)
             if self.is_chest_room_match(title, text, exits):
-                break
+                summary = f"Confirmed route and arrived at chest room '{title}'."
+                self.db.upsert_bootstrap_step(
+                    "route_to_chest",
+                    "done",
+                    reason=summary,
+                    reply_text="\n".join(collected_replies)[:1000],
+                    detail={"room_key": r_key, "title": title, "exits": sorted(exits), "hops": hop},
+                )
+                return {"step": "route_to_chest", "status": "done", "summary": summary}
+
+            if self.is_magical_room_match(title, text) and r_key:
+                self.db.upsert_regen_room(
+                    room_key=r_key,
+                    area=self.db.get_character_state().get("room_area"),
+                    room_title=title,
+                    resource_type="mana",
+                    regen_multiplier=2.0,
+                    source="starter_bootstrap",
+                    notes="Magical Room in the Hobgoblin Keep starter corridor",
+                )
             if self.is_hilorex_room_match(title, text) and not self.db.get_kv("hilorex_bow_done"):
                 try:
                     bres = await self.gate.send("bow", cooldown_key="bootstrap:bow", respect_cooldown=False)
@@ -720,55 +802,93 @@ class BootstrapManager:
                 except FailedActionError:
                     pass
 
-            if "northeast" not in exits:
-                reason = f"route_mismatch:no_verified_northeast_exit_from:{title or 'unknown'} (exits={sorted(exits)})"
+            if not r_key:
+                reason = f"route_to_chest_missing_current_room_key:room='{title}'"
                 self.db.upsert_bootstrap_step(
-                    "route_to_chest", "failed", reason=reason, reply_text="\n".join(collected_replies)[:500]
+                    "route_to_chest", "failed", reason=reason, reply_text="\n".join(collected_replies)[:1000]
                 )
                 return {"step": "route_to_chest", "status": "failed", "reason": reason}
 
-            ok_m, m_lines = await self._move_and_capture("northeast")
-            if m_lines:
-                collected_replies.append("\n".join(m_lines))
-            if not ok_m:
-                reason = f"move_northeast_failed_at_hop_{hop + 1}"
+            path = self._path_to_starter_chest(r_key, max_hops=6)
+            if not path:
+                reason = f"no_safe_mapped_path_to_starter_chest_from:'{title}'"
                 self.db.upsert_bootstrap_step(
-                    "route_to_chest", "failed", reason=reason, reply_text="\n".join(collected_replies)[:500]
+                    "route_to_chest", "failed", reason=reason, reply_text="\n".join(collected_replies)[:1000]
+                )
+                return {"step": "route_to_chest", "status": "failed", "reason": reason}
+            direction, expected_room_key = path[0]
+            direction = STANDARD_DIRS.get(str(direction).strip().lower(), str(direction).strip().lower())
+            live_exits = self._live_exits_from_lines(lines)
+            if direction not in live_exits:
+                reason = (
+                    f"mapped_route_exit_not_live_verified:from='{title}' direction='{direction}' "
+                    f"(live_exits={sorted(live_exits)})"
+                )
+                self.db.upsert_bootstrap_step(
+                    "route_to_chest", "failed", reason=reason, reply_text="\n".join(collected_replies)[:1000]
                 )
                 return {"step": "route_to_chest", "status": "failed", "reason": reason}
 
-            # Re-check updated room
-            r_key, title, text, exits = self._current_room_info(m_lines)
-            if not title and not m_lines:
-                m_lines = await self._look_room_lines()
-                r_key, title, text, exits = self._current_room_info(m_lines)
-
-            if self.is_chest_room_match(title, text, exits):
-                break
-            if hop == 0 and not (self.is_hilorex_room_match(title, text) or self.is_chest_room_match(title, text, exits)):
-                reason = f"route_mismatch_after_hop_1:got='{title}'"
-                self.db.upsert_bootstrap_step(
-                    "route_to_chest", "failed", reason=reason, reply_text="\n".join(collected_replies)[:500]
-                )
-                return {"step": "route_to_chest", "status": "failed", "reason": reason}
-
-        if not self.is_chest_room_match(title, text, exits):
-            reason = f"chest_room_verification_failed:got='{title}',exits={sorted(exits)}"
-            self.db.upsert_bootstrap_step(
-                "route_to_chest", "failed", reason=reason, reply_text="\n".join(collected_replies)[:500]
+            ok_move, move_lines = await self._move_and_capture(
+                direction, expected_to_key=expected_room_key
             )
-            return {"step": "route_to_chest", "status": "failed", "reason": reason}
+            if move_lines:
+                collected_replies.append("\n".join(move_lines))
+            if not ok_move:
+                reason = f"mapped_route_move_failed:direction='{direction}' from='{title}'"
+                self.db.upsert_bootstrap_step(
+                    "route_to_chest", "failed", reason=reason, reply_text="\n".join(collected_replies)[:1000]
+                )
+                return {"step": "route_to_chest", "status": "failed", "reason": reason}
 
-        # Bow if we happened to start at Avatar of Hilorex wasn't missed; mark done
-        summary = f"Confirmed route and arrived at chest room '{title}'."
+            expected_vnum: Optional[int] = None
+            try:
+                expected_vnum = int(str(expected_room_key).split("::", 1)[0])
+            except (TypeError, ValueError):
+                pass
+            actual_state = self.db.get_character_state()
+            actual_vnum = actual_state.get("room_vnum")
+            actual_room_key = str(actual_state.get("room_key") or "")
+            expected_room = self.db.get_room(expected_room_key)
+            actual_room = self.db.get_room(actual_room_key) if actual_room_key else None
+            identity_ok = bool(
+                actual_room_key
+                and actual_room_key == expected_room_key
+                and expected_room
+                and actual_room
+                and str(actual_room.get("title") or "") == str(expected_room.get("title") or "")
+                and str(actual_room.get("area") or "").strip().lower()
+                    == str(expected_room.get("area") or "").strip().lower()
+            )
+            if (
+                not identity_ok
+                or (expected_vnum is not None and (actual_vnum is None or int(actual_vnum) != expected_vnum))
+            ):
+                reason = (
+                    f"mapped_route_room_identity_unverified:direction='{direction}' "
+                    f"expected_room_key='{expected_room_key}' actual_room_key='{actual_room_key}' "
+                    f"expected_vnum={expected_vnum} actual_vnum={actual_vnum}"
+                )
+                self.db.upsert_bootstrap_step(
+                    "route_to_chest", "failed", reason=reason, reply_text="\n".join(collected_replies)[:1000]
+                )
+                return {"step": "route_to_chest", "status": "failed", "reason": reason}
+
+            has_live_exits = any(re.search(r"\bExits\s*:", strip_ansi(line), re.IGNORECASE) for line in move_lines)
+            lines = move_lines if has_live_exits else await self._look_room_lines()
+            if not lines:
+                reason = f"live_room_look_unavailable_after_mapped_move:'{direction}'"
+                self.db.upsert_bootstrap_step(
+                    "route_to_chest", "failed", reason=reason, reply_text="\n".join(collected_replies)[:1000]
+                )
+                return {"step": "route_to_chest", "status": "failed", "reason": reason}
+
+        r_key, title, text, exits = self._current_room_info(lines)
+        reason = f"starter_chest_route_exceeded_hop_limit:got='{title}'"
         self.db.upsert_bootstrap_step(
-            "route_to_chest",
-            "done",
-            reason=summary,
-            reply_text="\n".join(collected_replies)[:500],
-            detail={"room_key": r_key, "title": title, "exits": sorted(exits)},
+            "route_to_chest", "failed", reason=reason, reply_text="\n".join(collected_replies)[:1000]
         )
-        return {"step": "route_to_chest", "status": "done", "summary": summary}
+        return {"step": "route_to_chest", "status": "failed", "reason": reason}
 
     async def _step_starter_chest(self) -> dict[str, Any]:
         route_step = self.db.get_bootstrap_step("route_to_chest")
@@ -830,8 +950,9 @@ class BootstrapManager:
             return {"step": "move_to_smithy", "status": "failed", "reason": reason}
 
         if not self.is_smithy_room_match(title, text, exits):
-            if "northeast" not in exits:
-                reason = f"smithy_route_mismatch:no_verified_northeast_exit (exits={sorted(exits)})"
+            live_exits = self._live_exits_from_lines(lines)
+            if "northeast" not in live_exits:
+                reason = f"smithy_route_mismatch:no_live_northeast_exit (live_exits={sorted(live_exits)})"
                 self.db.upsert_bootstrap_step("move_to_smithy", "failed", reason=reason)
                 return {"step": "move_to_smithy", "status": "failed", "reason": reason}
             ok_m, m_lines = await self._move_and_capture("northeast")

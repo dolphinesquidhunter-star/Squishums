@@ -106,6 +106,355 @@ class TestBootstrapAndDataGates(unittest.TestCase):
         self.assertIn("Gurg for a weapon", guides[0]["raw_text"])
         self.assertTrue(bool(self.db.get_kv("hilorex_say_no_done")))
 
+    def test_unmapped_room_with_starter_vnum_does_not_activate_bootstrap(self) -> None:
+        # A starter-looking vnum alone is insufficient; the mapped corridor must
+        # identify this as the actual starter area before bootstrap is activated.
+        room_key = self.db.upsert_room(
+            1729,
+            "Training Room",
+            "Hobgoblin Keep",
+            description="Practice your arsenal here. Exits: east",
+            visited=True,
+        )
+        self.db.update_character_vitals(
+            char_name="Testi",
+            class_name="Angel",
+            level=2,
+            hp_cur=38,
+            hp_max=38,
+            room_key=room_key,
+            room_vnum=1729,
+            room_title="Training Room",
+            room_area="Hobgoblin Keep",
+        )
+        boot = BootstrapManager(
+            self.db,
+            gate=None,
+            mapper=None,
+            equipment=None,
+            skills=None,
+            survival=None,
+            clock=self._clock,
+        )
+
+        self.assertFalse(boot.is_in_or_near_hilorex())
+        self.assertFalse(boot.can_acquire_hilorex_gear())
+        self.assertFalse(boot.should_run())
+
+    def test_skipped_chest_after_failed_route_is_terminal_not_retried_forever(self) -> None:
+        room_key = self.db.upsert_room(
+            1729,
+            "Training Room",
+            "Hobgoblin Keep",
+            description="Practice your arsenal here. Exits: east",
+            visited=True,
+        )
+        self.db.update_character_vitals(
+            char_name="Testi",
+            class_name="Angel",
+            level=2,
+            hp_cur=38,
+            hp_max=38,
+            room_key=room_key,
+            room_vnum=1729,
+            room_title="Training Room",
+            room_area="Hobgoblin Keep",
+        )
+        self.db.upsert_bootstrap_step("starter_guide", "done")
+        self.db.upsert_bootstrap_step(
+            "route_to_chest",
+            "failed",
+            reason="route_mismatch:no_verified_northeast_exit_from:Training Room",
+        )
+        self.db.upsert_bootstrap_step(
+            "starter_chest",
+            "skipped",
+            reason="skipped:route_to_chest_failed",
+        )
+        boot = BootstrapManager(
+            self.db,
+            gate=None,
+            mapper=None,
+            equipment=None,
+            skills=None,
+            survival=None,
+            clock=self._clock,
+        )
+
+        self.assertEqual(boot.next_pending_step(), "move_to_smithy")
+        self.assertNotEqual(boot.next_pending_step(), "starter_chest")
+
+    def _seed_hobgoblin_starter_cartobot_corridor(self) -> None:
+        for vnum, name, exits in (
+            (1729, "Training Room", "east->#1716"),
+            (1716, "Underground Hideout", "northeast->#1731"),
+            (1731, "A Plain Underground Room, before the Smithy", "northeast->#1732 southwest->#1716"),
+        ):
+            self.db.upsert_cartobot_room(
+                vnum=vnum,
+                name=name,
+                area="Hobgoblin Keep",
+                area_slug="hobgoblin_keep",
+                flags="",
+                raw_exits=exits,
+                reconciled_status="cartobot_only",
+            )
+        self.db.upsert_cartobot_room(
+            vnum=1732,
+            name="Hilorex's Smithy",
+            area="Hobgoblin Keep",
+            area_slug="hobgoblin_keep",
+            raw_exits="southwest->#1731",
+            reconciled_status="cartobot_only",
+        )
+        self.db.upsert_cartobot_exit(from_vnum=1729, direction="east", to_vnum=1716, conflict_status="unverified", exit_provenance="cartobot_web")
+        self.db.upsert_cartobot_exit(from_vnum=1716, direction="northeast", to_vnum=1731, conflict_status="unverified", exit_provenance="cartobot_web")
+        self.db.upsert_cartobot_exit(from_vnum=1731, direction="northeast", to_vnum=1732, conflict_status="unverified", exit_provenance="cartobot_web")
+        self.db.upsert_cartobot_exit(from_vnum=1731, direction="southwest", to_vnum=1716, conflict_status="unverified", exit_provenance="cartobot_web")
+        self.db.upsert_cartobot_exit(from_vnum=1732, direction="southwest", to_vnum=1731, conflict_status="unverified", exit_provenance="cartobot_web")
+        self.db.conn.commit()
+
+    def test_bootstrap_recognizes_starter_corridor_by_mapped_path_not_vnum(self) -> None:
+        self._seed_hobgoblin_starter_cartobot_corridor()
+        room_key = self.db.upsert_room(
+            1729,
+            "Training Room",
+            "Hobgoblin Keep",
+            description="Practice your arsenal here.",
+            visited=True,
+        )
+        self.db.update_character_vitals(
+            char_name="Testi",
+            class_name="Angel",
+            level=2,
+            hp_cur=38,
+            hp_max=38,
+            room_key=room_key,
+            room_vnum=1729,
+            room_title="Training Room",
+            room_area="Hobgoblin Keep",
+        )
+        boot = BootstrapManager(
+            self.db,
+            gate=None,
+            mapper=None,
+            equipment=None,
+            skills=None,
+            survival=None,
+            clock=self._clock,
+        )
+
+        self.assertTrue(boot.is_in_or_near_hilorex())
+        self.assertTrue(boot.should_run())
+
+    def test_route_to_chest_follows_mapped_path_only_when_each_exit_is_live(self) -> None:
+        self._seed_hobgoblin_starter_cartobot_corridor()
+        start_key = self.db.upsert_room(
+            1729,
+            "Training Room",
+            "Hobgoblin Keep",
+            description="Practice your arsenal here.",
+            visited=True,
+        )
+        self.db.update_character_vitals(
+            char_name="Testi",
+            class_name="Angel",
+            level=2,
+            hp_cur=38,
+            hp_max=38,
+            room_key=start_key,
+            room_vnum=1729,
+            room_title="Training Room",
+            room_area="Hobgoblin Keep",
+        )
+        sent: list[str] = []
+
+        def move_to(vnum: int, title: str, description: str, exits: str) -> list[str]:
+            room_key = self.db.upsert_room(
+                vnum, title, "Hobgoblin Keep", description=description,
+                exits_raw=exits, visited=True,
+            )
+            self.db.update_character_vitals(
+                room_key=room_key, room_vnum=vnum, room_title=title,
+                room_area="Hobgoblin Keep",
+            )
+            return [title, description, f"Exits: {exits}"]
+
+        async def fake_transport(command: str) -> list[str]:
+            sent.append(command)
+            if command == "look":
+                return ["Training Room", "Practice your arsenal here.", "Exits: east"]
+            if command == "east":
+                return move_to(1716, "Underground Hideout", "A quiet hideout.", "northeast southwest")
+            if command == "northeast":
+                return move_to(
+                    1731,
+                    "A Plain Underground Room, before the Smithy",
+                    "A small iron chest sits here.",
+                    "northeast southwest",
+                )
+            return ["Huh?"]
+
+        gate = CommandGate(self.db, fake_transport, clock=self._clock)
+        boot = BootstrapManager(
+            self.db, gate, None, None, None, None, clock=self._clock,
+            report_path=self.report_path,
+        )
+        result = asyncio.run(boot._step_route_to_chest())
+
+        self.assertEqual(result["status"], "done")
+        self.assertEqual(sent, ["look", "east", "northeast"])
+        self.assertEqual(self.db.get_character_state()["room_vnum"], 1731)
+
+    def test_route_to_chest_does_not_follow_cartobot_edge_absent_from_live_look(self) -> None:
+        self._seed_hobgoblin_starter_cartobot_corridor()
+        room_key = self.db.upsert_room(
+            1729,
+            "Training Room",
+            "Hobgoblin Keep",
+            description="Practice your arsenal here.",
+            visited=True,
+        )
+        stale_destination = self.db.upsert_room(
+            1716, "Underground Hideout", "Hobgoblin Keep",
+            description="A quiet hideout.", visited=True,
+        )
+        # A previously verified database edge must not override the current LOOK.
+        self.db.upsert_room_exit(
+            from_room_key=room_key, direction="east",
+            to_room_key=stale_destination, verified=True,
+        )
+        self.db.update_character_vitals(
+            char_name="Testi",
+            class_name="Angel",
+            level=2,
+            hp_cur=38,
+            hp_max=38,
+            room_key=room_key,
+            room_vnum=1729,
+            room_title="Training Room",
+            room_area="Hobgoblin Keep",
+        )
+        sent: list[str] = []
+
+        async def fake_transport(command: str) -> list[str]:
+            sent.append(command)
+            if command == "look":
+                return ["Training Room", "Practice your arsenal here.", "Exits: north"]
+            return ["Unexpected movement"]
+
+        gate = CommandGate(self.db, fake_transport, clock=self._clock)
+        boot = BootstrapManager(self.db, gate, None, None, None, None, clock=self._clock)
+        result = asyncio.run(boot._step_route_to_chest())
+
+        self.assertEqual(result["status"], "failed")
+        self.assertIn("mapped_route_exit_not_live_verified", result["reason"])
+        self.assertEqual(sent, ["look"])
+
+    def test_route_to_chest_rejects_same_vnum_in_wrong_area(self) -> None:
+        self._seed_hobgoblin_starter_cartobot_corridor()
+        start_key = self.db.upsert_room(
+            1729, "Training Room", "Hobgoblin Keep",
+            description="Practice your arsenal here.", visited=True,
+        )
+        self.db.update_character_vitals(
+            char_name="Testi", class_name="Angel", level=2,
+            hp_cur=38, hp_max=38, room_key=start_key, room_vnum=1729,
+            room_title="Training Room", room_area="Hobgoblin Keep",
+        )
+        sent: list[str] = []
+
+        async def fake_transport(command: str) -> list[str]:
+            sent.append(command)
+            if command == "look":
+                return ["Training Room", "Practice your arsenal here.", "Exits: east"]
+            if command == "east":
+                wrong_key = self.db.upsert_room(
+                    1716, "Underground Hideout", "Unrelated Area",
+                    description="A similarly named room.", visited=True,
+                )
+                self.db.update_character_vitals(
+                    room_key=wrong_key, room_vnum=1716,
+                    room_title="Underground Hideout", room_area="Unrelated Area",
+                )
+                return ["Underground Hideout", "A similarly named room.", "Exits: west"]
+            return ["Huh?"]
+
+        gate = CommandGate(self.db, fake_transport, clock=self._clock)
+        boot = BootstrapManager(self.db, gate, None, None, None, None, clock=self._clock)
+        result = asyncio.run(boot._step_route_to_chest())
+
+        self.assertEqual(result["status"], "failed")
+        self.assertIn("mapped_route_room_identity_unverified", result["reason"])
+        self.assertEqual(self.db.get_character_state()["room_area"], "Unrelated Area")
+        self.assertEqual(sent, ["look", "east"])
+
+    def test_bootstrap_live_look_does_not_reuse_persisted_exits_when_current_look_is_blind(self) -> None:
+        room_key = self.db.upsert_room(
+            1729, "Training Room", "Hobgoblin Keep",
+            description="Practice your arsenal here.", visited=True,
+        )
+        destination = self.db.upsert_room(
+            1716, "Underground Hideout", "Hobgoblin Keep",
+            description="A quiet hideout.", visited=True,
+        )
+        self.db.upsert_room_exit(
+            from_room_key=room_key, direction="east",
+            to_room_key=destination, verified=True,
+        )
+        self.db.update_character_vitals(
+            char_name="Testi", class_name="Angel", level=2,
+            hp_cur=38, hp_max=38, room_key=room_key, room_vnum=1729,
+            room_title="Training Room", room_area="Hobgoblin Keep",
+        )
+
+        async def fake_transport(command: str) -> list[str]:
+            if command == "look":
+                return ["You can't see a thing!"]
+            return ["Unexpected command"]
+
+        gate = CommandGate(self.db, fake_transport, clock=self._clock)
+        mapper = WorldMapper(self.db, gate, clock=self._clock)
+        boot = BootstrapManager(self.db, gate, mapper, None, None, None, clock=self._clock)
+        lines = asyncio.run(boot._look_room_lines())
+
+        self.assertEqual(lines, ["You can't see a thing!"])
+        self.assertEqual(boot._live_exits_from_lines(lines), set())
+
+    def test_look_area_hint_uses_cartobot_area_instead_of_hardcoded_hilorex(self) -> None:
+        self.db.upsert_cartobot_room(
+            vnum=1729,
+            name="Training Room",
+            area="Hobgoblin Keep",
+            area_slug="hobgoblin_keep",
+        )
+        self.db.update_character_vitals(
+            char_name="Testi",
+            class_name="Angel",
+            level=2,
+            room_vnum=1729,
+            room_title="Training Room",
+            room_area="Unknown Area",
+        )
+        seen_areas: list[str] = []
+
+        class FakeMapper:
+            async def sync_current_room(self, current_area: str = "Unknown Area"):
+                seen_areas.append(current_area)
+                return None
+
+        async def transport(command: str) -> list[str]:
+            return ["Training Room", "Exits: east"] if command == "look" else []
+
+        gate = CommandGate(self.db, transport, clock=self._clock)
+        boot = BootstrapManager(
+            self.db, gate, FakeMapper(), None, None, None, clock=self._clock
+        )
+        lines = asyncio.run(boot._look_room_lines())
+
+        self.assertIn("Training Room", lines)
+        self.assertEqual(seen_areas, ["Hobgoblin Keep"])
+
     def test_bootstrap_runs_for_partially_equipped_novice_missing_weapon(self) -> None:
         room_key = self.db.upsert_room(
             1729,
@@ -199,9 +548,15 @@ class TestBootstrapAndDataGates(unittest.TestCase):
         self.assertEqual(boot.next_pending_step(), "finalize")
 
     def test_route_verification_fails_step_on_room_mismatch_and_suppresses_stuck(self) -> None:
-        r_magic = self.db.upsert_room(1729, "Magical Room", "Academy of Hilorex", description="Mana flows fast.", visited=True)
-        r_wrong = self.db.upsert_room(9999, "Dusty Closet", "Nowhere", description="Empty broom closet.", visited=True)
-        self.db.upsert_room_exit(from_room_key=r_magic, direction="northeast", to_room_key=r_wrong, to_vnum=9999, verified=True)
+        self._seed_hobgoblin_starter_cartobot_corridor()
+        r_start = self.db.upsert_room(
+            1729, "Training Room", "Hobgoblin Keep",
+            description="Practice your arsenal here.", visited=True,
+        )
+        r_wrong = self.db.upsert_room(
+            9999, "Dusty Closet", "Nowhere",
+            description="Empty broom closet.", visited=True,
+        )
         self.db.update_character_vitals(
             char_name="Novice",
             class_name="Mage",
@@ -213,10 +568,10 @@ class TestBootstrapAndDataGates(unittest.TestCase):
             resource_max=100,
             mv_cur=100,
             mv_max=100,
-            room_key=r_magic,
+            room_key=r_start,
             room_vnum=1729,
-            room_title="Magical Room",
-            room_area="Academy of Hilorex",
+            room_title="Training Room",
+            room_area="Hobgoblin Keep",
         )
         self.db.set_kv("hilorex_say_no_done", True)
 
@@ -224,12 +579,12 @@ class TestBootstrapAndDataGates(unittest.TestCase):
             if cmd == "help start":
                 return HELP_START_SAMPLE.strip().splitlines()
             if cmd == "look":
-                cur = self.db.get_character_state().get("room_vnum")
-                if cur == 9999:
-                    return ["Dusty Closet", "Empty broom closet.", "Exits: southwest."]
-                return ["Magical Room", "Mana flows fast.", "Exits: northeast."]
-            if cmd == "northeast":
-                self.db.update_character_vitals(room_key=r_wrong, room_vnum=9999, room_title="Dusty Closet")
+                return ["Training Room", "Practice your arsenal here.", "Exits: east"]
+            if cmd == "east":
+                self.db.update_character_vitals(
+                    room_key=r_wrong, room_vnum=9999,
+                    room_title="Dusty Closet", room_area="Nowhere",
+                )
                 return ["Dusty Closet", "Empty broom closet.", "Exits: southwest."]
             return []
 
@@ -240,7 +595,8 @@ class TestBootstrapAndDataGates(unittest.TestCase):
         eq = EquipmentManager(self.db, gate, surv, catalogue=cat, clock=self._clock)
         mapper = WorldMapper(self.db, gate, clock=self._clock)
         boot = BootstrapManager(
-            self.db, gate, mapper, eq, skills, surv, clock=self._clock, report_path=self.report_path
+            self.db, gate, mapper, eq, skills, surv,
+            clock=self._clock, report_path=self.report_path,
         )
         combat = CombatEngine(self.db, gate, surv, cat, clock=self._clock)
         planner = TaskPlanner(self.db, surv, combat, skills, eq)
@@ -268,10 +624,10 @@ class TestBootstrapAndDataGates(unittest.TestCase):
         async def run() -> None:
             r1 = await orch.step_once()  # starter_guide
             self.assertEqual(r1["outcome"]["step"], "starter_guide")
-            r2 = await orch.step_once()  # route_to_chest -> fails cleanly on room mismatch!
+            r2 = await orch.step_once()  # route_to_chest -> detects mapped destination mismatch
             self.assertEqual(r2["outcome"]["step"], "route_to_chest")
             self.assertEqual(r2["outcome"]["status"], "failed")
-            self.assertIn("route_mismatch", r2["outcome"]["reason"])
+            self.assertIn("mapped_route_room_mismatch", r2["outcome"]["reason"])
 
         asyncio.run(run())
         step_row = self.db.get_bootstrap_step("route_to_chest")
@@ -421,7 +777,7 @@ class TestBootstrapAndDataGates(unittest.TestCase):
         self.assertEqual(result["status"], "failed")
         self.assertFalse(any(cmd in ("northeast", "southwest") for cmd in sent))
 
-    def test_move_to_smithy_refuses_to_move_when_northeast_exit_is_unverified(self) -> None:
+    def test_move_to_smithy_refuses_stale_verified_exit_absent_from_live_look(self) -> None:
         room_key = self.db.upsert_room(
             1731, "Plain Underground Room, before the Smithy", "Academy of Hilorex",
             description="A small iron chest sits here.", visited=True,
@@ -432,7 +788,7 @@ class TestBootstrapAndDataGates(unittest.TestCase):
         )
         self.db.upsert_room_exit(
             from_room_key=room_key, direction="northeast",
-            to_room_key=smithy_key, verified=False,
+            to_room_key=smithy_key, verified=True,
         )
         self.db.update_character_vitals(
             char_name="Novice", class_name="Warrior", level=1,
@@ -444,13 +800,20 @@ class TestBootstrapAndDataGates(unittest.TestCase):
 
         async def transport(cmd: str) -> list[str]:
             sent.append(cmd)
-            return ["Ok."]
+            if cmd == "look":
+                return [
+                    "Plain Underground Room, before the Smithy",
+                    "A small iron chest sits here.",
+                    "Exits: southwest",
+                ]
+            return ["Unexpected movement"]
 
         gate = CommandGate(self.db, transport, clock=self._clock)
         boot = BootstrapManager(self.db, gate, None, None, None, None, clock=self._clock)
         result = asyncio.run(boot._step_move_to_smithy())
         self.assertEqual(result["status"], "failed")
-        self.assertFalse(any(cmd in ("northeast", "southwest") for cmd in sent))
+        self.assertIn("smithy_route_mismatch:no_live_northeast_exit", result["reason"])
+        self.assertEqual(sent, ["look"])
 
     def test_full_bootstrap_chest_smithy_inventory_delta_recall_resume_and_report(self) -> None:
         # Test 3 distinct Gurg prose replies across 3 fresh characters (Cleric mace, Demon dagger, Warrior sword)
