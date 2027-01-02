@@ -42,6 +42,8 @@ class AcademyRecoveryTests(unittest.TestCase):
         async def transport(cmd: str) -> list[str]:
             self.sent.append(cmd)
             self.now[0] += 3.0
+            if cmd == "where":
+                return ["You are currently in Hobgoblin Keep."]
             exits = ROOMS[self.vnum][2]
             if cmd in exits:
                 self.vnum = exits[cmd]
@@ -56,6 +58,7 @@ class AcademyRecoveryTests(unittest.TestCase):
             mv_cur=210, mv_max=210, room_vnum=1729, room_title="Training Room",
             room_area="Hobgoblin Keep",
         )
+        self.db.upsert_command_registry(command_name="where", help_verified=True)
         clock = lambda: self.now[0]
         gate = CommandGate(self.db, transport, clock=clock)
         survival = SurvivalPlanner(self.db, gate, clock=clock)

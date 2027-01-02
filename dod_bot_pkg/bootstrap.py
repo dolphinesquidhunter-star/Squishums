@@ -936,6 +936,12 @@ class BootstrapManager:
             else:
                 actual_title = str((actual_room or {}).get("title") or actual_state.get("room_title") or "").lower()
                 actual_area = str((actual_room or {}).get("area") or actual_state.get("room_area") or "").strip().lower()
+                live_area = actual_area
+                if self.mapper is not None and hasattr(self.mapper, "_resolve_area_via_where"):
+                    try:
+                        live_area = await self.mapper._resolve_area_via_where("Unknown Area")
+                    except Exception:
+                        live_area = "Unknown Area"
                 identity_ok = bool(
                     fallback_identity
                     and actual_room_key
@@ -945,7 +951,7 @@ class BootstrapManager:
                     and int(actual_vnum) == expected_vnum
                     and expected_title
                     and expected_title in actual_title
-                    and actual_area == "hobgoblin keep"
+                    and live_area.strip().lower() == "hobgoblin keep"
                 )
             if (
                 not identity_ok
