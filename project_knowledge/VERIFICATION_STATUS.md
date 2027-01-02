@@ -44,3 +44,16 @@ Attach exact commit SHA, test commands, pass/fail totals, and evidence reference
       - Assimilated `/cartobot/dodbot.py` (`9,139`L), `/cartobot/README.md` (`1,769`L), and `cartobot/cartobot-src (1).zip` (`f882d7c0...`) in `cartobot_bundle_importer_v2.3` (with `Cartobot (3)` explicitly recorded as absent on disk / fallback active) and verified stomach cap (`48` / `210s` / `280s` / `60s`), combat potion stomach refusal -> flee without decrementing count, scroll/potion food false-positive exclusion, DoD wear tags & numbered dual-slot blacksmith repair + `repair_severe` boss gate, `warmup` `cramps` disambiguation (`skills:warmup_active` + `skills:warmup_off`), `"not ready to go"` refusal vs ambient fighting line, and SMAUG `xp_compute` taper (`test_10`–`test_14`).
       - **Observed Post-Code-Edit Totals**: `540` Python `unittest` tests passed (`0` failures, `0` errors) across all `82` `tests/test_*.py` files (`[a-c]*`: `188`, `[d-n]*`: `144`, `[o-z]*`: `208`, including `14/14` in `tests/test_knowledge_assimilation_fixes.py`), `12/12` `replay_sim.py` scenarios (`50` checks pass, `0` fail), and `4/4` `tests/serverOps.test.ts` tests.
     - **Live Gameplay & Credentials Blocker (`BLOCKED`)**: `dod_local_credentials.json` is intentionally absent on disk; live login, live Mudlet 5.0.2 execution, live combat, and live Lv `1 -> 100 -> dualclass` remain unverified live.
+
+## 2026-12-31 — startup loop and redundancy grouping repairs
+
+Status: offline tests only. Not live-verified.
+
+- Source evidence: GitHub Actions run 53044803967 (head 291c90a). Startup began in #1729 Training Room (only exit east), `route_to_chest` failed, and the skipped `starter_chest` step repeated until the command cap.
+- `dod_bot_pkg/bootstrap.py`: known Academy side rooms walk to the chest room one step at a time (vnum, title and live exit must all match; map source: `knowledge/cartobot/site-capture/2026-12-28/data/vnums.jsonl`); skipped steps are no longer returned again; a failed route is reopened once the character is in a different room.
+- `dod_bot_pkg/live_intelligence.py`: `time`/`weather` and `inventory`/`equipment` no longer share a redundancy family.
+- `starter_chest` now has a 180s step timeout (same change as branch `diagnostics/level5-validation-20261231`).
+- Tests: `tests/test_bootstrap_academy_recovery.py`, `tests/test_redundancy_families.py`; full suite `python3 -m pytest -q` 626 passed.
+
+## 2026-12-31 — reconciliation with PR #66
+Mapped-route startup from PR #66 is combined with the verified Academy fallback used when the map has no path. Offline suite: 632 passed. Not yet confirmed live.
