@@ -4051,6 +4051,7 @@ class BotDatabase:
         }
         migrations = (
             ("mob_level", "INTEGER"),
+            ("considered_player_level", "INTEGER"),
             ("equipment_inspected", "INTEGER NOT NULL DEFAULT 0"),
             ("kill_level", "INTEGER"),
             ("mauled_count", "INTEGER NOT NULL DEFAULT 0"),
@@ -8635,6 +8636,7 @@ class BotDatabase:
         consider_text: Optional[str] = None,
         mob_alignment: Optional[str] = None,
         mob_level: Optional[int] = None,
+        considered_player_level: Optional[int] = None,
         equipment_inspected: Optional[bool] = None,
     ) -> None:
         clean_name = clean_mob_presence_name(name) or str(name or "").strip()
@@ -8645,17 +8647,18 @@ class BotDatabase:
         eq_val = 1 if equipment_inspected else 0
         self.conn.execute(
             """
-            INSERT INTO mobs (name, aggro, consider_text, mob_alignment, mob_level, equipment_inspected, first_seen, last_seen)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO mobs (name, aggro, consider_text, mob_alignment, mob_level, considered_player_level, equipment_inspected, first_seen, last_seen)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(name) DO UPDATE SET
                 aggro = CASE WHEN ? IS NOT NULL THEN excluded.aggro ELSE mobs.aggro END,
                 consider_text = COALESCE(excluded.consider_text, mobs.consider_text),
                 mob_alignment = COALESCE(excluded.mob_alignment, mobs.mob_alignment),
                 mob_level = COALESCE(excluded.mob_level, mobs.mob_level),
+                considered_player_level = COALESCE(excluded.considered_player_level, mobs.considered_player_level),
                 equipment_inspected = CASE WHEN ? IS NOT NULL THEN MAX(mobs.equipment_inspected, excluded.equipment_inspected) ELSE mobs.equipment_inspected END,
                 last_seen = excluded.last_seen
             """,
-            (clean_name, aggro_val, consider_text, mob_alignment, mob_level, eq_val, now, now, aggro, equipment_inspected),
+            (clean_name, aggro_val, consider_text, mob_alignment, mob_level, considered_player_level, eq_val, now, now, aggro, equipment_inspected),
         )
         self.conn.commit()
 

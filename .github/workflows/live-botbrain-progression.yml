@@ -8,15 +8,9 @@ on:
         required: true
         type: number
         default: 3
-  push:
-    branches:
-      - dawn-of-demise-world-knowledge
-    paths:
-      - ".github/workflows/live-botbrain-progression.yml"
-      - "scripts/run_live_brain_test.py"
 
 concurrency:
-  group: dod-live-mud-test-character
+  group: squishums-single-live-game-session
   cancel-in-progress: false
 
 permissions:

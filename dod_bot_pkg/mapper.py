@@ -1087,6 +1087,7 @@ class WorldMapper:
         self.map_builder = MudletMapBuilder(self.db)
         self.backtrack_stack: list[str] = self.db.get_kv("mapper_backtrack_stack", [])
         self.current_room_key: Optional[str] = self.db.get_character_state().get("room_key")
+        self.last_look_lines: list[str] = []
         self.last_stop_reason: Optional[str] = None
         # (room_key, room_vnum) -> (monotonic_ts, resolved_area_or_none)
         self._where_area_cache: dict[tuple[str, Any], tuple[float, Optional[str]]] = {}
@@ -1268,6 +1269,31 @@ class WorldMapper:
         self._where_area_cache[cache_key] = (float(self._clock()), found)
         return found or fallback_area
 
+    async def _expected_room_area_confirmed(
+        self, expected_room: dict[str, Any], parsed: ParsedRoomLook, vnum: int
+    ) -> bool:
+        """Confirm destination area independently when vnum/title are not unique."""
+        expected_area = str(expected_room.get("area") or "").strip()
+        if not expected_area:
+            return False
+        if parsed.area_banner is not None:
+            return str(parsed.area_hint or "").strip().lower() == expected_area.lower()
+
+        same_identity = [
+            row for row in self.db.get_rooms_by_vnum(int(vnum))
+            if str(row.get("title") or "").strip() == str(parsed.title or "").strip()
+        ]
+        known_areas = {
+            str(row.get("area") or "").strip().lower()
+            for row in same_identity if str(row.get("area") or "").strip()
+        }
+        if len(known_areas) == 1 and expected_area.lower() in known_areas:
+            return True
+
+        # A colliding vnum/title must not inherit the planned area; require verified live where evidence.
+        live_area = await self._resolve_area_via_where("Unknown Area")
+        return live_area.strip().lower() == expected_area.lower()
+
     @staticmethod
     def _is_usable_look_parse(parsed: ParsedRoomLook, joined_look_low: str) -> bool:
         title = str(parsed.title or "").strip()
@@ -1392,6 +1418,7 @@ class WorldMapper:
                     return matches[0]["room_key"]
 
         ok, _, lines, vnum = await self._run_via_gate("look", cooldown_key="mapper:look")
+        self.last_look_lines = [strip_ansi(line) for line in (lines or [])]
         if self.is_stopped() or not ok:
             return None
 
@@ -1416,6 +1443,7 @@ class WorldMapper:
                         parsed2 = parse_look_block(res2.lines, fallback_area=current_area)
                         if self._is_usable_look_parse(parsed2, joined2):
                             lines = res2.lines
+                            self.last_look_lines = [strip_ansi(line) for line in (lines or [])]
                             joined_look_low = joined2
                             parsed = parsed2
                             vnum = self.db.get_character_state().get("room_vnum")
@@ -2409,6 +2437,9 @@ class WorldMapper:
                 if (
                     exp_room
                     and exp_room["title"] == parsed.title
+                    and await self._expected_room_area_confirmed(
+                        exp_room, parsed, int(exp_room["vnum"])
+                    )
                     and (
                         not (exp_room.get("exits_raw") or "")
                         or (exp_room.get("exits_raw") or "") == (parsed.exits_raw or "")
@@ -2444,7 +2475,12 @@ class WorldMapper:
             eff_vnum = int(new_vnum)
             if expected_to_key:
                 exp_room = self.db.get_room(expected_to_key)
-                if exp_room and int(exp_room["vnum"]) == eff_vnum and exp_room["title"] == parsed.title:
+                if (
+                    exp_room
+                    and int(exp_room["vnum"]) == eff_vnum
+                    and exp_room["title"] == parsed.title
+                    and await self._expected_room_area_confirmed(exp_room, parsed, eff_vnum)
+                ):
                     resolved_area = exp_room["area"]
                     matched_known_room = True
             elif parsed.area_banner is None:
@@ -2672,6 +2708,20 @@ class WorldMapper:
             return False
         return True
 
+    async def _walk_verified_path(
+        self, path: list[tuple[str, str]]
+    ) -> tuple[int, bool]:
+        """Follow a planned route only while every preceding move succeeds."""
+        steps = 0
+        for direction, expected_room_key in path:
+            if self.is_stopped():
+                return steps, False
+            ok, _ = await self.step_move(direction, expected_to_key=expected_room_key)
+            steps += 1
+            if not ok:
+                return steps, False
+        return steps, True
+
     async def explore(self, max_steps: int = 200, inventory_items: Optional[list[str]] = None) -> int:
         if inventory_items is not None:
             inv = list(inventory_items)
@@ -2742,8 +2792,12 @@ class WorldMapper:
                         for d, dest in path:
                             if self.is_stopped():
                                 break
-                            await self.step_move(d, expected_to_key=dest)
+                            ok_route, _ = await self.step_move(d, expected_to_key=dest)
                             steps_taken += 1
+                            if not ok_route:
+                                break
+                        # Re-read the actual current room and replan after any failed step.
+                        # Never issue later directions from a path whose prefix did not complete.
                         continue
                 break
 
@@ -2756,7 +2810,12 @@ class WorldMapper:
                     )
                     if path:
                         for d, dest in path:
-                            await self.step_move(d, expected_to_key=dest)
+                            if self.is_stopped():
+                                break
+                            ok_route, _ = await self.step_move(d, expected_to_key=dest)
+                            if not ok_route:
+                                break
+                        # The next loop iteration replans from the observed room.
                         continue
                 break
 
@@ -2812,8 +2871,9 @@ class WorldMapper:
                             self.db, dest_key, cur_key, avoid_dangerous=False, escape=True, allow_loose_reverse=True, now_utc=self._now_utc()
                         )
                         if back_path:
-                            for d, nxt in back_path:
-                                await self.step_move(d, expected_to_key=nxt)
+                            route_steps, _ = await self._walk_verified_path(back_path)
+                            steps_taken += route_steps
+                        # Replan from the actual room after any failed escape step.
                         continue
 
                     self.backtrack_stack.append(cur_key)

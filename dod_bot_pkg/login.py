@@ -93,6 +93,9 @@ def get_reconnect_backoff_sec(attempt: int) -> float:
     return float(2 ** max(1, int(attempt)))
 
 
+ALREADY_PLAYING_RE = re.compile(r"^Already playing\.\.\. Kicking off old connection\.$", re.IGNORECASE)
+
+
 class LoginState(str, Enum):
     LOGGED_IN = "LOGGED_IN"
     DISCONNECTED = "DISCONNECTED"
@@ -335,6 +338,13 @@ class LoginManager:
                 "say_no", "\n".join(self._hilorex_reply_lines), {"answered": "say no"}
             )
             self.db.set_kv("hilorex_say_no_done", True)
+
+        # Normal server notice when the character is still connected elsewhere
+        # (for example after a dropped link): the game takes over and enters the world.
+        if not self._world_prompt_seen and ALREADY_PLAYING_RE.match(clean.strip()):
+            self.state = LoginState.ENTERING_WORLD
+            self._logged_in_event.clear()
+            return {"handled": True, "action": "session_takeover", "state": self.state.value}
 
         if self.state == LoginState.LOGGED_IN:
             # Handle attaching to a live login screen when initialized with initially_logged_in=True

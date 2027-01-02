@@ -566,25 +566,80 @@ class BossEngine:
             "reasons": reasons,
         }
 
+    @staticmethod
+    def _cartobot_consider_base_level(
+        mob: dict[str, Any],
+        player_level: int,
+    ) -> Optional[int]:
+        """Translate a live Consider rating into Cartobot's player-level-relative kill threshold."""
+        consider_text = str(mob.get("consider_text") or "")
+        _, _, _, parsed_level = BossEngine.evaluate_consider(consider_text)
+
+        # An explicit mob level is stronger evidence than a relative Consider phrase.
+        explicit_level = mob.get("mob_level") or parsed_level
+        if explicit_level is not None:
+            return max(1, int(explicit_level))
+
+        considered_at = mob.get("considered_player_level")
+        if considered_at is None or int(considered_at) != int(player_level) or not consider_text:
+            fallback = mob.get("kill_level")
+            return max(1, int(fallback)) if fallback is not None else None
+
+        score, exp_hit, strength_hit = BossEngine.score_consider_parts(consider_text)
+        if score is not None:
+            # Cartobot treats an unrecognized half of the two-part rating as dangerous (+3),
+            # rather than silently treating a partial reply as an easy encounter.
+            rating = int(score) + (0 if exp_hit else 3) + (0 if strength_hit else 3)
+        else:
+            tier, _, far_stronger, _ = BossEngine.evaluate_consider(consider_text)
+            tier_ratings = {
+                "trivial": -3,
+                "easy": -2,
+                "even": 0,
+                "tough": 1,
+                "far_stronger": 2,
+            }
+            if tier not in tier_ratings:
+                return None
+            rating = tier_ratings[tier]
+            if far_stronger:
+                rating = max(2, rating)
+
+        wins = max(0, int(mob.get("wins_count") or 0))
+        # Cartobot adds one level of caution for a never-beaten mob that is not
+        # explicitly rated weaker than the player.
+        unproven_edge = 1 if wins == 0 and rating >= 0 else 0
+        return max(1, int(considered_at) + rating - 1 + unproven_edge)
+
     def compute_effective_mob_kill_level(
         self,
         mob_name: str,
         *,
         player_state: Optional[dict[str, Any]] = None,
     ) -> Optional[int]:
-        """Combine mob base level/consider with persistent wins/flees/deaths and weak-gear handicap."""
+        """Combine Cartobot-relative Consider, persistent fight outcomes and weak-gear handicap."""
         st = player_state if player_state is not None else self.db.get_character_state()
+        mob_clean = mob_name.strip()
+        mob_bare = re.sub(r"^(?:a|an|the)\s+", "", mob_clean, flags=re.IGNORECASE).strip()
+        mob_candidates = (
+            mob_clean,
+            mob_bare,
+            f"a {mob_bare}",
+            f"an {mob_bare}",
+            f"the {mob_bare}",
+        )
         mob_row = self.db.conn.execute(
-            "SELECT * FROM mobs WHERE LOWER(name) = LOWER(?)", (mob_name.strip(),)
+            """
+            SELECT * FROM mobs
+            WHERE LOWER(name) IN (LOWER(?), LOWER(?), LOWER(?), LOWER(?), LOWER(?))
+            ORDER BY CASE WHEN LOWER(name) = LOWER(?) THEN 0 ELSE 1 END
+            LIMIT 1
+            """,
+            (*mob_candidates, mob_clean),
         ).fetchone()
         mob_dict = dict(mob_row) if mob_row else {}
-        consider_text = mob_dict.get("consider_text")
-        _, _, _, parsed_lvl = self.evaluate_consider(consider_text)
-        base_lvl = mob_dict.get("mob_level")
-        if base_lvl is None:
-            base_lvl = parsed_lvl
-        if base_lvl is None:
-            base_lvl = mob_dict.get("kill_level")
+        player_level = max(1, int(st.get("level") or 1))
+        base_lvl = self._cartobot_consider_base_level(mob_dict, player_level)
         if base_lvl is None:
             return None
 
@@ -612,8 +667,16 @@ class BossEngine:
         weak_info = self.compute_weak_gear_handicap(st)
         weak_handicap = int(weak_info["handicap"])
 
+        mob_clean = mob_name.strip()
+        mob_bare = re.sub(r"^(?:a|an|the)\s+", "", mob_clean, flags=re.IGNORECASE).strip()
         mob_row = self.db.conn.execute(
-            "SELECT * FROM mobs WHERE LOWER(name) = LOWER(?)", (mob_name.strip(),)
+            """
+            SELECT * FROM mobs
+            WHERE LOWER(name) IN (LOWER(?), LOWER(?))
+            ORDER BY CASE WHEN LOWER(name) = LOWER(?) THEN 0 ELSE 1 END
+            LIMIT 1
+            """,
+            (mob_clean, mob_bare, mob_clean),
         ).fetchone()
         mob_dict = dict(mob_row) if mob_row else {}
         consider_text = mob_dict.get("consider_text")
@@ -651,11 +714,9 @@ class BossEngine:
             if arch_deaths > 0 or arch_flees > 0:
                 archive_loss_risk = min(2.0, arch_deaths * 0.6 + arch_flees * 0.3)
 
-        base_kill_lvl = (
-            mob_level
-            if mob_level is not None
-            else (mob_dict.get("kill_level") if mob_dict.get("kill_level") is not None else archive_level)
-        )
+        base_kill_lvl = self._cartobot_consider_base_level(mob_dict, char_lvl)
+        if base_kill_lvl is None:
+            base_kill_lvl = archive_level
         mob_wins = int(mob_dict.get("wins_count") or 0)
         mob_flees = int(mob_dict.get("flees_count") or 0)
         mob_deaths = int(mob_dict.get("deaths_count") or 0)

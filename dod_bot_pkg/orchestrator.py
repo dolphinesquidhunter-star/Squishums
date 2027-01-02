@@ -1468,6 +1468,24 @@ class BotOrchestrator:
             await self.push_status_if_changed()
             return {"executed": True, "task": self.current_task, "reason": self.current_reason, "outcome": lad_res}
 
+        # Cartobot probes "list" opportunistically in rooms containing people or mobs.
+        # Squishums had a shop-list parser, but no autonomous caller, so shop stock
+        # could remain permanently undiscovered and supply/gear planning had no source.
+        if not player_state.get("in_combat") and self.catalogue is not None and hasattr(
+            self.catalogue, "catalogue_current_room_shop"
+        ):
+            try:
+                shop_scan = await self.catalogue.catalogue_current_room_shop(player_state)
+                if shop_scan.get("count"):
+                    logger.info(
+                        "opportunistic_shop_catalogued room=%s keeper=%s items=%s",
+                        player_state.get("room_key"),
+                        shop_scan.get("shopkeeper"),
+                        shop_scan.get("count"),
+                    )
+            except Exception:
+                logger.exception("opportunistic_shop_catalogue_failed")
+
         plan = self.planner.plan_next_task(player_state)
         if plan is None or plan.task_type == "idle":
             if self.supervisor is not None and self.supervisor.mode == "BLOCKED":
