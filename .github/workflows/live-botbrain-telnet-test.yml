@@ -7,7 +7,8 @@ on:
         description: "Authenticate once, inspect/map, run 15 minutes of BotBrain autonomous gameplay first, then crawl HLIST/HELP on the same socket"
         required: true
         type: boolean
-        default: true# This workflow owns a real character session. Do not start it for pull
+        default: true
+# This workflow owns a real character session. Do not start it for pull
 # requests: PR validation must never compete with the single live MUD session.
 concurrency:
   group: squishums-live-game-session
