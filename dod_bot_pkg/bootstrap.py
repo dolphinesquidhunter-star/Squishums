@@ -576,10 +576,14 @@ class BootstrapManager:
         hay = f"{title}\n{text}".lower()
         return "magical room" in hay or ("magical" in hay and "mana" in hay)
 
-    async def _move_and_capture(self, direction: str) -> tuple[bool, list[str]]:
-        """Move 1 step via mapper/CommandGate and return (ok, plain_lines)."""
+    async def _move_and_capture(
+        self, direction: str, expected_to_key: Optional[str] = None
+    ) -> tuple[bool, list[str]]:
+        """Move one step and capture the room reached; mapped routes carry exact destination identity."""
         if self.mapper is not None and hasattr(self.mapper, "step_move"):
-            ok, room_key = await self.mapper.step_move(direction)
+            ok, room_key = await self.mapper.step_move(
+                direction, expected_to_key=expected_to_key
+            )
             room = self.db.get_room(room_key) if isinstance(room_key, str) and room_key else (room_key if isinstance(room_key, dict) else None)
             lines: list[str] = []
             if room:
@@ -825,7 +829,9 @@ class BootstrapManager:
                 )
                 return {"step": "route_to_chest", "status": "failed", "reason": reason}
 
-            ok_move, move_lines = await self._move_and_capture(direction)
+            ok_move, move_lines = await self._move_and_capture(
+                direction, expected_to_key=expected_room_key
+            )
             if move_lines:
                 collected_replies.append("\n".join(move_lines))
             if not ok_move:
@@ -840,11 +846,28 @@ class BootstrapManager:
                 expected_vnum = int(str(expected_room_key).split("::", 1)[0])
             except (TypeError, ValueError):
                 pass
-            actual_vnum = self.db.get_character_state().get("room_vnum")
-            if expected_vnum is not None and actual_vnum is not None and int(actual_vnum) != expected_vnum:
+            actual_state = self.db.get_character_state()
+            actual_vnum = actual_state.get("room_vnum")
+            actual_room_key = str(actual_state.get("room_key") or "")
+            expected_room = self.db.get_room(expected_room_key)
+            actual_room = self.db.get_room(actual_room_key) if actual_room_key else None
+            identity_ok = bool(
+                actual_room_key
+                and actual_room_key == expected_room_key
+                and expected_room
+                and actual_room
+                and str(actual_room.get("title") or "") == str(expected_room.get("title") or "")
+                and str(actual_room.get("area") or "").strip().lower()
+                    == str(expected_room.get("area") or "").strip().lower()
+            )
+            if (
+                not identity_ok
+                or (expected_vnum is not None and (actual_vnum is None or int(actual_vnum) != expected_vnum))
+            ):
                 reason = (
-                    f"mapped_route_room_mismatch:direction='{direction}' expected_vnum={expected_vnum} "
-                    f"actual_vnum={actual_vnum}"
+                    f"mapped_route_room_identity_unverified:direction='{direction}' "
+                    f"expected_room_key='{expected_room_key}' actual_room_key='{actual_room_key}' "
+                    f"expected_vnum={expected_vnum} actual_vnum={actual_vnum}"
                 )
                 self.db.upsert_bootstrap_step(
                     "route_to_chest", "failed", reason=reason, reply_text="\n".join(collected_replies)[:1000]

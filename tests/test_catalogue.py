@@ -447,6 +447,7 @@ class TestCatalogue(unittest.TestCase):
 
     def test_transient_shop_scan_failure_does_not_cache_room_as_nonshop(self) -> None:
         room_key = self.db.get_character_state()["room_key"]
+        self.db.upsert_room(2100, "Marsh Bank", "Sunken Fen", visited=True)
         self.db.conn.execute(
             "UPDATE rooms SET mobs_seen_json = ? WHERE room_key = ?",
             ('["Theodore Dobbins is standing here."]', room_key),
@@ -478,6 +479,20 @@ class TestCatalogue(unittest.TestCase):
         self.assertTrue(second["attempted"])
         self.assertEqual(second["count"], 1)
         self.assertTrue(self.db.get_kv("catalogue_shop_scan_state")[room_key]["is_shop"])
+
+    def test_bracket_shop_rows_with_stock_marker_are_catalogued(self) -> None:
+        from dod_bot_pkg.catalogue import parse_shop_list_output
+
+        parsed, unknown = parse_shop_list_output([
+            "[Lv Price Qty] Item",
+            "[10 100 ---] a healing potion",
+        ])
+        self.assertEqual(unknown, [])
+        self.assertEqual(len(parsed), 1)
+        self.assertEqual(parsed[0]["level"], 10)
+        self.assertEqual(parsed[0]["price"], 100)
+        self.assertEqual(parsed[0]["qty_text"], "---")
+        self.assertEqual(parsed[0]["item_name"], "a healing potion")
 
     def test_known_shop_remains_refreshable_when_temporarily_out_of_stock(self) -> None:
         room_key = self.db.upsert_room(

@@ -351,6 +351,44 @@ class TestBootstrapAndDataGates(unittest.TestCase):
         self.assertIn("mapped_route_exit_not_live_verified", result["reason"])
         self.assertEqual(sent, ["look"])
 
+    def test_route_to_chest_rejects_same_vnum_in_wrong_area(self) -> None:
+        self._seed_hobgoblin_starter_cartobot_corridor()
+        start_key = self.db.upsert_room(
+            1729, "Training Room", "Hobgoblin Keep",
+            description="Practice your arsenal here.", visited=True,
+        )
+        self.db.update_character_vitals(
+            char_name="Testi", class_name="Angel", level=2,
+            hp_cur=38, hp_max=38, room_key=start_key, room_vnum=1729,
+            room_title="Training Room", room_area="Hobgoblin Keep",
+        )
+        sent: list[str] = []
+
+        async def fake_transport(command: str) -> list[str]:
+            sent.append(command)
+            if command == "look":
+                return ["Training Room", "Practice your arsenal here.", "Exits: east"]
+            if command == "east":
+                wrong_key = self.db.upsert_room(
+                    1716, "Underground Hideout", "Unrelated Area",
+                    description="A similarly named room.", visited=True,
+                )
+                self.db.update_character_vitals(
+                    room_key=wrong_key, room_vnum=1716,
+                    room_title="Underground Hideout", room_area="Unrelated Area",
+                )
+                return ["Underground Hideout", "A similarly named room.", "Exits: west"]
+            return ["Huh?"]
+
+        gate = CommandGate(self.db, fake_transport, clock=self._clock)
+        boot = BootstrapManager(self.db, gate, None, None, None, None, clock=self._clock)
+        result = asyncio.run(boot._step_route_to_chest())
+
+        self.assertEqual(result["status"], "failed")
+        self.assertIn("mapped_route_room_identity_unverified", result["reason"])
+        self.assertEqual(self.db.get_character_state()["room_area"], "Unrelated Area")
+        self.assertEqual(sent, ["look", "east"])
+
     def test_bootstrap_live_look_does_not_reuse_persisted_exits_when_current_look_is_blind(self) -> None:
         room_key = self.db.upsert_room(
             1729, "Training Room", "Hobgoblin Keep",
