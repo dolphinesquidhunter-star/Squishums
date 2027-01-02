@@ -505,3 +505,64 @@ Do not describe the ledger as complete until these backfills and the older maste
 - **Verification:** source inspection across mapper, survival, DB adjacency, and targeted tests. No tests run, no live MUD action, and no source changes made.
 - **Cartobot (3):** COORD-003 reports Cartobot `provision_below()` checks food and water, locates a provision source, fills up, and uses Avatar of Hilorex food where available. The current Squishums helper does not establish that equivalent behavior. Food/water omission is separated into the next audit target rather than folded into this recall/transition defect.
 - **Hydrogen disposition:** not implemented or independently verified. No implementation prompt issued.
+
+
+## REC-064 — Food and water provisioning is not enforced before one-way/isolated travel
+
+- **Verdict / severity:** NOT SAFE; one CRITICAL, five HIGH, three MEDIUM findings. Claude independent audit report supplied 2027-01-01. Audit mode read-only; no live game or production DB. Labels: Test means offline fake-transport/temp-DB reproduction; Source means source inspection only. No runtime/live-confirmed findings.
+- **Audit base:** branch `work/cartobot-fast-track-2027-01-01`, commit `f2b4a1000e2d22bc2f78d0b8f50ea605a313adf7`. Source blob SHAs: `survival.py` fa4a2727a870b5355c5d303b05da590448321d34; `mapper.py` 69425953d3e248d629836f2d88628240a16f3679; `combat.py` 9758c540b73b78a07403935f52ae961fe6727056; `planner.py` 1cc546156ef8862fe89ad826c144d306cd4804d1; `orchestrator.py` b6ecff142decebc3350557e126405af7f1628338; `research_progression.py` 9da323b9618b38666dac8d83feddecddfeb4fa91; `supervisor.py` b825676c5a15049ef83fa13218277e48a338355e; `supplies.py` df4180b20a84519dbde9cd8e9041ac2211f58c88; `brain.py` 2c2c9b78b07a153dca026ebb3b55f10333a71f9a; `parser.py` 2f8e9c5da117f9cc1a1e3b35f05e4529d3952d3a; `db.py` 514f0b9e89ec5066079beefc85b4627c4f10242e.
+- **State/dispatch trace:** parser hunger/thirst events → `brain.py` 2285–2326 set/clear two in-memory booleans; severity logged only. Planner 835–849 → orchestrator 1711–1760 → survival satisfy methods. Additional callers: combat 3178–3187, research progression 2528–2537, supervisor 1075–1082, and survival 900-second check 1118–1126. Food priority path: inventory, blind foods, floor food, Hilorex, local shop, Create Food, cooked body part, remote resupply. Water path: room fountain, Create Spring, Create Water/container, carried container, remote resupply. Captured SLIST shows Create Food/Create Water for cleric, druid, ranger, augurer, paladin, angel; Create Spring for mage, druid, ranger, augurer. Code gates spells through `db.character_has_usable_skill`; capture is not proof of every class. Hilorex one-copper price also appears in user-supplied repository `egg.txt` line 15233.
+
+### Defect register
+
+**064-01 — CRITICAL — No provisioning requirement on movement paths (Test + Source).** `Mapper.check_provision_below()` mapper.py 1179–1216 only called by `explore()` around 2786 and never reads food, water, hunger, or thirst. Offline test returned `(True, "provisioned")` for an unmarked down exit with no supplies and no recall. Other `step_move()` callers include hunting 1318, quests 3811, skills 1320, bosses 2085, mastery 984/1056, equipment 2849, supplies 2214, ladder, orchestrator, and survival routes; these bypass provisioning. Failure: hungry/empty-handed character crosses one-way edge with no source/return. Real qualifying rooms not established.
+
+**064-02 — HIGH — Hunger/thirst flags cleared after failed provisioning (Test for combat, Source for research).** `combat.py` 3178–3187 and `research_progression.py` 2528–2537 clear flags without checking satisfaction result. Offline reproduction with both calls unsatisfied left both flags False. Character may appear fed until server repeats message.
+
+**064-03 — HIGH — Optional play continues after provisioning failure (Source).** `planner.py` 835–849, `orchestrator.py` 1711–1760, `supervisor.py` 1072–1083. Failure backoff 30/120/600 seconds causes planner to skip the task and fall through to hunting/exploration; supervisor ignores results and swallows exceptions. No-viable-water-source can therefore coexist with continued travel.
+
+**064-04 — HIGH — No quantity/reserve/route budget (Source).** Survival satisfy methods and `supplies.py::needs_restock()` 2070–2080. One accepted eat/drink is treated as satisfied; restock deficits cover healing, mana, buffs, not food/water. No route length/time/consumption/destination/return/reserve calculation found. Consumption rates remain unknown.
+
+**064-05 — HIGH — Unknown hunger/thirst defaults to fed (Source).** `combat.py` 326–327, 351–352; `brain.py` 2285–2293. Flags initialize False, are not persisted, and no hunger/thirst field was found populated from score. Reconnect or missed message means no pending task. Stomach estimate defaults to 46/48 in `survival.py` 304–311.
+
+**064-06 — HIGH — Eat/drink/fill success guessed by substring (Test).** `survival.py` 97–130, 515–523, 2288–2316. Substrings such as "cool" and "tastes" count as success; fill with transport `ok` and empty output returns container as filled. Synthetic response "A cool breeze blows through here." falsely confirmed drink and satisfied thirst. Synthetic only; actual server grammar unverified. Related to REC-049/050.
+
+**064-07 — MEDIUM — Hilorex presence not verified (Test for scenery false-positive; Source for injected line).** `survival.py` 1756–1762 and 2905–2908. Any room text containing "avatar" triggers interaction; statue scenery caused `say I need food`. Remote resupply injects invented "Avatar of Hilorex stands here." rather than fresh room look. Unobserved money is treated as affordable at 1585–1597; copper debit after food not found.
+
+**064-08 — MEDIUM — Remote Hilorex may be undiscoverable (Source search only).** `find_nearest_resupply_destination` uses `get_knat_entities("hilorex")`; no writer for entity role `hilorex` found. Imported/production data not inspected, so actual data availability unknown.
+
+**064-09 — MEDIUM — Remote resupply lacks return-path preflight (Source).** `survival.py::_travel_to_room_safe()` 2721–2809 and `resupply_remote_needs()` from 2811, return handling around 3032+. Trip starts without confirming return path and may use recall. `resumed_origin=False` is returned but ignored by satisfy functions. Local shop travel 1829–1894 also moves before purchase and can strand character after failed buy. Interacts with REC-017/018/063.
+
+### Repair design
+1. Put one shared provisioning decision in REC-063's movement-boundary preflight, applied to every `step_move()` and direct direction dispatch. Return structured allow/provision-first/block and reason.
+2. Replace booleans with persisted timestamped hunger/thirst states `ok/low/urgent/unknown`; require fresh vitals and inventory/container evidence. Unknown/stale is not provisioned.
+3. Compute conservative configurable outbound + destination + exit + reserve requirements; count destination sources only when verified reachable on the far side. Consumption rates need empirical validation.
+4. Count class spells only when currently usable and mana is known/sufficient; Create Water requires a verified container. Otherwise require carried supplies or verified reachable source.
+5. Use shared anchored verb-specific result classifiers; empty/unrecognized output remains unconfirmed pending real server reply evidence.
+6. Clear hunger/thirst pending state only after confirmed satisfaction.
+7. On provisioning failure block new isolated/one-way travel and hunting away from a source; preserve escape and travel toward verified resupply to avoid trapping the character.
+8. Hilorex interaction requires exact NPC identity in fresh room look, recorded location, known copper >=1, and post-action money/inventory reconciliation.
+
+### Regression coverage specified by Claude
+T1 one-way exit/no food/no water blocks without direction dispatch; T2 unmarked down/no verified return blocks; T3 known one-way navigation/hunting/quest route all blocked; T4 unknown hunger after restart blocks; T5 failed satisfaction preserves flags in combat/research; T6 active thirst backoff cannot select isolated travel; T7 unrelated "cool breeze" is unconfirmed; T8 empty fill output does not fill container; T9 avatar statue does not trigger Hilorex interaction; T10 one food when trip needs three yields provision-first; T11 Warrior/no spells/empty container requires fountain or purchase; T12 Cleric with unknown mana cannot count spell provisioning; T13 no return path refuses remote resupply; T14 urgent hunger permits safe escape. Add idempotency, fresh inventory reconciliation, exact server-response fixtures, all movement callers, and CommandGate no-dispatch assertions during implementation.
+
+### Cartobot (3) comparison and caveats
+Claude inspected `cartobot-src (3).zip`, commit `a4fbc227ed88bfe68f9054c18f55e07f0b36a260`, `cartobot/dodbot.py`. Cartobot `provision_below` 2225–2268 checks 2 foods and filled water within 600 seconds; called at 7393 and 7464 only; searches water/food room within 40 steps; asks Hilorex up to 3 tries for 2 foods. Squishums has no equivalent pre-drop supply check. Do not copy blindly: Cartobot also fails open when no route or route >40 steps, suppresses check for 900 seconds even without supplies, sets `last_fill` without verifying fill, and ignores route length. Integration notes digest for Cartobot source appears transposed: recorded `...e48bf683...`, fetched SHA-256 `23fa681d32e48fb683243a11c573c7abf35ce71676510c53c0703381f0c93fee`; confirm/correct note. Importer `cartobot_importer.cartobot_3_source_status` fallback to older sources not traced to runtime data.
+
+### Unresolved questions
+- Which actual exits are one-way or lead to areas without food/water?
+- Hunger/thirst consumption rates and starvation effects?
+- Exact server replies for eat, drink, fill, and Hilorex refusal?
+- Does production DB record Hilorex or water sources?
+- Does runtime data provenance actually use Cartobot (3), given importer fallback?
+
+### Disposition and implementation order
+1. 064-02 and 064-06: stop false fed/consumed states.
+2. 064-05: persisted supply snapshot.
+3. 064-01 integrated with REC-063 movement gate, plus 064-03 failure blocking.
+4. 064-04 route budget.
+5. 064-07/08/09 Hilorex and resupply path hardening.
+
+- **Verification:** no live game, no production DB, no source modifications. Offline tests only for the specific reproductions labeled Test; all other findings remain source-only. No claim of full test suite execution.
+- **Hydrogen:** no implementation or independent verification yet.
+- **Next audit target proposed by Claude:** REC-065, starvation/dehydration recovery after supplies run out while already isolated. Trace escape choice (recall spell/scroll/book/walking), priority vs combat/rest/corpse recovery, backoff/reconnect, command volume; inspect survival recall/escape paths, planner, supervisor, orchestrator, and Cartobot (3) `handle_hunger` (5897) / `handle_thirst` (4098). Check duplicates/interactions with REC-009, 018, 023, 027, 050, 053. Require offline reproductions and exact source evidence.
