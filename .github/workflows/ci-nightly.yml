@@ -33,7 +33,10 @@ jobs:
           python-version: "3.12"
 
       - name: Run Python tests
-        run: python -m unittest discover -s tests -p "test_*.py" -v 2>&1 | tee python-unittest.log
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m unittest discover -s tests -p "test_*.py" -v 2>&1 | tee python-unittest.log
 
       - name: Preserve test log
         if: always()
