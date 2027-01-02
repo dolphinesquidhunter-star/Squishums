@@ -285,6 +285,31 @@ class TestAreaReadinessGatesAndFrontiers(unittest.TestCase):
         self.assertFalse(low_mana_res["continue"])
         self.assertEqual(low_mana_res["recommended_action"], "rest")
 
+    def test_leveling_requires_two_heal_uses_even_at_full_hp(self) -> None:
+        self._setup_equipped_lv12_cleric()
+        self.db.update_character_vitals(hp_cur=180, hp_max=180, mv_cur=120, resource_cur=150)
+
+        # One available cast is a one-pull reserve, not the required two-pull reserve.
+        self.mgr._available_heal_spell_casts = lambda state: (1, "cure serious")
+        self.mgr._identified_heal_potion_uses = lambda: 0
+        one = self.mgr.evaluate_resources_to_continue_leveling("Green Valley", "valley wolf")
+        self.assertFalse(one["continue"])
+        self.assertTrue(any(r.startswith("no_heal_reserve:1<2") for r in one["reasons"]))
+        self.assertEqual(one["recommended_action"], "restock_heals")
+
+        # No healing capability at full HP must also block optional progression.
+        self.mgr._available_heal_spell_casts = lambda state: (0, None)
+        zero = self.mgr.evaluate_resources_to_continue_leveling("Green Valley", "valley wolf")
+        self.assertFalse(zero["continue"])
+        self.assertTrue(any(r.startswith("no_heal_reserve:0<2") for r in zero["reasons"]))
+        self.assertEqual(zero["recommended_action"], "restock_heals")
+
+        # Two available healing uses satisfy this reserve gate.
+        self.mgr._available_heal_spell_casts = lambda state: (2, "cure serious")
+        two = self.mgr.evaluate_resources_to_continue_leveling("Green Valley", "valley wolf")
+        self.assertTrue(two["continue"])
+        self.assertNotIn("no_heal_reserve:2<2", two["reasons"])
+
     def test_pick_next_area_frontier_skips_unready_areas(self) -> None:
         self._setup_equipped_lv12_cleric()
         self.db.upsert_area("Hilorex", "Hilorex 1-5", rec_min_level=1, rec_max_level=5, avg_mob_level=2)
