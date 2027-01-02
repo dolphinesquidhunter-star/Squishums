@@ -57,3 +57,8 @@ Status: offline tests only. Not live-verified.
 
 ## 2026-12-31 — reconciliation with PR #66
 Mapped-route startup from PR #66 is combined with the verified Academy fallback used when the map has no path. Offline suite: 632 passed. Not yet confirmed live.
+
+
+## Cartobot source authority correction
+
+For current Dawn of Demise work, Cartobot (3) is the sole authoritative Cartobot source. Any historical mention above of an older archive or an earlier import is provenance only; it is not an approved current source, must not be re-imported, and must not be used as a fallback comparator. If Cartobot (3) evidence is unavailable for a claim, mark that claim unverified rather than substituting an older Cartobot copy.

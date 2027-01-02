@@ -20,8 +20,17 @@ class SessionTakeoverTests(unittest.TestCase):
             line = "Already playing... Kicking off old connection."
             handler = login.process_line
             result = asyncio.run(handler(line))
+            self.assertEqual(login.state, LoginState.ENTERING_WORLD)
+            prompt_result = asyncio.run(
+                handler("[BOT|100/100hp 100/100m 0/0bp 100/100mv 0 1000/5000 dusk] >")
+            )
+            prompt_state = login.state
+            prompt_event_set = login._logged_in_event.is_set()
             db.close()
         self.assertEqual(result["action"], "session_takeover")
+        self.assertEqual(prompt_result["action"], "login_complete")
+        self.assertEqual(prompt_state, LoginState.LOGGED_IN)
+        self.assertTrue(prompt_event_set)
         self.assertEqual(halts, [])
 
 
