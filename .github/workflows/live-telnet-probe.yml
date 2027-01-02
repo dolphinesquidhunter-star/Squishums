@@ -1,11 +1,7 @@
 name: Live Telnet Connectivity Probe
 
 on:
-  push:
-    branches:
-      - diagnostics/live-telnet-probe-20261230
-    paths:
-      - .github/workflows/live-telnet-probe.yml
+  workflow_dispatch:
 
 permissions:
   contents: read
